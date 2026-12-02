@@ -37,8 +37,9 @@ for a, n in ranges:
     base = int(a, 16)
     out.append({{"address": base, "words": [mem.get(base + 4 * i, 0) for i in range(int(n))]}})
 chip = (here / "chip").read_text() if (here / "chip").exists() else "DEMO1"
+halt = json.loads((here / "halt.json").read_text()) if (here / "halt.json").exists() else {{"found": "running", "left": "running", "halt_count": 1}}
 print(json.dumps({{"success": True, "read": {{"role": "dut", "chip": chip, "probe_serial": "P1",
-                  "ranges": out, "halted": True, "halted_us": 850}}}}))
+                  "ranges": out, "halted_us": 850, **halt}}}}))
 """
 
 BASE = 0x4000_8000
@@ -143,6 +144,18 @@ def test_live_stacks_says_different_boards_not_another_build_on_a_chip_mismatch(
 def calls(ad: Path) -> list:
     p = ad / "calls.jsonl"
     return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+
+
+def test_a_core_found_halted_is_left_halted_and_an_answer_without_halt_fields_is_unknown(tmp_path):
+    ad = make(tmp_path / "a", {BASE + 0x0C: 1})
+    (ad / "halt.json").write_text(json.dumps({"found": "halted", "left": "halted", "halt_count": 1}))
+    assert "core was already halted, left halted" in live.reg_read(ad, "UART1.BRR")
+    ad = make(tmp_path / "b", {BASE + 0x0C: 1})
+    (ad / "halt.json").write_text(json.dumps({}))
+    assert "core halt state unknown" in live.reg_read(ad, "UART1.BRR")
+    ad = make(tmp_path / "c", {BASE + 0x0C: 1})
+    (ad / "halt.json").write_text(json.dumps({"halted": True}))
+    assert "core halted 850 us and let run again" in live.reg_read(ad, "UART1.BRR")
 
 
 def test_one_register_is_decoded_field_by_field_with_what_differs_from_reset(tmp_path):

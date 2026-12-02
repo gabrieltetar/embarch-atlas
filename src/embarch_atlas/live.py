@@ -500,6 +500,17 @@ def describe_read(out: str) -> livelog.Described:
     return out, ok, "answered" if ok else "refused" if re.search(r"^Refused", out, re.M) else "did-not-run"
 
 
+def halt_phrase(read: dict) -> str:
+    found = read.get("found")
+    if found is None and "halted" in read:
+        found = "running" if read.get("halted") else "halted"
+    if found == "running":
+        return f"core halted {read.get('halted_us')} us and let run again"
+    if found == "halted":
+        return "core was already halted, left halted"
+    return "core halt state unknown"
+
+
 def reg_read(atlas_dir: Path, target: str, allow_clear: bool = False, role: str | None = None,
              allow_bank_select: bool = False) -> str:
     """`PERIPH.REG` or a whole `PERIPH` read on the running board, decoded field by field; one decoded
@@ -555,8 +566,7 @@ def _reg_read(atlas_dir: Path, target: str, allow_clear: bool = False, role: str
     if bad:
         return f"src: none\n\n{bad}\n"
     words = word_map(read)
-    halt = (f"core halted {read.get('halted_us')} us and let run again" if read.get("halted")
-            else "core was already halted, left halted")
+    halt = halt_phrase(read)
     out = [f"src: live {read.get('role')} {read.get('chip')} via embarch-core (probe {read.get('probe_serial')}), "
            f"{halt}; decoded with {svd.doc.name}", ""]
     clock_off = False

@@ -51,8 +51,8 @@ if verb == "mem-read":
     if (here / "core-down").exists():
         print("core unreachable", file=sys.stderr); sys.exit(1)
     rl = (here / "answer-role").read_text() if (here / "answer-role").exists() else "dut"
-    out({{"success": True, "read": {{"role": rl, "chip": "DEMO1", "probe_serial": "P1", "ranges": rs, "halted": True,
-         "halted_us": 850}}, "core_calls": [entry("POST", "/live/mem-read")]}})
+    out({{"success": True, "read": {{"role": rl, "chip": "DEMO1", "probe_serial": "P1", "ranges": rs, "found": "running",
+         "left": "running", "halt_count": 1, "halted_us": 850}}, "core_calls": [entry("POST", "/live/mem-read")]}})
 cmd = args[args.index("--write") + 1]
 ex = json.loads((here / "exchange.json").read_text()) if (here / "exchange.json").exists() else {{}}
 if "error" in ex:
