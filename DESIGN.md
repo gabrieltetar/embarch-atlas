@@ -1099,8 +1099,22 @@ reads halt because some MCUs sleeping without a DMA clock answer every running d
   the call. `build` is `pinned` (read back and matched), `different` (the read-back found another build, or Core's
   hash now differs from the one on the call: the board was reflashed since) or `unknown` (the read-back could not be
   made: no ELF, no lease, Core down). **A finding on another build is written, never refused**, with `flag` "measured
-  on a different build". `via` is `live` only: `study` and `test` wait for the attested phase, whose fingerprint file
-  their check needs, and there is no option to choose it. **The record** (`$defs/measurement`): common fields with
+  on a different build". `via` is `live` by default. **`--via study|test --zip <path> --measurement <name>`
+  (EMB-462)** writes a fact from a published zip instead, and `--seq` is not used: the record holds a `study` object, not
+  a `receipt`: the zip's path and SHA-256, its run id (`report-data.json`'s `study_id`), the measurement's name, the
+  manifest's SHA-256 and `run_log_entry` (seq, hash and type of the entry in the zip's `run-log-segment.jsonl` that
+  holds that hash, null when none does). **The value is the zip's**: a `measurements.json` row's `value` (and `unit`), by
+  name; a name the zip lacks, a zip that is absent, not a zip or without a manifest or run id, and a `--value` that is
+  not the zip's are refused, nothing written. `src` is the `via`; id `measured.<slug>.z<zip sha8>-<name>`. **No verify
+  result is stored.** On use (`measuredview.load`, which `register`, `find_fact`, `part_card` and the mismatch check
+  read) each such fact runs `embarch-api --json verify <zip> --public-key <[live] core_public_key>` from the firmware
+  repo, which reads `embarch/core-fingerprint` itself (api `verify` decision 154), and shows "verified, attested" (the
+  check passed, the JSON says `attested` and the atlas is in container mode: the file `/etc/embarch-agent/container.toml`
+  parses with a `name`, as `container::detect` reads it), "verified, fingerprint not protected here" (it passed anywhere
+  else) or "unverified: <why>" (zip absent, zip not the SHA-256 recorded, no `core_public_key`, a check failed with its
+  problems, `embarch-api` not run). Such a fact is not tagged "development evidence". **`core_public_key` is the 64-hex
+  Core key the engineer hands out of band**: `verify` has no other source, and the atlas never reads it from the zip.
+  **The record** (live) (`$defs/measurement`): common fields with
   `kind` `measurement`, `doc` the fact's document (or `measured` for an entity), `p` null, `src` `live`, `prov`
   `measured`, then `fact` or `entity`, `value`, `unit`, `via`, `flag`, `receipt`, `note`; id
   `measured.<slug>.s<seqs>` with `.2`, `.3` for a repeat. It is appended in one `write` (`O_APPEND`) to
@@ -1120,8 +1134,7 @@ reads halt because some MCUs sleeping without a DMA clock answer every running d
   agreement and an open side being open. **Shown and not compared** (folded, with why): a claim with only `typ` or
   `nom`, a value or reset that is no number, two units that differ; a `fact` no document holds now is folded too. The
   class and severity are this unit's choice, not the open recommendation `design-vs-hardware` of the interactions
-  notes (that one is a different check). **Not built here:** where the plane lives once planes are shared;
-  `via: study` / `via: test` records. The write-back is verified against a fake `embarch-api` only: the shape of `call_log.entries` (`{entry, hash}` lines of
+  notes (that one is a different check). **Not built here:** where the plane lives once planes are shared. The write-back is verified against a fake `embarch-api` only: the shape of `call_log.entries` (`{entry, hash}` lines of
   `call-log.jsonl`, `entry.route`, `entry.at_utc_ms`, `entry.board`) is read from `embarch-core`'s source, not
   measured against a live Core.
   **Assumed, not settled by `live-log.md`:** the file's date and time are read off the lease's RFC 3339

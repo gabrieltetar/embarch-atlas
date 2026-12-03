@@ -11,7 +11,7 @@ The image the finding was measured on is named the way `notes/hil/05-live.md` sa
 matched the pinned build, else "as last flashed by Core" (`last_images`, through `livelog.image_sha256`), else
 "unknown". A finding on another build is written, never refused, and flagged "measured on a different build".
 
-`via: live` only. Records are appended, one `write` in append mode, to `<atlas dir>/measured.jsonl`: the file
+`via: study` or `test` (`studyfact.py`) writes from a published zip instead and is verified on use. Records are appended, one `write` in append mode, to `<atlas dir>/measured.jsonl`: the file
 sits above the per-commit atlases so a rebuild never touches it, and nothing rewrites a line (append-only, as the
 measured plane is). Schema: `$defs/measurement` in `schemas/record.schema.json`.
 """
@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import common, live, livelog, records
+from . import common, live, livelog, records, studyfact
 
 FILE = "measured.jsonl"
 VIA = "live"
@@ -183,6 +183,49 @@ def append(atlas_dir: Path, rec: dict[str, Any]) -> None:
         os.close(fd)
 
 
+def build_study_record(atlas_dir: Path, via: str, zip_path: str | None, measurement: str | None, fact: str | None,
+                       entity: str | None, value: str | None, unit: str | None, note: str | None) -> dict[str, Any]:
+    """The `measurement` record for a finding that comes from a published zip. Refused: no zip or measurement
+    named, both or neither of fact and entity, a fact no document holds, a zip that is absent or holds no
+    measurement of that name, a `--value` that is not the zip's."""
+    if not zip_path or not measurement:
+        raise Refused(f"a via {via} finding names the zip (--zip) and the measurement in it (--measurement)")
+    if bool(fact) == bool(entity):
+        raise Refused("name the fact (--fact) or the entity (--entity) the finding bears on, one of the two")
+    doc = "measured"
+    if fact:
+        doc = _fact_doc(atlas_dir, fact) or ""
+        if not doc:
+            raise Refused(f"no fact {fact!r} in this atlas's documents (an entity is named with --entity)")
+    try:
+        got = studyfact.read(Path(zip_path), measurement)
+    except studyfact.ZipRefused as e:
+        raise Refused(str(e))
+    if value is not None and str(value).strip() and _value(str(value).strip()) != got["value"]:
+        raise Refused(f"--value {value} is not what the zip holds for {measurement!r} ({got['value']}): "
+                      "a zip's finding takes its value from the zip")
+    target = {"fact": fact} if fact else {"entity": entity}
+    study = {k: got[k] for k in ("zip", "zip_sha256", "run_id", "measurement", "manifest_sha256", "run_log_entry")}
+    rec: dict[str, Any] = {
+        "id": _study_id(load(atlas_dir), target, got["zip_sha256"], measurement),
+        "kind": "measurement", "doc": doc, "p": None, "src": via, "prov": "measured",
+        **target, "value": got["value"], "via": via, "study": study}
+    if unit or got.get("unit"):
+        rec["unit"] = unit or got["unit"]
+    if note:
+        rec["note"] = note
+    errs = records.validate(rec)
+    if errs:
+        raise Refused("the record is not schema-valid: " + "; ".join(errs))
+    return rec
+
+
+def _study_id(existing: list[dict], target: dict[str, str], zip_sha256: str, measurement: str) -> str:
+    stem = f"measured.{_slug_target(target)}.z{zip_sha256[:8]}-{records.slug(measurement)}"
+    taken = sum(1 for r in existing if str(r.get("id", "")).startswith(stem))
+    return stem if not taken else f"{stem}.{taken + 1}"
+
+
 def build_record(atlas_dir: Path, seqs: list[int], fact: str | None, entity: str | None, value: str,
                  unit: str | None, note: str | None, build: str | None) -> dict[str, Any]:
     """The `measurement` record for this finding. Refused: no entry named, both or neither of fact and entity, a
@@ -227,13 +270,30 @@ def build_record(atlas_dir: Path, seqs: list[int], fact: str | None, entity: str
 
 def write_back(atlas_dir: Path, seqs: list[int], fact: str | None = None, entity: str | None = None,
                value: str = "", unit: str | None = None, note: str | None = None,
-               build: str | None = None) -> str:
-    """Write one `measured` record, `via: live`, and say what it holds; `Refused: ...` and nothing written otherwise."""
+               build: str | None = None, via: str = VIA, zip_path: str | None = None,
+               measurement: str | None = None) -> str:
+    """Write one `measured` record (`via` live, study or test) and say what it holds; `Refused: ...` and nothing
+    written otherwise."""
     try:
-        rec = build_record(atlas_dir, seqs, fact, entity, value, unit, note, build)
+        if via in studyfact.VIAS:
+            rec = build_study_record(atlas_dir, via, zip_path, measurement, fact, entity, value, unit, note)
+        elif via == VIA:
+            rec = build_record(atlas_dir, seqs, fact, entity, value, unit, note, build)
+        else:
+            raise Refused(f"via {via!r} is not live, study or test")
     except Refused as e:
         return f"Refused: {e}. Nothing was written.\n"
     append(atlas_dir, rec)
+    if via in studyfact.VIAS:
+        st = rec["study"]
+        return (f"Wrote {rec['id']} to {FILE} (prov measured, via {via}).\n"
+                f"bears on: {rec.get('fact') or rec.get('entity')}; value: {rec['value']}"
+                + (f" {rec['unit']}" if rec.get("unit") else "") + "\n"
+                f"zip: {st['zip']} (SHA-256 {st['zip_sha256']}); run {st['run_id']}; measurement {st['measurement']}\n"
+                f"manifest SHA-256 {st['manifest_sha256']}; run-log entry: "
+                + (f"#{st['run_log_entry']['seq']} {st['run_log_entry']['type']}" if st["run_log_entry"]
+                   else "none in the segment holds it") + "\n"
+                "The zip is verified with `embarch-api verify` each time the fact is shown; no result is stored.\n")
     r, img = rec["receipt"], rec["receipt"]["image"]
     b = r["board"]
     lines = [f"Wrote {rec['id']} to {FILE} (prov measured, via {VIA}).",

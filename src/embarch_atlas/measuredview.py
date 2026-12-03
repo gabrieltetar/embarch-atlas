@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import common, measured
+from . import common, measured, studyfact
 
 CLS = "measured-vs-datasheet"
 CHECK = "measured values vs the datasheet"
@@ -49,7 +49,8 @@ def number(v: Any) -> float | None:
 
 
 def load(ad: Path) -> dict[str, list[dict]]:
-    """The measurements that bear on a fact, by fact id, in the order written."""
+    """The measurements that bear on a fact, by fact id, in the order written. A `via: study|test` one carries
+    `_verified`, what `embarch-api verify` says of its zip now (computed here, never stored)."""
     out: dict[str, list[dict]] = {}
     try:
         recs = measured.load(ad)
@@ -57,6 +58,8 @@ def load(ad: Path) -> dict[str, list[dict]]:
         return out
     for r in recs:
         if isinstance(r, dict) and r.get("kind") == "measurement" and r.get("fact"):
+            if r.get("via") in studyfact.VIAS:
+                r = {**r, "_verified": studyfact.check(ad, r.get("study") or {})}
             out.setdefault(str(r["fact"]), []).append(r)
     return out
 
@@ -84,6 +87,12 @@ def compare(claim: dict, m: dict) -> tuple[str, str]:
 
 
 def _receipt(m: dict) -> str:
+    if m.get("via") in studyfact.VIAS:
+        st = m.get("study") or {}
+        entry = st.get("run_log_entry") or {}
+        return (f"zip {Path(str(st.get('zip') or '')).name} (SHA-256 {st.get('zip_sha256')}), run {st.get('run_id')}, "
+                f"measurement {st.get('measurement')}"
+                + (f", run-log entry #{entry.get('seq')}" if entry else "") + f"; {m.get('_verified') or 'unverified'}")
     r = m.get("receipt") or {}
     img = r.get("image") or {}
     seqs = ", ".join(f"#{c.get('seq')}" for c in r.get("calls") or [])
@@ -91,11 +100,17 @@ def _receipt(m: dict) -> str:
             + (f", Core entries {seqs}" if seqs else ""))
 
 
+def _status(m: dict, live_suffix: str = "") -> str:
+    if m.get("via") in studyfact.VIAS:
+        return m.get("_verified") or "unverified"
+    return EVIDENCE + live_suffix
+
+
 def line(m: dict, claim: dict | None = None) -> str:
     """One measurement as a line: value, via, receipt, flag, the words development evidence, and, given the
     claim record, whether the value agrees with it."""
     val = f"{m.get('value')}" + (f" {m['unit']}" if m.get("unit") else "")
-    out = f"- measured {val} via {m.get('via')} ({EVIDENCE}, not citable); {_receipt(m)}"
+    out = f"- measured {val} via {m.get('via')} ({_status(m, ', not citable')}); {_receipt(m)}"
     if m.get("flag"):
         out += f"; FLAG: {m['flag']}"
     if claim is not None:
@@ -147,6 +162,6 @@ def run_join(J) -> dict:
             other = f"; {m['flag']}" if m.get("flag") else ""
             out["findings"].append({
                 "class": CLS, "key": fid, "check": CHECK, "severity": "check", "settle": SETTLE,
-                "summary": f"{fid}: measured {val} via {m.get('via')} ({EVIDENCE}) where the datasheet has {said}{other}",
+                "summary": f"{fid}: measured {val} via {m.get('via')} ({_status(m)}) where the datasheet has {said}{other}",
                 "evidence": [f"measured {m['id']} in {measured.FILE}: {_receipt(m)}", f"datasheet {cite}"]})
     return out

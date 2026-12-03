@@ -93,6 +93,7 @@ def settings(atlas_dir: Path) -> dict[str, Any]:
     ro = live.get("read_only")
     cons = live.get("consoles")
     return {"api": live.get("api") or "embarch-api", "consoles": dict(cons) if isinstance(cons, dict) else {}, "api_config": api_config, "role": live.get("role") or "dut",
+            "core_public_key": live.get("core_public_key"),
             "read_only": list(ro) if isinstance(ro, list) else list(DEFAULT_READ_ONLY)}
 
 
@@ -1508,7 +1509,7 @@ def _cmd_write_back(a) -> int:
     from . import common, measured
     with lease(None, "write-back", "cli"):
         out = measured.write_back(common.atlas_dir(a.atlas_dir), a.seq, a.fact, a.entity, a.value, a.unit,
-                                  a.note, a.build)
+                                  a.note, a.build, a.via, a.zip, a.measurement)
     print(out, end="")
     return 1 if out.startswith("Refused:") else 0
 
@@ -1543,11 +1544,16 @@ def register(sub, groups) -> None:
     p.set_defaults(func=_cmd_shell)
     p = g.add_parser("write-back", help="write a live finding as a measured fact: the receipt (calls, board, time, "
                                         "image) is read from Core's call-log entries, never from the caller")
-    p.add_argument("--seq", type=int, action="append", required=True,
+    p.add_argument("--via", choices=("live", "study", "test"), default="live",
+                   help="where the finding comes from: live (Core's call-log entries, --seq), or a published Study or "
+                        "Test zip (--zip and --measurement), verified each time it is used")
+    p.add_argument("--zip", help="the published zip a study or test finding comes from")
+    p.add_argument("--measurement", help="the name of the measurement in the zip's measurements.json; its value is the fact's")
+    p.add_argument("--seq", type=int, action="append", default=[],
                    help="a Core call-log entry the finding rests on (repeat for several); one Core does not hold is refused")
     p.add_argument("--fact", help="the id of the fact the finding bears on (it must exist in a document)")
     p.add_argument("--entity", help="the entity it bears on when it is no fact (a net, a pin, a part)")
-    p.add_argument("--value", required=True, help="the value read")
+    p.add_argument("--value", help="the value read (a zip's finding takes it from the zip)")
     p.add_argument("--unit")
     p.add_argument("--note")
     p.add_argument("--build", help="the build dir the board should run (default: the atlas's pinned build)")

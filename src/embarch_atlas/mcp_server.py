@@ -281,9 +281,10 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
                 return live_mod.reg_read(atlas_dir, target, False, role, True)
 
         @server.tool(annotations=WRITE)
-        def write_back(seq: list[int], value: str, fact: str | None = None, entity: str | None = None,
-                       unit: str | None = None, note: str | None = None, build: str | None = None,
-                       lease_token: str | None = None) -> str:
+        def write_back(seq: list[int] | None = None, value: str | None = None, fact: str | None = None,
+                       entity: str | None = None, unit: str | None = None, note: str | None = None,
+                       build: str | None = None, via: str = "live", zip: str | None = None,
+                       measurement: str | None = None, lease_token: str | None = None) -> str:
             """Live: write a finding back as a `measured` fact (`via: live`) with its receipt. `seq`: the Core
             call-log entries the finding rests on (the `core` array of a live-log line, or `call_log`); the receipt
             (the calls, the board, the time, the image) is read from Core's entries, never from you, and an entry
@@ -292,10 +293,13 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
             flash matches the pinned build, one halted read), else "as last flashed by Core", else "unknown"; a
             finding on another build is written and marked "measured on a different build". Appends to
             measured.jsonl and never rewrites it. A `via: live` fact is development evidence, not citable.
+            `via` `study` or `test` with `zip` (a published zip) and `measurement` (a name in its measurements.json,
+            whose value is the fact's) writes a fact whose zip is verified with `embarch-api verify` each time it is
+            shown; it takes no `seq` and no `value`.
             `lease_token`: the token `lease_take` returned when this session holds the bench lease; it goes to the
             CLI's environment for this call only and is never logged or echoed."""
             with live_mod.lease(lease_token, "write_back", "mcp"):
-                return measured.write_back(atlas_dir, seq, fact, entity, value, unit, note, build)
+                return measured.write_back(atlas_dir, seq or [], fact, entity, value, unit, note, build, via, zip, measurement)
 
         @server.tool(annotations=READ_ONLY)
         def live_stacks(build: str | None = None, role: str | None = None, lease_token: str | None = None) -> str:

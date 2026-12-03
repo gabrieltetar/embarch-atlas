@@ -95,7 +95,9 @@
         "equation",
         "svd",
         "header",
-        "live"
+        "live",
+        "study",
+        "test"
       ]
     },
     "prov": {
@@ -1888,7 +1890,7 @@
       }
     },
     "measurement": {
-      "description": "a live finding written back as a measured fact (`embarch-atlas live write-back`, DESIGN.md \"Live\"). Bears on one fact (`fact`, a record id of some document) or one entity (`entity`, free text such as a net or a pin); `doc` is the fact's document, or \"measured\" for an entity. `src` is `live`, `prov` `measured`, `via` `live` (study and test wait for the attested phase). `receipt` is read from Core's call-log entries, never from the caller. Appended to `<atlas dir>/measured.jsonl`, never rewritten.",
+      "description": "a live finding written back as a measured fact (`embarch-atlas live write-back`, DESIGN.md \"Live\"). Bears on one fact (`fact`, a record id of some document) or one entity (`entity`, free text such as a net or a pin); `doc` is the fact's document, or \"measured\" for an entity. `src` is the `via`, `prov` `measured`, `via` `live`, `study` or `test`. A `live` finding's `receipt` is read from Core's call-log entries, never from the caller; a `study` or `test` finding's `study` names the published zip it came from, and the zip is verified with `embarch-api verify` each time the fact is used (no verify result is stored). Appended to `<atlas dir>/measured.jsonl`, never rewritten.",
       "properties": {
         "fact": {
           "description": "the id of the fact the finding bears on",
@@ -1912,8 +1914,24 @@
           "minLength": 1
         },
         "via": {
-          "description": "how it was measured; only `live` is written",
-          "const": "live"
+          "description": "how it was measured: `live` (Core's call-log entries, `receipt`) or `study` / `test` (a published zip, `study`)",
+          "enum": [
+            "live",
+            "study",
+            "test"
+          ]
+        },
+        "study": {
+          "description": "the published zip a `study` or `test` finding came from: `zip` (its path), `zip_sha256`, `run_id` (from its report-data.json), `measurement` (the name in its measurements.json, whose value is the fact's), `manifest_sha256`, and `run_log_entry` (seq, hash and type of the run-log segment entry that holds the manifest's hash, or null when none does)",
+          "type": "object",
+          "required": [
+            "zip",
+            "zip_sha256",
+            "run_id",
+            "measurement",
+            "manifest_sha256",
+            "run_log_entry"
+          ]
         },
         "flag": {
           "description": "\"measured on a different build\" when the board did not run the atlas's pinned build",
@@ -2002,8 +2020,38 @@
       },
       "required": [
         "value",
-        "via",
-        "receipt"
+        "via"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "via": {
+                "const": "live"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "receipt"
+            ],
+            "not": {
+              "required": [
+                "study"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "study"
+            ],
+            "not": {
+              "required": [
+                "receipt"
+              ]
+            }
+          }
+        }
       ],
       "oneOf": [
         {
@@ -2033,7 +2081,8 @@
           "unit",
           "via",
           "flag",
-          "receipt"
+          "receipt",
+          "study"
         ]
       }
     }
