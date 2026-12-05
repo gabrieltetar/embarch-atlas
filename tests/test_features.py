@@ -120,3 +120,16 @@ def test_features_worklist(project):
     wl = mapcli.features_worklist(ad, atlas)
     assert any(g["id"] == "grp:M:u3" and "dt:mon_a" in g["reaches"] for g in wl["groups"])
     assert wl["answer"]["homes"] and str(features.TOP_MIN) in wl["task"]
+
+
+def test_groups_rules_runs_with_and_without_an_atlas(project, tmp_path, capsys):
+    ad, atlas = project
+    (atlas / "chain.json").unlink()
+    assert cli.main(["--atlas-dir", str(ad), "groups", "rules"]) == 0
+    assert (atlas / "chain.json").is_file()
+    sys.path.insert(0, str(Path(__file__).parent))
+    from pl1_board import copy_pl1
+    bare = copy_pl1(tmp_path / "bare")
+    assert cli.main(["--atlas-dir", str(bare), "groups", "rules"]) == 0
+    validate(read_json(bare / "boards" / "main" / "groups.json"), "groups")
+    validate(read_json(bare / "boards" / "main" / "roles.json"), "roles")
