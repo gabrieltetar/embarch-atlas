@@ -110,6 +110,8 @@ boards/<label>/                 schematic analysis, one per board PDF
   nets.md, parts.md             compact line formats for the LLM
   issues.md                     the extractor's issues, one per line with its kind, net, sheet and page (`-` where a kind has none); MAP.md links it
   geometry.json                 the geometric cross-check of the netlist (rung 3), per sheet and pin
+  roles.json                    part roles by rule, derived and regenerated ("The map contract")
+  groups.json                   circuit groups: engineer-owned, merged on rebuild, never overwritten ("The map contract")
 boards/system.json              board instances + interfaces (engineer-declared, with machine scores);
                                 power_feeds (engineer-declared: net, from, via, only), shown in MAP.md
 boards/straps.jsonl             optional: address/mode straps when no datasheet record exists yet
@@ -161,6 +163,8 @@ atlases/<target>@<commit12>/
   MAP.md                        tier 0, <= 5K tokens, byte-stable: the MCU, boards, parts with their
                                 documents, and the documents tied to no part (standards, the PRD)
 current.json                    which atlas matches the checkout (target, commit)
+features.json                   the product's features and their links: engineer-owned ("The map contract")
+map_layout.json                 the last map's footprints and positions, so the next build keeps them; `graph` only
 measured.jsonl                  the measured plane: one `measurement` record per live finding written back, append-only,
                                 above the per-commit atlases so no rebuild touches it ("Live", "Writing a finding back")
 MAP.md                          copy of the current atlas's MAP.md: the one stable path the session imports
@@ -1666,6 +1670,160 @@ firmware visibility, and shows the count (`Stops N net_trace walks`). Answered i
 "Answered" section. Its summary line counts covered, proposed and missing part numbers apart. The count is a ranking aid over rail walks, not a coverage figure: a part reached only
 from a signal net is not counted. Not measured on a real board in this unit (a synthetic two-board
 fixture only).
+
+## The map contract
+
+The formats the map is built from, fixed before the code that fills them: `schemas/roles.schema.json`,
+`groups.schema.json`, `features.schema.json`, `graph.schema.json` (draft 2020-12), the invented fixture
+`tests/fixtures/pl1/` (a pocket pH logger: 106 parts, 6 sheets with parts, 18 groups, 8 features) and
+`tests/test_contract.py`, which validates the fixture and resolves every id it names. `graph.py` writes schema 1
+until the map work lands; `tests/fixtures/pl1/graph.v2.json` is what schema 2 looks like.
+
+### Files
+
+| File | Owner | Holds |
+|---|---|---|
+| `boards/<label>/roles.json` | derived, rewritten whole | One role per small part: `{kind, of, net, text, prov, basis, cite}`. `prov` is always `deterministic`. `source` names the netlist hash and rules version it came from |
+| `boards/<label>/groups.json` | engineer, beside `pin_names.json` | `{schema, board, revision, merged, groups[]}`. A group: `id`, `aliases`, `name`, `purpose`, state (below), `basis[]`, `cites[]`, `anchors[]`, `members[{ref, prov, basis, missing, role}]`, `ports[{net, dir, prov}]`, `template`, `instance`, `home {feature, prov, basis}` or `null`, `serves[]` |
+| `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}` |
+| `atlases/<id>/graph.json` | derived | Schema 2: every schema-1 field, plus the map |
+| `map_layout.json` (atlas root) | derived, kept | The last build's `map.footprints` and `map.pos`. Only `graph` reads it |
+
+- **Inside a board file, refs and nets are bare** (`R17`, `ICHG_SENSE`), as in `netlist.json`: the file's `board` qualifies
+  them. Ids of groups and features, and everything in `graph.json`'s new fields, are full addresses.
+- **A group's link to its features is stored once, on the group** (`home`, `serves`). `features.json` does not list
+  groups; `graph.json` derives `features[].groups` and `served_by`. A group has at most one home; `home: null` is
+  `unassigned`, and nothing fills it by guessing.
+- **A member is a whole component.** A multi-unit part sits in one group. A part is in at most one group; a part in none
+  is "not grouped".
+- **A role the rules got wrong is corrected on the member** (`members[].role`, `prov` `llm-unverified` or an engineer
+  class). It wins over `roles.json`, which stays purely derived.
+- `revision` is `null` until the hardware plane carries board revisions; a revision is then a second file, not a field
+  inside this one.
+
+### Addresses
+
+One id per entity: a kind prefix, then the key the atlas already uses. `#atlas?focus=<id>` takes any of them.
+
+| Kind | Address | Resolves in `graph.json` to |
+|---|---|---|
+| Part | `hw:<board>:<refdes>` | `nodes[]` by `id` |
+| Net | `net:<board>:<net>` | `nets["<board>:<net>"]` |
+| Part pin | `pad:<board>:<refdes>-<pin>` | the part node's `sym.pins[]` whose `n` lists the pin |
+| MCU pin | `pin:<port>` | `nodes[]` |
+| Peripheral | `periph:<name>` | `nodes[]` |
+| Module | `code:<root>:<path>` | `nodes[]` |
+| External system | `ext:<key>` | `nodes[]` |
+| Circuit group | `grp:<board>:<slug>` | `groups[]` by `id`, else by `aliases` |
+| Feature | `feat:<slug>` | `features[]` by `id`, else by `aliases` |
+| Devicetree node | `dt:<label>` (no label: `dt:<node path>`) | `entities[]` |
+| Requirement | `req:<rid>` | `entities[]` |
+| Problem | `prob:<M or U><n>` | `problems[]` whose `id` is the part after `prob:` |
+| Trail | `trail:<slug>` | `trails[]` |
+
+Schema-1 fields keep their schema-1 keys (`sym.pins[].net` is `main:ICHG_SENSE`, a problem's `id` is `M1`); every
+field schema 2 adds holds addresses. A slug is `[a-z0-9][a-z0-9-]*`. A rule draft's slug is its first anchor's refdes in
+lower case (`grp:main:u4`), or its lowest member's when it has no anchor. Confirming may give the item a named slug
+(`grp:main:charge-sense`); the old id moves to `aliases` and resolves for good, so no link breaks. `map:unassigned` and
+`map:not-grouped:<board>` name the two strips; they are footprints, not entities. Problem numbers are per atlas, so a
+`prob:` link is good for the atlas it names only.
+
+### Provenance and status
+
+Provenance is the atlas's own vocabulary, with no new class: `deterministic` (a rule), `llm-unverified` (a draft),
+`engineer-confirmed` (a draft an engineer confirmed), `engineer-declared` (written by an engineer with no draft). It sits
+on every item **and** on every membership and link: a member, a port, `home`, each `serves`, each feature link, a role.
+`origin` keeps who first drafted an item (`drafted`, `confirmed` are dates), so "drafted by LLM, confirmed" survives
+confirmation.
+
+| `status` | Allowed `prov` | Drawn |
+|---|---|---|
+| `proposed` | `deterministic` | dotted |
+| `proposed` | `llm-unverified` | dashed, tagged "proposed" |
+| `confirmed` | `engineer-confirmed`, `engineer-declared` | solid |
+| `confirmed-members-changed` | the same two | solid; its changed members carry their own `prov` or `missing` |
+
+The schemas enforce the pairing. A membership or link has no `status`: it is proposed exactly when its `prov` is one of
+the first two. `vocab.prov` serves the outline, the tag and that flag, so the tab restates none of it.
+
+### Merge on rebuild
+
+The rule pass owns what is `deterministic` and nothing else.
+
+1. A part that is a member of an item whose `prov` is not `deterministic` is **held**. The rules never move it.
+2. Every `deterministic` group is dropped and rewritten from the new candidates, minus held parts. One whose id survives
+   keeps its `home`, `serves` and `aliases`.
+3. A candidate part that is not held and belongs with a held anchor is appended to that anchor's item as a
+   `deterministic` member. A removed part stays in its item with `missing: true`. Either flips a `confirmed` item to
+   `confirmed-members-changed`; neither touches its name, purpose, cites, `prov` or other members.
+4. On an item it does not own, the pass recomputes only the `deterministic` ports and, in `features.json`, the
+   `deterministic` links; a link whose target is gone gets `missing: true`.
+5. `--confirm` on an item makes it and its proposed members and ports `engineer-confirmed`, drops its `missing`
+   members, sets `confirmed`, and returns the status to `confirmed`. Confirming a feature also confirms the links
+   that name it at that moment, a group's `home` and `serves` included; a link drafted later is proposed again.
+6. `merged` records the netlist hash and rules version of the last pass. A group left with no present member is
+   reported, never deleted.
+
+### `graph.json` schema 2
+
+Everything schema 1 holds stays where it is, and part nodes keep `x`, `y`, `cluster` and `sym`, so a schema-1 tab still
+draws the file. `clusters` stays and `clusters_use: "draft-hint"` says what it now is: an input to the feature draft,
+no longer a thing to draw.
+
+| Field | Holds |
+|---|---|
+| `product`, `boards[]` | The root crumb's name; per board its `revision`, the content keys of its groups and roles files, `not_grouped[]` |
+| part nodes | `role` (the member override, else `roles.json`, else `null`), `group`, `member_prov` |
+| module nodes | `features[{id, prov}]` |
+| `nets{}` | `groups[]` touching the net; `group` when it is internal to one |
+| `problems[]` | `marks[]` (addresses, devicetree nodes included) and `planes` (the source-plane pair) |
+| `groups[]` | The file's group with addresses, plus `board`, `internal_nets[]`, `ports[].to[]` (far groups and MCU pins), port `x`, `y`, `side`, `layout`, `page`, `roll`, `worst`, `confirm_cmd` |
+| `features[]` | The file's feature, plus `children[]`, `groups[]`, `served_by[]`, `roll`, `worst`, `confirm_cmd` |
+| `entities[]` | Devicetree nodes and requirements, each with its `features[]` |
+| `planes[]` | The five map planes in stack order: `source` (the source plane), `stage`, `drawn`, `key`, `state` (`fresh`, `moved`, `not-read`, or `not-tracked` where no per-plane staleness exists yet), `moved[]`, `reason` |
+| `map` | `w`, `h`, `footprints[]`, `pos{}`, `levels[]`, `lenses[]`, `links[]`, `warnings[]` |
+| `why{}` | Per part, group and feature: the ladder, top rung first |
+| `trails[]` | `{id, title, hops[{entity, caption, cite}], prov, created}`; may be empty |
+
+- **Footprints.** One rectangle per feature and per group, `{id, kind, parent, board, x, y, w, h}`, top-left origin, in the
+  world units of `layout` (`pitch` 10), **absolute, and the same on every plane**. A group's parent is its home feature, or
+  `map:unassigned`; a sub-feature's is its parent. A child lies inside its parent and siblings do not overlap. A feature
+  that spans two boards holds groups of both; each group footprint names its `board`. There are no board bands on the map.
+- **Positions.** `map.pos.<plane>.<address>` is `{in, x, y}`: the entity's centre, **relative to the top-left of the
+  footprint `in` names**. `sch` places every part in its group, or in `map:not-grouped:<board>`. `feat` is empty: a tile is
+  its footprint. `bind`, `code` and `prod` are optional until those planes are drawn, and take the same shape.
+  A part node's `x`, `y` are the same place, absolute.
+- **Stable.** Positions are keyed by id; `graph` reads `map_layout.json` so an id that still exists keeps its footprint
+  origin and its place inside it.
+- **Group inner layout.** `layout: "page"` means member positions are the schematic page's, `page.box` (PDF points) scaled
+  by `page.scale`; `packed` means no page geometry and today's shelf packing. `page` is `null` exactly when packed.
+- **Levels.** `map.levels` is Z0 to Z3, each `{container, fill, budget, planes{<plane>: {draw[], label[]}}}`. The level in
+  force is the deepest whose `container` (floor, feature, group, part) fills at least `fill` of the viewport along its
+  larger ratio. `draw` and `label` are closed lists of tokens (`feature-tile`, `group-block`, `part-symbol`,
+  `test-point-dot`; `group-name`, `role`, `pin-fw`): the tab draws and labels those and nothing else. A test point is a dot
+  inside its net's group at every level, and is labelled only under its lens.
+- **Roll-ups.** `roll {mis, unv, info, proposed, not_grouped, parts, groups, test_points}` and `worst` on every group and
+  feature; a feature counts its sub-features.
+- **Links.** `map.links[]`: one per feature pair and kind (`rail`, `bus`, `signal`), with its `nets[]`, `n`, and `pts`
+  (absolute). Features are taken at the top level; a rail runs from the feature of its source group to each consumer;
+  grounds are never links.
+- **Lenses.** `proposed`, `not-grouped`, `test-points`: each `{on, marks[], count}`. `on` is the default; the backend
+  computes the set.
+- **Why.** Rungs `role`, `group`, `feature`, `serves`, `needed-by`, `read-by`, `implemented-by`, `problem`, each
+  `{text, detail, prov, basis, cite, target, empty}`. An unfilled rung is present with `empty: true` and a sentence that
+  says so.
+- **Warnings.** `feature-count` when the top-level features, commons included, number fewer than 5 or more than 12;
+  `level-budget` when a level's container holds more than its `budget`; `sub-feature-depth`.
+
+### What the tab may assume
+
+- Every address in the file resolves by the table above, except a group member with `missing: true`.
+- Every feature and group has exactly one footprint; every part has one `sch` position, in its group's footprint or the
+  not-grouped strip.
+- `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print.
+- It computes no position, no membership, no role sentence, no roll-up and no lens set. It adds a footprint's origin to a
+  relative position, picks the level from `fill`, and draws.
+- A drafted `purpose` or name is never shown without the tag `vocab.prov` gives its `prov`.
 
 ## Not yet built (deliberately)
 

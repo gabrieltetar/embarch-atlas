@@ -1,0 +1,2322 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/graph.schema.json",
+ "title": "atlases/<target>@<commit12>/graph.json, schema 2: the whole atlas as one graph, with the map",
+ "type": "object",
+ "required": [
+  "schema",
+  "atlas",
+  "vocab",
+  "layout",
+  "clusters",
+  "clusters_use",
+  "nodes",
+  "edges",
+  "nets",
+  "problems",
+  "counts",
+  "docs",
+  "product",
+  "boards",
+  "groups",
+  "features",
+  "entities",
+  "planes",
+  "map",
+  "why",
+  "trails"
+ ],
+ "properties": {
+  "schema": {
+   "const": 2
+  },
+  "atlas": {
+   "type": "string",
+   "minLength": 1
+  },
+  "product": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "name"
+   ]
+  },
+  "vocab": {
+   "type": "object",
+   "required": [
+    "layers",
+    "kinds",
+    "status",
+    "edges",
+    "symbols",
+    "prov",
+    "item_status",
+    "roles",
+    "planes",
+    "port_dirs",
+    "entity_kinds"
+   ],
+   "properties": {
+    "prov": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "outline": {
+        "enum": [
+         "dotted",
+         "dashed",
+         "solid"
+        ]
+       },
+       "tag": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "proposed": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "outline",
+       "tag",
+       "proposed"
+      ]
+     }
+    },
+    "item_status": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "roles": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "port_dirs": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "entity_kinds": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "prefix": {
+        "type": "string",
+        "minLength": 1
+       },
+       "in": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "prefix",
+       "in"
+      ]
+     }
+    },
+    "planes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "enum": [
+         "sch",
+         "feat",
+         "bind",
+         "code",
+         "prod"
+        ]
+       },
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "layers": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "name",
+       "layers"
+      ]
+     }
+    }
+   }
+  },
+  "layout": {
+   "type": "object",
+   "required": [
+    "scene_w",
+    "depth",
+    "stub",
+    "font",
+    "pitch",
+    "bands"
+   ]
+  },
+  "clusters": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "label",
+     "x",
+     "w"
+    ]
+   }
+  },
+  "clusters_use": {
+   "const": "draft-hint"
+  },
+  "nodes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "layer",
+     "kind",
+     "label",
+     "status"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1
+     },
+     "layer": {
+      "enum": [
+       "ext",
+       "app",
+       "mw",
+       "drv",
+       "soc",
+       "hw"
+      ]
+     },
+     "kind": {
+      "enum": [
+       "ext",
+       "module",
+       "periph",
+       "pin",
+       "part"
+      ]
+     },
+     "label": {
+      "type": "string",
+      "minLength": 1
+     },
+     "status": {
+      "enum": [
+       "ok",
+       "info",
+       "unv",
+       "mis"
+      ]
+     },
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "cluster": {
+      "type": "string",
+      "minLength": 1
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "$ref": "#/$defs/role_kind"
+         },
+         "of": {
+          "anyOf": [
+           {
+            "type": "string",
+            "pattern": "^hw:[A-Za-z0-9_]+:[A-Za-z][A-Za-z0-9_]*$"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "net": {
+          "anyOf": [
+           {
+            "type": "string",
+            "pattern": "^net:[A-Za-z0-9_]+:.+$"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "text": {
+          "type": "string",
+          "minLength": 1
+         },
+         "prov": {
+          "$ref": "#/$defs/prov"
+         },
+         "basis": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "cite": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/cite"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "kind",
+         "of",
+         "net",
+         "text",
+         "prov"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "group": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "member_prov": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/prov"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "features": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "kind": {
+         "const": "part"
+        }
+       }
+      },
+      "then": {
+       "required": [
+        "board",
+        "ref",
+        "sym_kind",
+        "sym",
+        "group",
+        "member_prov",
+        "role"
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "kind": {
+         "const": "module"
+        }
+       }
+      },
+      "then": {
+       "required": [
+        "features"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "edges": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "a",
+     "b",
+     "kind",
+     "status"
+    ]
+   }
+  },
+  "nets": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "required": [
+     "board",
+     "name",
+     "pins",
+     "rail",
+     "ground"
+    ],
+    "properties": {
+     "group": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+      }
+     }
+    }
+   }
+  },
+  "problems": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "sev",
+     "cls",
+     "title",
+     "nodes",
+     "rows"
+    ],
+    "properties": {
+     "planes": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "marks": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+      }
+     }
+    }
+   }
+  },
+  "info": {
+   "type": "object"
+  },
+  "checks": {
+   "type": "array"
+  },
+  "counts": {
+   "type": "object"
+  },
+  "docs": {
+   "type": "object"
+  },
+  "boards": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string",
+      "minLength": 1
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "revision": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "groups_key": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "roles_key": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "not_grouped": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^hw:[A-Za-z0-9_]+:[A-Za-z][A-Za-z0-9_]*$"
+      }
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "label",
+     "name",
+     "revision",
+     "groups_key",
+     "not_grouped"
+    ]
+   }
+  },
+  "groups": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+     },
+     "aliases": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+      }
+     },
+     "board": {
+      "type": "string",
+      "minLength": 1
+     },
+     "revision": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "purpose": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "status": {
+      "$ref": "#/$defs/status"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     },
+     "origin": {
+      "$ref": "#/$defs/origin"
+     },
+     "drafted": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "confirmed": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "basis": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "cites": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/cite"
+      }
+     },
+     "worst": {
+      "enum": [
+       "ok",
+       "info",
+       "unv",
+       "mis"
+      ]
+     },
+     "roll": {
+      "$ref": "#/$defs/roll"
+     },
+     "confirm_cmd": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "anchors": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^hw:[A-Za-z0-9_]+:[A-Za-z][A-Za-z0-9_]*$"
+      }
+     },
+     "members": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^hw:[A-Za-z0-9_]+:[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "ports": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "net": {
+         "type": "string",
+         "pattern": "^net:[A-Za-z0-9_]+:.+$"
+        },
+        "dir": {
+         "enum": [
+          "in",
+          "out",
+          "bidir",
+          "power",
+          "ground",
+          null
+         ]
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "to": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         }
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "side": {
+         "enum": [
+          "l",
+          "r",
+          "t",
+          "b"
+         ]
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "net",
+        "dir",
+        "prov",
+        "to",
+        "x",
+        "y",
+        "side"
+       ]
+      }
+     },
+     "internal_nets": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^net:[A-Za-z0-9_]+:.+$"
+      }
+     },
+     "template": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "instance": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "home": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "feature": {
+          "type": "string",
+          "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+         },
+         "prov": {
+          "$ref": "#/$defs/prov"
+         },
+         "basis": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "feature",
+         "prov"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "serves": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "feature": {
+         "type": "string",
+         "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "feature",
+        "prov"
+       ]
+      }
+     },
+     "layout": {
+      "enum": [
+       "page",
+       "packed"
+      ]
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "doc": {
+          "type": "string",
+          "minLength": 1
+         },
+         "p": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "sheet": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "box": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+         },
+         "scale": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "doc",
+         "p",
+         "box",
+         "scale"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "board",
+     "name",
+     "purpose",
+     "status",
+     "prov",
+     "origin",
+     "anchors",
+     "members",
+     "ports",
+     "home",
+     "serves",
+     "layout",
+     "page",
+     "roll",
+     "worst",
+     "confirm_cmd"
+    ]
+   }
+  },
+  "features": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+     },
+     "aliases": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+      }
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "purpose": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "kind": {
+      "enum": [
+       "product",
+       "commons"
+      ]
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "children": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+      }
+     },
+     "status": {
+      "$ref": "#/$defs/status"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     },
+     "origin": {
+      "$ref": "#/$defs/origin"
+     },
+     "drafted": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "confirmed": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "basis": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "cites": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/cite"
+      }
+     },
+     "worst": {
+      "enum": [
+       "ok",
+       "info",
+       "unv",
+       "mis"
+      ]
+     },
+     "roll": {
+      "$ref": "#/$defs/roll"
+     },
+     "confirm_cmd": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "served_by": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "modules": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^code:[^:]+:.+$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "dt": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^dt:.+$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "requirements": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^req:.+$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     },
+     "externals": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^ext:.+$"
+        },
+        "prov": {
+         "$ref": "#/$defs/prov"
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "prov"
+       ]
+      }
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "name",
+     "purpose",
+     "kind",
+     "parent",
+     "children",
+     "status",
+     "prov",
+     "origin",
+     "groups",
+     "served_by",
+     "modules",
+     "dt",
+     "requirements",
+     "externals",
+     "roll",
+     "worst",
+     "confirm_cmd"
+    ]
+   }
+  },
+  "entities": {
+   "type": "array",
+   "items": {
+    "oneOf": [
+     {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^dt:.+$"
+       },
+       "kind": {
+        "const": "dt"
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1
+       },
+       "node": {
+        "type": "string",
+        "minLength": 1
+       },
+       "compat": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "okay": {
+        "type": "boolean"
+       },
+       "features": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+        }
+       },
+       "status": {
+        "enum": [
+         "ok",
+         "info",
+         "unv",
+         "mis"
+        ]
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "kind",
+       "label",
+       "node",
+       "features",
+       "status"
+      ]
+     },
+     {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^req:.+$"
+       },
+       "kind": {
+        "const": "req"
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1
+       },
+       "rid": {
+        "type": "string",
+        "minLength": 1
+       },
+       "text": {
+        "type": "string",
+        "minLength": 1
+       },
+       "cite": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/cite"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "features": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+        }
+       },
+       "status": {
+        "enum": [
+         "ok",
+         "info",
+         "unv",
+         "mis"
+        ]
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "kind",
+       "label",
+       "rid",
+       "text",
+       "features",
+       "status"
+      ]
+     }
+    ]
+   }
+  },
+  "planes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "enum": [
+       "sch",
+       "feat",
+       "bind",
+       "code",
+       "prod"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "order": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "source": {
+      "type": "string",
+      "minLength": 1
+     },
+     "stage": {
+      "enum": [
+       1,
+       2
+      ]
+     },
+     "drawn": {
+      "type": "boolean"
+     },
+     "key": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "state": {
+      "enum": [
+       "fresh",
+       "moved",
+       "not-read",
+       "not-tracked"
+      ]
+     },
+     "moved": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+      }
+     },
+     "reason": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "name",
+     "order",
+     "source",
+     "stage",
+     "drawn",
+     "key",
+     "state",
+     "moved",
+     "reason"
+    ]
+   },
+   "minItems": 5,
+   "maxItems": 5
+  },
+  "map": {
+   "type": "object",
+   "properties": {
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "footprints": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:not-grouped:[A-Za-z0-9_]+)$"
+       },
+       "kind": {
+        "enum": [
+         "feature",
+         "group",
+         "unassigned",
+         "not-grouped"
+        ]
+       },
+       "parent": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^(feat:[a-z0-9][a-z0-9-]*|map:unassigned)$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "board": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       },
+       "w": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "h": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "kind",
+       "parent",
+       "x",
+       "y",
+       "w",
+       "h"
+      ]
+     }
+    },
+    "pos": {
+     "type": "object",
+     "properties": {
+      "sch": {
+       "type": "object",
+       "propertyNames": {
+        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "in": {
+          "type": "string",
+          "minLength": 1
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "h": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "in",
+         "x",
+         "y"
+        ]
+       }
+      },
+      "feat": {
+       "type": "object",
+       "propertyNames": {
+        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "in": {
+          "type": "string",
+          "minLength": 1
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "h": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "in",
+         "x",
+         "y"
+        ]
+       }
+      },
+      "bind": {
+       "type": "object",
+       "propertyNames": {
+        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "in": {
+          "type": "string",
+          "minLength": 1
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "h": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "in",
+         "x",
+         "y"
+        ]
+       }
+      },
+      "code": {
+       "type": "object",
+       "propertyNames": {
+        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "in": {
+          "type": "string",
+          "minLength": 1
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "h": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "in",
+         "x",
+         "y"
+        ]
+       }
+      },
+      "prod": {
+       "type": "object",
+       "propertyNames": {
+        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "in": {
+          "type": "string",
+          "minLength": 1
+         },
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "h": {
+          "type": "number"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "in",
+         "x",
+         "y"
+        ]
+       }
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "sch",
+      "feat"
+     ]
+    },
+    "levels": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "enum": [
+         "Z0",
+         "Z1",
+         "Z2",
+         "Z3"
+        ]
+       },
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "container": {
+        "enum": [
+         "floor",
+         "feature",
+         "group",
+         "part"
+        ]
+       },
+       "fill": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 1
+       },
+       "budget": {
+        "anyOf": [
+         {
+          "type": "integer",
+          "minimum": 0
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "planes": {
+        "type": "object",
+        "propertyNames": {
+         "enum": [
+          "sch",
+          "feat",
+          "bind",
+          "code",
+          "prod"
+         ]
+        },
+        "additionalProperties": {
+         "type": "object",
+         "properties": {
+          "draw": {
+           "type": "array",
+           "items": {
+            "enum": [
+             "feature-tile",
+             "feature-outline",
+             "feature-link",
+             "group-block",
+             "group-outline",
+             "group-port",
+             "part-symbol",
+             "part-dot",
+             "test-point-dot",
+             "wire",
+             "pin-stub",
+             "strip"
+            ]
+           }
+          },
+          "label": {
+           "type": "array",
+           "items": {
+            "enum": [
+             "feature-name",
+             "feature-purpose",
+             "feature-roll",
+             "feature-prov",
+             "group-name",
+             "group-purpose",
+             "group-roll",
+             "port-net",
+             "refdes",
+             "value",
+             "role",
+             "net-name",
+             "pin-name",
+             "pin-net",
+             "pin-fw",
+             "cite"
+            ]
+           }
+          }
+         },
+         "additionalProperties": false,
+         "required": [
+          "draw",
+          "label"
+         ]
+        },
+        "required": [
+         "sch",
+         "feat"
+        ]
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "name",
+       "container",
+       "fill",
+       "budget",
+       "planes"
+      ]
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "lenses": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "enum": [
+         "proposed",
+         "not-grouped",
+         "test-points"
+        ]
+       },
+       "name": {
+        "type": "string",
+        "minLength": 1
+       },
+       "on": {
+        "type": "boolean"
+       },
+       "marks": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        }
+       },
+       "count": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "note": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "name",
+       "on",
+       "marks",
+       "count"
+      ]
+     }
+    },
+    "links": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "minLength": 1
+       },
+       "a": {
+        "type": "string",
+        "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+       },
+       "b": {
+        "type": "string",
+        "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+       },
+       "kind": {
+        "enum": [
+         "rail",
+         "bus",
+         "signal"
+        ]
+       },
+       "nets": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^net:[A-Za-z0-9_]+:.+$"
+        },
+        "minItems": 1
+       },
+       "n": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "pts": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        "minItems": 2
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "a",
+       "b",
+       "kind",
+       "nets",
+       "n",
+       "pts"
+      ]
+     }
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "enum": [
+         "feature-count",
+         "level-budget",
+         "sub-feature-depth"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "minLength": 1
+       },
+       "entity": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "code",
+       "text"
+      ]
+     }
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "w",
+    "h",
+    "footprints",
+    "pos",
+    "levels",
+    "lenses",
+    "links",
+    "warnings"
+   ]
+  },
+  "why": {
+   "type": "object",
+   "propertyNames": {
+    "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+   },
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "rung": {
+       "enum": [
+        "role",
+        "group",
+        "feature",
+        "serves",
+        "needed-by",
+        "read-by",
+        "implemented-by",
+        "problem"
+       ]
+      },
+      "text": {
+       "type": "string",
+       "minLength": 1
+      },
+      "detail": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "prov": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/prov"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "basis": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "cite": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/cite"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "target": {
+       "anyOf": [
+        {
+         "type": "string",
+         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "empty": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "rung",
+      "text",
+      "empty"
+     ]
+    }
+   }
+  },
+  "trails": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^trail:[a-z0-9][a-z0-9-]*$"
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1
+     },
+     "hops": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "entity": {
+         "type": "string",
+         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        },
+        "caption": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "cite": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/cite"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "entity"
+       ]
+      },
+      "minItems": 1
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     },
+     "created": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "title",
+     "hops",
+     "prov",
+     "created"
+    ]
+   }
+  }
+ },
+ "$defs": {
+  "prov": {
+   "description": "Who formed it. deterministic: a rule. llm-unverified: an LLM draft. engineer-confirmed: an engineer confirmed a draft. engineer-declared: an engineer wrote it with no draft.",
+   "enum": [
+    "deterministic",
+    "llm-unverified",
+    "engineer-confirmed",
+    "engineer-declared"
+   ]
+  },
+  "origin": {
+   "description": "Who first drafted it; it never changes on confirmation.",
+   "enum": [
+    "deterministic",
+    "llm-unverified",
+    "engineer-declared"
+   ]
+  },
+  "status": {
+   "enum": [
+    "proposed",
+    "confirmed",
+    "confirmed-members-changed"
+   ]
+  },
+  "cite": {
+   "oneOf": [
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "const": "doc"
+      },
+      "doc": {
+       "type": "string",
+       "minLength": 1
+      },
+      "p": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 1
+      },
+      "sec": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "file": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "card": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "box": {
+       "anyOf": [
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 4,
+         "maxItems": 4
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "q": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "t",
+      "doc"
+     ]
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "const": "code"
+      },
+      "root": {
+       "type": "string",
+       "minLength": 1
+      },
+      "path": {
+       "type": "string",
+       "minLength": 1
+      },
+      "line": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 1
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "t",
+      "root",
+      "path"
+     ]
+    }
+   ]
+  },
+  "role_kind": {
+   "enum": [
+    "pull-up",
+    "pull-down",
+    "series",
+    "decoupling",
+    "bulk",
+    "divider",
+    "shunt",
+    "bootstrap",
+    "strap",
+    "esd",
+    "test-point",
+    "feedback",
+    "filter",
+    "load-cap",
+    "ac-coupling",
+    "current-limit",
+    "matching",
+    "protection",
+    "jumper",
+    "indicator"
+   ]
+  },
+  "roll": {
+   "type": "object",
+   "properties": {
+    "mis": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unv": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "info": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "proposed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "not_grouped": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "parts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "groups": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "test_points": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "mis",
+    "unv",
+    "info",
+    "proposed",
+    "parts"
+   ]
+  }
+ }
+}

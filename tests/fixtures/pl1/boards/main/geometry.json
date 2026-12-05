@@ -1,0 +1,2993 @@
+{
+ "board": "main",
+ "source": {
+  "file": "pl1-main-schematic.pdf",
+  "sha256": "ad84019184daff7710bc4c3079f6c10c2db59a91cfadbe14792a7844daa8a4af"
+ },
+ "sheets": {
+  "PL-1 top": 1,
+  "MCU": 2,
+  "pH front end": 3,
+  "Charging": 4,
+  "Power": 5,
+  "Radio": 6,
+  "Storage and debug": 7
+ },
+ "pages": {
+  "1": {
+   "page": 1,
+   "traced": true,
+   "counts": {
+    "pins": 0
+   },
+   "pins": {},
+   "nets": [],
+   "unanchored": []
+  },
+  "2": {
+   "page": 2,
+   "traced": true,
+   "counts": {
+    "pins": 80
+   },
+   "pins": {
+    "U1-9": {
+     "at": [
+      131.3,
+      111.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-10": {
+     "at": [
+      131.3,
+      117.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-11": {
+     "at": [
+      131.3,
+      124.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-12": {
+     "at": [
+      131.3,
+      131.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-13": {
+     "at": [
+      131.3,
+      137.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-14": {
+     "at": [
+      131.3,
+      144.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-15": {
+     "at": [
+      131.3,
+      151.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-16": {
+     "at": [
+      131.3,
+      157.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-17": {
+     "at": [
+      131.3,
+      164.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-18": {
+     "at": [
+      131.3,
+      171.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-37": {
+     "at": [
+      131.3,
+      177.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-38": {
+     "at": [
+      131.3,
+      184.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-39": {
+     "at": [
+      131.3,
+      191.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-7": {
+     "at": [
+      131.3,
+      197.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-21": {
+     "at": [
+      131.3,
+      204.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-24": {
+     "at": [
+      131.3,
+      211.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-25": {
+     "at": [
+      131.3,
+      217.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-34": {
+     "at": [
+      131.3,
+      224.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-36": {
+     "at": [
+      131.3,
+      231.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-30": {
+     "at": [
+      188.7,
+      111.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-19": {
+     "at": [
+      188.7,
+      117.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-40": {
+     "at": [
+      188.7,
+      124.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-2": {
+     "at": [
+      188.7,
+      131.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-3": {
+     "at": [
+      188.7,
+      137.7
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-4": {
+     "at": [
+      188.7,
+      144.4
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-1": {
+     "at": [
+      144.4,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-8": {
+     "at": [
+      152.2,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-20": {
+     "at": [
+      160.0,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-48": {
+     "at": [
+      160.0,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-23": {
+     "at": [
+      167.8,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-33": {
+     "at": [
+      175.6,
+      99.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-22": {
+     "at": [
+      148.3,
+      243.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-35": {
+     "at": [
+      160.0,
+      243.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U1-49": {
+     "at": [
+      171.7,
+      243.1
+     ],
+     "part": "U1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C17-1": {
+     "at": [
+      292.1,
+      73.4
+     ],
+     "part": "C17",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C17-2": {
+     "at": [
+      292.1,
+      97.4
+     ],
+     "part": "C17",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C18-1": {
+     "at": [
+      334.0,
+      73.4
+     ],
+     "part": "C18",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C18-2": {
+     "at": [
+      334.0,
+      97.4
+     ],
+     "part": "C18",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C19-1": {
+     "at": [
+      375.9,
+      73.4
+     ],
+     "part": "C19",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C19-2": {
+     "at": [
+      375.9,
+      97.4
+     ],
+     "part": "C19",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C20-1": {
+     "at": [
+      61.4,
+      274.9
+     ],
+     "part": "C20",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C20-2": {
+     "at": [
+      61.4,
+      298.9
+     ],
+     "part": "C20",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C21-1": {
+     "at": [
+      103.3,
+      274.9
+     ],
+     "part": "C21",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C21-2": {
+     "at": [
+      103.3,
+      298.9
+     ],
+     "part": "C21",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C23-1": {
+     "at": [
+      145.1,
+      274.9
+     ],
+     "part": "C23",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C23-2": {
+     "at": [
+      145.1,
+      298.9
+     ],
+     "part": "C23",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C24-1": {
+     "at": [
+      186.9,
+      274.9
+     ],
+     "part": "C24",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C24-2": {
+     "at": [
+      186.9,
+      298.9
+     ],
+     "part": "C24",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C25-1": {
+     "at": [
+      226.1,
+      274.9
+     ],
+     "part": "C25",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C25-2": {
+     "at": [
+      226.1,
+      298.9
+     ],
+     "part": "C25",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L1-1": {
+     "at": [
+      269.3,
+      274.9
+     ],
+     "part": "L1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L1-2": {
+     "at": [
+      269.3,
+      298.9
+     ],
+     "part": "L1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L2-1": {
+     "at": [
+      313.3,
+      274.9
+     ],
+     "part": "L2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L2-2": {
+     "at": [
+      313.3,
+      298.9
+     ],
+     "part": "L2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R16-1": {
+     "at": [
+      353.4,
+      274.9
+     ],
+     "part": "R16",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R16-2": {
+     "at": [
+      353.4,
+      298.9
+     ],
+     "part": "R16",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C26-1": {
+     "at": [
+      57.5,
+      327.9
+     ],
+     "part": "C26",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C26-2": {
+     "at": [
+      57.5,
+      351.9
+     ],
+     "part": "C26",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R24-1": {
+     "at": [
+      96.8,
+      327.9
+     ],
+     "part": "R24",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R24-2": {
+     "at": [
+      96.8,
+      351.9
+     ],
+     "part": "R24",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y1-1": {
+     "at": [
+      461.9,
+      85.5
+     ],
+     "part": "Y1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y1-3": {
+     "at": [
+      499.2,
+      85.5
+     ],
+     "part": "Y1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y1-2": {
+     "at": [
+      476.1,
+      97.5
+     ],
+     "part": "Y1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y1-4": {
+     "at": [
+      485.0,
+      97.5
+     ],
+     "part": "Y1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C28-1": {
+     "at": [
+      544.2,
+      73.4
+     ],
+     "part": "C28",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C28-2": {
+     "at": [
+      544.2,
+      97.4
+     ],
+     "part": "C28",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C29-1": {
+     "at": [
+      454.3,
+      129.4
+     ],
+     "part": "C29",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C29-2": {
+     "at": [
+      454.3,
+      153.4
+     ],
+     "part": "C29",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y2-1": {
+     "at": [
+      620.1,
+      73.4
+     ],
+     "part": "Y2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Y2-2": {
+     "at": [
+      620.1,
+      97.4
+     ],
+     "part": "Y2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C30-1": {
+     "at": [
+      673.7,
+      73.4
+     ],
+     "part": "C30",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C30-2": {
+     "at": [
+      673.7,
+      97.4
+     ],
+     "part": "C30",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C33-1": {
+     "at": [
+      620.1,
+      126.4
+     ],
+     "part": "C33",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C33-2": {
+     "at": [
+      620.1,
+      150.4
+     ],
+     "part": "C33",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D4-1": {
+     "at": [
+      753.5,
+      73.4
+     ],
+     "part": "D4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D4-2": {
+     "at": [
+      753.5,
+      97.4
+     ],
+     "part": "D4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R25-1": {
+     "at": [
+      769.1,
+      126.4
+     ],
+     "part": "R25",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R25-2": {
+     "at": [
+      769.1,
+      150.4
+     ],
+     "part": "R25",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C37-1": {
+     "at": [
+      861.4,
+      73.4
+     ],
+     "part": "C37",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C37-2": {
+     "at": [
+      861.4,
+      97.4
+     ],
+     "part": "C37",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  },
+  "3": {
+   "page": 3,
+   "traced": true,
+   "counts": {
+    "pins": 50
+   },
+   "pins": {
+    "U3-1": {
+     "at": [
+      74.1,
+      85.5
+     ],
+     "part": "U3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U3-2": {
+     "at": [
+      74.1,
+      92.2
+     ],
+     "part": "U3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U3-3": {
+     "at": [
+      74.1,
+      98.9
+     ],
+     "part": "U3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U3-4": {
+     "at": [
+      118.1,
+      85.5
+     ],
+     "part": "U3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U3-5": {
+     "at": [
+      118.1,
+      92.2
+     ],
+     "part": "U3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J4-1": {
+     "at": [
+      186.3,
+      85.5
+     ],
+     "part": "J4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J4-2": {
+     "at": [
+      186.3,
+      92.2
+     ],
+     "part": "J4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R1-1": {
+     "at": [
+      66.7,
+      127.6
+     ],
+     "part": "R1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R1-2": {
+     "at": [
+      66.7,
+      151.6
+     ],
+     "part": "R1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C1-1": {
+     "at": [
+      109.3,
+      127.6
+     ],
+     "part": "C1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C1-2": {
+     "at": [
+      109.3,
+      151.6
+     ],
+     "part": "C1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D1-2": {
+     "at": [
+      156.4,
+      127.6
+     ],
+     "part": "D1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D1-1": {
+     "at": [
+      156.4,
+      151.6
+     ],
+     "part": "D1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R2-1": {
+     "at": [
+      212.5,
+      127.6
+     ],
+     "part": "R2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R2-2": {
+     "at": [
+      212.5,
+      151.6
+     ],
+     "part": "R2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C2-1": {
+     "at": [
+      61.4,
+      180.6
+     ],
+     "part": "C2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C2-2": {
+     "at": [
+      61.4,
+      204.6
+     ],
+     "part": "C2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP1-1": {
+     "at": [
+      102.0,
+      185.2
+     ],
+     "part": "TP1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U8-1": {
+     "at": [
+      307.2,
+      85.5
+     ],
+     "part": "U8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U8-2": {
+     "at": [
+      307.2,
+      92.2
+     ],
+     "part": "U8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U8-3": {
+     "at": [
+      307.2,
+      98.9
+     ],
+     "part": "U8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U8-4": {
+     "at": [
+      351.2,
+      85.5
+     ],
+     "part": "U8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U8-5": {
+     "at": [
+      351.2,
+      92.2
+     ],
+     "part": "U8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R3-1": {
+     "at": [
+      410.5,
+      73.4
+     ],
+     "part": "R3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R3-2": {
+     "at": [
+      410.5,
+      97.4
+     ],
+     "part": "R3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R4-1": {
+     "at": [
+      455.8,
+      73.4
+     ],
+     "part": "R4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R4-2": {
+     "at": [
+      455.8,
+      97.4
+     ],
+     "part": "R4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C5-1": {
+     "at": [
+      291.9,
+      127.6
+     ],
+     "part": "C5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C5-2": {
+     "at": [
+      291.9,
+      151.6
+     ],
+     "part": "C5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R5-1": {
+     "at": [
+      354.1,
+      127.6
+     ],
+     "part": "R5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R5-2": {
+     "at": [
+      354.1,
+      151.6
+     ],
+     "part": "R5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C3-1": {
+     "at": [
+      431.9,
+      127.6
+     ],
+     "part": "C3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C3-2": {
+     "at": [
+      431.9,
+      151.6
+     ],
+     "part": "C3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C4-1": {
+     "at": [
+      286.7,
+      180.6
+     ],
+     "part": "C4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C4-2": {
+     "at": [
+      286.7,
+      204.6
+     ],
+     "part": "C4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP2-1": {
+     "at": [
+      349.3,
+      185.2
+     ],
+     "part": "TP2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U5-1": {
+     "at": [
+      542.7,
+      85.5
+     ],
+     "part": "U5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U5-2": {
+     "at": [
+      586.7,
+      85.5
+     ],
+     "part": "U5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U5-3": {
+     "at": [
+      564.7,
+      97.5
+     ],
+     "part": "U5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C6-1": {
+     "at": [
+      635.6,
+      73.4
+     ],
+     "part": "C6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C6-2": {
+     "at": [
+      635.6,
+      97.4
+     ],
+     "part": "C6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R6-1": {
+     "at": [
+      533.9,
+      132.0
+     ],
+     "part": "R6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R6-2": {
+     "at": [
+      533.9,
+      156.0
+     ],
+     "part": "R6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C7-1": {
+     "at": [
+      574.4,
+      132.0
+     ],
+     "part": "C7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C7-2": {
+     "at": [
+      574.4,
+      156.0
+     ],
+     "part": "C7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP3-1": {
+     "at": [
+      614.9,
+      136.6
+     ],
+     "part": "TP3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "FB2-1": {
+     "at": [
+      852.2,
+      73.4
+     ],
+     "part": "FB2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "FB2-2": {
+     "at": [
+      852.2,
+      97.4
+     ],
+     "part": "FB2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R31-1": {
+     "at": [
+      926.8,
+      73.4
+     ],
+     "part": "R31",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R31-2": {
+     "at": [
+      926.8,
+      97.4
+     ],
+     "part": "R31",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  },
+  "4": {
+   "page": 4,
+   "traced": true,
+   "counts": {
+    "pins": 52
+   },
+   "pins": {
+    "U2-1": {
+     "at": [
+      128.7,
+      124.1
+     ],
+     "part": "U2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U2-5": {
+     "at": [
+      179.4,
+      124.1
+     ],
+     "part": "U2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U2-3": {
+     "at": [
+      147.4,
+      112.1
+     ],
+     "part": "U2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U2-4": {
+     "at": [
+      160.7,
+      112.1
+     ],
+     "part": "U2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U2-2": {
+     "at": [
+      154.1,
+      136.1
+     ],
+     "part": "U2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C9-1": {
+     "at": [
+      230.9,
+      73.4
+     ],
+     "part": "C9",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C9-2": {
+     "at": [
+      230.9,
+      97.4
+     ],
+     "part": "C9",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C10-1": {
+     "at": [
+      276.6,
+      73.4
+     ],
+     "part": "C10",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C10-2": {
+     "at": [
+      276.6,
+      97.4
+     ],
+     "part": "C10",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R8-1": {
+     "at": [
+      62.7,
+      167.9
+     ],
+     "part": "R8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R8-2": {
+     "at": [
+      62.7,
+      191.9
+     ],
+     "part": "R8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D3-1": {
+     "at": [
+      102.8,
+      167.9
+     ],
+     "part": "D3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D3-2": {
+     "at": [
+      102.8,
+      191.9
+     ],
+     "part": "D3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R9-1": {
+     "at": [
+      194.1,
+      167.9
+     ],
+     "part": "R9",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R9-2": {
+     "at": [
+      194.1,
+      191.9
+     ],
+     "part": "R9",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R10-1": {
+     "at": [
+      90.0,
+      220.9
+     ],
+     "part": "R10",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R10-2": {
+     "at": [
+      90.0,
+      244.9
+     ],
+     "part": "R10",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U4-1": {
+     "at": [
+      418.1,
+      85.5
+     ],
+     "part": "U4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U4-2": {
+     "at": [
+      418.1,
+      92.2
+     ],
+     "part": "U4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U4-3": {
+     "at": [
+      418.1,
+      98.9
+     ],
+     "part": "U4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U4-4": {
+     "at": [
+      462.1,
+      85.5
+     ],
+     "part": "U4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U4-5": {
+     "at": [
+      462.1,
+      92.2
+     ],
+     "part": "U4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R17-1": {
+     "at": [
+      522.7,
+      73.4
+     ],
+     "part": "R17",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R17-2": {
+     "at": [
+      522.7,
+      97.4
+     ],
+     "part": "R17",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R18-1": {
+     "at": [
+      362.5,
+      127.6
+     ],
+     "part": "R18",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R18-2": {
+     "at": [
+      362.5,
+      151.6
+     ],
+     "part": "R18",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R19-1": {
+     "at": [
+      411.7,
+      127.6
+     ],
+     "part": "R19",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R19-2": {
+     "at": [
+      411.7,
+      151.6
+     ],
+     "part": "R19",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R20-1": {
+     "at": [
+      458.3,
+      127.6
+     ],
+     "part": "R20",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R20-2": {
+     "at": [
+      458.3,
+      151.6
+     ],
+     "part": "R20",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R21-1": {
+     "at": [
+      524.5,
+      127.6
+     ],
+     "part": "R21",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R21-2": {
+     "at": [
+      524.5,
+      151.6
+     ],
+     "part": "R21",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C22-1": {
+     "at": [
+      356.0,
+      180.6
+     ],
+     "part": "C22",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C22-2": {
+     "at": [
+      356.0,
+      204.6
+     ],
+     "part": "C22",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP4-1": {
+     "at": [
+      423.9,
+      185.2
+     ],
+     "part": "TP4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J1-A1": {
+     "at": [
+      645.2,
+      85.5
+     ],
+     "part": "J1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J1-A4": {
+     "at": [
+      645.2,
+      92.2
+     ],
+     "part": "J1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J1-A5": {
+     "at": [
+      645.2,
+      98.9
+     ],
+     "part": "J1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J1-B5": {
+     "at": [
+      645.2,
+      105.5
+     ],
+     "part": "J1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J1-S1": {
+     "at": [
+      645.2,
+      112.2
+     ],
+     "part": "J1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D2-2": {
+     "at": [
+      687.6,
+      73.4
+     ],
+     "part": "D2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "D2-1": {
+     "at": [
+      687.6,
+      97.4
+     ],
+     "part": "D2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R11-1": {
+     "at": [
+      734.7,
+      73.4
+     ],
+     "part": "R11",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R11-2": {
+     "at": [
+      734.7,
+      97.4
+     ],
+     "part": "R11",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R12-1": {
+     "at": [
+      623.3,
+      140.9
+     ],
+     "part": "R12",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R12-2": {
+     "at": [
+      623.3,
+      164.9
+     ],
+     "part": "R12",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "F1-1": {
+     "at": [
+      666.4,
+      140.9
+     ],
+     "part": "F1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "F1-2": {
+     "at": [
+      666.4,
+      164.9
+     ],
+     "part": "F1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "FB1-1": {
+     "at": [
+      714.7,
+      140.9
+     ],
+     "part": "FB1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "FB1-2": {
+     "at": [
+      714.7,
+      164.9
+     ],
+     "part": "FB1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C11-1": {
+     "at": [
+      759.2,
+      140.9
+     ],
+     "part": "C11",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C11-2": {
+     "at": [
+      759.2,
+      164.9
+     ],
+     "part": "C11",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  },
+  "5": {
+   "page": 5,
+   "traced": true,
+   "counts": {
+    "pins": 29
+   },
+   "pins": {
+    "U7-3": {
+     "at": [
+      63.7,
+      103.3
+     ],
+     "part": "U7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U7-4": {
+     "at": [
+      63.7,
+      109.9
+     ],
+     "part": "U7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U7-5": {
+     "at": [
+      107.7,
+      103.3
+     ],
+     "part": "U7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U7-1": {
+     "at": [
+      85.7,
+      91.3
+     ],
+     "part": "U7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U7-2": {
+     "at": [
+      85.7,
+      121.9
+     ],
+     "part": "U7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C12-1": {
+     "at": [
+      150.1,
+      73.4
+     ],
+     "part": "C12",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C12-2": {
+     "at": [
+      150.1,
+      97.4
+     ],
+     "part": "C12",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C13-1": {
+     "at": [
+      189.4,
+      73.4
+     ],
+     "part": "C13",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C13-2": {
+     "at": [
+      189.4,
+      97.4
+     ],
+     "part": "C13",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C14-1": {
+     "at": [
+      61.4,
+      153.8
+     ],
+     "part": "C14",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C14-2": {
+     "at": [
+      61.4,
+      177.8
+     ],
+     "part": "C14",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP6-1": {
+     "at": [
+      100.7,
+      158.4
+     ],
+     "part": "TP6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP7-1": {
+     "at": [
+      141.8,
+      158.4
+     ],
+     "part": "TP7",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J2-1": {
+     "at": [
+      287.2,
+      85.5
+     ],
+     "part": "J2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J2-2": {
+     "at": [
+      287.2,
+      92.2
+     ],
+     "part": "J2",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Q1-1": {
+     "at": [
+      338.4,
+      116.3
+     ],
+     "part": "Q1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Q1-3": {
+     "at": [
+      350.4,
+      104.3
+     ],
+     "part": "Q1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "Q1-2": {
+     "at": [
+      350.4,
+      128.3
+     ],
+     "part": "Q1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R13-1": {
+     "at": [
+      271.8,
+      162.7
+     ],
+     "part": "R13",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R13-2": {
+     "at": [
+      271.8,
+      186.7
+     ],
+     "part": "R13",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C15-1": {
+     "at": [
+      310.6,
+      162.7
+     ],
+     "part": "C15",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C15-2": {
+     "at": [
+      310.6,
+      186.7
+     ],
+     "part": "C15",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP5-1": {
+     "at": [
+      345.9,
+      167.3
+     ],
+     "part": "TP5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R14-1": {
+     "at": [
+      430.3,
+      73.4
+     ],
+     "part": "R14",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R14-2": {
+     "at": [
+      430.3,
+      97.4
+     ],
+     "part": "R14",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R15-1": {
+     "at": [
+      470.8,
+      73.4
+     ],
+     "part": "R15",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R15-2": {
+     "at": [
+      470.8,
+      97.4
+     ],
+     "part": "R15",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C16-1": {
+     "at": [
+      430.3,
+      126.4
+     ],
+     "part": "C16",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C16-2": {
+     "at": [
+      430.3,
+      150.4
+     ],
+     "part": "C16",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  },
+  "6": {
+   "page": 6,
+   "traced": true,
+   "counts": {
+    "pins": 11
+   },
+   "pins": {
+    "ANT1-1": {
+     "at": [
+      68.9,
+      85.5
+     ],
+     "part": "ANT1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "ANT1-2": {
+     "at": [
+      112.9,
+      85.5
+     ],
+     "part": "ANT1",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L3-1": {
+     "at": [
+      141.1,
+      73.4
+     ],
+     "part": "L3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L3-2": {
+     "at": [
+      141.1,
+      97.4
+     ],
+     "part": "L3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C31-1": {
+     "at": [
+      180.3,
+      73.4
+     ],
+     "part": "C31",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C31-2": {
+     "at": [
+      180.3,
+      97.4
+     ],
+     "part": "C31",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C32-1": {
+     "at": [
+      60.1,
+      126.4
+     ],
+     "part": "C32",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C32-2": {
+     "at": [
+      60.1,
+      150.4
+     ],
+     "part": "C32",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L4-1": {
+     "at": [
+      99.4,
+      126.4
+     ],
+     "part": "L4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "L4-2": {
+     "at": [
+      99.4,
+      150.4
+     ],
+     "part": "L4",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP8-1": {
+     "at": [
+      138.6,
+      131.0
+     ],
+     "part": "TP8",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  },
+  "7": {
+   "page": 7,
+   "traced": true,
+   "counts": {
+    "pins": 41
+   },
+   "pins": {
+    "U6-1": {
+     "at": [
+      131.3,
+      111.1
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-2": {
+     "at": [
+      131.3,
+      117.7
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-3": {
+     "at": [
+      131.3,
+      124.4
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-5": {
+     "at": [
+      175.3,
+      111.1
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-6": {
+     "at": [
+      175.3,
+      117.7
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-7": {
+     "at": [
+      175.3,
+      124.4
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-8": {
+     "at": [
+      153.3,
+      99.1
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "U6-4": {
+     "at": [
+      153.3,
+      136.4
+     ],
+     "part": "U6",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C34-1": {
+     "at": [
+      61.4,
+      168.3
+     ],
+     "part": "C34",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C34-2": {
+     "at": [
+      61.4,
+      192.3
+     ],
+     "part": "C34",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R26-1": {
+     "at": [
+      133.2,
+      168.3
+     ],
+     "part": "R26",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R26-2": {
+     "at": [
+      133.2,
+      192.3
+     ],
+     "part": "R26",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R27-1": {
+     "at": [
+      205.8,
+      168.3
+     ],
+     "part": "R27",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R27-2": {
+     "at": [
+      205.8,
+      192.3
+     ],
+     "part": "R27",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R28-1": {
+     "at": [
+      257.6,
+      168.3
+     ],
+     "part": "R28",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R28-2": {
+     "at": [
+      257.6,
+      192.3
+     ],
+     "part": "R28",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-1": {
+     "at": [
+      361.4,
+      85.5
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-2": {
+     "at": [
+      361.4,
+      92.2
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-3": {
+     "at": [
+      361.4,
+      98.9
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-4": {
+     "at": [
+      361.4,
+      105.5
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-6": {
+     "at": [
+      361.4,
+      112.2
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J3-10": {
+     "at": [
+      361.4,
+      118.9
+     ],
+     "part": "J3",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R29-1": {
+     "at": [
+      407.7,
+      73.4
+     ],
+     "part": "R29",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R29-2": {
+     "at": [
+      407.7,
+      97.4
+     ],
+     "part": "R29",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R30-1": {
+     "at": [
+      444.3,
+      73.4
+     ],
+     "part": "R30",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R30-2": {
+     "at": [
+      444.3,
+      97.4
+     ],
+     "part": "R30",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C35-1": {
+     "at": [
+      339.5,
+      147.6
+     ],
+     "part": "C35",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C35-2": {
+     "at": [
+      339.5,
+      171.6
+     ],
+     "part": "C35",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP9-1": {
+     "at": [
+      378.7,
+      152.2
+     ],
+     "part": "TP9",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "TP10-1": {
+     "at": [
+      421.2,
+      152.2
+     ],
+     "part": "TP10",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J5-1": {
+     "at": [
+      545.7,
+      85.5
+     ],
+     "part": "J5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J5-2": {
+     "at": [
+      545.7,
+      92.2
+     ],
+     "part": "J5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J5-3": {
+     "at": [
+      545.7,
+      98.9
+     ],
+     "part": "J5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J5-4": {
+     "at": [
+      545.7,
+      105.5
+     ],
+     "part": "J5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "J5-5": {
+     "at": [
+      545.7,
+      112.2
+     ],
+     "part": "J5",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R22-1": {
+     "at": [
+      607.6,
+      73.4
+     ],
+     "part": "R22",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R22-2": {
+     "at": [
+      607.6,
+      97.4
+     ],
+     "part": "R22",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R23-1": {
+     "at": [
+      528.1,
+      140.9
+     ],
+     "part": "R23",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "R23-2": {
+     "at": [
+      528.1,
+      164.9
+     ],
+     "part": "R23",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C36-1": {
+     "at": [
+      569.5,
+      140.9
+     ],
+     "part": "C36",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    },
+    "C36-2": {
+     "at": [
+      569.5,
+      164.9
+     ],
+     "part": "C36",
+     "conf": "high",
+     "basis": [
+      "anchor"
+     ]
+    }
+   },
+   "nets": [],
+   "unanchored": []
+  }
+ },
+ "crosscheck": {
+  "counts": {},
+  "sheet_nets": []
+ },
+ "style": {},
+ "style_basis": {}
+}

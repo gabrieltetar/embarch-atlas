@@ -1,0 +1,402 @@
+{
+ "schema": 1,
+ "product": "PL-1 pocket pH logger",
+ "features": [
+  {
+   "id": "feat:ph-measurement",
+   "aliases": [],
+   "name": "pH measurement",
+   "purpose": "Measures the probe voltage and logs a calibrated pH value every 10 s.",
+   "kind": "product",
+   "parent": null,
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "PRD section 3.1"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "pl1-prd@1.2",
+     "p": 5
+    }
+   ],
+   "modules": [
+    {
+     "id": "code:fw:app/ph_logger",
+     "prov": "engineer-confirmed",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "code:fw:lib/ph_cal",
+     "prov": "engineer-confirmed",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "code:fw:drivers/adc_afe",
+     "prov": "deterministic",
+     "basis": "binds a part of grp:main:u8's net PH_ADC",
+     "cite": null
+    }
+   ],
+   "dt": [
+    {
+     "id": "dt:ph_afe",
+     "prov": "deterministic",
+     "basis": "node of drivers/adc_afe",
+     "cite": null
+    },
+    {
+     "id": "dt:adc1",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "requirements": [
+    {
+     "id": "req:PL-001",
+     "prov": "deterministic",
+     "basis": "id printed under the heading",
+     "cite": {
+      "t": "doc",
+      "doc": "pl1-prd@1.2",
+      "p": 5
+     }
+    }
+   ],
+   "externals": []
+  },
+  {
+   "id": "feat:ph-temp-comp",
+   "aliases": [],
+   "name": "Temperature compensation",
+   "purpose": "Corrects the pH slope for the solution temperature.",
+   "kind": "product",
+   "parent": "feat:ph-measurement",
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "PRD section 3.1.2"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "pl1-prd@1.2",
+     "p": 6
+    }
+   ],
+   "modules": [],
+   "dt": [],
+   "requirements": [
+    {
+     "id": "req:PL-006",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": {
+      "t": "doc",
+      "doc": "pl1-prd@1.2",
+      "p": 6
+     }
+    }
+   ],
+   "externals": []
+  },
+  {
+   "id": "feat:charging",
+   "aliases": [],
+   "name": "Charging",
+   "purpose": "Charges the cell from USB at up to 500 mA and reports the charge current.",
+   "kind": "product",
+   "parent": null,
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "PRD section 3.2"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "pl1-prd@1.2",
+     "p": 7
+    }
+   ],
+   "modules": [
+    {
+     "id": "code:fw:app/power_mgr",
+     "prov": "engineer-confirmed",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "code:fw:drivers/charger",
+     "prov": "deterministic",
+     "basis": "binds U2",
+     "cite": null
+    },
+    {
+     "id": "code:fw:drivers/isense",
+     "prov": "deterministic",
+     "basis": "reads PA1 on ICHG_SENSE",
+     "cite": null
+    }
+   ],
+   "dt": [
+    {
+     "id": "dt:charger",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "dt:isense",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "requirements": [
+    {
+     "id": "req:PL-002",
+     "prov": "deterministic",
+     "basis": "id printed under the heading",
+     "cite": {
+      "t": "doc",
+      "doc": "pl1-prd@1.2",
+      "p": 7
+     }
+    }
+   ],
+   "externals": []
+  },
+  {
+   "id": "feat:ble-link",
+   "aliases": [],
+   "name": "BLE link",
+   "purpose": "Sends readings and the stored log to the phone app.",
+   "kind": "product",
+   "parent": null,
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "PRD section 3.3"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "pl1-prd@1.2",
+     "p": 8
+    }
+   ],
+   "modules": [
+    {
+     "id": "code:fw:app/ble_svc",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "code:zephyr:subsys/bluetooth",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "dt": [],
+   "requirements": [
+    {
+     "id": "req:PL-003",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": {
+      "t": "doc",
+      "doc": "pl1-prd@1.2",
+      "p": 8
+     }
+    }
+   ],
+   "externals": [
+    {
+     "id": "ext:phone-app",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": null
+    }
+   ]
+  },
+  {
+   "id": "feat:log-storage",
+   "aliases": [],
+   "name": "Log storage",
+   "purpose": "Keeps 30 days of readings across power loss.",
+   "kind": "product",
+   "parent": null,
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "PRD section 3.4"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "pl1-prd@1.2",
+     "p": 9
+    }
+   ],
+   "modules": [
+    {
+     "id": "code:fw:lib/logstore",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "code:zephyr:drivers/flash/spi_nor",
+     "prov": "deterministic",
+     "basis": "binds U6",
+     "cite": null
+    }
+   ],
+   "dt": [
+    {
+     "id": "dt:logflash",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "requirements": [
+    {
+     "id": "req:PL-004",
+     "prov": "llm-unverified",
+     "basis": null,
+     "cite": {
+      "t": "doc",
+      "doc": "pl1-prd@1.2",
+      "p": 9
+     }
+    }
+   ],
+   "externals": []
+  },
+  {
+   "id": "feat:power-tree",
+   "aliases": [],
+   "name": "Power tree",
+   "purpose": "The cell, its protection and the 3.3 V rail.",
+   "kind": "commons",
+   "parent": null,
+   "status": "confirmed",
+   "prov": "engineer-declared",
+   "origin": "engineer-declared",
+   "drafted": null,
+   "confirmed": "2026-12-03",
+   "basis": [],
+   "cites": [],
+   "modules": [
+    {
+     "id": "code:zephyr:drivers/regulator",
+     "prov": "deterministic",
+     "basis": "binds U7",
+     "cite": null
+    }
+   ],
+   "dt": [
+    {
+     "id": "dt:vdd_3v3",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "requirements": [],
+   "externals": []
+  },
+  {
+   "id": "feat:mcu-core",
+   "aliases": [],
+   "name": "MCU core",
+   "purpose": "The MCU, its clocks, reset and supplies.",
+   "kind": "commons",
+   "parent": null,
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet MCU"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 2,
+     "sec": "MCU"
+    }
+   ],
+   "modules": [],
+   "dt": [
+    {
+     "id": "dt:clk_hse",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    },
+    {
+     "id": "dt:clk_lse",
+     "prov": "deterministic",
+     "basis": null,
+     "cite": null
+    }
+   ],
+   "requirements": [],
+   "externals": []
+  },
+  {
+   "id": "feat:debug",
+   "aliases": [],
+   "name": "Storage and debug",
+   "purpose": null,
+   "kind": "commons",
+   "parent": null,
+   "status": "proposed",
+   "prov": "deterministic",
+   "origin": "deterministic",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet title Storage and debug"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 7,
+     "sec": "Storage and debug"
+    }
+   ],
+   "modules": [],
+   "dt": [],
+   "requirements": [],
+   "externals": []
+  }
+ ]
+}

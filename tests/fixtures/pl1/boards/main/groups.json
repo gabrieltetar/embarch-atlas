@@ -1,0 +1,1648 @@
+{
+ "schema": 1,
+ "board": "main",
+ "revision": null,
+ "merged": {
+  "netlist_sha256": "2cf04153f1d76790bf470135a17f89d5814d0e0289d74681b00faaa113443540",
+  "rules": 1,
+  "date": "2026-12-04"
+ },
+ "groups": [
+  {
+   "id": "grp:main:probe-buffer",
+   "aliases": [
+    "grp:main:u3"
+   ],
+   "name": "Probe input buffer",
+   "purpose": "Buffers the high-impedance pH probe so the gain stage does not load it.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet pH front end",
+    "anchors U3 and J4 share PH_PROBE_IN through R1"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 3,
+     "sec": "pH front end"
+    },
+    {
+     "t": "doc",
+     "doc": "opa333@E",
+     "p": 1
+    }
+   ],
+   "anchors": [
+    "U3",
+    "J4"
+   ],
+   "members": [
+    {
+     "ref": "U3",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "J4",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "R1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U3"
+    },
+    {
+     "ref": "C1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U3"
+    },
+    {
+     "ref": "D1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J4"
+    },
+    {
+     "ref": "R2",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U3"
+    },
+    {
+     "ref": "C2",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U3"
+    },
+    {
+     "ref": "TP1",
+     "prov": "engineer-confirmed",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "PH_BUF",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "VDD_ANA",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VREF_2V5",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:ph-measurement",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:u8",
+   "aliases": [],
+   "name": "Gain and anti-alias filter",
+   "purpose": "Amplifies the buffered probe voltage around the 2.5 V reference and low-pass filters it for the ADC.",
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet pH front end",
+    "anchor U8",
+    "private nets PH_GAIN_FB, PH_GAIN_OUT"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 3,
+     "sec": "pH front end"
+    }
+   ],
+   "anchors": [
+    "U8"
+   ],
+   "members": [
+    {
+     "ref": "U8",
+     "prov": "llm-unverified",
+     "basis": null
+    },
+    {
+     "ref": "R3",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "R4",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "C5",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "R5",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "C3",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "C4",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U8"
+    },
+    {
+     "ref": "TP2",
+     "prov": "deterministic",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "PH_BUF",
+     "dir": "in",
+     "prov": "llm-unverified"
+    },
+    {
+     "net": "VDD_ANA",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VREF_2V5",
+     "dir": "in",
+     "prov": "llm-unverified"
+    },
+    {
+     "net": "PH_ADC",
+     "dir": "out",
+     "prov": "llm-unverified"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:ph-measurement",
+    "prov": "llm-unverified",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:u5",
+   "aliases": [],
+   "name": "U5 REF3025 (pH front end)",
+   "purpose": null,
+   "status": "proposed",
+   "prov": "deterministic",
+   "origin": "deterministic",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet pH front end",
+    "anchor U5",
+    "private net VREF_RAW"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 3,
+     "sec": "pH front end"
+    }
+   ],
+   "anchors": [
+    "U5"
+   ],
+   "members": [
+    {
+     "ref": "U5",
+     "prov": "deterministic",
+     "basis": null
+    },
+    {
+     "ref": "C6",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U5"
+    },
+    {
+     "ref": "R6",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U5"
+    },
+    {
+     "ref": "C7",
+     "prov": "deterministic",
+     "basis": "same sheet, role names U5"
+    },
+    {
+     "ref": "TP3",
+     "prov": "deterministic",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "VDD_ANA",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VREF_2V5",
+     "dir": "out",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:ph-measurement",
+    "prov": "llm-unverified",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:rt1",
+   "aliases": [],
+   "name": "Probe temperature divider",
+   "purpose": "Reads the solution temperature with an NTC so the firmware can compensate the pH slope.",
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet pH front end",
+    "anchor RT1",
+    "private net PH_TEMP_ADC"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 3,
+     "sec": "pH front end"
+    }
+   ],
+   "anchors": [
+    "RT1"
+   ],
+   "members": [
+    {
+     "ref": "RT1",
+     "prov": "llm-unverified",
+     "basis": null
+    },
+    {
+     "ref": "R7",
+     "prov": "deterministic",
+     "basis": "same sheet, role names RT1"
+    },
+    {
+     "ref": "C8",
+     "prov": "deterministic",
+     "basis": "same sheet, role names RT1"
+    }
+   ],
+   "ports": [
+    {
+     "net": "VREF_2V5",
+     "dir": "in",
+     "prov": "llm-unverified"
+    },
+    {
+     "net": "PH_TEMP_ADC",
+     "dir": "out",
+     "prov": "llm-unverified"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:ph-temp-comp",
+    "prov": "llm-unverified",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:charger",
+   "aliases": [
+    "grp:main:u2"
+   ],
+   "name": "Charger",
+   "purpose": "Charges the single cell from USB at the current R8 sets.",
+   "status": "confirmed-members-changed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Charging",
+    "anchor U2"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 4,
+     "sec": "Charging"
+    },
+    {
+     "t": "doc",
+     "doc": "mcp73831@H",
+     "p": 1
+    }
+   ],
+   "anchors": [
+    "U2"
+   ],
+   "members": [
+    {
+     "ref": "U2",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C9",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U2"
+    },
+    {
+     "ref": "C10",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U2"
+    },
+    {
+     "ref": "R8",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U2",
+     "role": {
+      "kind": "strap",
+      "of": "U2",
+      "net": "CHG_PROG",
+      "text": "sets the charge current of U2",
+      "prov": "engineer-confirmed",
+      "basis": "PROG resistor",
+      "cite": {
+       "t": "doc",
+       "doc": "mcp73831@H",
+       "p": 14
+      }
+     }
+    },
+    {
+     "ref": "D3",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U2"
+    },
+    {
+     "ref": "R9",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names D3"
+    },
+    {
+     "ref": "R10",
+     "prov": "deterministic",
+     "basis": "same sheet, shares CHG_STAT_N with U2"
+    },
+    {
+     "ref": "R32",
+     "prov": "engineer-confirmed",
+     "basis": null,
+     "missing": true
+    }
+   ],
+   "ports": [
+    {
+     "net": "CHG_STAT_N",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "VBAT_SENSE_P",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VBUS_PROT",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:charging",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:charge-sense",
+   "aliases": [
+    "grp:main:u4"
+   ],
+   "name": "Charge-current sense amplifier",
+   "purpose": "Turns the charge current through R17 into 0 to 2.5 V for the MCU.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Charging",
+    "anchor U4",
+    "private nets ISENSE_INP, ISENSE_INN"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 4,
+     "sec": "Charging"
+    },
+    {
+     "t": "doc",
+     "doc": "mcp6001@K",
+     "p": 1
+    }
+   ],
+   "anchors": [
+    "U4"
+   ],
+   "members": [
+    {
+     "ref": "U4",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "R17",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "R18",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "R19",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "R20",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "R21",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "C22",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U4"
+    },
+    {
+     "ref": "TP4",
+     "prov": "engineer-confirmed",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "ICHG_SENSE",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VBAT_SENSE_P",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VBAT_SENSE_N",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:charging",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:usb-input",
+   "aliases": [
+    "grp:main:j1"
+   ],
+   "name": "USB-C input and protection",
+   "purpose": "Takes 5 V from USB-C, declares a sink on CC and protects the charger input.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Charging",
+    "anchor J1"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 4,
+     "sec": "Charging"
+    }
+   ],
+   "anchors": [
+    "J1"
+   ],
+   "members": [
+    {
+     "ref": "J1",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "D2",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    },
+    {
+     "ref": "R11",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    },
+    {
+     "ref": "R12",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    },
+    {
+     "ref": "F1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    },
+    {
+     "ref": "FB1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    },
+    {
+     "ref": "C11",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J1"
+    }
+   ],
+   "ports": [
+    {
+     "net": "VBUS_PROT",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:charging",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:ldo-3v3",
+   "aliases": [
+    "grp:main:u7"
+   ],
+   "name": "3.3 V LDO",
+   "purpose": "Regulates the cell voltage to the 3.3 V rail everything else runs from.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Power",
+    "anchor U7"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 5,
+     "sec": "Power"
+    },
+    {
+     "t": "doc",
+     "doc": "ap2112@2",
+     "p": 1
+    }
+   ],
+   "anchors": [
+    "U7"
+   ],
+   "members": [
+    {
+     "ref": "U7",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C12",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U7"
+    },
+    {
+     "ref": "C13",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U7"
+    },
+    {
+     "ref": "C14",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U7"
+    },
+    {
+     "ref": "TP6",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "TP7",
+     "prov": "engineer-confirmed",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "VBAT",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:power-tree",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:battery",
+   "aliases": [
+    "grp:main:j2"
+   ],
+   "name": "Battery connector",
+   "purpose": "Connects the cell and blocks a reversed one.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Power",
+    "anchors J2 and Q1 share VBAT_CONN"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 5,
+     "sec": "Power"
+    }
+   ],
+   "anchors": [
+    "J2",
+    "Q1"
+   ],
+   "members": [
+    {
+     "ref": "J2",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "Q1",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "R13",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names Q1"
+    },
+    {
+     "ref": "C15",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J2"
+    },
+    {
+     "ref": "TP5",
+     "prov": "engineer-confirmed",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "VBAT",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VBAT_SENSE_N",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:power-tree",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:vbat-divider",
+   "aliases": [],
+   "name": "Battery voltage divider",
+   "purpose": "Halves the cell voltage for the MCU's ADC.",
+   "status": "confirmed",
+   "prov": "engineer-declared",
+   "origin": "engineer-declared",
+   "drafted": null,
+   "confirmed": "2026-12-03",
+   "basis": [],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 5,
+     "sec": "Power"
+    }
+   ],
+   "anchors": [],
+   "members": [
+    {
+     "ref": "R14",
+     "prov": "engineer-declared",
+     "basis": null
+    },
+    {
+     "ref": "R15",
+     "prov": "engineer-declared",
+     "basis": null
+    },
+    {
+     "ref": "C16",
+     "prov": "engineer-declared",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "VBAT",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "VBAT_ADC",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:power-tree",
+    "prov": "engineer-declared",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:mcu-core",
+   "aliases": [
+    "grp:main:u1"
+   ],
+   "name": "MCU decoupling and reset",
+   "purpose": "The MCU with its supplies, SMPS inductors, reset and boot strap.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet MCU",
+    "anchor U1"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 2,
+     "sec": "MCU"
+    }
+   ],
+   "anchors": [
+    "U1"
+   ],
+   "members": [
+    {
+     "ref": "U1",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C17",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C18",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C19",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C20",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C21",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C23",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C24",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C25",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "L1",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "L2",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "R16",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "C26",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1"
+    },
+    {
+     "ref": "R24",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U1",
+     "role": {
+      "kind": "strap",
+      "of": "U1",
+      "net": "BOOT0",
+      "text": "boot strap of U1: boots from flash",
+      "prov": "llm-unverified",
+      "basis": "BOOT0 held low",
+      "cite": {
+       "t": "doc",
+       "doc": "sch:main",
+       "p": 2,
+       "sec": "MCU"
+      }
+     }
+    }
+   ],
+   "ports": [
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "LSE_IN",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "LSE_OUT",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "NRST",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "VDD_ANA",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "PH_ADC",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "ICHG_SENSE",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "PH_TEMP_ADC",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "VBAT_ADC",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_FLASH_NCS",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_SCK",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_MISO",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_MOSI",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "STAT_LED",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "EXP_I2C_SCL",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "CHG_STAT_N",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "RF_OUT",
+     "dir": "bidir",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "HSE_OUT",
+     "dir": "bidir",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "HSE_IN",
+     "dir": "bidir",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "EXP_GPIO",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "EXP_I2C_SDA",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWDIO",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWCLK",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWO",
+     "dir": null,
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:mcu-core",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:hse-crystal",
+   "aliases": [
+    "grp:main:y1"
+   ],
+   "name": "32 MHz crystal",
+   "purpose": "The radio's reference clock and the MCU's main clock.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet MCU",
+    "anchor Y1",
+    "private nets HSE_IN, HSE_OUT"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 2,
+     "sec": "MCU"
+    }
+   ],
+   "anchors": [
+    "Y1"
+   ],
+   "members": [
+    {
+     "ref": "Y1",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C28",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names Y1"
+    },
+    {
+     "ref": "C29",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names Y1"
+    }
+   ],
+   "ports": [
+    {
+     "net": "HSE_IN",
+     "dir": "bidir",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "HSE_OUT",
+     "dir": "bidir",
+     "prov": "engineer-confirmed"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:mcu-core",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": [
+    {
+     "feature": "feat:ble-link",
+     "prov": "engineer-confirmed",
+     "basis": "the radio needs the HSE clock"
+    }
+   ]
+  },
+  {
+   "id": "grp:main:lse-crystal",
+   "aliases": [
+    "grp:main:y2"
+   ],
+   "name": "32.768 kHz crystal",
+   "purpose": "The low-power clock that times the 10 s logging period.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet MCU",
+    "anchor Y2"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 2,
+     "sec": "MCU"
+    }
+   ],
+   "anchors": [
+    "Y2"
+   ],
+   "members": [
+    {
+     "ref": "Y2",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C30",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names Y2"
+    },
+    {
+     "ref": "C33",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names Y2"
+    }
+   ],
+   "ports": [
+    {
+     "net": "LSE_IN",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "LSE_OUT",
+     "dir": null,
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:mcu-core",
+    "prov": "engineer-confirmed",
+    "basis": null
+   },
+   "serves": [
+    {
+     "feature": "feat:ph-measurement",
+     "prov": "llm-unverified",
+     "basis": "times the sampling period"
+    }
+   ]
+  },
+  {
+   "id": "grp:main:d4",
+   "aliases": [],
+   "name": "D4 LED-0402-GRN (MCU)",
+   "purpose": null,
+   "status": "proposed",
+   "prov": "deterministic",
+   "origin": "deterministic",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet MCU",
+    "anchor D4",
+    "private net STAT_LED_A"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 2,
+     "sec": "MCU"
+    }
+   ],
+   "anchors": [
+    "D4"
+   ],
+   "members": [
+    {
+     "ref": "D4",
+     "prov": "deterministic",
+     "basis": null
+    },
+    {
+     "ref": "R25",
+     "prov": "deterministic",
+     "basis": "same sheet, role names D4"
+    }
+   ],
+   "ports": [
+    {
+     "net": "STAT_LED",
+     "dir": "in",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": null,
+   "serves": []
+  },
+  {
+   "id": "grp:main:ant1",
+   "aliases": [],
+   "name": "Antenna matching network",
+   "purpose": "Matches the MCU's RF pin to the chip antenna at 2.4 GHz.",
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet Radio",
+    "anchor ANT1"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 6,
+     "sec": "Radio"
+    }
+   ],
+   "anchors": [
+    "ANT1"
+   ],
+   "members": [
+    {
+     "ref": "ANT1",
+     "prov": "llm-unverified",
+     "basis": null
+    },
+    {
+     "ref": "L3",
+     "prov": "deterministic",
+     "basis": "same sheet, role names ANT1"
+    },
+    {
+     "ref": "C31",
+     "prov": "deterministic",
+     "basis": "same sheet, role names ANT1"
+    },
+    {
+     "ref": "C32",
+     "prov": "deterministic",
+     "basis": "same sheet, role names ANT1"
+    },
+    {
+     "ref": "L4",
+     "prov": "deterministic",
+     "basis": "same sheet, role names ANT1"
+    },
+    {
+     "ref": "TP8",
+     "prov": "llm-unverified",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "RF_OUT",
+     "dir": "bidir",
+     "prov": "llm-unverified"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:ble-link",
+    "prov": "llm-unverified",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:log-flash",
+   "aliases": [
+    "grp:main:u6"
+   ],
+   "name": "SPI flash",
+   "purpose": "Stores the pH log.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Storage and debug",
+    "anchor U6"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 7,
+     "sec": "Storage and debug"
+    },
+    {
+     "t": "doc",
+     "doc": "w25q64jv@K",
+     "p": 1
+    }
+   ],
+   "anchors": [
+    "U6"
+   ],
+   "members": [
+    {
+     "ref": "U6",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "C34",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U6"
+    },
+    {
+     "ref": "R26",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U6"
+    },
+    {
+     "ref": "R27",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U6"
+    },
+    {
+     "ref": "R28",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names U6"
+    }
+   ],
+   "ports": [
+    {
+     "net": "LOG_FLASH_NCS",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_MISO",
+     "dir": "out",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_MOSI",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "LOG_SPI_SCK",
+     "dir": "in",
+     "prov": "engineer-confirmed"
+    },
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:log-storage",
+    "prov": "llm-unverified",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:swd",
+   "aliases": [
+    "grp:main:j3"
+   ],
+   "name": "SWD header",
+   "purpose": "Debug and programming access.",
+   "status": "confirmed",
+   "prov": "engineer-confirmed",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-01",
+   "confirmed": "2026-12-03",
+   "basis": [
+    "sheet Storage and debug",
+    "anchor J3"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 7,
+     "sec": "Storage and debug"
+    }
+   ],
+   "anchors": [
+    "J3"
+   ],
+   "members": [
+    {
+     "ref": "J3",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "R29",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J3"
+    },
+    {
+     "ref": "R30",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J3"
+    },
+    {
+     "ref": "C35",
+     "prov": "engineer-confirmed",
+     "basis": "same sheet, role names J3"
+    },
+    {
+     "ref": "TP9",
+     "prov": "engineer-confirmed",
+     "basis": null
+    },
+    {
+     "ref": "TP10",
+     "prov": "engineer-confirmed",
+     "basis": null
+    }
+   ],
+   "ports": [
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWDIO",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWCLK",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "NRST",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "SWO",
+     "dir": null,
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": {
+    "feature": "feat:debug",
+    "prov": "deterministic",
+    "basis": null
+   },
+   "serves": []
+  },
+  {
+   "id": "grp:main:j5",
+   "aliases": [],
+   "name": "J5 HDR-1X5-2MM (Storage and debug)",
+   "purpose": null,
+   "status": "proposed",
+   "prov": "deterministic",
+   "origin": "deterministic",
+   "drafted": "2026-12-01",
+   "confirmed": null,
+   "basis": [
+    "sheet Storage and debug",
+    "anchor J5"
+   ],
+   "cites": [
+    {
+     "t": "doc",
+     "doc": "sch:main",
+     "p": 7,
+     "sec": "Storage and debug"
+    }
+   ],
+   "anchors": [
+    "J5"
+   ],
+   "members": [
+    {
+     "ref": "J5",
+     "prov": "deterministic",
+     "basis": null
+    },
+    {
+     "ref": "R22",
+     "prov": "deterministic",
+     "basis": "same sheet, role names J5"
+    },
+    {
+     "ref": "R23",
+     "prov": "deterministic",
+     "basis": "same sheet, role names J5"
+    },
+    {
+     "ref": "C36",
+     "prov": "deterministic",
+     "basis": "same sheet, role names J5"
+    }
+   ],
+   "ports": [
+    {
+     "net": "VDD_3V3",
+     "dir": "power",
+     "prov": "deterministic"
+    },
+    {
+     "net": "EXP_I2C_SCL",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "EXP_I2C_SDA",
+     "dir": null,
+     "prov": "deterministic"
+    },
+    {
+     "net": "EXP_GPIO",
+     "dir": null,
+     "prov": "deterministic"
+    }
+   ],
+   "template": null,
+   "instance": null,
+   "home": null,
+   "serves": []
+  }
+ ]
+}

@@ -1,0 +1,4106 @@
+{
+ "board": "main",
+ "source": {
+  "file": "pl1-main-schematic.pdf",
+  "sha256": "ad84019184daff7710bc4c3079f6c10c2db59a91cfadbe14792a7844daa8a4af"
+ },
+ "method": "smartpdf-outline",
+ "sheets": {
+  "PL-1 top": {
+   "page": 1,
+   "parent": null
+  },
+  "MCU": {
+   "page": 2,
+   "parent": "PL-1 top"
+  },
+  "pH front end": {
+   "page": 3,
+   "parent": "PL-1 top"
+  },
+  "Charging": {
+   "page": 4,
+   "parent": "PL-1 top"
+  },
+  "Power": {
+   "page": 5,
+   "parent": "PL-1 top"
+  },
+  "Radio": {
+   "page": 6,
+   "parent": "PL-1 top"
+  },
+  "Storage and debug": {
+   "page": 7,
+   "parent": "PL-1 top"
+  }
+ },
+ "components": {
+  "ANT1": {
+   "mpn": "2450AT18",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "ANT1"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": "FEED",
+     "name_source": "pdf-text",
+     "net": "RF_ANT"
+    },
+    "2": {
+     "name": "NC",
+     "name_source": "pdf-text",
+     "net": null
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "C1": {
+   "mpn": "CC0402-100p",
+   "value": "100p",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GUARD"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C10": {
+   "mpn": "CC0402-4u7",
+   "value": "4u7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C10"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_P"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "C11": {
+   "mpn": "CC0402-10u",
+   "value": "10u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C11"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS_PROT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "C12": {
+   "mpn": "CC0402-1u",
+   "value": "1u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C12"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "C13": {
+   "mpn": "CC0402-1u",
+   "value": "1u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C13"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "C14": {
+   "mpn": "CC0402-10u",
+   "value": "10u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C14"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "C15": {
+   "mpn": "CC0402-10u",
+   "value": "10u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C15"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "C16": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C16"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_ADC"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "C17": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C17"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C18": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C18"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C19": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C19"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C2": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_ANA"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C20": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C20"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C21": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C21"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_ANA"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C22": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C22"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "C23": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C23"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C24": {
+   "mpn": "CC0402-4u7",
+   "value": "4u7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C24"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C25": {
+   "mpn": "CC0402-4u7",
+   "value": "4u7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C25"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SMPS_FB"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C26": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C26"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "NRST"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C28": {
+   "mpn": "CC0402-8p",
+   "value": "8p",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C28"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "HSE_IN"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C29": {
+   "mpn": "CC0402-8p",
+   "value": "8p",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C29"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "HSE_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C3": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_ADC"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C30": {
+   "mpn": "CC0402-10p",
+   "value": "10p",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C30"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LSE_IN"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C31": {
+   "mpn": "CC0402-0p8",
+   "value": "0p8",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C31"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_FILT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "C32": {
+   "mpn": "CC0402-0p5",
+   "value": "0p5",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C32"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_ANT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "C33": {
+   "mpn": "CC0402-10p",
+   "value": "10p",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C33"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LSE_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C34": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C34"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "C35": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C35"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "C36": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C36"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "C37": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C37"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "C4": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C4"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_ANA"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C5": {
+   "mpn": "CC0402-1n",
+   "value": "1n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C5"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_FB"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C6": {
+   "mpn": "CC0402-1u",
+   "value": "1u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C6"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_ANA"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C7": {
+   "mpn": "CC0402-10u",
+   "value": "10u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C7"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C8": {
+   "mpn": "CC0402-100n",
+   "value": "100n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C8"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_TEMP_ADC"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "C9": {
+   "mpn": "CC0402-4u7",
+   "value": "4u7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "C9"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS_PROT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "D1": {
+   "mpn": "ESD5V0-D1",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "D1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": "K",
+     "name_source": "pdf-text",
+     "net": "PH_PROBE_IN"
+    },
+    "2": {
+     "name": "A",
+     "name_source": "pdf-text",
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "D2": {
+   "mpn": "SMF5V0",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "D2"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": "K",
+     "name_source": "pdf-text",
+     "net": "VBUS"
+    },
+    "2": {
+     "name": "A",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "D3": {
+   "mpn": "LED-0402-AMB",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "D3"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": "A",
+     "name_source": "pdf-text",
+     "net": "VBUS_PROT"
+    },
+    "2": {
+     "name": "K",
+     "name_source": "pdf-text",
+     "net": "CHG_LED_K"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "D4": {
+   "mpn": "LED-0402-GRN",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "D4"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": "A",
+     "name_source": "pdf-text",
+     "net": "STAT_LED_A"
+    },
+    "2": {
+     "name": "K",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "F1": {
+   "mpn": "PTC-500MA",
+   "value": "500mA",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "F1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS_FUSED"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "FB1": {
+   "mpn": "BLM15-120R",
+   "value": "120R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "FB1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS_FUSED"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VBUS_PROT"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "FB2": {
+   "mpn": "BLM15-600R",
+   "value": "600R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "FB2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_ANA"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "J1": {
+   "mpn": "USB4105",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "J1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "A4": {
+     "name": "VBUS",
+     "name_source": "pdf-text",
+     "net": "VBUS"
+    },
+    "A5": {
+     "name": "CC1",
+     "name_source": "pdf-text",
+     "net": "USB_CC1"
+    },
+    "B5": {
+     "name": "CC2",
+     "name_source": "pdf-text",
+     "net": "USB_CC2"
+    },
+    "A1": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "S1": {
+     "name": "SHLD",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "J2": {
+   "mpn": "JST-PH-2",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "J2"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": "+",
+     "name_source": "pdf-text",
+     "net": "VBAT_CONN"
+    },
+    "2": {
+     "name": "-",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "J3": {
+   "mpn": "FTSH-105",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "J3"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": "VTREF",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": "SWDIO",
+     "name_source": "pdf-text",
+     "net": "SWDIO"
+    },
+    "3": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "4": {
+     "name": "SWCLK",
+     "name_source": "pdf-text",
+     "net": "SWCLK"
+    },
+    "6": {
+     "name": "SWO",
+     "name_source": "pdf-text",
+     "net": "SWO_HDR"
+    },
+    "10": {
+     "name": "NRST",
+     "name_source": "pdf-text",
+     "net": "NRST"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "J4": {
+   "mpn": "BNC-RA-50",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "J4"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": "SIG",
+     "name_source": "pdf-text",
+     "net": "PH_PROBE_IN"
+    },
+    "2": {
+     "name": "SHLD",
+     "name_source": "pdf-text",
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "J5": {
+   "mpn": "HDR-1X5-2MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "J5"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": "3V3",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": "SCL",
+     "name_source": "pdf-text",
+     "net": "EXP_I2C_SCL"
+    },
+    "3": {
+     "name": "SDA",
+     "name_source": "pdf-text",
+     "net": "EXP_I2C_SDA"
+    },
+    "4": {
+     "name": "IO",
+     "name_source": "pdf-text",
+     "net": "EXP_GPIO"
+    },
+    "5": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "L1": {
+   "mpn": "LQM21-10UH",
+   "value": "10u",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "L1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SMPS_LX"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "SMPS_L_MID"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "L2": {
+   "mpn": "LQM18-10NH",
+   "value": "10n",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "L2"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SMPS_L_MID"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "SMPS_FB"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "L3": {
+   "mpn": "LQP03-2N7",
+   "value": "2n7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "L3"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_FILT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_ANT"
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "L4": {
+   "mpn": "LQP03-1N5",
+   "value": "1n5",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "L4"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_FILT"
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "Q1": {
+   "mpn": "DMG2305UX",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "Q1"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": "G",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "2": {
+     "name": "S",
+     "name_source": "pdf-text",
+     "net": "VBAT"
+    },
+    "3": {
+     "name": "D",
+     "name_source": "pdf-text",
+     "net": "VBAT_CONN"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "R1": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_PROBE_IN"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GUARD"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R10": {
+   "mpn": "RC0402-100k",
+   "value": "100k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R10"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "CHG_STAT_N"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R11": {
+   "mpn": "RC0402-5k1",
+   "value": "5k1",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R11"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "USB_CC1"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R12": {
+   "mpn": "RC0402-5k1",
+   "value": "5k1",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R12"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "USB_CC2"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R13": {
+   "mpn": "RC0402-0R",
+   "value": "0R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R13"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_N"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "R14": {
+   "mpn": "RC0402-1M",
+   "value": "1M",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R14"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_ADC"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "R15": {
+   "mpn": "RC0402-1M",
+   "value": "1M",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R15"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_ADC"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "R16": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R16"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "NRST"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "R17": {
+   "mpn": "RC0402-10m",
+   "value": "10m",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R17"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_P"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_N"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R18": {
+   "mpn": "RC0402-1k",
+   "value": "1k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R18"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_P"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "ISENSE_INP"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R19": {
+   "mpn": "RC0402-1k",
+   "value": "1k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R19"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT_SENSE_N"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "ISENSE_INN"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R2": {
+   "mpn": "RC0402-1G",
+   "value": "1G",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GUARD"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R20": {
+   "mpn": "RC0402-50k",
+   "value": "50k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R20"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "ISENSE_INP"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R21": {
+   "mpn": "RC0402-50k",
+   "value": "50k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R21"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "ICHG_SENSE"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "ISENSE_INN"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R22": {
+   "mpn": "RC0402-4k7",
+   "value": "4k7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R22"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "EXP_I2C_SCL"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R23": {
+   "mpn": "RC0402-4k7",
+   "value": "4k7",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R23"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "EXP_I2C_SDA"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R24": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R24"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "BOOT0"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "R25": {
+   "mpn": "RC0402-1k",
+   "value": "1k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R25"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "STAT_LED"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "STAT_LED_A"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "R26": {
+   "mpn": "RC0402-100k",
+   "value": "100k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R26"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LOG_FLASH_NCS"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R27": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R27"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LOG_FLASH_WP"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R28": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R28"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LOG_FLASH_HOLD"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R29": {
+   "mpn": "RC0402-22R",
+   "value": "22R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R29"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SWO"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "SWO_HDR"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R3": {
+   "mpn": "RC0402-47k",
+   "value": "47k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_FB"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R30": {
+   "mpn": "RC0402-100k",
+   "value": "100k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R30"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SWCLK"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "R31": {
+   "mpn": "RC0402-0R",
+   "value": "0R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R31"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R4": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R4"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_FB"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R5": {
+   "mpn": "RC0402-1k",
+   "value": "1k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R5"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_GAIN_OUT"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_ADC"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R6": {
+   "mpn": "RC0402-10R",
+   "value": "10R",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R6"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_RAW"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R7": {
+   "mpn": "RC0402-10k",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R7"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_TEMP_ADC"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "R8": {
+   "mpn": "RC0402-2k",
+   "value": "2k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R8"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "CHG_PROG"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "R9": {
+   "mpn": "RC0402-1k",
+   "value": "1k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "R9"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "CHG_LED_K"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "CHG_STAT_N"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "RT1": {
+   "mpn": "NTC-10K-B3435",
+   "value": "10k",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "RT1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_TEMP_ADC"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "TP1": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_BUF"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "TP10": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP10"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "NRST"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "TP2": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "PH_ADC"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "TP3": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VREF_2V5"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "TP4": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP4"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "ICHG_SENSE"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "TP5": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP5"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VBAT"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "TP6": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP6"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "TP7": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP7"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "TP8": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP8"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "RF_FILT"
+    }
+   },
+   "pages": [
+    6
+   ]
+  },
+  "TP9": {
+   "mpn": "TP-1MM",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "TP9"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "SWDIO"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "U1": {
+   "mpn": "STM32WB55CGU6",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": "VBAT",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "2": {
+     "name": "PC14",
+     "name_source": "pdf-text",
+     "net": "LSE_IN"
+    },
+    "3": {
+     "name": "PC15",
+     "name_source": "pdf-text",
+     "net": "LSE_OUT"
+    },
+    "4": {
+     "name": "PH3",
+     "name_source": "pdf-text",
+     "net": "BOOT0"
+    },
+    "7": {
+     "name": "NRST",
+     "name_source": "pdf-text",
+     "net": "NRST"
+    },
+    "8": {
+     "name": "VDDA",
+     "name_source": "pdf-text",
+     "net": "VDD_ANA"
+    },
+    "9": {
+     "name": "PA0",
+     "name_source": "pdf-text",
+     "net": "PH_ADC"
+    },
+    "10": {
+     "name": "PA1",
+     "name_source": "pdf-text",
+     "net": "ICHG_SENSE"
+    },
+    "11": {
+     "name": "PA2",
+     "name_source": "pdf-text",
+     "net": "PH_TEMP_ADC"
+    },
+    "12": {
+     "name": "PA3",
+     "name_source": "pdf-text",
+     "net": "VBAT_ADC"
+    },
+    "13": {
+     "name": "PA4",
+     "name_source": "pdf-text",
+     "net": "LOG_FLASH_NCS"
+    },
+    "14": {
+     "name": "PA5",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_SCK"
+    },
+    "15": {
+     "name": "PA6",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_MISO"
+    },
+    "16": {
+     "name": "PA7",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_MOSI"
+    },
+    "17": {
+     "name": "PA8",
+     "name_source": "pdf-text",
+     "net": "STAT_LED"
+    },
+    "18": {
+     "name": "PA9",
+     "name_source": "pdf-text",
+     "net": "EXP_I2C_SCL"
+    },
+    "19": {
+     "name": "PB2",
+     "name_source": "pdf-text",
+     "net": "CHG_STAT_N"
+    },
+    "20": {
+     "name": "VDD",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "21": {
+     "name": "RF1",
+     "name_source": "pdf-text",
+     "net": "RF_OUT"
+    },
+    "22": {
+     "name": "VSSRF",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "23": {
+     "name": "VDDRF",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "24": {
+     "name": "OSC_OUT",
+     "name_source": "pdf-text",
+     "net": "HSE_OUT"
+    },
+    "25": {
+     "name": "OSC_IN",
+     "name_source": "pdf-text",
+     "net": "HSE_IN"
+    },
+    "30": {
+     "name": "PB0",
+     "name_source": "pdf-text",
+     "net": "EXP_GPIO"
+    },
+    "33": {
+     "name": "VDDSMPS",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "34": {
+     "name": "VLXSMPS",
+     "name_source": "pdf-text",
+     "net": "SMPS_LX"
+    },
+    "35": {
+     "name": "VSSSMPS",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "36": {
+     "name": "VFBSMPS",
+     "name_source": "pdf-text",
+     "net": "SMPS_FB"
+    },
+    "37": {
+     "name": "PA10",
+     "name_source": "pdf-text",
+     "net": "EXP_I2C_SDA"
+    },
+    "38": {
+     "name": "PA13",
+     "name_source": "pdf-text",
+     "net": "SWDIO"
+    },
+    "39": {
+     "name": "PA14",
+     "name_source": "pdf-text",
+     "net": "SWCLK"
+    },
+    "40": {
+     "name": "PB3",
+     "name_source": "pdf-text",
+     "net": "SWO"
+    },
+    "48": {
+     "name": "VDD",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    },
+    "49": {
+     "name": "EP",
+     "name_source": "pdf-text",
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "U2": {
+   "mpn": "MCP73831",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U2"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": "STAT",
+     "name_source": "pdf-text",
+     "net": "CHG_STAT_N"
+    },
+    "2": {
+     "name": "VSS",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "3": {
+     "name": "VBAT",
+     "name_source": "pdf-text",
+     "net": "VBAT_SENSE_P"
+    },
+    "4": {
+     "name": "VDD",
+     "name_source": "pdf-text",
+     "net": "VBUS_PROT"
+    },
+    "5": {
+     "name": "PROG",
+     "name_source": "pdf-text",
+     "net": "CHG_PROG"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "U3": {
+   "mpn": "OPA333",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": "OUT",
+     "name_source": "pdf-text",
+     "net": "PH_BUF"
+    },
+    "2": {
+     "name": "V-",
+     "name_source": "pdf-text",
+     "net": "AGND"
+    },
+    "3": {
+     "name": "IN+",
+     "name_source": "pdf-text",
+     "net": "PH_GUARD"
+    },
+    "4": {
+     "name": "IN-",
+     "name_source": "pdf-text",
+     "net": "PH_BUF"
+    },
+    "5": {
+     "name": "V+",
+     "name_source": "pdf-text",
+     "net": "VDD_ANA"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "U4": {
+   "mpn": "MCP6001",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U4"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "pins": {
+    "1": {
+     "name": "OUT",
+     "name_source": "pdf-text",
+     "net": "ICHG_SENSE"
+    },
+    "2": {
+     "name": "V-",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "3": {
+     "name": "IN+",
+     "name_source": "pdf-text",
+     "net": "ISENSE_INP"
+    },
+    "4": {
+     "name": "IN-",
+     "name_source": "pdf-text",
+     "net": "ISENSE_INN"
+    },
+    "5": {
+     "name": "V+",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    4
+   ]
+  },
+  "U5": {
+   "mpn": "REF3025",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U5"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": "IN",
+     "name_source": "pdf-text",
+     "net": "VDD_ANA"
+    },
+    "2": {
+     "name": "OUT",
+     "name_source": "pdf-text",
+     "net": "VREF_RAW"
+    },
+    "3": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "AGND"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "U6": {
+   "mpn": "W25Q64JV",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U6"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "pins": {
+    "1": {
+     "name": "CS",
+     "name_source": "pdf-text",
+     "net": "LOG_FLASH_NCS"
+    },
+    "2": {
+     "name": "DO",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_MISO"
+    },
+    "3": {
+     "name": "WP",
+     "name_source": "pdf-text",
+     "net": "LOG_FLASH_WP"
+    },
+    "4": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "5": {
+     "name": "DI",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_MOSI"
+    },
+    "6": {
+     "name": "CLK",
+     "name_source": "pdf-text",
+     "net": "LOG_SPI_SCK"
+    },
+    "7": {
+     "name": "HOLD",
+     "name_source": "pdf-text",
+     "net": "LOG_FLASH_HOLD"
+    },
+    "8": {
+     "name": "VCC",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    7
+   ]
+  },
+  "U7": {
+   "mpn": "AP2112K-3.3",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U7"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "pins": {
+    "1": {
+     "name": "VIN",
+     "name_source": "pdf-text",
+     "net": "VBAT"
+    },
+    "2": {
+     "name": "GND",
+     "name_source": "pdf-text",
+     "net": "GND"
+    },
+    "3": {
+     "name": "EN",
+     "name_source": "pdf-text",
+     "net": "VBAT"
+    },
+    "4": {
+     "name": "NC",
+     "name_source": "pdf-text",
+     "net": null
+    },
+    "5": {
+     "name": "VOUT",
+     "name_source": "pdf-text",
+     "net": "VDD_3V3"
+    }
+   },
+   "pages": [
+    5
+   ]
+  },
+  "U8": {
+   "mpn": "OPA333",
+   "value": null,
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "U8"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "pins": {
+    "1": {
+     "name": "OUT",
+     "name_source": "pdf-text",
+     "net": "PH_GAIN_OUT"
+    },
+    "2": {
+     "name": "V-",
+     "name_source": "pdf-text",
+     "net": "AGND"
+    },
+    "3": {
+     "name": "IN+",
+     "name_source": "pdf-text",
+     "net": "PH_BUF"
+    },
+    "4": {
+     "name": "IN-",
+     "name_source": "pdf-text",
+     "net": "PH_GAIN_FB"
+    },
+    "5": {
+     "name": "V+",
+     "name_source": "pdf-text",
+     "net": "VDD_ANA"
+    }
+   },
+   "pages": [
+    3
+   ]
+  },
+  "Y1": {
+   "mpn": "NX2016SA-32M",
+   "value": "32MHz",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "Y1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "HSE_IN"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    },
+    "3": {
+     "name": null,
+     "name_source": null,
+     "net": "HSE_OUT"
+    },
+    "4": {
+     "name": null,
+     "name_source": null,
+     "net": "GND"
+    }
+   },
+   "pages": [
+    2
+   ]
+  },
+  "Y2": {
+   "mpn": "ABS07-32K768",
+   "value": "32.768kHz",
+   "dni": false,
+   "dni_evidence": [],
+   "parts": [
+    "Y2"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "pins": {
+    "1": {
+     "name": null,
+     "name_source": null,
+     "net": "LSE_IN"
+    },
+    "2": {
+     "name": null,
+     "name_source": null,
+     "net": "LSE_OUT"
+    }
+   },
+   "pages": [
+    2
+   ]
+  }
+ },
+ "nets": {
+  "AGND": {
+   "pins": [
+    "C1-2",
+    "C2-2",
+    "C3-2",
+    "C4-2",
+    "C6-2",
+    "C7-2",
+    "C8-2",
+    "D1-2",
+    "J4-2",
+    "R31-1",
+    "R7-2",
+    "U3-2",
+    "U5-3",
+    "U8-2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "BOOT0": {
+   "pins": [
+    "R24-1",
+    "U1-4"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "CHG_LED_K": {
+   "pins": [
+    "D3-2",
+    "R9-1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "CHG_PROG": {
+   "pins": [
+    "R8-1",
+    "U2-5"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "CHG_STAT_N": {
+   "pins": [
+    "R10-1",
+    "R9-2",
+    "U1-19",
+    "U2-1"
+   ],
+   "sheets": [
+    "Charging",
+    "MCU"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "EXP_GPIO": {
+   "pins": [
+    "J5-4",
+    "U1-30"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "EXP_I2C_SCL": {
+   "pins": [
+    "J5-2",
+    "R22-1",
+    "U1-18"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "EXP_I2C_SDA": {
+   "pins": [
+    "J5-3",
+    "R23-1",
+    "U1-37"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "GND": {
+   "pins": [
+    "C10-2",
+    "C11-2",
+    "C12-2",
+    "C13-2",
+    "C14-2",
+    "C15-2",
+    "C16-2",
+    "C17-2",
+    "C18-2",
+    "C19-2",
+    "C20-2",
+    "C21-2",
+    "C22-2",
+    "C23-2",
+    "C24-2",
+    "C25-2",
+    "C26-2",
+    "C28-2",
+    "C29-2",
+    "C30-2",
+    "C31-2",
+    "C32-2",
+    "C33-2",
+    "C34-2",
+    "C35-2",
+    "C36-2",
+    "C37-2",
+    "C9-2",
+    "D2-2",
+    "D4-2",
+    "J1-A1",
+    "J1-S1",
+    "J2-2",
+    "J3-3",
+    "J5-5",
+    "Q1-1",
+    "R11-2",
+    "R12-2",
+    "R15-2",
+    "R20-2",
+    "R24-2",
+    "R30-2",
+    "R31-2",
+    "R8-2",
+    "TP7-1",
+    "U1-22",
+    "U1-35",
+    "U1-49",
+    "U2-2",
+    "U4-2",
+    "U6-4",
+    "U7-2",
+    "Y1-2",
+    "Y1-4"
+   ],
+   "sheets": [
+    "Charging",
+    "MCU",
+    "Power",
+    "Radio",
+    "Storage and debug",
+    "pH front end"
+   ],
+   "labels": 6,
+   "ports": 5,
+   "auto": false,
+   "aliases": []
+  },
+  "HSE_IN": {
+   "pins": [
+    "C28-1",
+    "U1-25",
+    "Y1-1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "HSE_OUT": {
+   "pins": [
+    "C29-1",
+    "U1-24",
+    "Y1-3"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "ICHG_SENSE": {
+   "pins": [
+    "R21-1",
+    "TP4-1",
+    "U1-10",
+    "U4-1"
+   ],
+   "sheets": [
+    "Charging",
+    "MCU"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "ISENSE_INN": {
+   "pins": [
+    "R19-2",
+    "R21-2",
+    "U4-4"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "ISENSE_INP": {
+   "pins": [
+    "R18-2",
+    "R20-1",
+    "U4-3"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_FLASH_HOLD": {
+   "pins": [
+    "R28-1",
+    "U6-7"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_FLASH_NCS": {
+   "pins": [
+    "R26-1",
+    "U1-13",
+    "U6-1"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_FLASH_WP": {
+   "pins": [
+    "R27-1",
+    "U6-3"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_SPI_MISO": {
+   "pins": [
+    "U1-15",
+    "U6-2"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_SPI_MOSI": {
+   "pins": [
+    "U1-16",
+    "U6-5"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "LOG_SPI_SCK": {
+   "pins": [
+    "U1-14",
+    "U6-6"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "LSE_IN": {
+   "pins": [
+    "C30-1",
+    "U1-2",
+    "Y2-1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "LSE_OUT": {
+   "pins": [
+    "C33-1",
+    "U1-3",
+    "Y2-2"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "NRST": {
+   "pins": [
+    "C26-1",
+    "J3-10",
+    "R16-1",
+    "TP10-1",
+    "U1-7"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_ADC": {
+   "pins": [
+    "C3-1",
+    "R5-2",
+    "TP2-1",
+    "U1-9"
+   ],
+   "sheets": [
+    "MCU",
+    "pH front end"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_BUF": {
+   "pins": [
+    "TP1-1",
+    "U3-1",
+    "U3-4",
+    "U8-3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_GAIN_FB": {
+   "pins": [
+    "C5-2",
+    "R3-2",
+    "R4-1",
+    "U8-4"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_GAIN_OUT": {
+   "pins": [
+    "C5-1",
+    "R3-1",
+    "R5-1",
+    "U8-1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_GUARD": {
+   "pins": [
+    "C1-1",
+    "R1-2",
+    "R2-1",
+    "U3-3"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_PROBE_IN": {
+   "pins": [
+    "D1-1",
+    "J4-1",
+    "R1-1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "PH_TEMP_ADC": {
+   "pins": [
+    "C8-1",
+    "R7-1",
+    "RT1-2",
+    "U1-11"
+   ],
+   "sheets": [
+    "MCU",
+    "pH front end"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "RF_ANT": {
+   "pins": [
+    "ANT1-1",
+    "C32-1",
+    "L3-2"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "RF_FILT": {
+   "pins": [
+    "C31-1",
+    "L3-1",
+    "L4-2",
+    "TP8-1"
+   ],
+   "sheets": [
+    "Radio"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "RF_OUT": {
+   "pins": [
+    "L4-1",
+    "U1-21"
+   ],
+   "sheets": [
+    "MCU",
+    "Radio"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "SMPS_FB": {
+   "pins": [
+    "C25-1",
+    "L2-2",
+    "U1-36"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "SMPS_LX": {
+   "pins": [
+    "L1-1",
+    "U1-34"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "SMPS_L_MID": {
+   "pins": [
+    "L1-2",
+    "L2-1"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "STAT_LED": {
+   "pins": [
+    "R25-1",
+    "U1-17"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "STAT_LED_A": {
+   "pins": [
+    "D4-1",
+    "R25-2"
+   ],
+   "sheets": [
+    "MCU"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "SWCLK": {
+   "pins": [
+    "J3-4",
+    "R30-1",
+    "U1-39"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "SWDIO": {
+   "pins": [
+    "J3-2",
+    "TP9-1",
+    "U1-38"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "SWO": {
+   "pins": [
+    "R29-1",
+    "U1-40"
+   ],
+   "sheets": [
+    "MCU",
+    "Storage and debug"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "SWO_HDR": {
+   "pins": [
+    "J3-6",
+    "R29-2"
+   ],
+   "sheets": [
+    "Storage and debug"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "USB_CC1": {
+   "pins": [
+    "J1-A5",
+    "R11-1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "USB_CC2": {
+   "pins": [
+    "J1-B5",
+    "R12-1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBAT": {
+   "pins": [
+    "C12-1",
+    "C15-1",
+    "Q1-2",
+    "R13-2",
+    "R14-1",
+    "TP5-1",
+    "U7-1",
+    "U7-3"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBAT_ADC": {
+   "pins": [
+    "C16-1",
+    "R14-2",
+    "R15-1",
+    "U1-12"
+   ],
+   "sheets": [
+    "MCU",
+    "Power"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "VBAT_CONN": {
+   "pins": [
+    "J2-1",
+    "Q1-3"
+   ],
+   "sheets": [
+    "Power"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBAT_SENSE_N": {
+   "pins": [
+    "R13-1",
+    "R17-2",
+    "R19-1"
+   ],
+   "sheets": [
+    "Charging",
+    "Power"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "VBAT_SENSE_P": {
+   "pins": [
+    "C10-1",
+    "R17-1",
+    "R18-1",
+    "U2-3"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBUS": {
+   "pins": [
+    "D2-1",
+    "F1-1",
+    "J1-A4"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBUS_FUSED": {
+   "pins": [
+    "F1-2",
+    "FB1-1"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VBUS_PROT": {
+   "pins": [
+    "C11-1",
+    "C9-1",
+    "D3-1",
+    "FB1-2",
+    "U2-4"
+   ],
+   "sheets": [
+    "Charging"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VDD_3V3": {
+   "pins": [
+    "C13-1",
+    "C14-1",
+    "C17-1",
+    "C18-1",
+    "C19-1",
+    "C20-1",
+    "C22-1",
+    "C23-1",
+    "C24-1",
+    "C34-1",
+    "C35-1",
+    "C36-1",
+    "C37-1",
+    "FB2-1",
+    "J3-1",
+    "J5-1",
+    "R10-2",
+    "R16-2",
+    "R22-2",
+    "R23-2",
+    "R26-2",
+    "R27-2",
+    "R28-2",
+    "TP6-1",
+    "U1-1",
+    "U1-20",
+    "U1-23",
+    "U1-33",
+    "U1-48",
+    "U4-5",
+    "U6-8",
+    "U7-5"
+   ],
+   "sheets": [
+    "Charging",
+    "MCU",
+    "Power",
+    "Storage and debug",
+    "pH front end"
+   ],
+   "labels": 5,
+   "ports": 4,
+   "auto": false,
+   "aliases": []
+  },
+  "VDD_ANA": {
+   "pins": [
+    "C2-1",
+    "C21-1",
+    "C4-1",
+    "C6-1",
+    "FB2-2",
+    "U1-8",
+    "U3-5",
+    "U5-1",
+    "U8-5"
+   ],
+   "sheets": [
+    "MCU",
+    "pH front end"
+   ],
+   "labels": 2,
+   "ports": 1,
+   "auto": false,
+   "aliases": []
+  },
+  "VREF_2V5": {
+   "pins": [
+    "C7-1",
+    "R2-2",
+    "R4-2",
+    "R6-2",
+    "RT1-1",
+    "TP3-1"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  },
+  "VREF_RAW": {
+   "pins": [
+    "R6-1",
+    "U5-2"
+   ],
+   "sheets": [
+    "pH front end"
+   ],
+   "labels": 1,
+   "ports": 0,
+   "auto": false,
+   "aliases": []
+  }
+ },
+ "counts": {
+  "components": 106,
+  "nets": 56,
+  "geometry": {}
+ },
+ "issues": []
+}

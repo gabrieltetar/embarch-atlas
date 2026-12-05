@@ -1,0 +1,1187 @@
+{
+ "schema": 1,
+ "board": "main",
+ "revision": null,
+ "source": {
+  "netlist_sha256": "2cf04153f1d76790bf470135a17f89d5814d0e0289d74681b00faaa113443540",
+  "rules": 1
+ },
+ "roles": {
+  "C1": {
+   "kind": "filter",
+   "of": "U3",
+   "net": "PH_GUARD",
+   "text": "filter of U3 on PH_GUARD",
+   "prov": "deterministic",
+   "basis": "to ground after the series resistor R1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C10": {
+   "kind": "bulk",
+   "of": "U2",
+   "net": "VBAT_SENSE_P",
+   "text": "bulk capacitor of U2 on VBAT_SENSE_P",
+   "prov": "deterministic",
+   "basis": "to ground on the output net of U2",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "C11": {
+   "kind": "bulk",
+   "of": "J1",
+   "net": "VBUS_PROT",
+   "text": "bulk capacitor of J1 on VBUS_PROT",
+   "prov": "deterministic",
+   "basis": "to ground after the ferrite FB1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "C12": {
+   "kind": "decoupling",
+   "of": "U7",
+   "net": "VBAT",
+   "text": "decoupling of U7 on VBAT",
+   "prov": "deterministic",
+   "basis": "between VBAT and ground, on the sheet of U7",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "C13": {
+   "kind": "bulk",
+   "of": "U7",
+   "net": "VDD_3V3",
+   "text": "bulk capacitor of U7 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "to ground on the output net of U7",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "C14": {
+   "kind": "bulk",
+   "of": "U7",
+   "net": "VDD_3V3",
+   "text": "bulk capacitor of U7 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "to ground on the output net of U7",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "C15": {
+   "kind": "bulk",
+   "of": "J2",
+   "net": "VBAT",
+   "text": "bulk capacitor of J2 on VBAT",
+   "prov": "deterministic",
+   "basis": "to ground on a connector rail",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "C16": {
+   "kind": "filter",
+   "of": null,
+   "net": "VBAT_ADC",
+   "text": "filter on VBAT_ADC",
+   "prov": "deterministic",
+   "basis": "to ground on a divider midpoint",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "C17": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "decoupling of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C18": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "decoupling of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C19": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "decoupling of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C2": {
+   "kind": "decoupling",
+   "of": "U3",
+   "net": "VDD_ANA",
+   "text": "decoupling of U3 on VDD_ANA",
+   "prov": "deterministic",
+   "basis": "between VDD_ANA and ground, on the sheet of U3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C20": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "decoupling of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C21": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_ANA",
+   "text": "decoupling of U1 on VDD_ANA",
+   "prov": "deterministic",
+   "basis": "between VDD_ANA and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C22": {
+   "kind": "decoupling",
+   "of": "U4",
+   "net": "VDD_3V3",
+   "text": "decoupling of U4 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U4",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "C23": {
+   "kind": "decoupling",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "decoupling of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C24": {
+   "kind": "bulk",
+   "of": "U1",
+   "net": "VDD_3V3",
+   "text": "bulk capacitor of U1 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "to ground on a supply net of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C25": {
+   "kind": "bulk",
+   "of": "U1",
+   "net": "SMPS_FB",
+   "text": "bulk capacitor of U1 on SMPS_FB",
+   "prov": "deterministic",
+   "basis": "to ground on the SMPS feedback net of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C26": {
+   "kind": "filter",
+   "of": "U1",
+   "net": "NRST",
+   "text": "filter of U1 on NRST",
+   "prov": "deterministic",
+   "basis": "to ground on the reset net of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C28": {
+   "kind": "load-cap",
+   "of": "Y1",
+   "net": "HSE_IN",
+   "text": "load capacitor of Y1 on HSE_IN",
+   "prov": "deterministic",
+   "basis": "to ground on a crystal pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C29": {
+   "kind": "load-cap",
+   "of": "Y1",
+   "net": "HSE_OUT",
+   "text": "load capacitor of Y1 on HSE_OUT",
+   "prov": "deterministic",
+   "basis": "to ground on a crystal pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C3": {
+   "kind": "filter",
+   "of": "U8",
+   "net": "PH_ADC",
+   "text": "filter of U8 on PH_ADC",
+   "prov": "deterministic",
+   "basis": "to ground after the series resistor R5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C30": {
+   "kind": "load-cap",
+   "of": "Y2",
+   "net": "LSE_IN",
+   "text": "load capacitor of Y2 on LSE_IN",
+   "prov": "deterministic",
+   "basis": "to ground on a crystal pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C31": {
+   "kind": "matching",
+   "of": "ANT1",
+   "net": "RF_FILT",
+   "text": "matching network of ANT1 on RF_FILT",
+   "prov": "deterministic",
+   "basis": "shunt to ground on the series RF path",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 6,
+    "sec": "Radio"
+   }
+  },
+  "C32": {
+   "kind": "matching",
+   "of": "ANT1",
+   "net": "RF_ANT",
+   "text": "matching network of ANT1 on RF_ANT",
+   "prov": "deterministic",
+   "basis": "shunt to ground on the series RF path",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 6,
+    "sec": "Radio"
+   }
+  },
+  "C33": {
+   "kind": "load-cap",
+   "of": "Y2",
+   "net": "LSE_OUT",
+   "text": "load capacitor of Y2 on LSE_OUT",
+   "prov": "deterministic",
+   "basis": "to ground on a crystal pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "C34": {
+   "kind": "decoupling",
+   "of": "U6",
+   "net": "VDD_3V3",
+   "text": "decoupling of U6 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of U6",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "C35": {
+   "kind": "decoupling",
+   "of": "J3",
+   "net": "VDD_3V3",
+   "text": "decoupling of J3 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of J3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "C36": {
+   "kind": "decoupling",
+   "of": "J5",
+   "net": "VDD_3V3",
+   "text": "decoupling of J5 on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "between VDD_3V3 and ground, on the sheet of J5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "C4": {
+   "kind": "decoupling",
+   "of": "U8",
+   "net": "VDD_ANA",
+   "text": "decoupling of U8 on VDD_ANA",
+   "prov": "deterministic",
+   "basis": "between VDD_ANA and ground, on the sheet of U8",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C5": {
+   "kind": "feedback",
+   "of": "U8",
+   "net": "PH_GAIN_FB",
+   "text": "feedback network of U8 on PH_GAIN_FB",
+   "prov": "deterministic",
+   "basis": "across the feedback resistor R3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C6": {
+   "kind": "decoupling",
+   "of": "U5",
+   "net": "VDD_ANA",
+   "text": "decoupling of U5 on VDD_ANA",
+   "prov": "deterministic",
+   "basis": "between VDD_ANA and ground, on the sheet of U5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C7": {
+   "kind": "bulk",
+   "of": "U5",
+   "net": "VREF_2V5",
+   "text": "bulk capacitor of U5 on VREF_2V5",
+   "prov": "deterministic",
+   "basis": "to ground on the output net of U5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C8": {
+   "kind": "filter",
+   "of": "RT1",
+   "net": "PH_TEMP_ADC",
+   "text": "filter of RT1 on PH_TEMP_ADC",
+   "prov": "deterministic",
+   "basis": "to ground on a divider midpoint",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "C9": {
+   "kind": "decoupling",
+   "of": "U2",
+   "net": "VBUS_PROT",
+   "text": "decoupling of U2 on VBUS_PROT",
+   "prov": "deterministic",
+   "basis": "between VBUS_PROT and ground, on the sheet of U2",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "D1": {
+   "kind": "esd",
+   "of": "J4",
+   "net": "PH_PROBE_IN",
+   "text": "ESD protection of J4 on PH_PROBE_IN",
+   "prov": "deterministic",
+   "basis": "TVS from a connector net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "D2": {
+   "kind": "esd",
+   "of": "J1",
+   "net": "VBUS",
+   "text": "ESD protection of J1 on VBUS",
+   "prov": "deterministic",
+   "basis": "TVS from a connector net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "D3": {
+   "kind": "indicator",
+   "of": "U2",
+   "net": "CHG_STAT_N",
+   "text": "indicator of U2 on CHG_STAT_N",
+   "prov": "deterministic",
+   "basis": "LED in series with R9 on an open-drain output of U2",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "F1": {
+   "kind": "protection",
+   "of": "J1",
+   "net": "VBUS",
+   "text": "protection of J1 on VBUS",
+   "prov": "deterministic",
+   "basis": "fuse in series with a connector rail",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "FB1": {
+   "kind": "filter",
+   "of": "J1",
+   "net": "VBUS_PROT",
+   "text": "filter of J1 on VBUS_PROT",
+   "prov": "deterministic",
+   "basis": "ferrite in series with a rail",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "L1": {
+   "kind": "filter",
+   "of": "U1",
+   "net": "SMPS_LX",
+   "text": "filter of U1 on SMPS_LX",
+   "prov": "deterministic",
+   "basis": "inductor in series from the switch pin of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "L2": {
+   "kind": "filter",
+   "of": "U1",
+   "net": "SMPS_FB",
+   "text": "filter of U1 on SMPS_FB",
+   "prov": "deterministic",
+   "basis": "inductor in series to the feedback pin of U1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "L3": {
+   "kind": "matching",
+   "of": "ANT1",
+   "net": "RF_ANT",
+   "text": "matching network of ANT1 on RF_ANT",
+   "prov": "deterministic",
+   "basis": "in series between the RF pin of U1 and ANT1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 6,
+    "sec": "Radio"
+   }
+  },
+  "L4": {
+   "kind": "matching",
+   "of": "ANT1",
+   "net": "RF_FILT",
+   "text": "matching network of ANT1 on RF_FILT",
+   "prov": "deterministic",
+   "basis": "in series between the RF pin of U1 and ANT1",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 6,
+    "sec": "Radio"
+   }
+  },
+  "R1": {
+   "kind": "series",
+   "of": "U3",
+   "net": "PH_PROBE_IN",
+   "text": "series resistor of U3 on PH_PROBE_IN",
+   "prov": "deterministic",
+   "basis": "between a connector pin and one input of U3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R10": {
+   "kind": "pull-up",
+   "of": "U2",
+   "net": "CHG_STAT_N",
+   "text": "pull-up of U2 on CHG_STAT_N",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R11": {
+   "kind": "pull-down",
+   "of": "J1",
+   "net": "USB_CC1",
+   "text": "pull-down of J1 on USB_CC1",
+   "prov": "deterministic",
+   "basis": "from the net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R12": {
+   "kind": "pull-down",
+   "of": "J1",
+   "net": "USB_CC2",
+   "text": "pull-down of J1 on USB_CC2",
+   "prov": "deterministic",
+   "basis": "from the net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R13": {
+   "kind": "jumper",
+   "of": "Q1",
+   "net": "VBAT",
+   "text": "jumper of Q1 on VBAT",
+   "prov": "deterministic",
+   "basis": "zero-ohm link between two rails",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "R14": {
+   "kind": "divider",
+   "of": null,
+   "net": "VBAT_ADC",
+   "text": "divider on VBAT_ADC",
+   "prov": "deterministic",
+   "basis": "upper leg, midpoint on an MCU pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "R15": {
+   "kind": "divider",
+   "of": null,
+   "net": "VBAT_ADC",
+   "text": "divider on VBAT_ADC",
+   "prov": "deterministic",
+   "basis": "lower leg, midpoint on an MCU pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "R16": {
+   "kind": "pull-up",
+   "of": "U1",
+   "net": "NRST",
+   "text": "pull-up of U1 on NRST",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "R17": {
+   "kind": "shunt",
+   "of": "U4",
+   "net": "VBAT_SENSE_P",
+   "text": "shunt of U4 on VBAT_SENSE_P",
+   "prov": "deterministic",
+   "basis": "low-value resistor across both inputs of U4 through R18 and R19",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R18": {
+   "kind": "series",
+   "of": "U4",
+   "net": "ISENSE_INP",
+   "text": "series resistor of U4 on ISENSE_INP",
+   "prov": "deterministic",
+   "basis": "between the shunt R17 and one input of U4",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R19": {
+   "kind": "series",
+   "of": "U4",
+   "net": "ISENSE_INN",
+   "text": "series resistor of U4 on ISENSE_INN",
+   "prov": "deterministic",
+   "basis": "between the shunt R17 and one input of U4",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R2": {
+   "kind": "pull-up",
+   "of": "U3",
+   "net": "PH_GUARD",
+   "text": "pull-up of U3 on PH_GUARD",
+   "prov": "deterministic",
+   "basis": "from the net to the reference rail VREF_2V5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R20": {
+   "kind": "feedback",
+   "of": "U4",
+   "net": "ISENSE_INP",
+   "text": "feedback network of U4 on ISENSE_INP",
+   "prov": "deterministic",
+   "basis": "from the non-inverting input of U4 to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R21": {
+   "kind": "feedback",
+   "of": "U4",
+   "net": "ISENSE_INN",
+   "text": "feedback network of U4 on ISENSE_INN",
+   "prov": "deterministic",
+   "basis": "from the output of U4 to its inverting input",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R22": {
+   "kind": "pull-up",
+   "of": "J5",
+   "net": "EXP_I2C_SCL",
+   "text": "pull-up of J5 on EXP_I2C_SCL",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R23": {
+   "kind": "pull-up",
+   "of": "J5",
+   "net": "EXP_I2C_SDA",
+   "text": "pull-up of J5 on EXP_I2C_SDA",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R24": {
+   "kind": "pull-down",
+   "of": "U1",
+   "net": "BOOT0",
+   "text": "pull-down of U1 on BOOT0",
+   "prov": "deterministic",
+   "basis": "from the net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "R25": {
+   "kind": "current-limit",
+   "of": "D4",
+   "net": "STAT_LED_A",
+   "text": "current limit of D4 on STAT_LED_A",
+   "prov": "deterministic",
+   "basis": "in series with the LED D4",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 2,
+    "sec": "MCU"
+   }
+  },
+  "R26": {
+   "kind": "pull-up",
+   "of": "U6",
+   "net": "LOG_FLASH_NCS",
+   "text": "pull-up of U6 on LOG_FLASH_NCS",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R27": {
+   "kind": "pull-up",
+   "of": "U6",
+   "net": "LOG_FLASH_WP",
+   "text": "pull-up of U6 on LOG_FLASH_WP",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R28": {
+   "kind": "pull-up",
+   "of": "U6",
+   "net": "LOG_FLASH_HOLD",
+   "text": "pull-up of U6 on LOG_FLASH_HOLD",
+   "prov": "deterministic",
+   "basis": "from the net to the rail VDD_3V3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R29": {
+   "kind": "series",
+   "of": "J3",
+   "net": "SWO",
+   "text": "series resistor of J3 on SWO",
+   "prov": "deterministic",
+   "basis": "between an MCU pin and a connector pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R3": {
+   "kind": "feedback",
+   "of": "U8",
+   "net": "PH_GAIN_FB",
+   "text": "feedback network of U8 on PH_GAIN_FB",
+   "prov": "deterministic",
+   "basis": "from the output of U8 to its inverting input",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R30": {
+   "kind": "pull-down",
+   "of": "J3",
+   "net": "SWCLK",
+   "text": "pull-down of J3 on SWCLK",
+   "prov": "deterministic",
+   "basis": "from the net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "R4": {
+   "kind": "feedback",
+   "of": "U8",
+   "net": "PH_GAIN_FB",
+   "text": "feedback network of U8 on PH_GAIN_FB",
+   "prov": "deterministic",
+   "basis": "from the inverting input of U8 to VREF_2V5",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R5": {
+   "kind": "series",
+   "of": "U8",
+   "net": "PH_ADC",
+   "text": "series resistor of U8 on PH_ADC",
+   "prov": "deterministic",
+   "basis": "between the output of U8 and an MCU pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R6": {
+   "kind": "series",
+   "of": "U5",
+   "net": "VREF_2V5",
+   "text": "series resistor of U5 on VREF_2V5",
+   "prov": "deterministic",
+   "basis": "between the output of U5 and the net it feeds",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R7": {
+   "kind": "divider",
+   "of": "RT1",
+   "net": "PH_TEMP_ADC",
+   "text": "divider of RT1 on PH_TEMP_ADC",
+   "prov": "deterministic",
+   "basis": "lower leg under RT1, midpoint on an MCU pin",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "R8": {
+   "kind": "pull-down",
+   "of": "U2",
+   "net": "CHG_PROG",
+   "text": "pull-down of U2 on CHG_PROG",
+   "prov": "deterministic",
+   "basis": "from the net to ground",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "R9": {
+   "kind": "current-limit",
+   "of": "D3",
+   "net": "CHG_LED_K",
+   "text": "current limit of D3 on CHG_LED_K",
+   "prov": "deterministic",
+   "basis": "in series with the LED D3",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "TP1": {
+   "kind": "test-point",
+   "of": null,
+   "net": "PH_BUF",
+   "text": "test point on PH_BUF",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "TP10": {
+   "kind": "test-point",
+   "of": null,
+   "net": "NRST",
+   "text": "test point on NRST",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  },
+  "TP2": {
+   "kind": "test-point",
+   "of": null,
+   "net": "PH_ADC",
+   "text": "test point on PH_ADC",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "TP3": {
+   "kind": "test-point",
+   "of": null,
+   "net": "VREF_2V5",
+   "text": "test point on VREF_2V5",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 3,
+    "sec": "pH front end"
+   }
+  },
+  "TP4": {
+   "kind": "test-point",
+   "of": null,
+   "net": "ICHG_SENSE",
+   "text": "test point on ICHG_SENSE",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 4,
+    "sec": "Charging"
+   }
+  },
+  "TP5": {
+   "kind": "test-point",
+   "of": null,
+   "net": "VBAT",
+   "text": "test point on VBAT",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "TP6": {
+   "kind": "test-point",
+   "of": null,
+   "net": "VDD_3V3",
+   "text": "test point on VDD_3V3",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "TP7": {
+   "kind": "test-point",
+   "of": null,
+   "net": "GND",
+   "text": "test point on GND",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 5,
+    "sec": "Power"
+   }
+  },
+  "TP8": {
+   "kind": "test-point",
+   "of": null,
+   "net": "RF_FILT",
+   "text": "test point on RF_FILT",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 6,
+    "sec": "Radio"
+   }
+  },
+  "TP9": {
+   "kind": "test-point",
+   "of": null,
+   "net": "SWDIO",
+   "text": "test point on SWDIO",
+   "prov": "deterministic",
+   "basis": "single-pin part on the net",
+   "cite": {
+    "t": "doc",
+    "doc": "sch:main",
+    "p": 7,
+    "sec": "Storage and debug"
+   }
+  }
+ }
+}
