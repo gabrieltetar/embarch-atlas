@@ -1825,6 +1825,80 @@ no longer a thing to draw.
   relative position, picks the level from `fill`, and draws.
 - A drafted `purpose` or name is never shown without the tag `vocab.prov` gives its `prov`.
 
+## Part roles and candidate groups: the rules (`roles.py`, `circuits.py`)
+
+The rule pass fills `roles.json` and the `deterministic` items of `groups.json`. It reads the netlist, the BOM
+(values, descriptions), `geometry.json` (part centres, for tie-breaks only), the datasheet `pin` records the join
+already resolves (`flow`, `dir`, `type`) and the pin names; nothing else, and never an LLM.
+
+**Part classes.** `graph.symbol_kind`, refined: a crystal (`Y`, `X` with a frequency or "crystal" in its text, or a
+3- or 4-pin part whose description says crystal), a thermistor (`NTC`, `PTC`, `RT`, `TH`, or an `R` whose description
+says NTC), an antenna (`ANT`, `AE`), an LED whose description says LED even with more than two pins (an RGB LED), a
+switch. **Anchors** are ICs, connectors, transistors, crystals, thermistors, switches and antennas; every other part is
+small and may get a role. An LED is an anchor only when its driver is the MCU, a hub or on another sheet: a status LED is
+its own group, a charger's LED belongs to the charger.
+
+**Power nets.** A net is a rail when an IC or transistor pin on it is a supply by its datasheet record (`flow` sink, or
+`type` supply) or by name (`VDD`, `VCC`, `VIN`, `VBAT`, `V+`, ..., not the MCU's); else not when one of its name's tokens
+is a signal word (`EN`, `SNS`, `ADC`, `PG`, `INT`, `SHDN`, ...: `5V_EN` is a signal although the join's rail pattern
+matches it); else when the join calls it a rail or a token is a power word (`3V3`, `VBATT`, `SYS`, `VBUS`); else when
+a pin sources it and a capacitor to ground sits on it. Grounds are the join's.
+
+**Roles**, one per small part, `kind` from the contract's 20, `text` "`<noun>` of `<anchor>` on `<net>`", `basis` the
+rule in words, `cite` the schematic page (`sch:<board>`, page, sheet). In order:
+
+| Part | Rule | Kind (noun) |
+|---|---|---|
+| R, < 1 Ω | both ends reach one anchor, directly or through one resistor each | `shunt` |
+| R, 0 Ω or between two grounds | | `jumper` |
+| R, signal to signal | an LED on either net | `current-limit` |
+| | a feedback pin (`FB`, `ADJ`) on one net, with a leg to a rail or ground there | `divider` (feedback divider) |
+| | two pins of one IC | `feedback` |
+| | else; the anchor is the far side from the MCU, then an input pin, then IC before connector | `series` |
+| R, signal to rail or ground | an LED; a feedback divider leg; an op-amp input (inverting, or to ground: `feedback`; to a reference: `pull-up`; else `series`); a thermistor on the net (`divider`); only sense pins on the net (`series`); a capacitor and a supply pin on the net (`filter`, supply filter); a setting pin (`ISET`, `PROG`, `ILIM`, `RT`) to ground (`strap`, setting resistor); a strap pin (`ADDR`, `BOOT`, `MODE`, `SEL`) not on the MCU (`strap`); under 1 kΩ (`series`); a leg to the opposite supply (`divider`); else | `pull-up`, `pull-down` |
+| R, rail to rail or ground | a divider whose tap is a rail (`VREF`) | `divider` |
+| C, rail to ground | the nearest anchor on the rail on its sheet (geometry), else the one supply pin there, else the one anchor there, else the one supply pin anywhere; `bulk` when that anchor sources the rail or the value is at least 4.7 µF | `decoupling`, `bulk` |
+| C, signal to ground | a crystal pin (`load-cap`); a pin named `SS`, `COMP`, `REF`/`BYP`/`DEC`, `NRST`, `CT`, `FB` (`filter` soft-start, `feedback` compensation, `decoupling`, `filter` reset, `filter` timing, `feedback`); a thermistor; else, with a series resistor or an anchor | `filter` |
+| C, signal to signal | `BST` and `SW` of one IC (`bootstrap`); two pins of one IC (`feedback`); two anchors | `ac-coupling` |
+| C, L, FB within two hops of an antenna | through capacitors and inductors on signal nets | `matching` |
+| L, FB | a switch pin (`SW`, `LX`, `DCC`) or two pins of one IC with a signal net (`filter`, power inductor); between rails (`filter`, supply filter, of the connector when the input side holds no IC); signal to signal (`series`) | |
+| TVS, ESD diode | of the connector on its net, else the anchor | `esd` |
+| Diode | rail to rail, or a rail and a switched net with a transistor or coil (`protection`, power-path or flyback diode) | `protection` |
+| LED | the driver on its net or through its resistor, the MCU last | `indicator` |
+| Fuse, net tie, test point | | `protection`, `jumper`, `test-point` |
+
+A part no rule fits has no role: **unknown stays unknown**, never filled in by guessing. `roles.json`'s `source` is the
+netlist's hash and `RULES_VERSION`, bumped when a rule changes.
+
+**Candidate groups** (`circuits.candidate_groups`), per board:
+
+1. **Sheet first.** Anchors merge only with anchors on their own sheet; satellites join only a group on their own sheet.
+2. **Hubs never merge**: the MCU, a board-to-board connector, any anchor on 30 or more signal nets.
+3. **Private nets join anchors** (R3): signal nets are joined through two-pin small parts (a series resistor, an RC, a
+   coupling capacitor) and across an RGB LED's pins; a cluster that touches two or three anchors, no hub, all on one
+   sheet, merges them. A bus with four devices, or any net the MCU is on, joins nothing.
+4. **Satellites**: a part whose role names an anchor on its sheet joins that anchor's group; else the group whose members
+   share most of its signal nets, ties broken by distance on the page, unbroken ties left out; three passes, so an RC
+   chain follows its resistor; else, for a part only on rails, the one group whose ICs on that rail (supply pins first)
+   are all in it.
+5. **Test points** (M4) join the group that holds their net: the only one, else the one that drives it (a source pin or an
+   output), else the only one that is not the MCU or a hub, else the only one on the test point's sheet. A ground test
+   point joins nothing.
+6. **Ports**: every net a member touches that also reaches a part outside the group (test points aside) or crosses a
+   connector mate; a rail is a port with `dir` `power` when an anchor of the group is on it; ground is never a port. A
+   signal port's `dir` comes from the group's anchor pins on it, or one series member away: the datasheet `dir`, else the
+   pin name (`OUT`, `TX`, `INT`, `SDO` out; `IN`, `RX`, `EN`, `CS`, `SCK` in; `GPIO`, `SDA`, `D+` bidir); disagreeing
+   pins give `bidir`, none give `null`. Other nets are internal.
+7. **Repeats** (R5) are noted, never templated: groups with the same anchor part numbers and the same member role kinds
+   share `template` (`tpl:<first part number>-<hash>`) and get `instance` "1 of 2"; the basis names the others.
+8. **Id** `grp:<board>:<slug of the first anchor>`, the first anchor being the IC before transistor before connector, most
+   pins, lowest refdes. **Name** `<sheet> · <part number> (<refdes>)` for each anchor (three, then "+ n more").
+
+Measured on two client atlases, read-only (numbers only; `.atlas-local` holds the detail): the small one's boards had
+99 % and 100 % of parts grouped, 21 and 3 groups over 5 and 1 sheets, 3 % and 0 % of small parts with no role; the large
+one's 94 % and 94 %, 16 and 44 groups over 7 and 10 sheets, 2 % and 3 % with no role. On the PL-1 fixture the rules agree
+with the fixture's reference roles on 73 of 84 parts.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor
