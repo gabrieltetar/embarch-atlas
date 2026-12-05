@@ -1279,15 +1279,15 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     write_text(atlas / "pins.md", render_pins_md(stamp, J.mcu, mpn, rows, interfaces, i2c, values))
     write_text(atlas / "pin_slice.txt", render_slice(stamp, rows))
     snapshot_inputs(atlas, root, boards, J.docs, sysj, ad, missing_boards(stamp, J.boards))
+    code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
+    if J.boards:
+        mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     report = mismatch.run(J, stamp, pins, no_build=bool(nb))
     try:                                          # the MAP's RM line reads the worklist of THIS atlas
         from embarch_atlas import update
         update.rm_todo(ad, atlas)
     except Exception as e:                        # noqa: BLE001  (no RM, or a half-built one: the line says "not selected")
         log(f"join: reference-manual worklist not written: {e}")
-    code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
-    if J.boards:
-        mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "

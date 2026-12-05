@@ -30,6 +30,7 @@ Current state:
 - [ ] 4 RM         embarch-atlas mcu rm-sections <atlas>; if the worklist has sections with no frozen distillation, run /atlas-translate-docs rm-worklist <atlas>
 - [ ] 5 2nd look   queue --top N, one blind subagent per batch (prompt), compare, record (below)
 - [ ] 6 re-join    embarch-atlas join <atlas>                   (so the report reflects the second look)
+- [ ] 6b map       on request: name groups and draft features in this session, the engineer confirms (below)
 - [ ] 7 report     lead with the checks that passed, then candidates by class; the atlas id; stale inputs; open questions
 ```
 
@@ -75,6 +76,31 @@ supports/contradicts):
 - `unresolved`: the reader could not find it; the record stays `llm-unverified`.
 
 Batch independent pages in parallel subagents; do not show one reader another's output.
+
+## Step 6b: circuit groups and features (on demand)
+
+`join` already wrote the rule drafts: `boards/<label>/roles.json` (one role per small part), the `deterministic`
+groups in `boards/<label>/groups.json` (sheet first, anchors with their satellites, private nets) and the chain to
+firmware in the atlas's `chain.json`. They are drawn dotted and are useful as they are. The two LLM reads below run only
+when the engineer asks for names or features, never on a timer or in a hook. You are the LLM; nothing in the CLI calls one.
+
+1. **Name the groups**, one sheet at a time: `embarch-atlas groups worklist [--board <label>]`, then read
+   `groups-worklist.md` (members with their roles, ports, the chain, the heads of the anchors' cards, the requirement and
+   design lines that name the group's parts or nets). For each group you can name from that evidence, write a short name
+   and one sentence of purpose, each with a cite you opened (`sch:<board>` and a page, or a datasheet page). Leave a group
+   out rather than guess. Write the answer in the shape the worklist gives and run `embarch-atlas groups ingest <file>`:
+   the names land as `llm-unverified`, drawn dashed and tagged "proposed".
+2. **Draft the features**, once per product: `embarch-atlas features worklist`, read `features-worklist.md`
+   (requirements, design headings, modules, devicetree labels, each group with what its chain reaches). Cut the product
+   into 5 to 12 top-level features, commons (power tree, MCU core, debug) included, one sub-level at most; give each a
+   purpose and a cite, its modules, nodes and requirements, then each group's home and the features it serves. A group you
+   cannot place stays out: it is `unassigned`, which is an answer. `embarch-atlas features ingest <file>`.
+3. **The engineer confirms**, as a struck list: show one table per sheet (group id, proposed name, purpose, members) and
+   one table of features, each row with ✓ / ✕ / rename / move. Apply the answers with `declare-group <board> <group>`
+   (`--confirm`, `--name`, `--rename`, `--merge`, `--split ... --into`, `--move`, `--home`, `--serves`) and
+   `declare-feature <feature>` (`--confirm`, `--new`, `--link`, `--parent`). Never confirm on the engineer's behalf.
+4. `embarch-atlas join <atlas>` again, so the checks, `MAP.md` and `graph.json` show the result. A rebuild never
+   overwrites what an LLM drafted or the engineer confirmed; a group whose members moved says `confirmed-members-changed`.
 
 ## Step 7: what the engineer sees
 

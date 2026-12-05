@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import collections
+from pathlib import Path
+
+from . import features, groupfile, roles
+from .common import read_json, read_jsonl
+
+CHECKS = {
+    "part-not-grouped": ("every part is in a circuit group", "boards/*/groups.json, netlist.json"),
+    "group-unassigned": ("every circuit group has a feature", "boards/*/groups.json, features.json"),
+    "feature-no-module": ("a feature with circuits has a module", "features.json, boards/*/groups.json"),
+    "feature-no-circuit": ("a feature with a requirement has a circuit", "features.json, boards/*/groups.json"),
+    "requirement-no-feature": ("a firmware-relevant requirement belongs to a feature", "requirement records, features.json"),
+    "link-crosses-features": ("a signal net stays inside one product feature", "boards/*/groups.json, features.json, netlist.json"),
+}
+SETTLE = {
+    "part-not-grouped": "`declare-group <board> <group> --move <ref>`, or leave it: a part no rule placed is not placed by guessing",
+    "group-unassigned": "`declare-group <board> <group> --home <feature>`, or the feature draft in a session",
+    "feature-no-module": "`declare-feature <feature> --link modules=<code id>`; or the firmware does not touch it yet",
+    "feature-no-circuit": "a group's home, or the requirement belongs to another feature",
+    "requirement-no-feature": "`declare-feature <feature> --link requirements=req:<rid>`",
+    "link-crosses-features": "expected where two features talk; otherwise one of the two groups sits in the wrong feature",
+}
+
+
+def _finding(cls: str, key: str, summary: str, evidence: list[str]) -> dict:
+    return {"class": cls, "key": key, "summary": summary, "evidence": evidence, "check": CHECKS[cls][0],
+            "severity": "info", "settle": SETTLE[cls]}
+
+
+def run(ad: Path) -> dict:
+    out = {"checks": [], "findings": [], "not_run": [], "folded": {}}
+    labels = sorted(p.parent.name for p in Path(ad).glob("boards/*/netlist.json"))
+    docs = {lab: groupfile.load(ad, lab) for lab in labels}
+    nls = {}
+    for lab in labels:
+        try:
+            nls[lab] = read_json(Path(ad) / "boards" / lab / "netlist.json")
+        except (OSError, ValueError):
+            nls[lab] = {}
+    ran = collections.Counter()
+    passed = collections.Counter()
+    if not any(d["groups"] for d in docs.values()):
+        out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
+    else:
+        for lab in labels:
+            held = {m["ref"] for g in docs[lab]["groups"] for m in g["members"] if not m.get("missing")}
+            for ref, c in sorted((nls[lab].get("components") or {}).items(), key=lambda kv: roles._natural(kv[0])):
+                ran["part-not-grouped"] += 1
+                if ref in held:
+                    passed["part-not-grouped"] += 1
+                    continue
+                nets = sorted({p.get("net") for p in (c.get("pins") or {}).values() if p.get("net")})
+                if ref.upper().startswith("TP") and nets and all(_ground(n) for n in nets):
+                    passed["part-not-grouped"] += 1
+                    continue
+                out["findings"].append(_finding("part-not-grouped", f"{lab}:{ref}",
+                                                f"{lab}:{ref} ({c.get('mpn') or c.get('value') or 'no part number'}) is in no circuit group",
+                                                [f"schematic {lab}:{ref} on {', '.join(nets[:4])}"]))
+    fdoc = features.load(ad)
+    groups = [(lab, g) for lab, d in docs.items() for g in d["groups"]]
+    if not fdoc or not fdoc.get("features"):
+        why = "no features yet (`features worklist` drafts them in a session, `declare-feature --new` declares one)"
+        for cls in ("group-unassigned", "feature-no-module", "feature-no-circuit", "requirement-no-feature", "link-crosses-features"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": why})
+        return _close(out, ran, passed)
+    for lab, g in groups:
+        ran["group-unassigned"] += 1
+        if g.get("home") or g.get("serves"):
+            passed["group-unassigned"] += 1
+        else:
+            out["findings"].append(_finding("group-unassigned", g["id"], f"{g['id']} ({g['name']}) has no home feature and serves none",
+                                            [f"{groupfile.path(ad, lab).relative_to(ad)} {g['id']}"]))
+    homes = collections.defaultdict(list)
+    served = collections.defaultdict(list)
+    for lab, g in groups:
+        if g.get("home"):
+            homes[g["home"]["feature"]].append(g["id"])
+        for s in g.get("serves") or []:
+            served[s["feature"]].append(g["id"])
+    for f in fdoc["features"]:
+        kids = [x["id"] for x in fdoc["features"] if x.get("parent") == f["id"]]
+        circuits = homes.get(f["id"], []) + [gid for k in kids for gid in homes.get(k, [])]
+        if circuits:
+            ran["feature-no-module"] += 1
+            mods = list(f.get("modules") or []) + [l for x in fdoc["features"] if x["id"] in kids for l in x.get("modules") or []]
+            if mods:
+                passed["feature-no-module"] += 1
+            else:
+                out["findings"].append(_finding("feature-no-module", f["id"], f"{f['id']} ({f['name']}) has circuits and no module",
+                                                [f"groups {', '.join(circuits[:5])}"]))
+        if f.get("requirements"):
+            ran["feature-no-circuit"] += 1
+            if circuits or served.get(f["id"]):
+                passed["feature-no-circuit"] += 1
+            else:
+                out["findings"].append(_finding("feature-no-circuit", f["id"], f"{f['id']} ({f['name']}) has a requirement and no circuit",
+                                                [f"requirements {', '.join(l['id'] for l in f['requirements'][:5])}"]))
+    owned = {l["id"] for f in fdoc["features"] for l in f.get("requirements") or []}
+    for d, r in _requirements(ad):
+        if not r.get("fw_relevant") or not r.get("rid"):
+            continue
+        ran["requirement-no-feature"] += 1
+        if f"req:{r['rid']}" in owned:
+            passed["requirement-no-feature"] += 1
+        else:
+            p = r.get("p")
+            out["findings"].append(_finding("requirement-no-feature", f"req:{r['rid']}",
+                                            f"req:{r['rid']} is firmware-relevant and no feature owns it",
+                                            [f"{d} p{p[0] if isinstance(p, list) and p else p}: {str(r.get('text') or '')[:120]}"]))
+    kind = {f["id"]: f["kind"] for f in fdoc["features"]}
+    top = {f["id"]: (f.get("parent") or f["id"]) for f in fdoc["features"]}
+    for lab in labels:
+        owner = {}
+        for g in docs[lab]["groups"]:
+            h = (g.get("home") or {}).get("feature")
+            if h and kind.get(top.get(h, h)) == "product":
+                for m in g["members"]:
+                    owner[m["ref"]] = (top.get(h, h), g["id"])
+        rails = _rails(ad, lab)
+        for net, n in sorted((nls[lab].get("nets") or {}).items()):
+            if net in rails or _ground(net):
+                continue
+            feats = {}
+            for key in n.get("pins") or []:
+                ref = key.rsplit("-", 1)[0]
+                if ref in owner:
+                    feats.setdefault(owner[ref][0], set()).add(owner[ref][1])
+            if not feats:
+                continue
+            ran["link-crosses-features"] += 1
+            if len(feats) == 1:
+                passed["link-crosses-features"] += 1
+                continue
+            out["findings"].append(_finding("link-crosses-features", f"net:{lab}:{net}",
+                                            f"net:{lab}:{net} joins features {', '.join(sorted(feats))}",
+                                            [f"{f}: {', '.join(sorted(gs))}" for f, gs in sorted(feats.items())]))
+    return _close(out, ran, passed)
+
+
+def _close(out: dict, ran: collections.Counter, passed: collections.Counter) -> dict:
+    for cls, (name, sources) in CHECKS.items():
+        if ran[cls] or not any(n["check"] == name for n in out["not_run"]):
+            out["checks"].append({"check": name, "sources": sources, "ran": ran[cls], "passed": passed[cls]})
+    return out
+
+
+def _ground(net: str) -> bool:
+    from .join import GROUND_RE
+    return bool(GROUND_RE.search(net))
+
+
+def _rails(ad: Path, lab: str) -> set[str]:
+    out = set()
+    for g in groupfile.load(ad, lab)["groups"]:
+        for p in g.get("ports") or []:
+            if p.get("dir") == "power":
+                out.add(p["net"])
+    return out
+
+
+def _requirements(ad: Path):
+    for f in sorted(Path(ad).glob("docs/*/records/*.jsonl")):
+        try:
+            for r in read_jsonl(f):
+                if r.get("kind") == "requirement":
+                    yield f.parent.parent.name, r
+        except ValueError:
+            continue

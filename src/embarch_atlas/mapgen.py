@@ -76,7 +76,7 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
          "embarch/atlas/docs/*/facts.txt embarch/atlas/docs/*/s/` (facts.txt alone misses what a "
          "distillation wrote only as prose). `find_text <doc> <pattern>` is the step after it: every page's text layer, "
          "each hit with its page and section, for a term `find_fact` reports as `unmatched=` or a section not distilled. Tools: the `embarch-atlas` MCP server (part_card, doc_toc, doc_section, find_fact, find_text, "
-         "register, pin_trace, net_trace, net_find, parts, mismatch_report, config, dt_node, footprint, stacks, code, states), or the same as "
+         "register, pin_trace, net_trace, net_find, parts, mismatch_report, config, dt_node, footprint, stacks, code, states, group, feature, why, map_link), or the same as "
          "`embarch-atlas q <verb>`; `config` takes several symbols in one call (`q config A B USB_*`, a `*` pattern too; "
          "`--vs pinned` lists only the differences). Live, when embarch-core answers: `reg_read PERIPH[.REG]` (MCU, core halted about "
          "20 ms) or `<DT label>.<REG>` (an external part, `i2c read` on the shell) reads a register on the board and "
@@ -149,6 +149,8 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     with_doc = [r for r in rows if r["docs"] or r["support"]]
     pending = [r for r in rows if not r["docs"] and r["supplied"]]
     without = [r for r in rows if not r["docs"] and not r["supplied"]]
+    from embarch_atlas.mapq import map_table
+    L += map_table(ad)
     L += ["## Parts on the boards with documents", ""]
     if with_doc:
         L += ["| part (MPN) | refs | doc | card |", "|---|---|---|---|"]

@@ -613,6 +613,13 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
     for k, v in mv["folded"].items():
         R.folded[k] += v
+    from embarch_atlas import mapcheck
+    mc = mapcheck.run(J.ad)
+    for c in mc["checks"]:
+        R.check(c["check"], c["sources"], c["ran"], c["passed"])
+    for f in mc["findings"]:
+        R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
+    R.not_run += mc["not_run"]
     if dt_known:
         # ---- register constants in the driver sources vs the datasheet register map
         from embarch_atlas import codecheck
@@ -737,6 +744,12 @@ def report(R: Report, stamp: dict, J=None) -> dict:
     """The report dict from a finished `Report`; `J` None is the no-atlas report (no DT decoder note)."""
     rank = {c: i for i, c in enumerate(ORDER)}
     R.candidates.sort(key=lambda c: (rank.get(c["class"], len(ORDER)), c["key"] or "", c["summary"]))
+    from embarch_atlas.mapq import entity_of
+    labels = set(getattr(J, "boards", None) or {})
+    for c in R.candidates:
+        ent = entity_of(c, labels)
+        if ent:
+            c["entity"] = ent
     checks = sorted((c for c in R.checks.values() if c["ran"]), key=lambda c: (-(c["ran"] - c["passed"] == 0), c["check"]))
     idle = sorted(c["check"] for c in R.checks.values() if not c["ran"])
     by = collections.Counter(c["class"] for c in R.candidates if c["severity"] != "pass")
@@ -796,7 +809,8 @@ def render(rep: dict, stamp: dict) -> str:
             L.append("")
         for c in items:
             ev = " | ".join(c["evidence"][:4])
-            L.append(f"- **{c['key']}**: {c['summary']}" + (f"  \n  evidence: {ev}" if ev else ""))
+            link = f" (map: `#atlas?focus={c['entity']}`)" if c.get("entity") else ""
+            L.append(f"- **{c['key']}**: {c['summary']}{link}" + (f"  \n  evidence: {ev}" if ev else ""))
         L.append("")
     if not rep["candidates"]:
         L.append("None.")

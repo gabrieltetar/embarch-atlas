@@ -1,4 +1,4 @@
-"""The twenty-three atlas lookups, as plain functions returning markdown.
+"""The twenty-seven atlas lookups, as plain functions returning markdown.
 
 One implementation behind three doors: the `embarch-atlas q <verb>` CLI, the MCP
 server (`mcp_server.py`), and later the UI. Each answer starts with one cite header
@@ -1347,7 +1347,8 @@ def _mismatch_body(m: dict, out: list[str], scope: str | None, cls: str | None) 
         if sn and sn not in blob:
             continue
         ev = "; ".join(c.get("evidence") or [])
-        out.append(f"- [{c.get('class')}] {c.get('summary')} | evidence: {ev} | settle: {c.get('settle')}")
+        ent = f" | map: #atlas?focus={c['entity']}" if c.get("entity") else ""
+        out.append(f"- [{c.get('class')}] {c.get('summary')} | evidence: {ev} | settle: {c.get('settle')}{ent}")
     return out
 
 
@@ -1795,6 +1796,14 @@ def register(sub, groups) -> None:
         (["--vs"], {"help": "compare against this build dir, or `pinned`"}), (["--offset"], {"type": int, "default": 0}))
     add("states", states, (["table"], {"help": "an SMF table name, or a directory or file holding tables"}),
         (["--build"], {"help": "a build dir (default: the atlas's pinned build)"}), (["--offset"], {"type": int, "default": 0}))
+    add("group", group, (["query"], {"help": "a group id or slug, a refdes or a net"}), (["--board"], {}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("feature", feature, (["name"], {"nargs": "?", "help": "a feature id, slug or name (none: every feature)"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("why", why, (["entity"], {"help": "a part, net, group, feature, MCU pin, devicetree label or module"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("map_link", map_link, (["entities"], {"nargs": "+", "help": "addresses or names; the first is the focus"}),
+        (["--note"], {}), (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -1808,3 +1817,65 @@ def _run(ns, fn) -> int:
     print(fn(a, **kwargs), end="")
     return 0
 
+
+
+BUDGET.update({"group": 3000, "feature": 3000, "why": 2000, "map_link": 1500})
+
+
+def _mapdata(a: Atlas):
+    from . import mapq
+    return mapq.MapData(a.dir, a.atlas)
+
+
+@_stamped
+def group(a: Atlas, query: str, board: str | None = None, offset: int = 0) -> str:
+    """A circuit group by id, slug, refdes or net: what it is for, its members with their roles, ports, its feature, the
+    firmware chain from its ports, the confirm command and its map address. A drafted name or purpose says proposed."""
+    from . import mapq
+    src, body = mapq.group_answer(_mapdata(a), query, board)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src, extra=f"query={query!r}") + body, "group", offset)
+
+
+@_stamped
+def feature(a: Atlas, name: str | None = None, offset: int = 0) -> str:
+    """A feature by id, slug or name: its groups, the groups it is served by, modules, devicetree nodes, requirements with
+    their text, provenance per link: everything to read before changing it. No name: every feature, and the unassigned groups."""
+    from . import mapq
+    src, body = mapq.feature_answer(_mapdata(a), name)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src, extra=f"name={name!r}" if name else "") + body, "feature", offset)
+
+
+@_stamped
+def why(a: Atlas, entity: str, offset: int = 0) -> str:
+    """Why is this part, net, group, module or devicetree node here: its role, group, feature, what it serves, the
+    requirement that needs it, the firmware that reads it and any problem on it, each rung with provenance and cite."""
+    from . import mapq
+    src, body = mapq.why_answer(_mapdata(a), entity)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src, extra=f"entity={entity!r}") + body, "why", offset)
+
+
+@_stamped
+def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offset: int = 0) -> str:
+    """The Atlas tab address that opens the map on an entity (`#atlas?focus=<id>`; more entities are marked), checked
+    against this atlas, with the same neighbourhood as text so you see what the engineer will see. End an answer with it."""
+    from . import mapq
+    if isinstance(entities, str):
+        entities = entities.replace(",", " ").split()
+    M = _mapdata(a)
+    url, good, bad = mapq.link(M, entities, note)
+    if not url:
+        return f"src: none\n\nNone of {', '.join(entities) or '(nothing)'} is in this atlas.\n"
+    body = [f"link: {url}", f"entities: {', '.join(good)}"]
+    if bad:
+        body.append(f"not in this atlas, left out: {', '.join(bad)}")
+    body += ["", f"why {good[0]}:"] + mapq._ladder(M, good[0])
+    return _cap(_header(f"{a.atlas.name if a.atlas else 'boards'} map addresses") + "\n".join(body) + "\n", "map_link", offset)
+
+
+TOOLS.update({"group": group, "feature": feature, "why": why, "map_link": map_link})

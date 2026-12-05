@@ -32,6 +32,11 @@ Current state:
                     After a plain build instead of update: embarch-atlas second-look queue <atlas> --diff-from <previous>
                     The backlog update leaves alone: embarch-atlas second-look queue <atlas> --used embarch/atlas/usage.jsonl --top <N>
                     batches the unverified facts sessions' answers actually returned, most used first
+- [ ] 6b map        the join re-derived the rule drafts in boards/<label>/groups.json and kept every LLM-drafted and
+                    confirmed group; report each group `confirmed-members-changed` (a new part joined it, or a member
+                    is `missing`) and ask the engineer to re-confirm it (`declare-group <board> <group> --confirm`).
+                    New rule drafts get names only on request, as atlas-build step 6b; `group`, `feature` and the
+                    info-level coverage checks (part-not-grouped, group-unassigned, ...) say what is left
 - [ ] 7 report      diff-from-<previous>.md in the new atlas: what changed in firmware (pins, DT, drivers), in the
                     documents, in the board; new and resolved mismatch candidates; the backlog it did not batch
 ```
@@ -43,3 +48,5 @@ Current state:
   marked superseded in the manifest. Facts keyed by native names survive page
   moves, and their citations are re-derived.
 - If nothing moved, say so and stop: no rebuild.
+- Never confirm a group or feature for the engineer, and never edit `groups.json` or `features.json` by hand:
+  `declare-group`, `declare-feature` and the two `ingest` verbs are the only writers besides the join.

@@ -1,4 +1,4 @@
-"""`embarch-atlas mcp`: the atlas's twenty-three lookups as an MCP server over stdio, and the live
+"""`embarch-atlas mcp`: the atlas's twenty-seven lookups as an MCP server over stdio, and the live
 module's `reg_read` when embarch-core answers.
 
 Thin on purpose: every tool is a function in `query.py`, which the `q` CLI verbs call
@@ -240,6 +240,35 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         Nothing is sent to the board."""
         return query.shell_commands(view(), command, build, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def group(query_text: str, board: str | None = None, offset: int = 0) -> str:
+        """A circuit group, found by its id (grp:main:u4), slug, a refdes (R17, main:R17) or a net (ICHG_SENSE): its name
+        and purpose (tagged proposed while drafted), every member with its role sentence ("pull-up of U2 on CHG_STAT_N"),
+        its ports, the feature it is drawn in and serves, the deterministic chain from its ports to MCU pins, devicetree
+        nodes, drivers and calling modules, the confirm command and its map address. Use it to say what a circuit is for."""
+        return query.group(view(), query_text, board, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def feature(name: str | None = None, offset: int = 0) -> str:
+        """A product feature by id (feat:charging), slug or name: its circuit groups, the groups it is served by, modules,
+        devicetree nodes, requirements with their text, each link with provenance: everything to read before changing it.
+        No name lists every feature and the unassigned groups, with the 5-12 warning."""
+        return query.feature(view(), name, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def why(entity: str, offset: int = 0) -> str:
+        """Why something is on the board, upward: a part's role, its group, the group's feature, what it serves, the
+        requirement that needs it, the firmware that reads it, problems on it; each rung with provenance, basis and cite.
+        `entity`: an address (hw:main:R17, grp:main:u4, net:main:VBAT, dt:isense, code:fw:drivers/isense) or a bare refdes or net."""
+        return query.why(view(), entity, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def map_link(entities: list[str], note: str | None = None, offset: int = 0) -> str:
+        """The Atlas tab address that opens the map on a spot: `#atlas?focus=<first>&mark=<rest>&atlas=<id>`, every id
+        checked against this atlas (unknown ones are named and left out), with the focus's why ladder as text. End an answer
+        that points at the hardware with it, so the engineer can open the place."""
+        return query.map_link(view(), entities, note, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:
@@ -366,6 +395,6 @@ def _cmd_mcp(args) -> int:
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("mcp", help="serve the atlas's twenty-three lookups as an MCP server over stdio")
+    p = sub.add_parser("mcp", help="serve the atlas's twenty-seven lookups as an MCP server over stdio")
     p.add_argument("--atlas", help="atlas id (default: the one matching HEAD, else the newest)")
     p.set_defaults(func=_cmd_mcp)

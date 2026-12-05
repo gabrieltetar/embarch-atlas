@@ -566,11 +566,11 @@ rule a configuration value can break. `join` evaluates every one against the pin
   (`update.rm_todo`) just before it renders the MAP, so `update` and a hand-run `build` + `join`
   both list the chapters in use; a worklist left for another atlas is rewritten, not skipped.
 - **The MCP server** is registered in a project `.mcp.json` with `alwaysLoad: true`
-  (https://code.claude.com/docs/en/mcp.md), so its twenty-three lookups skip deferred tool search.
+  (https://code.claude.com/docs/en/mcp.md), so its twenty-seven lookups skip deferred tool search.
   Claude Code asks the engineer to approve a project server on first use.
 - A tool declares `readOnlyHint` only when it cannot change the board, because a host (plan
   mode, an auto-approval rule, a permission classifier, a worker's allowlist) trusts the hint.
-  The twenty-three lookups and `live_stacks` carry it. `shell` carries it because it runs only
+  The twenty-seven lookups and `live_stacks` carry it. `shell` carries it because it runs only
   commands that match the `[live] read_only` list (default: `device list`, `kernel thread stacks`,
   `kernel uptime`, `i2c read *`, `i2c read_byte *`; `i2c scan` stays out, it addresses every device
   on the bus) and refuses any other, naming `shell_run`. `reg_read` carries it and refuses
@@ -583,7 +583,7 @@ rule a configuration value can break. `join` evaluates every one against the pin
 
 ## Query surface
 
-`query.py` holds the twenty-three lookups as plain functions returning markdown: `part_card` (`board="all"`
+`query.py` holds the twenty-seven lookups as plain functions returning markdown: `part_card` (`board="all"`
 adds every board's refs and nets, a label one board's; no tool documents an empty string as a value: a model
 writes `"board": }` for it, and the call never reaches the server. **With no atlas** it still answers a board
 MPN: the MPN-to-document join `pins.json` would hold is made from the netlists and `coverage.py`
@@ -717,7 +717,7 @@ answer then shows the file as it is now. Measured on an upstream Zephyr v4.4.0 U
 
 ### `refs`: the lists in one read (`refs.py`)
 
-`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays twenty-three. Without `--json`, a header line and one count line per list.
+`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays twenty-seven. Without `--json`, a header line and one count line per list.
 
 `--json` prints one object: `{"atlas_refs": 1, "atlas_dir", "atlas", "commit", "stale", "sections", "symbols", "nodes"}`.
 
@@ -957,7 +957,7 @@ scoring each declared interface.
 
 ## Live (`live.py`)
 
-The live module reads the running board. It is not part of the twenty-three lookups: the atlas never
+The live module reads the running board. It is not part of the twenty-seven lookups: the atlas never
 touches hardware, so `reg_read` names addresses and decodes the answer, and embarch-core does the
 read (its decision 81) through the `embarch-api mem-read` subcommand, which resolves Core and its
 token the way every suite tool does. Core picks the probe and chip from the role's enrollment,
@@ -1304,14 +1304,18 @@ An atlas id is `<target>@<commit12>`.
 | `diff <atlas> <atlas>` | `diff` | what changed between two atlases |
 | `update <target> [commit]` | `update` | bump, one at a time (the bump lock; a second is refused, exit 3), its outcome and reason in `bump/state.json`: stop while a translation is behind its source or the west workspace is not at the manifest's revisions (below), build, join, RM worklist, a second-look queue whose batches hold only the diff (new or changed facts, told by `(id, key)`; only the previous atlas's unchanged backlog is counted), the diff written into the new atlas |
 | `hook install <target>... [--debounce S]` / `hook uninstall` / `hook run <target>...` | `bump` | opt-in bump on HEAD moves (below): write or remove the `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` hooks; `run` is what a hook starts, detached |
-| `q <lookup>` | `query` | the twenty-three lookups (same answers as the MCP tools) |
+| `declare-group <board> <group> [--confirm] [--new] [--name] [--purpose] [--rename SLUG] [--merge G..] [--split REF.. --into SLUG] [--move REF..] [--home F\|none] [--serves F..] [--drop-serves F..] [--cite DOC:PAGE..]` | `mapcli` | the engineer's edits to `boards/<board>/groups.json` ("Who writes the map files") |
+| `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
+| `groups rules`, `groups worklist [--board] [--all]`, `groups ingest <file>` | `mapcli` | the rule pass alone; the LLM naming worklist; its answers as `llm-unverified` names |
+| `features worklist`, `features ingest <file>` | `mapcli` | the LLM feature-draft worklist; its features and group homes as `llm-unverified` |
+| `q <lookup>` | `query` | the twenty-seven lookups (same answers as the MCP tools) |
 | `refs [--json] [--atlas-dir D] [--atlas <id>]` | `refs` | every section (each translated document's `toc.json` or `outline.json` entries, with its `kind`, `part` and first physical page), Kconfig symbol (`kconfig.json`: name, prompt, type) and devicetree node (`dt.json`: path, labels, compatibles, status, aliases) the atlas holds, in one read for another tool (the chat linker); the `atlas_refs: 1` document is the shape `embarch-promptu` `docs/contract.md` §15.3 fixes (below) |
 | `live reg-read <PERIPH[.REG] or LABEL[.REG]> [--allow-clear] [--role R]` | `live` | an MCU register or peripheral (SWD), or an external part's register (`i2c read` on the shell), read on the board through embarch-core and decoded |
 | `live core-state [--halt] [--samples N] [--build DIR] [--role R]` | `live` | where the core is: DHCSR and ICSR by field name, PC samples (or with `--halt` PC, LR and the registers) as functions and lines once the flash matches the ELF, else raw with the refusal named |
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the twenty-three lookups as an MCP server over stdio, and `reg_read` when Core answers |
+| `mcp` | `mcp_server` | the twenty-seven lookups as an MCP server over stdio, and `reg_read` when Core answers |
 
 ### When `update` stops
 
@@ -1940,6 +1944,40 @@ model). `features.json` is never created by the rule pass: the first feature com
 
 **The LLM never runs in the code.** The two reads (02-map.md §6.3) happen in a session that reads a worklist and writes the
 answer file; the procedure is in the `atlas-build` and `atlas-update` skills.
+
+### Lookups for LLM agents, map links and coverage checks (`mapq.py`, `mapcheck.py`)
+
+Four lookups in `query.py`, each a `q` verb and an MCP tool, read the board files (`groups.json`, `roles.json`), the
+atlas root's `features.json` and this atlas's `chain.json`; never `graph.json`, except `prob:` ids, which only the graph
+numbers. A drafted name, purpose, home or link is never printed without "(proposed, `<prov>`)".
+
+| Lookup | Takes | Answers |
+|---|---|---|
+| `group` | a group id, slug or alias; a refdes (`R17`, `main:R17`, `hw:main:R17`); a net (`ICHG_SENSE`, `net:main:ICHG_SENSE`) | each group it resolves to: name, purpose, status, home and serves, basis, cites, repeats, every member with its part number, role sentence and member provenance, ports with the MCU pins they reach, the chain, the confirm command, the map address. A part answers its role and its group; a net, every group that holds it |
+| `feature` | a feature id, slug, alias or name (or a unique part of a name) | home groups and the groups it is served by, sub-features, modules, devicetree nodes, requirements with their record's text and page, `externals`, provenance per link, `missing` links, the confirm command, the map address. With no name: a table of every feature, the unassigned groups and the M7 warning |
+| `why` | any address, or a bare refdes, net, MCU port or devicetree label | the ladder upward: role (rule and cite), group (and why the part is a member), feature (and its purpose), serves, the requirements that need the feature, the firmware that reads the group (from the chain), and the problems that mark it. An empty rung says so: "unassigned (no feature reaches this group; nothing is guessed)" |
+| `map_link` | addresses or names, and an optional note | `#atlas?focus=<first>&mark=<rest>&atlas=<atlas id>&note=<text>` (decision 58's pattern), each id checked against this atlas; ids not in it are named and left out; then the focus's why ladder, so the agent sees what the engineer will see |
+
+**Mismatch rows carry their entity.** A candidate whose key is an MCU port, a board-qualified refdes or an address gains
+`entity` in `mismatches.json`; `checks.md` and `mismatch_report` print `#atlas?focus=<entity>` after it.
+
+**`MAP.md`** carries a "Features and circuit groups" table after the MCU's documents: one row per feature (sub-features
+marked), kind, its home groups, its first modules and its status, then the counts of groups, proposed groups and
+unassigned groups. Before the first feature it is one line saying how many groups are drafted and how to start the drafts.
+
+**Coverage checks** (D14, G8) run inside the mismatch report at severity `info`, so they list by class and never make a
+problem. They read the files, so they run with or without a build:
+
+| Class | Fires for |
+|---|---|
+| `part-not-grouped` | a part in no group (a test point on ground aside) |
+| `group-unassigned` | a group with no home and no `serves` |
+| `feature-no-module` | a feature (with its sub-features) that has home groups and no module link |
+| `feature-no-circuit` | a feature with a requirement link and no home or serving group |
+| `requirement-no-feature` | a `requirement` record with `fw_relevant` that no feature links |
+| `link-crosses-features` | a signal net (no rail, no ground) whose parts sit in groups of two different top-level product features; commons never count |
+
+Before any feature exists, the five feature checks are under "Not run" with the reason, not counted as passed.
 
 ## Not yet built (deliberately)
 
