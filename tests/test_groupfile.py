@@ -143,3 +143,21 @@ def test_groups_worklist_lists_what_the_llm_names(ad, capsys):
     assert g["sheet"] == "Charging" and any(m["role"] and m["role"].startswith("shunt") for m in g["members"])
     assert wl["answer"]["groups"][0]["cites"] and "groups ingest" in wl["ingest"]
     assert (ad / "groups-worklist.md").read_text().startswith("# groups-worklist")
+
+
+def test_the_rule_pass_on_the_fixture_file_keeps_every_drafted_and_confirmed_group(tmp_path):
+    ad = copy_pl1(tmp_path, with_files=True)
+    before = {g["id"]: g for g in groupfile.load(ad, BOARD)["groups"] if g["prov"] != "deterministic"}
+    doc, rep = rule_pass(ad)
+    validate(doc)
+    after = {g["id"]: g for g in doc["groups"]}
+    for gid, g in before.items():
+        a = after[gid]
+        assert (a["name"], a["prov"], a["purpose"], a["home"]) == (g["name"], g["prov"], g["purpose"], g["home"])
+        assert {m["ref"] for m in g["members"]} <= {m["ref"] for m in a["members"]}
+    held = {m["ref"] for g in before.values() for m in g["members"]}
+    for g in doc["groups"]:
+        if g["prov"] == "deterministic":
+            assert not held & {m["ref"] for m in g["members"]}
+    seen = [m["ref"] for g in doc["groups"] for m in g["members"]]
+    assert len(seen) == len(set(seen))
