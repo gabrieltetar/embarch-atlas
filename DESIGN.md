@@ -734,7 +734,9 @@ Time, measured on the synthetic test fixture (three sections, two symbols, ten n
 The query surface answers one question at a time; a map needs everything at once.
 `graph.py` writes one file per atlas, read by embarch-ui's Atlas tab and by nothing
 that decides anything. It holds no new evidence: every status and citation comes
-from a file `join` or `secondlook` wrote.
+from a file `join` or `secondlook` wrote. The file is **schema 2**: the fields below, which
+schema 1 already had, plus the map ("The map contract"), which `floorplan.py` adds from
+`roles.json`, `groups.json` and `features.json`.
 
 - **Layers** (served as vocabulary): external, app, middleware, drivers, SoC
   peripherals + MCU pins, components + signals. The devicetree is not a layer; a
@@ -764,7 +766,7 @@ from a file `join` or `secondlook` wrote.
   transistor without pin names is a numbered box, never a guessed G/D/S. The part's
   label position and drawn extent are computed here, so the packer and the browser
   agree.
-- **Clusters** are feature areas: deterministic Louvain over modules, MCU pins,
+- **Clusters** are a hint for the feature draft and are no longer drawn (`clusters_use: "draft-hint"`): deterministic Louvain over modules, MCU pins,
   peripherals and anchor parts (ICs, connectors, transistors), weighted by edge kind,
   with signal nets shared by at most six anchors linking parts. Hubs (the MCU,
   mated connectors, in-tree Zephyr modules, peripherals) go to their strongest
@@ -773,9 +775,9 @@ from a file `join` or `secondlook` wrote.
   on the same schematic page (`geometry.json`). A cluster is labelled after its
   drivers, else its modules, else its ICs' part numbers: a fact about the graph, not a
   name for a feature.
-- **Layout**, keyed by native IDs, so a part keeps its place across rebuilds: one
-  column per cluster on every layer; on the components layer one band per board, each
-  anchor with its satellites under it, shelf-packed, the plane sized about 2:1.
+- **Layout** of the code layers: one column per cluster. A part's `x`, `y` are its place on
+  the map, below; `layout.bands` is one band per board spanning the whole map, kept so a
+  schema-1 reader still draws the file.
 - **Problems:** `check`-severity candidates (`M<n>`) and, per document, facts whose
   second look ended `unresolved` or `conflict` (`U<n>`), each with the entities it
   marks and one row per evidence line: `{src, says, cite}`. A cite is
@@ -1296,7 +1298,7 @@ An atlas id is `<target>@<commit12>`.
 | `build <target> [<commit>] [--no-board]` | `build` | worktree, west build, artifacts, stamp; a target with `no_board` writes the stamp alone (below) |
 | `kconfig-extract <atlas>` | `build` | writes kconfig.json for an atlas that lacks it, from its build dir: no rebuild, and only while the workspace's Zephyr is the build's |
 | `join <atlas>` | `join` | dt.json, in_use.json, pins, checks, mismatches, MAP.md, graph.json |
-| `graph <atlas>` | `graph` | graph.json again from what `join` wrote (also run by `join`) |
+| `graph <atlas> [--relayout]` | `graph` | graph.json again from what `join` wrote (also run by `join`); `--relayout` forgets the places `map_layout.json` keeps |
 | `second-look queue <atlas> [--top N] [--diff-from <atlas> \| --used <usage log>]` / `prompt <atlas> <batch>` / `compare <atlas> <readings> -o <verdicts>` / `record <atlas> <verdicts>` | `secondlook` | facts this atlas uses that need a second look, ranked and batched by page (`--diff-from`: only those another atlas's queue did not hold under the same `(id, key)`, as `update` batches; a fact that kept its id but changed a checked field is batched and counted as changed; `--used`: only those the usage log says answers returned, the `find_fact` and `register` record ids and the facts on pages a returned `part_card` cited, most used first, so reading effort goes to facts in use; `update` leaves the backlog alone and this is how it is drained); the blind reader's prompt; the deterministic verdict; record and freeze verdicts, then `doc check` again on each document that gained a confirmed `conflict`, which makes it `llm-verified` |
 | (in `join`) | `limits` | DT properties with a unit suffix, in SI, vs the part's limit/timing records: declared (`prop_limits`) or proposed by unit and name, which must also be the same quantity and role (else "mapping uncertain", not compared); abs max = error, recommended = warn, EC = info; a sense-resistor-scaled property is compared only when a record states the formula |
 | (in `join`) | `fwcheck` | every `fw_check` of a requirement or check record vs the build's devicetree, Kconfig and `atlas.toml` `[standards]`: one checks row per rule, `config-vs-standard` candidates, the guard-skipped rules folded ("Firmware configuration against a standard") |
@@ -1671,13 +1673,72 @@ firmware visibility, and shows the count (`Stops N net_trace walks`). Answered i
 from a signal net is not counted. Not measured on a real board in this unit (a synthetic two-board
 fixture only).
 
+### The map layout (`floorplan.py`)
+
+`graph` computes every position the map draws; the tab adds a footprint's origin to a relative
+position and nothing else. All coordinates are whole world units (pitch 10), so a child is inside
+its parent exactly, with no rounding to argue about.
+
+- **A part's extent** is its symbol with its label and the net names at its pins (`place_label`),
+  the same box the browser draws. A test point is a dot: a square of radius 5 with room for its
+  refdes, which is shown only under the test-points lens.
+- **Inside a group.** `page`: when at least 70 % of the group's parts (test points aside) have a
+  pin box on one schematic page, each part goes where the page has it, scaled by one factor per
+  group (the 40th percentile of the scale each part needs to clear its neighbours, kept between 1
+  and 2.5). Parts are then placed largest first, each at the free spot nearest its page position,
+  and empty bands wider than 14 units are closed on each axis, which keeps left-of and above-of.
+  `packed`, the fallback: each anchor with its satellites in rows under it (a satellite follows
+  its role's `of`, else the anchor it shares most signal nets with), the blocks shelf-packed.
+  A group with more than 160 parts is packed. The not-grouped strip of a board is packed the
+  same way, in sheet order.
+- **Inside a feature.** Its groups and sub-features are rectangles, packed tallest first in
+  shelves, shorter ones stacked in columns under the shelf height.
+- **The floor.** Commons form one band; product features go in one band above it, or in two,
+  above and below, split so the two areas are as equal as they can be. Commons are ordered
+  centre-out by how many nets they share with the rest, and a product feature sits over the
+  commons it shares most nets with. Each arrangement is tried at three widths and the one with
+  the smallest area, weighted by its distance from 1.6:1, is kept. Tiles of a band share its
+  height and are widened to fill its width; no tile is narrower than 8 % of the floor. The
+  unassigned strip and one not-grouped strip per board follow below, and are always present,
+  empty or not.
+- **Ports** sit on the group's edge: `in` and `power` left, `out` right, the rest at the bottom,
+  ordered along the edge by where the net's first pin is inside the group.
+- **Links** are bundled per pair of top-level features and kind. A net the firmware drives runs
+  from the MCU's feature to each other feature on it; a rail runs from the feature whose group
+  has it as an `out` port to each consumer, and a rail with no such port makes no link; a net on
+  three or more features, or with a bus function in its firmware name, is a `bus`. A link is a
+  straight segment where the two tiles face each other with nothing between, else an orthogonal
+  route through the gaps between tiles (shortest path, a bend costs two gaps).
+- **Stable across rebuilds.** `map_layout.json` at the atlas root keeps the last footprints,
+  positions and each group's `layout` and `page`. When at least half of the current groups and
+  features are in it (by id or alias), nothing that still exists moves inside its parent: a kept
+  part keeps its place in its group, a kept group its place in its feature, a kept tile its
+  origin on the floor. A new part goes to the free spot nearest its anchor, a new group to the
+  first free room in its feature, a new feature to free floor. A footprint never shrinks. One
+  that has to grow pushes what it now overlaps straight down, so order is kept even then.
+  Below half, or with `graph --relayout`, the map is laid out afresh.
+- **Honest when a file is absent.** No `groups.json`: every part of that board is in its
+  not-grouped strip. No `features.json`: every group is in the unassigned strip. No `roles.json`:
+  `role` is `null`. The map still draws, and the features plane says `not-read`.
+- **Roll-ups count problems**, not parts: `roll.mis` is the number of distinct mismatches that
+  mark any entity of the group or feature (its parts, and for a feature its linked modules,
+  devicetree nodes and requirements).
+- **A feature link whose target this atlas does not hold** (a module that is not in the build, a
+  requirement no document carries) is kept with `missing: true` and is left out of `why`.
+- **Planes.** `feat` is `moved` when parts are not grouped, groups are unassigned or a confirmed
+  group's members changed, with those ids in `moved`, and `not-read` with neither file; the other
+  four are `not-tracked` until the atlas has per-plane staleness.
+- **Budgets.** `level-budget` names a feature with more than 15 blocks (its groups plus its
+  sub-features) or a group with more than 60 parts; the layout still draws them.
+
 ## The map contract
 
 The formats the map is built from, fixed before the code that fills them: `schemas/roles.schema.json`,
 `groups.schema.json`, `features.schema.json`, `graph.schema.json` (draft 2020-12), the invented fixture
 `tests/fixtures/pl1/` (a pocket pH logger: 106 parts, 6 sheets with parts, 18 groups, 8 features) and
-`tests/test_contract.py`, which validates the fixture and resolves every id it names. `graph.py` writes schema 1
-until the map work lands; `tests/fixtures/pl1/graph.v2.json` is what schema 2 looks like.
+`tests/test_contract.py`, which validates the fixture and resolves every id it names. `graph.py` writes schema 2
+("The map layout"); `tests/fixtures/pl1/graph.v2.json` is the hand-made example the contract was fixed on, and
+`tests/test_floorplan.py` builds the same board through `graph` and checks the layout's properties.
 
 ### Files
 
@@ -1687,7 +1748,7 @@ until the map work lands; `tests/fixtures/pl1/graph.v2.json` is what schema 2 lo
 | `boards/<label>/groups.json` | engineer, beside `pin_names.json` | `{schema, board, revision, merged, groups[]}`. A group: `id`, `aliases`, `name`, `purpose`, state (below), `basis[]`, `cites[]`, `anchors[]`, `members[{ref, prov, basis, missing, role}]`, `ports[{net, dir, prov}]`, `template`, `instance`, `home {feature, prov, basis}` or `null`, `serves[]` |
 | `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}` |
 | `atlases/<id>/graph.json` | derived | Schema 2: every schema-1 field, plus the map |
-| `map_layout.json` (atlas root) | derived, kept | The last build's `map.footprints` and `map.pos`. Only `graph` reads it |
+| `map_layout.json` (atlas root) | derived, kept | The last build's `map.footprints` and `map.pos`, and each group's `layout` and `page`. Only `graph` reads it |
 
 - **Inside a board file, refs and nets are bare** (`R17`, `ICHG_SENSE`), as in `netlist.json`: the file's `board` qualifies
   them. Ids of groups and features, and everything in `graph.json`'s new fields, are full addresses.
@@ -1817,7 +1878,7 @@ no longer a thing to draw.
 
 ### What the tab may assume
 
-- Every address in the file resolves by the table above, except a group member with `missing: true`.
+- Every address in the file resolves by the table above, except a group member or a feature link with `missing: true`.
 - Every feature and group has exactly one footprint; every part has one `sch` position, in its group's footprint or the
   not-grouped strip.
 - `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print.

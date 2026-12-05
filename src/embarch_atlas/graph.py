@@ -34,7 +34,7 @@ from pathlib import Path
 
 from embarch_atlas.common import no_build, read_json, read_jsonl, write_json
 
-SCHEMA = 1
+SCHEMA = 2
 
 LAYERS = [
     {"id": "ext", "name": "External"},
@@ -1492,7 +1492,8 @@ def docs_table(ad: Path, J) -> dict:
 
 
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=print,
-        code: dict | None = None) -> dict:
+        code: dict | None = None, relayout: bool = False) -> dict:
+    from embarch_atlas import floorplan
     dt = J.dt
     if code is None:
         code = code_model(ad, atlas, stamp, dt, log=log)
@@ -1529,7 +1530,10 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
                    "mismatches": sum(1 for p in res["problems"] if p["sev"] == "mis"),
                    "unverified": sum(1 for p in res["problems"] if p["sev"] == "unv")},
     }
+    remembered = floorplan.extend(out, floorplan.read_inputs(ad, boards, log=log), dt=dt,
+                                  requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
     write_json(atlas / "graph.json", out)
+    write_json(ad / floorplan.LAYOUT_FILE, remembered)
     log(f"graph: {len(G.nodes)} nodes, {len(G.edges)} edges, {len(cl)} clusters, "
         f"{out['counts']['mismatches']} mismatches, {out['counts']['unverified']} unverified groups")
     return out
@@ -1548,11 +1552,14 @@ def cmd_graph(args) -> int:
     dt, in_use = ({"uses": [], "nodes": {}}, {"peripherals": {}}) if nb else (
         read_json(atlas / "dt.json"), read_json(atlas / "in_use.json"))
     J, _root, _sysj = load_join(ad, atlas, stamp, dt, in_use, log=lambda *a: None)
-    run(ad, atlas, J, stamp, read_json(atlas / "pins.json"), read_json(atlas / "mismatches.json"))
+    run(ad, atlas, J, stamp, read_json(atlas / "pins.json"), read_json(atlas / "mismatches.json"),
+        relayout=bool(getattr(args, "relayout", False)))
     return 0
 
 
 def register(sub, groups) -> None:
     p = sub.add_parser("graph", help="graph.json: the whole atlas as one graph, for the embarch-ui Atlas tab (also run by join)")
     p.add_argument("atlas", help="atlas id (<target>@<commit12>), its dir, or a target name")
+    p.add_argument("--relayout", action="store_true",
+                   help="lay the map out from scratch instead of keeping the places map_layout.json remembers")
     p.set_defaults(func=cmd_graph)

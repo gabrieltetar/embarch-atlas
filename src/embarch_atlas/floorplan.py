@@ -1,0 +1,1474 @@
+from __future__ import annotations
+
+import collections
+import math
+import re
+from pathlib import Path
+
+from embarch_atlas.common import read_json, sha256_file
+
+SCHEMA = 2
+LAYOUT_ENGINE = 1
+LAYOUT_FILE = "map_layout.json"
+INPUT_SCHEMA = 1
+
+PART_GAP = 4
+GROUP_PAD = 14
+GROUP_HEAD = 24
+GROUP_GAP = 18
+GROUP_MIN_W = 96
+FEATURE_PAD = 18
+FEATURE_HEAD = 34
+FEATURE_GAP = 46
+FEATURE_MIN_W = 220
+FEATURE_MIN_H = 120
+FEATURE_MIN_SHARE = 0.08
+STRIP_MIN_W = 220
+FLOOR_ASPECT = 1.6
+FEATURE_ASPECT = 1.3
+GROUP_ASPECT = 1.6
+STRIP_ASPECT = 3.0
+FLOOR_SLACK = 1.15
+STRIP_SLACK = 2.2
+BLOCK_CAP = 420
+TEST_POINT_RADIUS = 5
+TEST_POINT_LABEL_GAP = 3
+PAGE_SCALE_MIN = 1.0
+PAGE_SCALE_MAX = 2.5
+PAGE_SCALE_QUANTILE = 0.4
+PAGE_SHARE = 0.7
+PAGE_MAX_PARTS = 160
+PAGE_VOID = 14
+FLOOR_WIDTHS = (0.8, 1.0, 1.25)
+FLOOR_ASPECT_WEIGHT = 0.6
+SPLIT_EXHAUSTIVE_UPTO = 12
+LINK_BEND_COST = 2 * 46
+KEEP_SHARE = 0.5
+BANDS_OF_THREE_FROM = 4
+ROW_OF_ONE_UPTO = 4
+LINK_OFFSET = {"rail": -6, "bus": 0, "signal": 6}
+RAIL_AFFINITY = 0.25
+BUS_FEATURES = 3
+READ_BY_RUNGS = 6
+TOP_FEATURES = range(5, 13)
+BUDGET_FEATURES = 12
+BUDGET_BLOCKS = 15
+BUDGET_PARTS = 60
+FILL_WIDE = 0.6
+FILL_PART = 0.25
+
+ANCHOR_KINDS = ("ic", "connector", "transistor")
+PASSIVE_KINDS = ("resistor", "capacitor", "inductor", "ferrite")
+PROPOSED = ("deterministic", "llm-unverified")
+ORIGINS = ("deterministic", "llm-unverified", "engineer-declared")
+STATUS_RANK = {"ok": 0, "info": 1, "unv": 2, "mis": 3}
+BUS_USE = re.compile(r"I2C|SPI|UART|USART|CAN|USB|SDA|SCL|MOSI|MISO|SCK|QSPI|I2S|SAI|SDMMC|SDIO", re.I)
+DT_PATH = re.compile(r"(/[\w@,.+-]+(?:/[\w@,.+-]+)*)")
+
+PROV_VOCAB = {
+    "deterministic": {"name": "rule", "outline": "dotted", "tag": None, "proposed": True},
+    "llm-unverified": {"name": "drafted by LLM", "outline": "dashed", "tag": "proposed", "proposed": True},
+    "engineer-confirmed": {"name": "engineer-confirmed", "outline": "solid", "tag": None, "proposed": False},
+    "engineer-declared": {"name": "engineer-declared", "outline": "solid", "tag": None, "proposed": False},
+}
+ITEM_STATUS = {"proposed": "proposed", "confirmed": "confirmed", "confirmed-members-changed": "confirmed, members changed"}
+ROLE_PHRASE = {
+    "pull-up": "pull-up", "pull-down": "pull-down", "series": "series resistor", "decoupling": "decoupling",
+    "bulk": "bulk capacitor", "divider": "divider", "shunt": "shunt", "bootstrap": "bootstrap", "strap": "strap",
+    "esd": "ESD protection", "test-point": "test point", "feedback": "feedback network", "filter": "filter",
+    "load-cap": "load capacitor", "ac-coupling": "AC coupling", "current-limit": "current limit",
+    "matching": "matching network", "protection": "protection", "jumper": "jumper", "indicator": "indicator",
+}
+PORT_DIRS = {"in": "input", "out": "output", "bidir": "both ways", "power": "supply", "ground": "ground"}
+PORT_SIDE = {"in": "l", "power": "l", "out": "r"}
+ENTITY_KINDS = {
+    "part": ("Part", "hw:", "nodes"), "net": ("Net", "net:", "nets"), "pad": ("Part pin", "pad:", "nodes[].sym.pins"),
+    "pin": ("MCU pin", "pin:", "nodes"), "periph": ("Peripheral", "periph:", "nodes"),
+    "module": ("Module", "code:", "nodes"), "ext": ("External system", "ext:", "nodes"),
+    "group": ("Circuit group", "grp:", "groups"), "feature": ("Feature", "feat:", "features"),
+    "dt": ("Devicetree node", "dt:", "entities"), "req": ("Requirement", "req:", "entities"),
+    "problem": ("Problem", "prob:", "problems"), "trail": ("Trail", "trail:", "trails"),
+}
+PLANES = [
+    {"id": "sch", "name": "Schematic", "layers": ["hw"], "source": "hardware", "stage": 1},
+    {"id": "feat", "name": "Features", "layers": [], "source": "design", "stage": 1},
+    {"id": "bind", "name": "Binding", "layers": ["soc"], "source": "firmware", "stage": 2},
+    {"id": "code", "name": "Code", "layers": ["drv", "mw", "app"], "source": "firmware", "stage": 2},
+    {"id": "prod", "name": "Product", "layers": ["ext"], "source": "design", "stage": 2},
+]
+SOURCE_PLANE = {"Firmware": "firmware", "Build": "firmware", "Schematic": "hardware", "Datasheet": "specifications",
+                "Atlas": "hardware"}
+
+
+def _level(draw: list[str], label: list[str]) -> dict:
+    return {"draw": draw, "label": label}
+
+
+LEVELS = [
+    {"id": "Z0", "name": "Product", "container": "floor", "fill": FILL_WIDE, "budget": BUDGET_FEATURES, "planes": {
+        "sch": _level(["feature-outline", "group-block", "feature-link", "strip"], ["feature-name", "feature-roll"]),
+        "feat": _level(["feature-tile", "feature-link", "strip"],
+                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll"])}},
+    {"id": "Z1", "name": "Feature", "container": "feature", "fill": FILL_WIDE, "budget": BUDGET_BLOCKS, "planes": {
+        "sch": _level(["feature-outline", "group-block", "group-port", "test-point-dot", "strip"],
+                      ["feature-name", "group-name", "group-purpose", "group-roll", "port-net"]),
+        "feat": _level(["feature-tile", "feature-link", "group-outline"],
+                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll", "group-name"])}},
+    {"id": "Z2", "name": "Group", "container": "group", "fill": FILL_WIDE, "budget": BUDGET_PARTS, "planes": {
+        "sch": _level(["feature-outline", "group-outline", "group-port", "part-symbol", "test-point-dot", "wire"],
+                      ["group-name", "port-net", "refdes", "value", "role", "net-name"]),
+        "feat": _level(["feature-tile", "group-outline"], ["feature-name", "group-name", "group-purpose"])}},
+    {"id": "Z3", "name": "Part", "container": "part", "fill": FILL_PART, "budget": None, "planes": {
+        "sch": _level(["group-outline", "part-symbol", "test-point-dot", "wire", "pin-stub"],
+                      ["refdes", "value", "role", "net-name", "pin-name", "pin-net", "pin-fw", "cite"]),
+        "feat": _level(["feature-tile", "group-outline"], ["feature-name", "group-name"])}},
+]
+
+
+def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
+    def load(path: Path):
+        if not path.is_file():
+            return None
+        try:
+            data = read_json(path)
+        except (OSError, ValueError) as e:
+            log(f"graph: {path.name} is not readable ({e}); drawn as if absent")
+            return None
+        if not isinstance(data, dict) or data.get("schema") != INPUT_SCHEMA:
+            log(f"graph: {path} has no schema {INPUT_SCHEMA}; drawn as if absent")
+            return None
+        return data
+
+    def key(path: Path) -> str | None:
+        return sha256_file(path)[:12] if path.is_file() else None
+
+    out = {"roles": {}, "groups": {}, "keys": {}, "features": load(ad / "features.json"),
+           "features_key": key(ad / "features.json"), "previous": None}
+    for b in boards:
+        d = ad / "boards" / b
+        out["roles"][b] = load(d / "roles.json")
+        out["groups"][b] = load(d / "groups.json")
+        out["keys"][b] = {"groups": key(d / "groups.json"), "roles": key(d / "roles.json")}
+    prev = ad / LAYOUT_FILE
+    if prev.is_file():
+        try:
+            out["previous"] = read_json(prev)
+        except (OSError, ValueError):
+            out["previous"] = None
+    return out
+
+
+def empty_inputs(boards: list[str]) -> dict:
+    return {"roles": {b: None for b in boards}, "groups": {b: None for b in boards},
+            "keys": {b: {"groups": None, "roles": None} for b in boards}, "features": None, "features_key": None,
+            "previous": None}
+
+
+def ref_order(ref: str):
+    m = re.fullmatch(r"([A-Za-z_]*)(\d+)(.*)", ref)
+    return (m[1], int(m[2]), m[3]) if m else (ref, 0, "")
+
+
+def grid(v: float) -> float:
+    return float(round(v))
+
+
+def grid_up(v: float) -> float:
+    return float(math.ceil(v - 1e-9))
+
+
+def hit(a: tuple, b: tuple) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def nearest_free(want: tuple, extent: tuple, taken: list[tuple], least: tuple | None) -> tuple:
+    l, t, r, b = extent
+    wx, wy = want
+    if least:
+        wx, wy = max(wx, least[0] - l), max(wy, least[1] - t)
+
+    def box(x, y):
+        return (x + l, y + t, x + r, y + b)
+
+    def free(x, y):
+        if least and (x + l < least[0] or y + t < least[1]):
+            return False
+        me = box(x, y)
+        return not any(hit(me, q) for q in taken)
+
+    if free(wx, wy):
+        return wx, wy
+    me = box(wx, wy)
+    blockers = [q for q in taken if hit(me, q)]
+    xs = {q[2] - l for q in taken} | {q[0] - r for q in taken}
+    ys = {q[3] - t for q in taken} | {q[1] - b for q in taken}
+    near_x = {q[2] - l for q in blockers} | {q[0] - r for q in blockers} | {wx}
+    near_y = {q[3] - t for q in blockers} | {q[1] - b for q in blockers} | {wy}
+    cands = {(x, wy) for x in xs} | {(wx, y) for y in ys} | {(x, y) for x in near_x for y in near_y}
+    for x, y in sorted(cands, key=lambda c: (math.hypot(c[0] - wx, c[1] - wy), c[1], c[0])):
+        if free(x, y):
+            return x, y
+    return max(q[2] for q in taken) - l, wy
+
+
+def settle(order: list[str], want: dict, ext: dict, taken: list[tuple] | None = None,
+           least: tuple | None = None) -> dict:
+    taken = list(taken or [])
+    at = {}
+    for i in order:
+        l, t, r, b = ext[i]
+        x, y = nearest_free(want[i], ext[i], taken, least)
+        at[i] = (x, y)
+        taken.append((x + l - PART_GAP, y + t - PART_GAP, x + r + PART_GAP, y + b + PART_GAP))
+    return at
+
+
+def page_scale(centres: dict, ext: dict) -> float:
+    ids = sorted(centres)
+    need = []
+    for i in ids:
+        worst = 0.0
+        for j in ids:
+            if i == j:
+                continue
+            dx, dy = abs(centres[i][0] - centres[j][0]), abs(centres[i][1] - centres[j][1])
+            wide = max(ext[i][2] - ext[j][0], ext[j][2] - ext[i][0]) + PART_GAP
+            tall = max(ext[i][3] - ext[j][1], ext[j][3] - ext[i][1]) + PART_GAP
+            sx = wide / dx if dx > 1e-6 else math.inf
+            sy = tall / dy if dy > 1e-6 else math.inf
+            s = min(sx, sy)
+            if s != math.inf:
+                worst = max(worst, s)
+        need.append(worst)
+    if not need:
+        return PAGE_SCALE_MIN
+    need.sort()
+    q = need[min(len(need) - 1, int(len(need) * PAGE_SCALE_QUANTILE))]
+    return round(min(PAGE_SCALE_MAX, max(PAGE_SCALE_MIN, q)), 2)
+
+
+def squeeze(at: dict, ext: dict, void: float) -> dict:
+    out = dict(at)
+    for axis in (0, 1):
+        spans = sorted((out[i][axis] + ext[i][axis], out[i][axis] + ext[i][axis + 2], i) for i in out)
+        shift, reach = 0.0, spans[0][1] if spans else 0.0
+        moved = {}
+        for lo, hi, i in spans:
+            if lo - reach > void:
+                shift += lo - reach - void
+            moved[i] = shift
+            reach = max(reach, hi)
+        for i, d in moved.items():
+            x, y = out[i]
+            out[i] = (x - d, y) if axis == 0 else (x, y - d)
+    return out
+
+
+def orthogonal_route(a: dict, b: dict, tiles: list[dict]) -> list[list[float]] | None:
+    half = FEATURE_GAP / 2
+    ca = (a["x"] + a["w"] / 2, a["y"] + a["h"] / 2)
+    cb = (b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+    xs = sorted({ca[0], cb[0]} | {t["x"] - half for t in tiles} | {t["x"] + t["w"] + half for t in tiles})
+    ys = sorted({ca[1], cb[1]} | {t["y"] - half for t in tiles} | {t["y"] + t["h"] + half for t in tiles})
+    walls = [(t["x"], t["y"], t["x"] + t["w"], t["y"] + t["h"]) for t in tiles if t["id"] not in (a["id"], b["id"])]
+
+    def open_between(p, q):
+        x0, x1 = sorted((p[0], q[0]))
+        y0, y1 = sorted((p[1], q[1]))
+        for wx0, wy0, wx1, wy1 in walls:
+            if p[1] == q[1]:
+                if wy0 < p[1] < wy1 and x0 < wx1 and wx0 < x1:
+                    return False
+            elif wx0 < p[0] < wx1 and y0 < wy1 and wy0 < y1:
+                return False
+        return True
+
+    start = (xs.index(ca[0]), ys.index(ca[1]))
+    goal = (xs.index(cb[0]), ys.index(cb[1]))
+    best = {(start, None): 0.0}
+    came: dict = {}
+    frontier = [(0.0, start, None)]
+    done = None
+    while frontier:
+        frontier.sort(key=lambda f: (f[0], f[1], str(f[2])))
+        cost, node, heading = frontier.pop(0)
+        if best.get((node, heading), math.inf) < cost:
+            continue
+        if node == goal:
+            done = (node, heading)
+            break
+        for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = (node[0] + step[0], node[1] + step[1])
+            if not (0 <= nxt[0] < len(xs) and 0 <= nxt[1] < len(ys)):
+                continue
+            p, q = (xs[node[0]], ys[node[1]]), (xs[nxt[0]], ys[nxt[1]])
+            if not open_between(p, q):
+                continue
+            c = cost + abs(p[0] - q[0]) + abs(p[1] - q[1]) + (LINK_BEND_COST if heading not in (None, step) else 0.0)
+            if c < best.get((nxt, step), math.inf):
+                best[(nxt, step)] = c
+                came[(nxt, step)] = (node, heading)
+                frontier.append((c, nxt, step))
+    if done is None:
+        return None
+    path = []
+    cur = done
+    while cur is not None:
+        path.append((xs[cur[0][0]], ys[cur[0][1]]))
+        cur = came.get(cur)
+    path.reverse()
+
+    def inside(box, pt):
+        return box["x"] <= pt[0] <= box["x"] + box["w"] and box["y"] <= pt[1] <= box["y"] + box["h"]
+
+    def leave(box, pts):
+        k = 0
+        while k + 1 < len(pts) and inside(box, pts[k + 1]):
+            k += 1
+        if k + 1 >= len(pts):
+            return pts
+        p, q = pts[k], pts[k + 1]
+        if p[1] == q[1]:
+            edge = (box["x"] + box["w"] if q[0] > p[0] else box["x"], p[1])
+        else:
+            edge = (p[0], box["y"] + box["h"] if q[1] > p[1] else box["y"])
+        return [edge] + pts[k + 1:]
+
+    path = leave(a, path)
+    path = list(reversed(leave(b, list(reversed(path)))))
+    out = [path[0]]
+    for k in range(1, len(path)):
+        if k + 1 < len(path) and ((path[k - 1][0] == path[k][0] == path[k + 1][0]) or (path[k - 1][1] == path[k][1] == path[k + 1][1])):
+            continue
+        out.append(path[k])
+    return [[grid(x), grid(y)] for x, y in out] if len(out) >= 2 else None
+
+
+def shelf_pack(items: list[tuple], cap: float, gap: float, by_height: bool = True) -> tuple[dict, float, float]:
+    if by_height:
+        items = sorted(items, key=lambda it: (-it[2], -it[1], str(it[0])))
+    at = {}
+    x = y0 = shelf_h = 0.0
+    col_x = col_w = col_y = 0.0
+    wmax = 0.0
+    column_open = False
+    for key, w, h in items:
+        if by_height and column_open and col_y + h <= shelf_h and w <= col_w:
+            at[key] = (col_x, y0 + col_y)
+            col_y += h + gap
+            continue
+        if x > 0 and x + w > cap:
+            y0 += shelf_h + gap
+            x, shelf_h = 0.0, 0.0
+        at[key] = (x, y0)
+        col_x, col_w, col_y, column_open = x, w, h + gap, True
+        x += w + gap
+        wmax = max(wmax, x - gap)
+        shelf_h = max(shelf_h, h)
+    return at, wmax, (y0 + shelf_h if items else 0.0)
+
+
+def keep_and_place(children: list[tuple], kept: dict, least: tuple, room: tuple, gap: float) -> dict:
+    at, taken = {}, []
+
+    def box(x, y, w, h):
+        return (x, y, x + w, y + h)
+
+    def blocked(me):
+        return [q for q in taken if hit(me, q)]
+
+    size = {k: (w, h) for k, w, h in children}
+    for k in sorted((k for k, _w, _h in children if k in kept), key=lambda k: (kept[k][1], kept[k][0], str(k))):
+        w, h = size[k]
+        x, y = max(kept[k][0], least[0]), max(kept[k][1], least[1])
+        while True:
+            over = blocked(box(x, y, w, h))
+            if not over:
+                break
+            y = max(q[3] for q in over)
+        at[k] = (x, y)
+        taken.append((x - gap, y - gap, x + w + gap, y + h + gap))
+    for k, w, h in children:
+        if k in at:
+            continue
+        xs = sorted({least[0]} | {q[2] for q in taken})
+        ys = sorted({least[1]} | {q[3] for q in taken})
+        spot = None
+        for y in ys:
+            for x in xs:
+                if x + w <= least[0] + room[0] and y + h <= least[1] + room[1] and not blocked(box(x, y, w, h)):
+                    spot = (x, y)
+                    break
+            if spot:
+                break
+        if spot is None:
+            spot = (least[0], max([q[3] for q in taken], default=least[1]))
+        at[k] = spot
+        taken.append((spot[0] - gap, spot[1] - gap, spot[0] + w + gap, spot[1] + h + gap))
+    return at
+
+
+class Plan:
+    def __init__(self, graph: dict, inputs: dict, dt: dict | None, requirements, log):
+        self.g = graph
+        self.inp = inputs
+        self.dt = dt or {}
+        self.requirements = list(requirements or [])
+        self.log = log
+        self.nodes = {n["id"]: n for n in graph["nodes"]}
+        self.parts = {i: n for i, n in self.nodes.items() if n["kind"] == "part"}
+        self.nets = graph["nets"]
+        self.boards = [b["board"] for b in graph["layout"].get("bands", [])] or sorted({n["board"] for n in self.parts.values()})
+        self.mcu = next((i for i, n in self.parts.items() if n.get("mcu")), None)
+        self.net_parts: dict[str, list[str]] = {}
+        for nid, n in self.nets.items():
+            self.net_parts[nid] = sorted({f"hw:{n['board']}:{p.rsplit('-', 1)[0]}" for p in n.get("pins", [])} & set(self.parts))
+        self.ext: dict[str, tuple] = {}
+        self.group_of: dict[str, str] = {}
+        self.groups: list[dict] = []
+        self.group_by: dict[str, dict] = {}
+        self.present: dict[str, list[str]] = {}
+        self.features: list[dict] = []
+        self.feature_by: dict[str, dict] = {}
+        self.top_of: dict[str, str] = {}
+        self.entities: list[dict] = []
+        self.warnings: list[dict] = []
+        self.footprints: dict[str, dict] = {}
+        self.pos: dict[str, dict] = {}
+        self.page: dict[str, dict | None] = {}
+        self.fresh = True
+
+    def extents(self) -> None:
+        from embarch_atlas import graph as G
+        net_text = {nid: n["name"] + (f" · {n['fw']['text']}" if n.get("fw") else "") for nid, n in self.nets.items()}
+        for i, n in self.parts.items():
+            if n["sym_kind"] == "testpoint":
+                reach = TEST_POINT_RADIUS + TEST_POINT_LABEL_GAP + G.text_w(n["ref"])
+                self.ext[i] = (-float(TEST_POINT_RADIUS), -float(TEST_POINT_RADIUS), grid_up(reach), float(TEST_POINT_RADIUS))
+                continue
+            text = G.part_label(n)
+            lab, (l, t, r, b) = G.place_label(n["sym"], text, net_text)
+            n["sym"].setdefault("lab", {**lab, "t": text})
+            self.ext[i] = (-grid_up(-l), -grid_up(-t), grid_up(r), grid_up(b))
+
+    def read_features(self) -> None:
+        file = self.inp.get("features") or {}
+        raw = [f for f in file.get("features", []) if isinstance(f, dict) and f.get("id")]
+        ids = {f["id"] for f in raw}
+        alias = {a: f["id"] for f in raw for a in f.get("aliases", [])}
+        self.feature_alias = alias
+        for f in raw:
+            parent = alias.get(f.get("parent"), f.get("parent"))
+            parent = parent if parent in ids and parent != f["id"] else None
+            item = {"id": f["id"], "aliases": list(f.get("aliases", [])), "name": f.get("name") or f["id"],
+                    "purpose": f.get("purpose"), "kind": f.get("kind") if f.get("kind") in ("product", "commons") else "product",
+                    "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": []}
+            for kind in ("modules", "dt", "requirements", "externals"):
+                item[kind] = [{"id": l["id"], "prov": l.get("prov", "deterministic"), "basis": l.get("basis"),
+                               "cite": l.get("cite"), "missing": bool(l.get("missing"))}
+                              for l in f.get(kind, []) if isinstance(l, dict) and l.get("id")]
+            self.features.append(item)
+            self.feature_by[item["id"]] = item
+        for f in self.features:
+            top, seen = f, {f["id"]}
+            while top["parent"] and top["parent"] not in seen:
+                seen.add(top["parent"])
+                top = self.feature_by[top["parent"]]
+            self.top_of[f["id"]] = top["id"]
+            if f["parent"] and f["parent"] != top["id"]:
+                self.warnings.append({"code": "sub-feature-depth", "entity": f["id"],
+                                      "text": f"{f['name']} sits two levels down; the map draws one sub-level, so it is drawn under {top['name']}"})
+                f["parent"] = top["id"]
+        for f in self.features:
+            if f["parent"]:
+                self.feature_by[f["parent"]]["children"].append(f["id"])
+
+    @staticmethod
+    def _state(item: dict) -> dict:
+        prov = item.get("prov") if item.get("prov") in PROV_VOCAB else "deterministic"
+        status = item.get("status")
+        if prov in PROPOSED:
+            status = "proposed"
+        elif status not in ("confirmed", "confirmed-members-changed"):
+            status = "confirmed"
+        origin = item.get("origin") if item.get("origin") in ORIGINS else (prov if prov in ORIGINS else "llm-unverified")
+        return {"status": status, "prov": prov, "origin": origin, "drafted": item.get("drafted"),
+                "confirmed": item.get("confirmed"), "basis": list(item.get("basis") or []),
+                "cites": list(item.get("cites") or [])}
+
+    def _feature_link(self, link) -> dict | None:
+        if not isinstance(link, dict):
+            return None
+        fid = self.feature_alias.get(link.get("feature"), link.get("feature"))
+        if fid not in self.feature_by:
+            return None
+        return {"feature": fid, "prov": link.get("prov", "deterministic"), "basis": link.get("basis")}
+
+    def read_groups(self) -> None:
+        overrides: dict[str, dict] = {}
+        for board in self.boards:
+            file = self.inp["groups"].get(board) or {}
+            for g in file.get("groups", []):
+                if not isinstance(g, dict) or not g.get("id") or g["id"] in self.group_by:
+                    continue
+                gid = g["id"]
+                members, present = [], []
+                for m in g.get("members", []):
+                    pid = f"hw:{board}:{m['ref']}"
+                    if pid in self.group_of:
+                        self.log(f"graph: {pid} is listed in {self.group_of[pid]} and in {gid}; the first holds it")
+                        continue
+                    gone = bool(m.get("missing")) or pid not in self.parts
+                    members.append({"id": pid, "prov": m.get("prov", "deterministic"), "basis": m.get("basis"), "missing": gone})
+                    if not gone:
+                        self.group_of[pid] = gid
+                        present.append(pid)
+                        if m.get("role"):
+                            overrides[pid] = m["role"]
+                home = self._feature_link(g.get("home"))
+                if g.get("home") and not home:
+                    self.log(f"graph: {gid} names a home feature that features.json does not hold; drawn unassigned")
+                serves = [s for s in (self._feature_link(l) for l in g.get("serves", [])) if s and (not home or s["feature"] != home["feature"])]
+                item = {"id": gid, "aliases": list(g.get("aliases", [])), "board": board, "revision": file.get("revision"),
+                        "name": g.get("name") or gid, "purpose": g.get("purpose"), **self._state(g),
+                        "anchors": [f"hw:{board}:{a}" for a in g.get("anchors", []) if f"hw:{board}:{a}" in present],
+                        "members": members, "ports": [], "internal_nets": [], "template": g.get("template"),
+                        "instance": g.get("instance"), "home": home, "serves": serves, "layout": "packed", "page": None}
+                item["_ports"] = [p for p in g.get("ports", []) if isinstance(p, dict) and f"{board}:{p.get('net')}" in self.nets]
+                self.groups.append(item)
+                self.group_by[gid] = item
+                self.present[gid] = present
+        for i, n in self.parts.items():
+            board = n["board"]
+            gid = self.group_of.get(i)
+            member = next((m for m in self.group_by[gid]["members"] if m["id"] == i), None) if gid else None
+            role = overrides.get(i) or ((self.inp["roles"].get(board) or {}).get("roles") or {}).get(n["ref"])
+            n["group"] = gid
+            n["member_prov"] = member["prov"] if member else None
+            n["role"] = self._role(board, role) if isinstance(role, dict) and role.get("kind") and role.get("text") else None
+
+    def _role(self, board: str, role: dict) -> dict:
+        of = f"hw:{board}:{role['of']}" if role.get("of") else None
+        net = f"net:{board}:{role['net']}" if role.get("net") else None
+        return {"kind": role["kind"], "of": of if of in self.parts else None,
+                "net": net if net and net[4:] in self.nets else None, "text": role["text"],
+                "prov": role.get("prov", "deterministic"), "basis": role.get("basis"), "cite": role.get("cite")}
+
+    def link_nets(self) -> None:
+        touching: dict[str, set[str]] = collections.defaultdict(set)
+        for nid, parts in self.net_parts.items():
+            gs = sorted({self.group_of[p] for p in parts if p in self.group_of})
+            n = self.nets[nid]
+            n["groups"] = gs
+            inside = len(gs) == 1 and all(p in self.group_of for p in parts)
+            n["group"] = gs[0] if inside else None
+            for gid in gs:
+                touching[gid].add(nid)
+        mcu_group = self.group_of.get(self.mcu) if self.mcu else None
+        sources: dict[str, set[str]] = collections.defaultdict(set)
+        for g in self.groups:
+            for p in g["_ports"]:
+                if p.get("dir") == "out":
+                    sources[f"{g['board']}:{p['net']}"].add(g["id"])
+        for g in self.groups:
+            gid = g["id"]
+            g["internal_nets"] = sorted(f"net:{nid}" for nid in touching[gid]
+                                        if self.nets[nid]["group"] == gid and not self.nets[nid].get("ground"))
+            for p in g["_ports"]:
+                nid = f"{g['board']}:{p['net']}"
+                reach = [nid] + list(self.nets[nid].get("mates", []))
+                if self.nets[nid].get("rail"):
+                    to = sorted({s for r in reach for s in sources.get(r, ())} - {gid})
+                else:
+                    to = sorted({x for r in reach if r in self.nets for x in self.nets[r].get("groups", [])} - {gid})
+                if gid != mcu_group:
+                    pins = sorted({f"pin:{port}" for r in reach for port in (self.nets.get(r, {}).get("fw") or {}).get("port", [])})
+                    to += [pin for pin in pins if pin in self.nodes]
+                g["ports"].append({"net": f"net:{nid}", "dir": p.get("dir") if p.get("dir") in PORT_DIRS else None,
+                                   "prov": p.get("prov", "deterministic"), "to": to, "x": 0.0, "y": 0.0,
+                                   "side": PORT_SIDE.get(p.get("dir"), "b")})
+            del g["_ports"]
+        for f in self.features:
+            f["groups"] = [{"id": g["id"], "prov": g["home"]["prov"], "basis": g["home"].get("basis"), "cite": None}
+                           for g in self.groups if g["home"] and g["home"]["feature"] == f["id"]]
+            f["served_by"] = [{"id": g["id"], "prov": s["prov"], "basis": s.get("basis"), "cite": None}
+                              for g in self.groups for s in g["serves"] if s["feature"] == f["id"]]
+
+    def read_entities(self) -> None:
+        dt_nodes = self.dt.get("nodes") or {}
+        by_label = {lab: path for path, n in sorted(dt_nodes.items()) for lab in (n.get("labels") or [])}
+        wanted: dict[str, str] = {}
+
+        def want(path: str | None) -> None:
+            if path in dt_nodes:
+                labels = dt_nodes[path].get("labels") or []
+                wanted.setdefault(f"dt:{labels[0]}" if labels else f"dt:{path}", path)
+
+        for n in self.nodes.values():
+            for u in n.get("uses") or []:
+                want(u.get("node"))
+            want(n.get("node") if n["kind"] == "periph" else None)
+        for e in self.g["edges"]:
+            want(e.get("node"))
+        linked: dict[str, list[str]] = collections.defaultdict(list)
+        for f in self.features:
+            for l in f["dt"]:
+                key = l["id"][3:]
+                path = by_label.get(key) or (key if key in dt_nodes else None)
+                if path:
+                    wanted.setdefault(l["id"], path)
+                linked[l["id"]].append(f["id"])
+            for l in f["requirements"]:
+                linked[l["id"]].append(f["id"])
+        for eid, path in sorted(wanted.items()):
+            n = dt_nodes[path]
+            self.entities.append({"id": eid, "kind": "dt", "label": eid[3:], "node": path,
+                                  "compat": (n.get("compats") or [None])[0], "okay": bool(n.get("okay", n.get("status") == "okay")),
+                                  "features": sorted(set(linked.get(eid, []))), "status": "ok"})
+        seen = set()
+        for doc, r in self.requirements:
+            rid = r.get("rid")
+            if not rid or f"req:{rid}" in seen:
+                continue
+            seen.add(f"req:{rid}")
+            page = r.get("p")
+            page = page[0] if isinstance(page, list) and page else page
+            self.entities.append({"id": f"req:{rid}", "kind": "req", "label": str(rid), "rid": str(rid),
+                                  "text": str(r.get("text") or rid),
+                                  "cite": {"t": "doc", "doc": r.get("doc") or doc, "p": page if isinstance(page, int) and page > 0 else None},
+                                  "features": sorted(set(linked.get(f"req:{rid}", []))), "status": "ok"})
+        self.entity_by = {e["id"]: e for e in self.entities}
+        for f in self.features:
+            for kind, known in (("modules", self.nodes), ("externals", self.nodes), ("dt", self.entity_by),
+                                ("requirements", self.entity_by)):
+                for l in f[kind]:
+                    if l["id"] not in known:
+                        l["missing"] = True
+        feats: dict[str, list[dict]] = collections.defaultdict(list)
+        for f in self.features:
+            for l in f["modules"]:
+                if not l["missing"]:
+                    feats[l["id"]].append({"id": f["id"], "prov": l["prov"]})
+        for i, n in self.nodes.items():
+            if n["kind"] == "module":
+                n["features"] = feats.get(i, [])
+
+    def mark_problems(self) -> None:
+        by_path = collections.defaultdict(list)
+        for e in self.entities:
+            if e["kind"] == "dt":
+                by_path[e["node"]].append(e)
+        for p in self.g["problems"]:
+            text = " ".join([str(p.get("key") or ""), p.get("title") or ""] + [str(r.get("says") or "") for r in p.get("rows", [])])
+            marks = list(p.get("nodes", []))
+            for path in DT_PATH.findall(text):
+                for e in by_path.get(path, []):
+                    if e["id"] not in marks:
+                        marks.append(e["id"])
+                    if STATUS_RANK[p["sev"]] > STATUS_RANK[e["status"]]:
+                        e["status"] = p["sev"]
+            p["marks"] = marks
+            planes = []
+            for r in p.get("rows", []):
+                plane = SOURCE_PLANE.get(r.get("src"))
+                if plane and plane not in planes:
+                    planes.append(plane)
+            if p.get("cls") == "second-look":
+                planes = ["specifications", "hardware"]
+            elif len(planes) == 1:
+                planes = planes * 2
+            elif not planes:
+                planes = ["hardware", "firmware"]
+            p["planes"] = planes[:2]
+
+    def rolls(self) -> None:
+        marked: dict[str, dict[str, set[str]]] = collections.defaultdict(lambda: collections.defaultdict(set))
+        for p in self.g["problems"]:
+            for i in p.get("marks", p.get("nodes", [])):
+                marked[i][p["sev"]].add(p["id"])
+        for cls, items in (self.g.get("info") or {}).items():
+            for k, p in enumerate(items):
+                for i in p.get("nodes", []):
+                    marked[i]["info"].add(f"{cls}#{k}")
+
+        def roll(entities: list[str], parts: list[str], proposed: int, ngroups: int | None) -> dict:
+            hits = {sev: set().union(*(marked[i][sev] for i in entities if i in marked)) for sev in ("mis", "unv", "info")}
+            out = {"mis": len(hits["mis"]), "unv": len(hits["unv"]), "info": len(hits["info"]), "proposed": proposed,
+                   "not_grouped": 0, "parts": len(parts),
+                   "test_points": sum(1 for i in parts if self.parts[i]["sym_kind"] == "testpoint")}
+            if ngroups is not None:
+                out["groups"] = ngroups
+            return out
+
+        def worst(r: dict) -> str:
+            return "mis" if r["mis"] else ("unv" if r["unv"] else ("info" if r["info"] else "ok"))
+
+        for g in self.groups:
+            parts = self.present[g["id"]]
+            proposed = len(parts) if g["status"] == "proposed" else sum(
+                1 for m in g["members"] if m["prov"] in PROPOSED and not m["missing"])
+            g["roll"] = roll(parts, parts, proposed, None)
+            g["worst"] = worst(g["roll"])
+            g["confirm_cmd"] = None if g["status"] == "confirmed" else f"embarch-atlas declare-group --confirm {g['id']}"
+        for f in self.features:
+            family = [f["id"]] + f["children"]
+            own = [g for g in self.groups if g["home"] and g["home"]["feature"] in family]
+            parts = [i for g in own for i in self.present[g["id"]]]
+            links = [l for x in family for kind in ("modules", "dt", "requirements", "externals")
+                     for l in self.feature_by[x][kind] if not l["missing"]]
+            proposed = sum(1 for g in own if g["status"] == "proposed" or g["home"]["prov"] in PROPOSED) + sum(
+                1 for l in links if l["prov"] in PROPOSED)
+            f["roll"] = roll(parts + [l["id"] for l in links], parts, proposed, len(own))
+            f["worst"] = worst(f["roll"])
+            f["confirm_cmd"] = f"embarch-atlas declare-feature --confirm {f['id']}" if f["status"] == "proposed" else None
+
+    def _page_centre(self, i: str) -> tuple | None:
+        n = self.parts[i]
+        box, pages = n.get("box"), n.get("pages") or []
+        if not box or not pages:
+            return None
+        return pages[0], (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    def _blocks(self, ids: list[str], heads: list[str]) -> list[tuple[str | None, list[str]]]:
+        idset = set(ids)
+        heads = [h for h in heads if h in idset] or [i for i in ids if self.parts[i]["sym_kind"] in ANCHOR_KINDS]
+        headset = set(heads)
+        owned: dict[str | None, list[str]] = collections.defaultdict(list)
+        for i in ids:
+            if i in headset:
+                continue
+            n = self.parts[i]
+            cands = [(n.get("role") or {}).get("of"), n.get("of")]
+            head = next((c for c in cands if c in headset), None)
+            if head is None and heads:
+                mine = {p.get("net") for p in n["sym"]["pins"] if p.get("net") and not self.nets.get(p["net"], {}).get("rail")}
+                share = [(sum(1 for p in self.parts[h]["sym"]["pins"] if p.get("net") in mine), h) for h in heads]
+                best = max(s for s, _h in share)
+                head = next(h for s, h in share if s == best) if best else None
+            owned[head].append(i)
+        out = [(h, owned.get(h, [])) for h in heads]
+        if owned.get(None):
+            out.append((None, owned[None]))
+        return out
+
+    def _block(self, head: str | None, sats: list[str]) -> tuple[float, float, dict]:
+        from embarch_atlas import graph as G
+        nodes = _Nodes(self.parts)
+
+        def order(s):
+            dot = self.parts[s]["sym_kind"] == "testpoint"
+            return (dot, G._sat_order(nodes, head, s) if head else (1, 0, ref_order(self.parts[s]["ref"])))
+
+        at = {}
+        y = 0.0
+        width = 0.0
+        if head:
+            l, t, r, b = self.ext[head]
+            at[head] = (-l, -t)
+            width, y = r - l, b - t + PART_GAP + 2
+        sats = sorted(sats, key=order)
+        total = sum(self.ext[s][2] - self.ext[s][0] + PART_GAP for s in sats)
+        cap = max(width, min(BLOCK_CAP, total if head else math.sqrt(max(total, 1) * 70 * GROUP_ASPECT)))
+        x = rowh = 0.0
+        for s in sats:
+            l, t, r, b = self.ext[s]
+            w, h = r - l, b - t
+            if x > 0 and x + w > cap:
+                x, y, rowh = 0.0, y + rowh + PART_GAP, 0.0
+            at[s] = (x - l, y - t)
+            x += w + PART_GAP
+            width = max(width, x - PART_GAP)
+            rowh = max(rowh, h)
+        height = y + rowh if sats else y - PART_GAP - 2
+        return width, max(height, 0.0), at
+
+    def _packed(self, ids: list[str], heads: list[str], aspect: float, cap: float | None = None,
+                ordered: bool = False) -> tuple[dict, float, float]:
+        blocks = []
+        for k, (head, sats) in enumerate(self._blocks(ids, heads)):
+            w, h, at = self._block(head, sats)
+            blocks.append((k, w, h, at))
+        area = sum((w + GROUP_GAP) * (h + GROUP_GAP) for _k, w, h, _at in blocks)
+        widest = max((w for _k, w, _h, _at in blocks), default=0.0)
+        cap = max(widest, cap if cap else math.sqrt(area * aspect))
+        spots, w, h = shelf_pack([(k, bw, bh) for k, bw, bh, _at in blocks], cap, GROUP_GAP, by_height=not ordered)
+        at = {}
+        for k, _bw, _bh, inner in blocks:
+            for i, (x, y) in inner.items():
+                at[i] = (spots[k][0] + x, spots[k][1] + y)
+        return at, w, h
+
+    def _paged(self, ids: list[str]) -> tuple[dict, dict] | None:
+        centres = {i: c for i in ids if (c := self._page_centre(i))}
+        if len(ids) < 2 or len(ids) > PAGE_MAX_PARTS or not centres:
+            return None
+        pages = collections.Counter(c[0] for c in centres.values())
+        page = sorted(pages, key=lambda p: (-pages[p], p))[0]
+        on_page = {i: (c[1], c[2]) for i, c in centres.items() if c[0] == page}
+        solid = [i for i in ids if self.parts[i]["sym_kind"] != "testpoint"] or ids
+        if sum(1 for i in solid if i in on_page) < PAGE_SHARE * len(solid) or len(on_page) < 2:
+            return None
+        scale = page_scale(on_page, self.ext)
+        boxes = [self.parts[i]["box"] for i in on_page]
+        box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+        want = {i: (grid((x - box[0]) * scale), grid((y - box[1]) * scale)) for i, (x, y) in on_page.items()}
+        order = sorted(on_page, key=lambda i: (-(self.ext[i][2] - self.ext[i][0]) * (self.ext[i][3] - self.ext[i][1]),
+                                               ref_order(self.parts[i]["ref"])))
+        at = squeeze(settle(order, want, self.ext), self.ext, PAGE_VOID)
+        rest = sorted((i for i in ids if i not in on_page), key=lambda i: ref_order(self.parts[i]["ref"]))
+        if rest:
+            bottom = max(at[i][1] + self.ext[i][3] for i in at) + PART_GAP
+            left = min(at[i][0] + self.ext[i][0] for i in at)
+            x = left
+            for i in rest:
+                want[i] = (x - self.ext[i][0], bottom - self.ext[i][1])
+                x += self.ext[i][2] - self.ext[i][0] + PART_GAP
+            taken = [(at[i][0] + self.ext[i][0] - PART_GAP, at[i][1] + self.ext[i][1] - PART_GAP,
+                      at[i][0] + self.ext[i][2] + PART_GAP, at[i][1] + self.ext[i][3] + PART_GAP) for i in at]
+            at.update(settle(rest, want, self.ext, taken))
+        sheet = self.parts[next(iter(sorted(on_page)))].get("sheet")
+        board = self.parts[ids[0]]["board"]
+        return at, {"doc": f"sch:{board}", "p": int(page), "sheet": sheet, "box": [round(v, 1) for v in box], "scale": scale}
+
+    def _frame(self, at: dict, pad: float, head: float, min_w: float) -> tuple[dict, float, float]:
+        if not at:
+            return {}, min_w, head + 2 * pad
+        x0 = min(x + self.ext[i][0] for i, (x, y) in at.items())
+        y0 = min(y + self.ext[i][1] for i, (x, y) in at.items())
+        x1 = max(x + self.ext[i][2] for i, (x, y) in at.items())
+        y1 = max(y + self.ext[i][3] for i, (x, y) in at.items())
+        out = {i: (grid(x - x0 + pad), grid(y - y0 + pad + head)) for i, (x, y) in at.items()}
+        return out, max(min_w, grid_up(x1 - x0) + 2 * pad), grid_up(y1 - y0) + head + 2 * pad
+
+    def _kept_parts(self, container: str, ids: list[str]) -> dict:
+        prev = (self.prev_pos or {})
+        return {i: (prev[i]["x"], prev[i]["y"]) for i in ids if i in prev and prev[i].get("in") == container}
+
+    def _grow(self, container: str, ids: list[str], kept: dict) -> tuple[dict, float, float]:
+        least = (GROUP_PAD, GROUP_PAD + GROUP_HEAD)
+        order = sorted(kept, key=lambda i: (kept[i][1], kept[i][0], i))
+        at = settle(order, kept, self.ext, None, least)
+        taken = [(at[i][0] + self.ext[i][0] - PART_GAP, at[i][1] + self.ext[i][1] - PART_GAP,
+                  at[i][0] + self.ext[i][2] + PART_GAP, at[i][1] + self.ext[i][3] + PART_GAP) for i in at]
+        bottom = max((q[3] for q in taken), default=least[1])
+        want = {}
+        for i in sorted((i for i in ids if i not in kept), key=lambda i: ref_order(self.parts[i]["ref"])):
+            n = self.parts[i]
+            near = next((c for c in ((n.get("role") or {}).get("of"), n.get("of")) if c in at), None)
+            if near:
+                want[i] = (at[near][0], at[near][1] + self.ext[near][3] - self.ext[i][1] + PART_GAP)
+            else:
+                want[i] = (least[0] - self.ext[i][0], bottom - self.ext[i][1])
+            spot = settle([i], want, self.ext, taken, least)[i]
+            at[i] = spot
+            taken.append((spot[0] + self.ext[i][0] - PART_GAP, spot[1] + self.ext[i][1] - PART_GAP,
+                          spot[0] + self.ext[i][2] + PART_GAP, spot[1] + self.ext[i][3] + PART_GAP))
+        old = self.prev_fp.get(container) or {}
+        w = max([old.get("w", 0.0), GROUP_MIN_W] + [x + self.ext[i][2] + GROUP_PAD for i, (x, y) in at.items()])
+        h = max([old.get("h", 0.0), GROUP_HEAD + 2 * GROUP_PAD] + [y + self.ext[i][3] + GROUP_PAD for i, (x, y) in at.items()])
+        return at, grid_up(w), grid_up(h)
+
+    def lay_group(self, g: dict) -> tuple[float, float]:
+        gid = g["id"]
+        ids = self.present[gid]
+        old_id = self._previous_id(g)
+        kept = self._kept_parts(old_id, ids) if old_id else {}
+        memo = (self.prev_groups or {}).get(old_id) if old_id else None
+        if kept and memo:
+            at, w, h = self._grow(old_id, ids, kept)
+            g["layout"], g["page"] = memo.get("layout", "packed"), memo.get("page")
+        else:
+            paged = self._paged(ids)
+            if paged:
+                at, g["page"] = paged
+                g["layout"] = "page"
+            else:
+                at, _w, _h = self._packed(ids, g["anchors"], GROUP_ASPECT)
+                g["layout"], g["page"] = "packed", None
+            at, w, h = self._frame(at, GROUP_PAD, GROUP_HEAD, GROUP_MIN_W)
+        for i, (x, y) in at.items():
+            self.pos[i] = {"in": gid, "x": x, "y": y}
+        return w, h
+
+    def lay_strip(self, board: str, cap: float | None) -> tuple[float, float]:
+        sid = f"map:not-grouped:{board}"
+        ids = sorted((i for i, n in self.parts.items() if n["board"] == board and i not in self.group_of),
+                     key=lambda i: (self.parts[i].get("sheet") or "", ref_order(self.parts[i]["ref"])))
+        kept = self._kept_parts(sid, ids) if not self.fresh else {}
+        if kept:
+            at, w, h = self._grow(sid, ids, kept)
+        else:
+            heads = sorted((i for i in ids if self.parts[i]["sym_kind"] in ANCHOR_KINDS),
+                           key=lambda i: (not self.parts[i].get("mcu"), self.parts[i].get("sheet") or "", ref_order(self.parts[i]["ref"])))
+            at, _w, _h = self._packed(ids, heads, STRIP_ASPECT, cap, ordered=True)
+            at, w, h = self._frame(at, GROUP_PAD, GROUP_HEAD, STRIP_MIN_W)
+            was = self.prev_fp.get(sid) or {}
+            w, h = max(w, was.get("w", 0.0)), max(h, was.get("h", 0.0))
+        for i, (x, y) in at.items():
+            self.pos[i] = {"in": sid, "x": x, "y": y}
+        return w, h
+
+    def _previous_id(self, item: dict) -> str | None:
+        if self.fresh:
+            return None
+        return next((i for i in [item["id"]] + item.get("aliases", []) if i in self.prev_fp), None)
+
+    def _rel(self, child_old: str, parent_old: str) -> tuple | None:
+        c, p = self.prev_fp.get(child_old), self.prev_fp.get(parent_old)
+        if not c or not p or c.get("parent") != parent_old:
+            return None
+        return c["x"] - p["x"], c["y"] - p["y"]
+
+    def lay_feature(self, fid: str, cap: float | None, sizes: dict, inner: dict) -> None:
+        f = self.feature_by[fid]
+        children = [(g["id"], *sizes[g["id"]]) for g in self.groups if g["home"] and g["home"]["feature"] == fid]
+        for c in f["children"]:
+            self.lay_feature(c, None, sizes, inner)
+            children.append((c, *sizes[c]))
+        old = self._previous_id(f)
+        least = (FEATURE_PAD, FEATURE_PAD + FEATURE_HEAD)
+        if old and cap is None:
+            kept = {}
+            for k, _w, _h in children:
+                item = self.group_by.get(k) or self.feature_by[k]
+                child_old = self._previous_id(item)
+                rel = self._rel(child_old, old) if child_old else None
+                if rel:
+                    kept[k] = rel
+            was = self.prev_fp[old]
+            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - FEATURE_HEAD - 2 * FEATURE_PAD), GROUP_GAP)
+            w = max([was["w"]] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
+            h = max([was["h"]] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
+        else:
+            area = sum((cw + GROUP_GAP) * (ch + GROUP_GAP) for _k, cw, ch in children)
+            widest = max((cw for _k, cw, _h in children), default=0.0)
+            room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * FEATURE_ASPECT))
+            spots, cw, ch = shelf_pack(children, room, GROUP_GAP)
+            at = {k: (least[0] + x, least[1] + y) for k, (x, y) in spots.items()}
+            w = max(cw, FEATURE_MIN_W) + 2 * FEATURE_PAD
+            h = max(ch + FEATURE_HEAD + 2 * FEATURE_PAD, FEATURE_MIN_H)
+        inner[fid] = at
+        sizes[fid] = (grid_up(w), grid_up(h))
+
+    def affinity(self) -> dict:
+        home_top = {g["id"]: self.top_of[g["home"]["feature"]] for g in self.groups if g["home"]}
+        aff: dict[tuple, float] = collections.defaultdict(float)
+        for nid, n in self.nets.items():
+            if n.get("ground"):
+                continue
+            tops = sorted({home_top[g] for g in n.get("groups", []) if g in home_top})
+            weight = RAIL_AFFINITY if n.get("rail") else 1.0
+            for a in range(len(tops)):
+                for b in range(a + 1, len(tops)):
+                    aff[(tops[a], tops[b])] += weight
+                    aff[(tops[b], tops[a])] += weight
+        return aff
+
+    def bands(self, tops: list[str], area: dict) -> list[list[str]]:
+        aff = self.affinity()
+        commons = [f for f in tops if self.feature_by[f]["kind"] == "commons"]
+        product = [f for f in tops if self.feature_by[f]["kind"] != "commons"]
+        rank = {f: k for k, f in enumerate(tops)}
+
+        def pull(f, others):
+            return sum(aff.get((f, o), 0.0) for o in others)
+
+        centre_out = sorted(commons, key=lambda f: (-pull(f, tops), rank[f]))
+        middle: list[str] = []
+        for k, f in enumerate(centre_out):
+            if k % 2:
+                middle.insert(0, f)
+            else:
+                middle.append(f)
+        slot = {f: k for k, f in enumerate(middle)}
+
+        def bary(f):
+            w = [(aff.get((f, c), 0.0), slot[c]) for c in middle]
+            total = sum(a for a, _s in w)
+            return sum(a * s for a, s in w) / total if total else (len(middle) - 1) / 2
+
+        ordered = sorted(product, key=lambda f: (bary(f), rank[f]))
+        if not ordered:
+            ordered, middle = middle, []
+        out = [[b for b in (ordered, middle) if b]] if ordered else []
+        if len(ordered) >= 2:
+            top, bottom = self._split(ordered, area)
+            out.append([b for b in (top, middle, bottom) if b])
+        return out
+
+    @staticmethod
+    def _split(ordered: list[str], area: dict) -> tuple[list[str], list[str]]:
+        if len(ordered) <= SPLIT_EXHAUSTIVE_UPTO:
+            total = sum(area[f] for f in ordered)
+            best = None
+            for mask in range(1, 2 ** len(ordered) - 1):
+                a_top = sum(area[f] for k, f in enumerate(ordered) if mask >> k & 1)
+                key = (abs(total - 2 * a_top), mask)
+                if best is None or key < best:
+                    best = key
+            mask = best[1]
+            return ([f for k, f in enumerate(ordered) if mask >> k & 1], [f for k, f in enumerate(ordered) if not mask >> k & 1])
+        top, bottom = [], []
+        a_top = a_bottom = 0.0
+        for f in ordered:
+            if a_top <= a_bottom:
+                top.append(f)
+                a_top += area[f]
+            else:
+                bottom.append(f)
+                a_bottom += area[f]
+        return top, bottom
+
+    def _try_floor(self, rows: list[list[str]], width: float, area: dict, base: dict) -> tuple:
+        sizes, inner, place = dict(base), {}, {}
+        least_w = max(FEATURE_MIN_W + 2 * FEATURE_PAD, FEATURE_MIN_SHARE * width)
+        for row in rows:
+            row_h = sum(area[f] for f in row) / max(width - FEATURE_GAP * (len(row) - 1), 1.0)
+            for f in row:
+                self.lay_feature(f, max(least_w, area[f] / row_h), sizes, inner)
+        width = max([sum(sizes[f][0] for f in row) + FEATURE_GAP * (len(row) - 1) for row in rows] + [0.0])
+        y = float(FEATURE_GAP)
+        for row in rows:
+            row_w = sum(sizes[f][0] for f in row)
+            spare = width - (row_w + FEATURE_GAP * (len(row) - 1))
+            row_h = max(sizes[f][1] for f in row)
+            x = float(FEATURE_GAP)
+            for f in row:
+                w = grid_up(sizes[f][0] + spare * sizes[f][0] / row_w)
+                sizes[f] = (w, row_h)
+                place[f] = (grid(x), y)
+                x += w + FEATURE_GAP
+            y += row_h + FEATURE_GAP
+        height = y - FEATURE_GAP
+        score = width * height * (1 + FLOOR_ASPECT_WEIGHT * abs(math.log((width / height) / FLOOR_ASPECT))) if rows else 0.0
+        return score, width, y, place, sizes, inner
+
+    def lay_floor(self) -> None:
+        prev = self.inp.get("previous") or {}
+        usable = isinstance(prev, dict) and prev.get("engine") == LAYOUT_ENGINE and not self.relayout
+        self.prev_fp = {f["id"]: f for f in prev.get("footprints", [])} if usable else {}
+        self.prev_pos = (prev.get("pos") or {}).get("sch", {}) if usable else {}
+        self.prev_groups = prev.get("groups", {}) if usable else {}
+        items = self.groups + self.features
+        known = sum(1 for it in items if any(i in self.prev_fp for i in [it["id"]] + it.get("aliases", [])))
+        self.fresh = not (usable and items and known >= KEEP_SHARE * len(items))
+        if self.fresh:
+            self.prev_fp, self.prev_pos, self.prev_groups = {}, {}, {}
+
+        sizes: dict[str, tuple] = {}
+        inner: dict[str, dict] = {}
+        for g in self.groups:
+            sizes[g["id"]] = self.lay_group(g)
+        tops = [f["id"] for f in self.features if not f["parent"]]
+        strips = ["map:unassigned"] + [f"map:not-grouped:{b}" for b in self.boards]
+        orphans = [(g["id"], *sizes[g["id"]]) for g in self.groups if not g["home"]]
+        place: dict[str, tuple] = {}
+
+        if self.fresh:
+            for f in tops:
+                self.lay_feature(f, None, sizes, inner)
+            area = {f: sizes[f][0] * sizes[f][1] for f in tops}
+            total = sum(area.values())
+            target = math.sqrt(FLOOR_ASPECT * total * FLOOR_SLACK) if total else 0.0
+            tries = [self._try_floor(rows, target * k, area, sizes) for rows in self.bands(tops, area) for k in FLOOR_WIDTHS]
+            width, y = 0.0, float(FEATURE_GAP)
+            if tries:
+                _score, width, y, place, sizes, inner = min(tries, key=lambda t: t[0])
+            strip_cap = width if width else None
+            if strip_cap is None:
+                natural = [self._strip_area(b) for b in self.boards]
+                strip_cap = max(STRIP_MIN_W, math.sqrt(FLOOR_ASPECT * STRIP_SLACK * sum(natural)))
+            spots, ow, oh = shelf_pack(orphans, strip_cap - 2 * FEATURE_PAD, GROUP_GAP)
+            inner["map:unassigned"] = {k: (FEATURE_PAD + x, FEATURE_PAD + FEATURE_HEAD + yy) for k, (x, yy) in spots.items()}
+            sizes["map:unassigned"] = (grid_up(max(ow, STRIP_MIN_W - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
+                                       grid_up(oh + FEATURE_HEAD + 2 * FEATURE_PAD))
+            for b in self.boards:
+                sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, strip_cap - 2 * GROUP_PAD)
+            spots, _sw, _sh = shelf_pack([(s, *sizes[s]) for s in strips], max(strip_cap, max(sizes[s][0] for s in strips)),
+                                         FEATURE_GAP, by_height=False)
+            for s in strips:
+                place[s] = (FEATURE_GAP + spots[s][0], y + spots[s][1])
+        else:
+            for f in tops:
+                self.lay_feature(f, None, sizes, inner)
+            kept_orphans = {}
+            for k, _w, _h in orphans:
+                old = self._previous_id(self.group_by[k])
+                rel = self._rel(old, "map:unassigned") if old else None
+                if rel:
+                    kept_orphans[k] = rel
+            was = self.prev_fp.get("map:unassigned") or {"w": STRIP_MIN_W, "h": FEATURE_HEAD + 2 * FEATURE_PAD}
+            least = (FEATURE_PAD, FEATURE_PAD + FEATURE_HEAD)
+            at = keep_and_place(orphans, kept_orphans, least,
+                                (was["w"] - 2 * FEATURE_PAD, was["h"] - FEATURE_HEAD - 2 * FEATURE_PAD), GROUP_GAP)
+            inner["map:unassigned"] = at
+            sizes["map:unassigned"] = (grid_up(max([was["w"]] + [at[k][0] + w + FEATURE_PAD for k, w, _h in orphans])),
+                                       grid_up(max([was["h"]] + [at[k][1] + h + FEATURE_PAD for k, _w, h in orphans])))
+            for b in self.boards:
+                sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, None)
+            children = [(k, *sizes[k]) for k in tops + strips]
+            kept = {}
+            for k in tops + strips:
+                old = self._previous_id(self.feature_by[k]) if k in self.feature_by else (k if k in self.prev_fp else None)
+                if old and self.prev_fp[old].get("parent") is None:
+                    kept[k] = (self.prev_fp[old]["x"], self.prev_fp[old]["y"])
+            room = (prev.get("w", 0.0) - 2 * FEATURE_GAP, prev.get("h", 0.0) - 2 * FEATURE_GAP)
+            place = keep_and_place(children, kept, (float(FEATURE_GAP), float(FEATURE_GAP)), room, FEATURE_GAP)
+
+        def emit(fid: str, x: float, y: float, parent: str | None) -> None:
+            kind = "feature" if fid in self.feature_by else ("unassigned" if fid == "map:unassigned" else "not-grouped")
+            board = fid.rsplit(":", 1)[1] if kind == "not-grouped" else None
+            self.footprints[fid] = {"id": fid, "kind": kind, "parent": parent, "board": board, "x": grid(x), "y": grid(y),
+                                    "w": sizes[fid][0], "h": sizes[fid][1]}
+            for k, (dx, dy) in inner.get(fid, {}).items():
+                if k in self.group_by:
+                    self.footprints[k] = {"id": k, "kind": "group", "parent": fid, "board": self.group_by[k]["board"],
+                                          "x": grid(x + dx), "y": grid(y + dy), "w": sizes[k][0], "h": sizes[k][1]}
+                else:
+                    emit(k, x + dx, y + dy, fid)
+
+        for k in tops + strips:
+            emit(k, place[k][0], place[k][1], None)
+        self.w = grid_up(max(f["x"] + f["w"] for f in self.footprints.values() if f["parent"] is None) + FEATURE_GAP)
+        self.h = grid_up(max(f["y"] + f["h"] for f in self.footprints.values() if f["parent"] is None) + FEATURE_GAP)
+        for i, at in self.pos.items():
+            box = self.footprints[at["in"]]
+            n = self.parts[i]
+            n["x"], n["y"] = round(box["x"] + at["x"], 1), round(box["y"] + at["y"], 1)
+
+    def _strip_area(self, board: str) -> float:
+        ids = [i for i, n in self.parts.items() if n["board"] == board and i not in self.group_of]
+        return sum((self.ext[i][2] - self.ext[i][0] + GROUP_GAP) * (self.ext[i][3] - self.ext[i][1] + GROUP_GAP) for i in ids)
+
+    def lay_ports(self) -> None:
+        for g in self.groups:
+            box = self.footprints[g["id"]]
+            pin_at: dict[str, tuple] = {}
+            for i in self.present[g["id"]]:
+                at = self.pos[i]
+                for p in self.parts[i]["sym"]["pins"]:
+                    if p.get("net"):
+                        pin_at.setdefault(f"net:{p['net']}", (at["x"] + p["x"], at["y"] + p["y"]))
+            sides: dict[str, list[dict]] = {"l": [], "r": [], "b": []}
+            for p in g["ports"]:
+                sides[p["side"]].append(p)
+            for side, ports in sides.items():
+                axis = 0 if side == "b" else 1
+                ports.sort(key=lambda p: (pin_at.get(p["net"], (0.0, 0.0))[axis], p["net"]))
+                for k, p in enumerate(ports):
+                    t = (k + 1) / (len(ports) + 1)
+                    if side == "b":
+                        p["x"], p["y"] = grid(box["w"] * t), box["h"]
+                    else:
+                        p["x"], p["y"] = (0.0 if side == "l" else box["w"]), grid(GROUP_HEAD + (box["h"] - GROUP_HEAD) * t)
+
+    def links(self) -> list[dict]:
+        home_top = {g["id"]: self.top_of[g["home"]["feature"]] for g in self.groups if g["home"]}
+        mcu_top = home_top.get(self.group_of.get(self.mcu)) if self.mcu else None
+        sources: dict[str, set[str]] = collections.defaultdict(set)
+        for g in self.groups:
+            for p in g["ports"]:
+                if p["dir"] == "out" and g["id"] in home_top:
+                    sources[p["net"][4:]].add(home_top[g["id"]])
+        seen: set[str] = set()
+        tiles = [f for f in self.footprints.values() if f["parent"] is None]
+        bundles: dict[tuple, list[str]] = collections.defaultdict(list)
+        for nid in sorted(self.nets):
+            n = self.nets[nid]
+            if nid in seen or n.get("ground"):
+                continue
+            wire = [nid] + [m for m in n.get("mates", []) if m in self.nets]
+            seen.update(wire)
+            feats = sorted({home_top[g] for w in wire for g in self.nets[w].get("groups", []) if g in home_top})
+            if len(feats) < 2:
+                continue
+            fw = any(self.nets[w].get("fw") for w in wire)
+            if n.get("rail"):
+                kind = "rail"
+                src = sorted({s for w in wire for s in sources.get(w, ())})
+                pairs = [(s, f) for s in src for f in feats if f != s]
+            else:
+                uses = " ".join(u for w in wire for u in (self.nets[w].get("fw") or {}).get("uses", []))
+                kind = "bus" if len(feats) >= BUS_FEATURES or BUS_USE.search(uses) else "signal"
+                if fw and mcu_top in feats:
+                    pairs = [(mcu_top, f) for f in feats if f != mcu_top]
+                else:
+                    pairs = [(feats[a], feats[b]) for a in range(len(feats)) for b in range(a + 1, len(feats))]
+            for a, b in pairs:
+                key = (a, b, kind) if kind == "rail" else (*sorted((a, b)), kind)
+                bundles[key] += [f"net:{w}" for w in wire]
+        out = []
+        for (a, b, kind), nets in sorted(bundles.items()):
+            nets = sorted(set(nets))
+            out.append({"id": f"link:{a[5:]}:{b[5:]}:{kind}", "a": a, "b": b, "kind": kind, "nets": nets, "n": len(nets),
+                        "pts": self._route(self.footprints[a], self.footprints[b], LINK_OFFSET[kind], tiles)})
+        return out
+
+    @staticmethod
+    def _route(a: dict, b: dict, offset: float, tiles: list[dict]) -> list[list[float]]:
+        def clear(pts):
+            (px, py), (qx, qy) = pts
+            for t in tiles:
+                if t["id"] in (a["id"], b["id"]):
+                    continue
+                if px == qx and t["x"] < px < t["x"] + t["w"] and min(py, qy) < t["y"] + t["h"] and t["y"] < max(py, qy):
+                    return False
+                if py == qy and t["y"] < py < t["y"] + t["h"] and min(px, qx) < t["x"] + t["w"] and t["x"] < max(px, qx):
+                    return False
+            return True
+
+        x0, x1 = max(a["x"], b["x"]), min(a["x"] + a["w"], b["x"] + b["w"])
+        y0, y1 = max(a["y"], b["y"]), min(a["y"] + a["h"], b["y"] + b["h"])
+        if x1 - x0 > 2 * abs(offset) + 2:
+            x = grid((x0 + x1) / 2 + offset)
+            ya, yb = (a["y"] + a["h"], b["y"]) if a["y"] < b["y"] else (a["y"], b["y"] + b["h"])
+            if clear([(x, ya), (x, yb)]):
+                return [[x, ya], [x, yb]]
+        if y1 - y0 > 2 * abs(offset) + 2:
+            y = grid((y0 + y1) / 2 + offset)
+            xa, xb = (a["x"] + a["w"], b["x"]) if a["x"] < b["x"] else (a["x"], b["x"] + b["w"])
+            if clear([(xa, y), (xb, y)]):
+                return [[xa, y], [xb, y]]
+        around = orthogonal_route(a, b, tiles)
+        if around:
+            return [[x + offset, y + offset] for x, y in around]
+        ca = (a["x"] + a["w"] / 2, a["y"] + a["h"] / 2)
+        cb = (b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+
+        def edge(box, c, toward):
+            dx, dy = toward[0] - c[0], toward[1] - c[1]
+            tx = (box["w"] / 2) / abs(dx) if dx else math.inf
+            ty = (box["h"] / 2) / abs(dy) if dy else math.inf
+            t = min(tx, ty, 1.0)
+            return [grid(c[0] + dx * t), grid(c[1] + dy * t)]
+
+        pa, pb = edge(a, ca, cb), edge(b, cb, ca)
+        if pa == pb:
+            return [[grid(ca[0]), grid(ca[1])], [grid(cb[0]), grid(cb[1])]]
+        return [pa, pb]
+
+    def budget_warnings(self) -> None:
+        tops = [f for f in self.features if not f["parent"]]
+        if len(tops) not in TOP_FEATURES:
+            self.warnings.append({"code": "feature-count", "entity": None,
+                                  "text": f"{len(tops)} top-level features; the map reads best with {TOP_FEATURES.start} to {TOP_FEATURES.stop - 1}"})
+        for f in self.features:
+            blocks = len(f["groups"]) + len(f["children"])
+            if blocks > BUDGET_BLOCKS:
+                self.warnings.append({"code": "level-budget", "entity": f["id"],
+                                      "text": f"{f['name']} holds {blocks} blocks; the feature level shows {BUDGET_BLOCKS}: split it into sub-features"})
+        for g in self.groups:
+            n = len(self.present[g["id"]])
+            if n > BUDGET_PARTS:
+                self.warnings.append({"code": "level-budget", "entity": g["id"],
+                                      "text": f"{g['name']} holds {n} parts; the group level shows {BUDGET_PARTS}: split it"})
+
+    def lenses(self) -> list[dict]:
+        proposed = sorted([g["id"] for g in self.groups if g["status"] == "proposed"]
+                          + [f["id"] for f in self.features if f["status"] == "proposed"]
+                          + [m["id"] for g in self.groups if g["status"] != "proposed" for m in g["members"]
+                             if m["prov"] in PROPOSED and not m["missing"]])
+        loose = sorted(i for i in self.parts if i not in self.group_of) + [g["id"] for g in self.groups if not g["home"]]
+        dots = sorted(i for i, n in self.parts.items() if n["sym_kind"] == "testpoint")
+        return [{"id": "proposed", "name": "Proposed", "on": True, "marks": proposed, "count": len(proposed),
+                 "note": "drafts no engineer has confirmed"},
+                {"id": "not-grouped", "name": "Not grouped", "on": False, "marks": loose, "count": len(loose),
+                 "note": "parts in no group, and groups no feature has taken"},
+                {"id": "test-points", "name": "Test points", "on": False, "marks": dots, "count": len(dots), "note": None}]
+
+    def why(self) -> dict:
+        def rung(kind, text, detail=None, prov=None, basis=None, cite=None, target=None, empty=False):
+            return {"rung": kind, "text": text, "detail": detail, "prov": prov, "basis": basis, "cite": cite,
+                    "target": target, "empty": empty}
+
+        reader: dict[str, str] = {}
+        periph_driver = {e["b"]: e["a"] for e in self.g["edges"] if e["kind"] == "periph"}
+        for e in self.g["edges"]:
+            if e["kind"] == "gpio":
+                reader.setdefault(e["b"], e["a"])
+        for e in self.g["edges"]:
+            if e["kind"] == "pinctrl" and e["a"] in periph_driver:
+                reader.setdefault(e["b"], periph_driver[e["a"]])
+
+        def feature_rungs(fid, out):
+            f = self.feature_by[fid]
+            out.append(rung("feature", f["name"], f["purpose"], f["prov"], "; ".join(f["basis"]) or None,
+                            (f["cites"] or [None])[0], fid))
+            reqs = [l for l in f["requirements"] if not l["missing"]]
+            for l in reqs:
+                e = self.entity_by[l["id"]]
+                out.append(rung("needed-by", f"{e['rid']} \"{e['text']}\"", None, l["prov"], l["basis"], e["cite"], e["id"]))
+            if not reqs:
+                out.append(rung("needed-by", "no requirement is linked to this feature", empty=True))
+
+        def group_rungs(gid, out):
+            g = self.group_by[gid]
+            out.append(rung("group", g["name"], g["purpose"], g["prov"], "; ".join(g["basis"]) or None,
+                            (g["cites"] or [None])[0], gid))
+            if g["home"]:
+                feature_rungs(g["home"]["feature"], out)
+            else:
+                out.append(rung("feature", "unassigned: no feature has taken this group", empty=True))
+            for s in g["serves"]:
+                out.append(rung("serves", self.feature_by[s["feature"]]["name"], s.get("basis"), s["prov"], None, None, s["feature"]))
+            read = 0
+            if self.mcu not in self.present[gid]:
+                for p in g["ports"]:
+                    for t in p["to"]:
+                        if not t.startswith("pin:") or read >= READ_BY_RUNGS:
+                            continue
+                        fw = self.nets[p["net"][4:]].get("fw") or next(
+                            (self.nets[m]["fw"] for m in self.nets[p["net"][4:]].get("mates", []) if self.nets.get(m, {}).get("fw")), {})
+                        who = reader.get(t)
+                        label = next((f"dt:{d}" for d in fw.get("dt", []) if f"dt:{d}" in self.entity_by), None)
+                        target = who or label or t
+                        name = self.nodes[who]["label"] if who else (label or t)
+                        use = ", ".join(fw.get("uses", [])) or "used"
+                        out.append(rung("read-by", f"{name} → {use} ({t[4:]}) → {self.nets[p['net'][4:]]['name']}", None,
+                                        "deterministic", "ELF, devicetree, netlist" if who else "devicetree, netlist", None, target))
+                        read += 1
+            if not read:
+                out.append(rung("read-by", "no firmware use reaches this group", empty=True))
+
+        problems: dict[str, list[dict]] = collections.defaultdict(list)
+        for p in self.g["problems"]:
+            for i in p.get("nodes", []):
+                problems[i].append(p)
+        out = {}
+        for i in sorted(self.parts):
+            n = self.parts[i]
+            rungs = []
+            if n["role"]:
+                r = n["role"]
+                rungs.append(rung("role", r["text"], None, r["prov"], r.get("basis"), r.get("cite"), r["of"]))
+            elif n["sym_kind"] in PASSIVE_KINDS:
+                rungs.append(rung("role", "no role by rule", n.get("desc"), empty=True))
+            else:
+                rungs.append(rung("role", "anchor part", n.get("desc") or n.get("mpn")))
+            if n["group"]:
+                group_rungs(n["group"], rungs)
+            else:
+                rungs.append(rung("group", "not grouped yet", empty=True))
+            for p in problems.get(i, []):
+                cite = next((r.get("cite") for r in p.get("rows", []) if r.get("cite")), None)
+                rungs.append(rung("problem", f"{p['id']} {p['title']}", None, None, None, _plain_cite(cite), f"prob:{p['id']}"))
+            out[i] = rungs
+        for g in self.groups:
+            rungs = []
+            group_rungs(g["id"], rungs)
+            out[g["id"]] = rungs
+        for f in self.features:
+            rungs = []
+            feature_rungs(f["id"], rungs)
+            for kind in ("groups", "modules", "dt"):
+                for l in f[kind]:
+                    if l.get("missing"):
+                        continue
+                    label = self.group_by[l["id"]]["name"] if kind == "groups" else l["id"].split(":", 1)[1]
+                    rungs.append(rung("implemented-by", label, None, l["prov"], l.get("basis"), l.get("cite"), l["id"]))
+            out[f["id"]] = rungs
+        return out
+
+    def planes(self, stamp: dict) -> list[dict]:
+        loose = sorted(i for i in self.parts if i not in self.group_of)
+        orphans = [g["id"] for g in self.groups if not g["home"]]
+        changed = [g["id"] for g in self.groups if g["status"] == "confirmed-members-changed"]
+        reasons = []
+        if loose:
+            reasons.append(f"{len(loose)} parts not grouped")
+        if orphans:
+            reasons.append(f"{len(orphans)} groups unassigned")
+        if changed:
+            reasons.append(f"{len(changed)} confirmed groups whose members changed")
+        have_groups = any(self.inp["groups"].get(b) for b in self.boards)
+        if not have_groups and not self.inp.get("features"):
+            feat = ("not-read", [], "no groups.json and no features.json yet")
+        else:
+            feat = ("moved", loose + orphans + changed, "; ".join(reasons)) if reasons else ("fresh", [], None)
+        revisions = {b: (self.inp["groups"].get(b) or {}).get("revision") for b in self.boards}
+        sch_key = "; ".join(f"board {b}, {'rev ' + str(r) if r else 'no revision'}" for b, r in revisions.items()) or None
+        commit = (stamp.get("commit") or "")[:12] or None
+        prd = sorted(k for k, d in (self.g.get("docs") or {}).items() if d.get("kind") == "prd")
+        keys = {"sch": sch_key, "feat": f"features#{self.inp['features_key'][:4]}" if self.inp.get("features_key") else None,
+                "bind": commit, "code": commit, "prod": ", ".join(prd) or None}
+        out = []
+        for order, p in enumerate(PLANES):
+            state, moved, reason = feat if p["id"] == "feat" else ("not-tracked", [], None)
+            out.append({"id": p["id"], "name": p["name"], "order": order, "source": p["source"], "stage": p["stage"],
+                        "drawn": p["stage"] == 1, "key": keys[p["id"]], "state": state, "moved": moved, "reason": reason})
+        return out
+
+    def memory(self) -> dict:
+        return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h,
+                "footprints": list(self.footprints.values()), "pos": {"sch": self.pos},
+                "groups": {g["id"]: {"layout": g["layout"], "page": g["page"]} for g in self.groups}}
+
+
+class _Nodes:
+    def __init__(self, nodes: dict):
+        self.nodes = nodes
+
+
+def _plain_cite(cite: dict | None) -> dict | None:
+    if not isinstance(cite, dict):
+        return None
+    if cite.get("t") == "code" and cite.get("root") and cite.get("path"):
+        return {"t": "code", "root": cite["root"], "path": cite["path"], "line": cite.get("line")}
+    if cite.get("t") == "doc" and cite.get("doc"):
+        return {k: cite.get(k) for k in ("t", "doc", "p", "sec", "file", "card", "box", "q") if k in cite}
+    return None
+
+
+def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None, stamp: dict | None = None,
+           relayout: bool = False, log=print) -> dict:
+    stamp = stamp or {}
+    plan = Plan(graph, inputs, dt, requirements, log)
+    plan.relayout = relayout
+    plan.extents()
+    plan.read_features()
+    plan.read_groups()
+    plan.link_nets()
+    plan.read_entities()
+    plan.mark_problems()
+    plan.rolls()
+    plan.lay_floor()
+    plan.lay_ports()
+    plan.budget_warnings()
+    links = plan.links()
+    lenses = plan.lenses()
+    roles = dict(ROLE_PHRASE)
+    for n in plan.parts.values():
+        if n["role"]:
+            roles.setdefault(n["role"]["kind"], n["role"]["kind"].replace("-", " "))
+    docs = graph.get("docs") or {}
+    graph["schema"] = SCHEMA
+    graph["product"] = {"name": (inputs.get("features") or {}).get("product") or stamp.get("target") or graph.get("target") or graph["atlas"]}
+    graph["clusters_use"] = "draft-hint"
+    graph["vocab"].update({
+        "prov": PROV_VOCAB, "item_status": ITEM_STATUS, "roles": roles, "port_dirs": PORT_DIRS,
+        "entity_kinds": {k: {"name": v[0], "prefix": v[1], "in": v[2]} for k, v in ENTITY_KINDS.items()},
+        "planes": [{"id": p["id"], "name": p["name"], "layers": p["layers"]} for p in PLANES]})
+    graph["boards"] = [{"label": b, "name": (docs.get(f"sch:{b}") or {}).get("title") or f"board {b}",
+                        "revision": (inputs["groups"].get(b) or {}).get("revision"),
+                        "groups_key": (inputs["keys"].get(b) or {}).get("groups"),
+                        "roles_key": (inputs["keys"].get(b) or {}).get("roles"),
+                        "not_grouped": sorted(i for i, n in plan.parts.items() if n["board"] == b and i not in plan.group_of)}
+                       for b in plan.boards]
+    graph["groups"] = plan.groups
+    graph["features"] = plan.features
+    graph["entities"] = plan.entities
+    graph["planes"] = plan.planes(stamp)
+    graph["map"] = {"w": plan.w, "h": plan.h, "footprints": list(plan.footprints.values()),
+                    "pos": {"sch": plan.pos, "feat": {}}, "levels": LEVELS, "lenses": lenses, "links": links,
+                    "warnings": plan.warnings}
+    graph["why"] = plan.why()
+    graph["trails"] = []
+    graph["layout"]["scene_w"] = max(graph["layout"].get("scene_w", 0.0), plan.w)
+    graph["layout"]["depth"]["hw"] = plan.h
+    graph["layout"]["bands"] = [{"board": b, "name": f"board {b}", "y0": 0.0, "y1": plan.h} for b in plan.boards]
+    graph["counts"].update({"groups": len(plan.groups), "features": len(plan.features),
+                            "not_grouped": sum(1 for i in plan.parts if i not in plan.group_of),
+                            "unassigned": sum(1 for g in plan.groups if not g["home"])})
+    log(f"graph: map {plan.w:.0f} x {plan.h:.0f}, {len(plan.groups)} groups, {len(plan.features)} features, "
+        f"{graph['counts']['not_grouped']} parts not grouped, layout {'fresh' if plan.fresh else 'kept'}")
+    return plan.memory()
