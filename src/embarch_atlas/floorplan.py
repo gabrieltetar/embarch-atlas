@@ -41,6 +41,7 @@ PAGE_MAX_PARTS = 160
 PAGE_VOID = 14
 FLOOR_WIDTHS = (0.8, 1.0, 1.25)
 FLOOR_ASPECT_WEIGHT = 0.6
+ROW_NARROWING = (0.5, 0.6, 0.7, 0.8, 0.9)
 SPLIT_EXHAUSTIVE_UPTO = 12
 LINK_BEND_COST = 2 * 46
 KEEP_SHARE = 0.5
@@ -1024,8 +1025,19 @@ class Plan:
         least_w = max(FEATURE_MIN_W + 2 * FEATURE_PAD, FEATURE_MIN_SHARE * width)
         for row in rows:
             row_h = sum(area[f] for f in row) / max(width - FEATURE_GAP * (len(row) - 1), 1.0)
+            caps = {f: max(least_w, area[f] / row_h) for f in row}
             for f in row:
-                self.lay_feature(f, max(least_w, area[f] / row_h), sizes, inner)
+                self.lay_feature(f, caps[f], sizes, inner)
+            tallest = max(sizes[f][1] for f in row)
+            for f in row:
+                if sizes[f][1] == tallest:
+                    continue
+                for share in ROW_NARROWING:
+                    self.lay_feature(f, max(least_w, caps[f] * share), sizes, inner)
+                    if sizes[f][1] <= tallest:
+                        break
+                else:
+                    self.lay_feature(f, caps[f], sizes, inner)
         width = max([sum(sizes[f][0] for f in row) + FEATURE_GAP * (len(row) - 1) for row in rows] + [0.0])
         y = float(FEATURE_GAP)
         for row in rows:

@@ -1698,7 +1698,8 @@ its parent exactly, with no rounding to argue about.
   centre-out by how many nets they share with the rest, and a product feature sits over the
   commons it shares most nets with. Each arrangement is tried at three widths and the one with
   the smallest area, weighted by its distance from 1.6:1, is kept. Tiles of a band share its
-  height and are widened to fill its width; no tile is narrower than 8 % of the floor. The
+  height: a shorter tile is first narrowed until it is as tall as the band allows, then all are
+  widened to fill the width; no tile is narrower than 8 % of the floor. The
   unassigned strip and one not-grouped strip per board follow below, and are always present,
   empty or not.
 - **Ports** sit on the group's edge: `in` and `power` left, `out` right, the rest at the bottom,
