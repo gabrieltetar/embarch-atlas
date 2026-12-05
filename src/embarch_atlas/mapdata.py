@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from . import circuits, features, groupfile, roles
+from .common import sha256_file
+
+
+def rule_pass(ad: Path, J, log=print, date: str | None = None) -> tuple[dict[str, dict], dict[str, set[str]], dict[str, Any]]:
+    docs: dict[str, dict] = {}
+    hubs: dict[str, set[str]] = {}
+    stats: dict[str, Any] = {}
+    for lab in sorted(J.boards):
+        nl = Path(ad) / "boards" / lab / "netlist.json"
+        V = roles.load_view(ad, J, lab)
+        R = roles.board_roles(V)
+        roles.write(ad, V, R)
+        res = circuits.candidate_groups(V, R)
+        doc = groupfile.load(ad, lab)
+        rep = groupfile.merge(doc, V, res, sha256_file(nl) if nl.is_file() else "none", date)
+        docs[lab], hubs[lab] = doc, res["hubs"]
+        stats[lab] = {**circuits.stats(V, R, res), "merge": rep}
+        log(f"groups {lab}: {len(R)} roles, {len(doc['groups'])} groups "
+            f"({rep['rewritten']} rule drafts, {rep['kept']} kept), {len(res['not_grouped'])} parts not grouped"
+            + (f", empty: {', '.join(rep['empty'])}" if rep["empty"] else ""))
+    return docs, hubs, stats
+
+
+def chains_of(J, pins: dict, code: dict | None, docs: dict[str, dict], hubs: dict[str, set[str]]) -> dict[str, list[dict]]:
+    out = {}
+    for lab, doc in docs.items():
+        for g in doc["groups"]:
+            out[g["id"]] = features.chain(J, pins, code, lab, g, hubs.get(lab, set()))
+    return out
+
+
+def known_ids(J, code: dict | None) -> set[str] | None:
+    mods = set(((code or {}).get("modules") or {}).keys())
+    if not mods:
+        return None
+    dts = set()
+    for p, n in ((J.dt or {}).get("nodes") or {}).items():
+        dts.add(f"dt:{p}")
+        for lab in n.get("labels") or []:
+            dts.add(f"dt:{lab}")
+    return mods | dts
+
+
+def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
+    docs, hubs, stats = rule_pass(ad, J, log, date)
+    chains = chains_of(J, pins, code, docs, hubs)
+    fdoc = features.load(ad)
+    rep = features.assign(docs, fdoc, chains)
+    features.derive_links(fdoc, docs, chains, known_ids(J, code))
+    for lab, doc in docs.items():
+        groupfile.save(ad, lab, doc)
+    if fdoc is not None:
+        features.save(ad, fdoc)
+    modules = sorted(({"id": k, "layer": m.get("layer"), "label": m.get("label")}
+                      for k, m in ((code or {}).get("modules") or {}).items()), key=lambda m: m["id"])
+    dt_labels = sorted({(n.get("labels") or [p])[0] for p, n in ((J.dt or {}).get("nodes") or {}).items() if n.get("okay", True)})
+    features.write_chains(atlas, stamp.get("id", atlas.name), chains, modules, dt_labels)
+    log(f"features: {len((fdoc or {}).get('features') or [])} features; {len(rep['homed'])} groups homed by their chain, "
+        f"{len(rep['unassigned'])} unassigned")
+    return {"boards": stats, "assign": rep}

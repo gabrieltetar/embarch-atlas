@@ -1243,7 +1243,7 @@ def missing_boards(stamp: dict, boards: dict[str, Board]) -> list[str]:
 def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None = None,
         mcu_part: str | None = None, mcu_ref: str | None = None, log=print,
         straps_path: Path | None = None, bindings_path: Path | None = None) -> dict:
-    from embarch_atlas import dt as dtmod, graph, mapgen, mismatch
+    from embarch_atlas import dt as dtmod, graph, mapdata, mapgen, mismatch
     stamp = read_json(atlas / "atlas.json")
     nb = no_build(stamp)
     if nb:                                        # no Zephyr board yet: no dt.json or in_use.json is written, ever
@@ -1285,8 +1285,11 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
         update.rm_todo(ad, atlas)
     except Exception as e:                        # noqa: BLE001  (no RM, or a half-built one: the line says "not selected")
         log(f"join: reference-manual worklist not written: {e}")
+    code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
+    if J.boards:
+        mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
-    g = graph.run(ad, atlas, J, stamp, pins, report, log=log)
+    g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")

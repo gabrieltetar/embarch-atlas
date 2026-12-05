@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from embarch_atlas import cli, features, groupfile, mapcli, mapdata
+from embarch_atlas.common import read_json
+from embarch_atlas.join import load_join
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_graph import _code  # noqa: E402
+from test_join import make_project, run_join  # noqa: E402
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+
+
+def validate(doc: dict, name: str) -> None:
+    jsonschema.Draft202012Validator(json.loads((SCHEMAS / f"{name}.schema.json").read_text())).validate(doc)
+
+
+def rebuild(ad: Path, atlas: Path) -> dict:
+    stamp = read_json(atlas / "atlas.json")
+    J, _r, _s = load_join(ad, atlas, stamp, read_json(atlas / "dt.json"), read_json(atlas / "in_use.json"), log=lambda *a: None)
+    return mapdata.run(ad, atlas, J, stamp, read_json(atlas / "pins.json"), _code(ad, atlas), log=lambda *a: None)
+
+
+@pytest.fixture
+def project(tmp_path):
+    ad, atlas = make_project(tmp_path)
+    run_join(ad, atlas)
+    return ad, atlas
+
+
+def test_join_writes_roles_groups_and_the_chain(project):
+    ad, atlas = project
+    for b in ("M", "S"):
+        validate(read_json(ad / "boards" / b / "roles.json"), "roles")
+        validate(read_json(ad / "boards" / b / "groups.json"), "groups")
+    chain = read_json(atlas / "chain.json")
+    links = chain["groups"]["grp:M:u3"]
+    kinds = {(l["from"], l["to"], l["kind"]) for l in links}
+    assert ("net:M:nMON_ALERT", "pin:PA1", "pin") in kinds
+    assert ("pin:PA1", "dt:mon_a", "dt") in kinds
+    assert any(l["kind"] == "driver" and l["to"] == "code:fw:drivers" for l in links)
+    assert all(l["prov"] == "deterministic" and l["basis"] for l in links)
+    assert any("via S:J1" in l["basis"] for l in chain["groups"]["grp:S:u1"])
+
+
+def test_a_declared_module_homes_the_groups_its_chain_reaches(project):
+    ad, atlas = project
+    fdoc = features.empty("demo")
+    f = features.new_feature("sensing", "Sensing")
+    features.link(f, "dt", "dt:mon_a")
+    fdoc["features"].append(f)
+    features.save(ad, fdoc)
+    rep = rebuild(ad, atlas)
+    g = groupfile.find(groupfile.load(ad, "M"), "u3")
+    assert g["home"] == {"feature": "feat:sensing", "prov": "deterministic", "basis": g["home"]["basis"]}
+    assert "dt:mon_a" in g["home"]["basis"]
+    fdoc = features.load(ad)
+    validate(fdoc, "features")
+    mods = {l["id"]: l for l in fdoc["features"][0]["modules"]}
+    assert mods["code:fw:drivers"]["prov"] == "deterministic"
+    assert "grp:M:j3" in rep["assign"]["unassigned"]
+    assert features.warnings(fdoc)[0]["code"] == "feature-count"
+
+
+def test_feature_draft_ingest_then_confirm(project, capsys):
+    ad, atlas = project
+    rebuild(ad, atlas)
+    answer = {"product": "Demo sensor", "features": [
+        {"id": "sensing", "name": "Sensing", "purpose": "Reads the monitor.", "kind": "product",
+         "cites": [{"t": "doc", "doc": "prd@A", "p": 2}], "dt": ["dt:mon_a"], "requirements": ["req:R1"]},
+        {"id": "mcu-core", "name": "MCU core", "kind": "commons", "cites": ["sch:M:1"]},
+        {"id": "nocite", "name": "No cite"}],
+        "homes": [{"group": "grp:M:u1", "home": "mcu-core"}, {"group": "grp:M:j3", "home": "mcu-core", "serves": ["sensing"]}]}
+    p = ad / "answer.json"
+    p.write_text(json.dumps(answer))
+    assert cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)]) == 1
+    fdoc = features.load(ad)
+    validate(fdoc, "features")
+    s = features.find(fdoc, "sensing")
+    assert (s["prov"], s["status"], s["requirements"][0]["prov"]) == ("llm-unverified", "proposed", "llm-unverified")
+    assert features.find(fdoc, "nocite") is None
+    M = groupfile.load(ad, "M")
+    assert groupfile.find(M, "j3")["home"]["prov"] == "llm-unverified"
+    assert cli.main(["--atlas-dir", str(ad), "declare-feature", "mcu-core", "--confirm"]) == 0
+    M = groupfile.load(ad, "M")
+    assert groupfile.find(M, "j3")["home"]["prov"] == "engineer-confirmed"
+    assert groupfile.find(M, "j3")["serves"][0]["prov"] == "llm-unverified"
+    assert features.find(features.load(ad), "mcu-core")["status"] == "confirmed"
+    validate(groupfile.load(ad, "M"), "groups")
+    rebuild(ad, atlas)
+    M = groupfile.load(ad, "M")
+    assert groupfile.find(M, "j3")["home"]["feature"] == "feat:mcu-core"
+
+
+def test_declare_feature_new_link_and_rename(project, capsys):
+    ad, _atlas = project
+    run = lambda *a: cli.main(["--atlas-dir", str(ad), *a])
+    assert run("declare-feature", "power-tree", "--new", "--kind", "commons", "--name", "Power tree") == 0
+    assert run("declare-feature", "power-tree", "--link", "modules=code:zephyr:drivers/regulator") == 0
+    assert run("declare-group", "M", "u2", "--home", "power-tree") == 0
+    assert run("declare-feature", "power-tree", "--rename", "power") == 0
+    fdoc = features.load(ad)
+    f = features.find(fdoc, "power-tree")
+    assert f["id"] == "feat:power" and f["aliases"] == ["feat:power-tree"] and f["modules"][0]["prov"] == "engineer-declared"
+    assert groupfile.find(groupfile.load(ad, "M"), "u2")["home"]["feature"] == "feat:power"
+    validate(fdoc, "features")
+    assert features.confirm_cmd(f) is None
+
+
+def test_features_worklist(project):
+    ad, atlas = project
+    rebuild(ad, atlas)
+    wl = mapcli.features_worklist(ad, atlas)
+    assert any(g["id"] == "grp:M:u3" and "dt:mon_a" in g["reaches"] for g in wl["groups"])
+    assert wl["answer"]["homes"] and str(features.TOP_MIN) in wl["task"]

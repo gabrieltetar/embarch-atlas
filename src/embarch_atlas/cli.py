@@ -41,6 +41,7 @@ MODULES = [
     "update",
     "bump",
     "live",
+    "mapcli",
     "query",
     "refs",
     "mcp_server",

@@ -1899,6 +1899,48 @@ Measured on two client atlases, read-only (numbers only; `.atlas-local` holds th
 one's 94 % and 94 %, 16 and 44 groups over 7 and 10 sheets, 2 % and 3 % with no role. On the PL-1 fixture the rules agree
 with the fixture's reference roles on 73 of 84 parts.
 
+### Who writes the map files, and the verbs (`mapdata.py`, `groupfile.py`, `features.py`, `mapcli.py`)
+
+**`join` runs the rule pass** after the checks and before `graph`, so `graph` reads this build's files: per board it
+rewrites `roles.json` whole and merges the rule drafts into `groups.json` exactly as "Merge on rebuild" says; then it
+computes the chain, recomputes the `deterministic` homes and links, and writes `atlases/<id>/chain.json`.
+`groups rules` runs the same pass alone (with the current atlas when there is one, the boards alone when there is none).
+`join` computes the code model once and hands it to both steps.
+
+**The chain** (D4, deterministic). Per group, from what the join already holds: each signal port → the MCU pins its net
+reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage) → each devicetree use of
+that pin (`pins.json`: a GPIO property or a pinctrl function, keyed by the node's label) → the driver that implements the
+node (the use's driver files, else the node's compatible in `dt.json`, else its parent's) → the modules that call into that
+driver and the modules that take the node's device (`DEVICE_DT_GET`, from the ELF). Two more links start at the part:
+an I2C identity by address strap, and a devicetree node whose compatible matches an anchor's part number
+(`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, bind), prov: deterministic, basis}`;
+the MCU's own group has no chain. `chain.json` is per atlas (it depends on the firmware commit), holds every group's links,
+the build's modules and the okay devicetree labels, and is read only by the lookups and the worklists.
+
+**Homes from the chain.** A group whose home is empty and whose chain reaches a module or devicetree node that exactly one
+feature lists (by an engineer or an LLM, never by a `deterministic` link) gets that feature as a `deterministic` home;
+the other features it reaches are `deterministic` `serves`. With several and no home, all go to `serves` and the home stays
+empty: an engineer or the LLM draft picks it. Deterministic homes and serves are recomputed on every pass, like the
+links. A group with no home and no `serves` is **unassigned**, and nothing fills it by guessing. **Feature links from the
+chain**: each feature gets, as `deterministic` `modules` and `dt` links, everything the chains of its home groups reach;
+an engineer or LLM link whose module or node is not in this build gets `missing: true` (only when the build has a code
+model). `features.json` is never created by the rule pass: the first feature comes from `declare-feature --new` or
+`features ingest`.
+
+**Verbs.**
+
+| Verb | Does |
+|---|---|
+| `declare-group <board> <group>` | `--confirm`; `--name`, `--purpose`, `--cite DOC:PAGE`; `--rename SLUG` (old id to `aliases`); `--merge G...` (their members and ids come in); `--split REF... --into SLUG` (a new `engineer-declared` group); `--move REF...` (parts come in from wherever they were, `engineer-declared`); `--home FEATURE\|none`, `--serves F...`, `--drop-serves F...`; `--new` declares a group. Any edit makes the item `engineer-confirmed` (or keeps `engineer-declared`) and so held; only `--confirm` confirms its proposed members and ports |
+| `declare-feature <feature>` | `--new`, `--confirm` (and the links that name it, a group's home and serves included), `--name`, `--purpose`, `--kind`, `--parent`, `--rename` (homes, serves and children follow), `--link KIND=ID`, `--unlink`, `--cite`, `--product`. Prints the 5–12 warning (M7) |
+| `groups worklist [--board] [--all]` | `groups-worklist.json` and `.md` at the atlas root: every group not yet confirmed with its sheet, basis, anchors (part number, documents, the head of each card), members with their role sentence, ports, chain, and the requirement records and design-document lines that name one of its parts, nets or part numbers; the task and the answer's shape |
+| `groups ingest <answer.json>` | Per group: a name and/or purpose with at least one cite, else refused; a confirmed group is left as it is. Writes the group `llm-unverified` (origin `llm-unverified`): proposed, and held from the rules |
+| `features worklist` | `features-worklist.json` and `.md`: the requirement records, the design documents' headings, the build's modules and devicetree labels, every group with what its chain reaches, the existing features and the warnings |
+| `features ingest <answer.json>` | Features (slug, name, purpose, kind, parent, cites, `modules`, `dt`, `requirements`), each needing a cite, as `llm-unverified`; `homes[]` sets a group's home and serves as `llm-unverified` where no engineer set them |
+
+**The LLM never runs in the code.** The two reads (02-map.md §6.3) happen in a session that reads a worklist and writes the
+answer file; the procedure is in the `atlas-build` and `atlas-update` skills.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor
