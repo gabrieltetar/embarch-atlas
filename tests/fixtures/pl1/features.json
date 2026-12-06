@@ -26,7 +26,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ph_logger",
+     "id": "code:fw:apps/pl1/src/ph_logger.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -134,7 +134,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/power_mgr",
+     "id": "code:fw:apps/pl1/src/power_mgr.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -204,7 +204,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ble_svc",
+     "id": "code:fw:apps/pl1/src/ble_svc.c",
      "prov": "llm-unverified",
      "basis": null,
      "cite": null

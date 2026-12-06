@@ -2051,6 +2051,35 @@ problem. They read the files, so they run with or without a build:
 
 Before any feature exists, the five feature checks are under "Not run" with the reason, not counted as passed.
 
+## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
+
+The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the
+driver's API table, so the disassembly shows an indirect call and no target. `flow.json` closes that gap from the
+build's own ELF, by rule, with no source parsing and no LLM: every link it writes is `deterministic` and carries a
+`basis` that names the evidence. Nothing in it says what the firmware does at run time; it says what the image
+holds, and a path the image allows is not a path taken.
+
+**Inputs, all read from the ELF.** `nm -l --defined-only -S` (functions and objects, each placed in a file and so a
+module), `objdump -d` (direct calls with their addresses, literal-pool words, indirect-call counts), `readelf
+--debug-dump=info` (structure layouts, the type of each object by address, and every inlined-call record: the
+wrapper and the function it was inlined into), the allocated sections' bytes (device objects, API tables, init
+entries, thread tables, state objects, bus and GATT tables), and the image's shell commands (`shell.json`, else read
+from the ELF by `shellcmds`). `readelf` is the toolchain's, beside its `objdump`, else the host's (any GNU `readelf`
+reads an ARM ELF). The DWARF parser streams the dump and keeps only types, subprograms, inlined records and
+file-scope or wrapper-local variables: the small client atlas's 94 MB dump parses in about a second.
+
+**The contract and its fixture.** `schemas/flow.schema.json` fixes the file. The fixture is an invented firmware for
+the PL-1 logger, `tests/fixtures/pl1/fw/`: about 25 C files over a minimal stand-in for Zephyr's headers, laid out
+as Zephyr 4.x lays its objects out (`struct device`, `init_entry` in `initlevel`, `_static_thread_data`, `smf_state`
+behind a project wrapper macro, `k_msgq`, `k_sem`, `k_work`, `k_timer`, zbus channels and listeners, a GATT
+service, shell tables, API objects in `<class>_driver_api_area`), with seven threads, the state machine `pl1_sm`
+(five states), two queues, one bus channel, a GATT read handler that calls nothing, a driver reached only from a
+shell command and one reached by nothing. `tests/pl1_fw.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
+(`-Os -gdwarf-4`, paths mapped to `/pl1/fw` and `/pl1/zephyr`) and writes the dumps the parsers read
+(`dumps/symbols.txt`, `disasm.txt`, `info.txt.gz`, `rodata.json`, `shell.json`), so the tests need no toolchain; a
+test rebuilds the image and compares its symbols when the SDK is installed. `dt.json` and `kconfig.json` beside it
+give the fixture's devicetree (ordinals matching the image's devices) and settings.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor
