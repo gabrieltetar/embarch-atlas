@@ -293,6 +293,10 @@ def test_the_branches_of_a_fan_in_are_checked_for_one_shared_clock(tmp_path, cap
     assert set(got) == {"timebase-shared"} and got["timebase-shared"]["severity"] == "info"
     assert "not a measured alignment" in got["timebase-shared"]["summary"]
     assert any(e.startswith("[read] chain:temp via feat:ph-temp-comp: temp_stamp") for e in got["timebase-shared"]["evidence"])
+    assert "chain:ph: system-timer and chain:temp: system-timer" in got["timebase-shared"]["summary"]
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", f"ph_read_{n}", "k_uptime_ticks", "system-timer") for n in range(4)] +
+                 [("code:fw:drivers/isense", "temp_stamp", "k_uptime_get", "system-timer")])
+    assert [e.split(" via ")[0] for e in got["timebase-shared"]["evidence"][:2]] == ["[read] chain:ph", "[read] chain:temp"]
     got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer"),
                   ("code:fw:drivers/isense", "temp_stamp", "z_nrf_rtc_timer_read", "rtc")])
     assert set(got) == {"timebase-split"} and got["timebase-split"]["severity"] == "warning", got

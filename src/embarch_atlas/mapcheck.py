@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import itertools
 from pathlib import Path
 
 from . import features, groupfile, roles
@@ -237,22 +238,23 @@ def timebase(ad: Path, atlas: Path | None, docs: dict[str, dict], fdoc: dict | N
             reads = [r for r in fl.get("clocks") or [] if r["module"] in mods]
             branches.append((cid, at, fid, reads))
         clocks = [sorted({r["clock"] for r in reads}) for _c, _a, _f, reads in branches]
-        evidence = []
+        rows = []
         for cid, at, fid, reads in branches:
-            if not reads:
-                evidence.append(f"{cid} via {fid or at}: no clock read in its modules, so no stamp the atlas can see")
+            row = [] if reads else [f"{cid} via {fid or at}: no clock read in its modules, so no stamp the atlas can see"]
             for r in reads[:4]:
                 where = r.get("at") or {}
                 spot = f" ({where.get('path')}, function from line {where.get('line')})" if where.get("path") else ""
-                evidence.append(f"[read] {cid} via {fid}: {r['fn']}{spot} calls {r['reads']}: {r['what']} ({r['clock']})")
+                row.append(f"[read] {cid} via {fid}: {r['fn']}{spot} calls {r['reads']}: {r['what']} ({r['clock']})")
+            rows.append(row)
+        evidence = [line for turn in itertools.zip_longest(*rows) for line in turn if line]
         shared = all(len(c) == 1 for c in clocks) and len({c[0] for c in clocks}) == 1
         names = " and ".join(f"{cid}: {', '.join(c) or 'no stamp'}" for (cid, *_rest), c in zip(branches, clocks))
         if shared:
             passed["timebase-split"] += 1
             ran["timebase-shared"] += 1
             out["findings"].append(_finding("timebase-shared", f"timebase:{fan['sink']}",
-                                            f"the branches that meet at {fan['sink']} stamp their samples from one clock, {clocks[0][0]} "
-                                            "(a code-level reading, not a measured alignment)", evidence))
+                                            f"the branches that meet at {fan['sink']} stamp their samples from one clock, {clocks[0][0]} ({names}; "
+                                            "a code-level reading, not a measured alignment)", evidence))
         else:
             out["findings"].append(_finding("timebase-split", f"timebase:{fan['sink']}",
                                             f"the branches that meet at {fan['sink']} are not stamped from one clock: {names}", evidence))

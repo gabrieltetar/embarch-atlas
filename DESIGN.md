@@ -2345,8 +2345,9 @@ later ingests), else thermal when a group of the stage holds a temperature-sense
 function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
 clock) and every counter API read. For each fan-in, each branch is the first stage after the source, its feature and that
 feature's modules; their clock reads are the branch's stamp sources. One clock for every branch is `timebase-shared` at
-info; two clocks, or a branch with no read, is `timebase-split` at warning. The evidence names each function and the read it
-calls; it is a reading of the code and says nothing of alignment at run time.
+info; two clocks, or a branch with no read, is `timebase-split` at warning. Both summaries name every branch's clock. The
+evidence names each function and the read it calls, up to four per branch, taken in turns across the branches so the first
+lines `checks.md` shows cover every branch; it is a reading of the code and says nothing of alignment at run time.
 
 **Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
 one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
