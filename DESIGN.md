@@ -2317,6 +2317,11 @@ only travels. The core test is "a stage of a primary chain at or before `made_at
 meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
 (`organize.json` `core[]` lists the features the test says yes for in this build).
 
+**Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
+one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
+meet, the shared stages written alike in both. No hop is then asked between the two inputs, each chain gets its row in the
+west core column, and a meeting stage outside the product is an external (`ext:`), so the product's boundary stays visible.
+
 **Ingest rules.** Each claim needs a cite, and every cite gets its document's content key. A stage must be a feature, a group
 with a named slug, a peripheral, a devicetree label or an external this atlas holds; a group named after a designator draws a
 warning, a module path is refused. `made_at` must be a stage label and `pivot` a stage. A tier must be one of the eight, a

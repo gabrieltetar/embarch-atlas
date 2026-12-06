@@ -207,3 +207,26 @@ def test_the_worklist_lists_the_tests_the_hints_and_the_answer_shape(tmp_path, c
     assert debug["hints"][0]["tier"] == "service" and "periph:ADC1" in wl["stages_known"]
     assert "grp:main:u5" not in wl["stages_known"] and wl["answer"]["chains"][0]["made_at"]
     capsys.readouterr()
+
+
+def test_two_inputs_in_parallel_are_two_primary_chains_that_share_their_tail(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def parallel(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "name": "Temperature to the stored reading",
+                     "stages": [{"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, parallel)
+    g = pl1_fw.build(ad, atlas, "A")
+    assert not schema_errors(g)
+    org = organize.read(atlas)
+    chains = {c["id"]: c for c in org["chains"]}
+    assert set(chains) == {"chain:ph", "chain:temp"}
+    assert [s["label"] for s in chains["chain:temp"]["stages"]][-3:] == [s["label"] for s in chains["chain:ph"]["stages"]][-3:]
+    hops = {q["about"][0] + ">" + q["about"][1] for q in org["questions"] if q["gap"] == "G5"}
+    assert not any("feat:ph-temp-comp>grp:main:" in h or "grp:main:gain-filter>feat:ph-temp-comp" in h for h in hops)
+    assert {"feat:ph-measurement", "feat:log-storage"} <= set(org["core"])
+    assert len(g["map"]["chains"]) == 2
+    capsys.readouterr()
