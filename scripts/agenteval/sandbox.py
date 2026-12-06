@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SYSTEM_ROOTS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/dev", "/proc", "/sys",
+                "/opt", "/tmp", "/var/tmp", "/run")
+BUILD_FILES = {".config": ("zephyr/.config", ".config"), "zephyr.dts": ("zephyr/zephyr.dts", "zephyr.dts"),
+               "compile_commands.json": ("compile_commands.json",)}
+CONFIG_MASK_DIRS = ("projects", "skills", "agents", "commands", "rules")
+CONFIG_MASK_FILES = ("CLAUDE.md",)
+DEFAULT_ATLAS_REL = "embarch/atlas"
+BUILD_PINNED = "build-pinned"
+OVERLAY, COPY = "overlay", "copy"
+UNSAFE_IN_OPTIONS = re.compile(r"[,:\\\s]")
+PATH_TOKEN = re.compile(r"^(?:/|~/|\.\.?/|[\w.@+-]+/)[^\s'\"`|;&<>(){}$^,]*$")
+GLOB_CHARS = re.compile(r"[*?\[]")
+
+
+class SandboxError(RuntimeError):
+    pass
+
+
+@dataclass
+class Project:
+    fw: Path
+    commit: str
+    atlas_dir: Path
+    atlas_rel: str = DEFAULT_ATLAS_REL
+    docs: list[Path] = field(default_factory=list)
+    build_dir: Path | None = None
+    ro: list[Path] = field(default_factory=list)
+    hide: list[Path] = field(default_factory=list)
+
+    @property
+    def atlas_mount(self) -> Path:
+        return self.fw / self.atlas_rel
+
+
+def git_env() -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
+def git(*args: str, cwd: Path | None = None) -> str:
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=git_env())
+    if r.returncode:
+        raise SandboxError(f"git {args[0]} failed: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def sibling_worktrees(fw: Path, keep_under: Path | None = None) -> list[Path]:
+    out = []
+    for line in git("-C", str(fw), "worktree", "list", "--porcelain").splitlines():
+        if not line.startswith("worktree "):
+            continue
+        p = Path(line[len("worktree "):])
+        if p.resolve() == fw.resolve() or (keep_under and is_under(p, keep_under)):
+            continue
+        out.append(p)
+    return out
+
+
+def is_under(path: Path | str, root: Path | str) -> bool:
+    p, r = os.path.normpath(str(path)), os.path.normpath(str(root))
+    return p == r or p.startswith(r.rstrip("/") + "/")
+
+
+def project_from_atlas(atlas_dir: Path, atlas_id: str, mount_at: Path | None = None,
+                       hide: list[Path] | None = None, ro: list[Path] | None = None) -> Project:
+    atlas_dir = Path(atlas_dir)
+    cfg = tomllib.loads((atlas_dir / "atlas.toml").read_text())["project"]
+    fw = Path(cfg["fw"])
+    meta = json.loads((atlas_dir / "atlases" / atlas_id / "atlas.json").read_text())
+    mount = Path(mount_at) if mount_at else fw / DEFAULT_ATLAS_REL
+    if not is_under(mount, fw):
+        raise SandboxError(f"the atlas must appear under the firmware repo, not at {mount}")
+    docs = [fw / cfg["sources"]] if cfg.get("sources") else []
+    roots = [Path(cfg["west_topdir"])] if cfg.get("west_topdir") else []
+    p = Project(fw=fw, commit=meta["commit"], atlas_dir=atlas_dir, atlas_rel=os.path.relpath(mount, fw),
+                docs=docs, build_dir=atlas_dir / "atlases" / atlas_id / "build", ro=roots + list(ro or []))
+    p.hide = sibling_worktrees(fw, keep_under=mount) + list(hide or [])
+    return p
+
+
+def build_template(project: Project, dest: Path) -> Path:
+    dest = Path(dest)
+    stamp = dest / "template.json"
+    if stamp.exists() and json.loads(stamp.read_text()).get("commit") == project.commit:
+        return dest
+    if dest.exists():
+        shutil.rmtree(dest)
+    repo = dest / "repo"
+    repo.mkdir(parents=True)
+    git("init", "-q", str(repo))
+    git("-C", str(repo), "fetch", "-q", "--depth=1", str(project.fw), project.commit)
+    git("-C", str(repo), "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD")
+    (repo / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
+    head = git("-C", str(repo), "rev-parse", "HEAD").strip()
+    if head != project.commit:
+        raise SandboxError(f"template HEAD {head} is not the pinned commit {project.commit}")
+    copied = {}
+    bp = repo / BUILD_PINNED
+    bp.mkdir(exist_ok=True)
+    for name, candidates in BUILD_FILES.items():
+        for rel in candidates:
+            src = (project.build_dir / rel) if project.build_dir else None
+            if src and src.is_file():
+                shutil.copy2(src, bp / name)
+                copied[name] = rel
+                break
+    stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied}, indent=1))
+    return dest
+
+
+@dataclass
+class Plan:
+    project: Project
+    template: Path
+    run_dir: Path
+    with_atlas: bool
+    mode: str = OVERLAY
+    hide_dirs: list[Path] = field(default_factory=list)
+    hide_files: list[Path] = field(default_factory=list)
+    needed: list[Path] = field(default_factory=list)
+    mask_tmp: bool = True
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def cwd(self) -> Path:
+        return self.project.fw if self.mode == OVERLAY else self.run_dir / "copy" / "repo"
+
+    @property
+    def atlas_path(self) -> Path:
+        return self.cwd / self.project.atlas_rel
+
+    def docs_inside(self) -> list[Path]:
+        return [d for d in self.project.docs if is_under(d, self.project.fw)]
+
+    def docs_outside(self) -> list[Path]:
+        return [d for d in self.project.docs if not is_under(d, self.project.fw)]
+
+    def allowed_roots(self) -> list[str]:
+        roots = [str(self.cwd), *map(str, self.project.docs), *map(str, self.project.ro), *SYSTEM_ROOTS]
+        return roots
+
+    def forbidden_roots(self) -> list[str]:
+        out = [*map(str, self.hide_dirs), *map(str, self.hide_files)]
+        if not self.with_atlas:
+            out.append(str(self.project.atlas_mount))
+            out.append(str(self.project.atlas_dir))
+        if self.mode == COPY:
+            out += [str(self.project.fw), str(self.project.atlas_dir)]
+            out = [r for r in out if not is_under(self.cwd, r)]
+        return out
+
+
+def config_masks(config_dirs: list[Path]) -> tuple[list[Path], list[Path]]:
+    dirs, files = [], []
+    for c in config_dirs:
+        dirs += [c / d for d in CONFIG_MASK_DIRS]
+        files += [c / f for f in CONFIG_MASK_FILES]
+    return dirs, files
+
+
+def login_dirs(home: Path | None = None) -> list[Path]:
+    home = home or Path.home()
+    return [Path(p) for p in sorted(glob.glob(str(home / ".claude*"))) if Path(p).is_dir()]
+
+
+def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool, config_dirs: list[Path],
+              needed: list[Path] | None = None, mode: str = OVERLAY) -> Plan:
+    cdirs, cfiles = config_masks(config_dirs)
+    hide_dirs, hide_files = [], list(cfiles)
+    for h in project.hide:
+        (hide_files if Path(h).is_file() else hide_dirs).append(Path(h))
+    hide_dirs += cdirs
+    plan = Plan(project, Path(template), Path(run_dir), with_atlas, mode, hide_dirs, hide_files,
+                [project.fw, *project.docs, project.atlas_dir, *(needed or [])])
+    for h in plan.hide_dirs + plan.hide_files:
+        for n in plan.needed:
+            if is_under(n, h):
+                raise SandboxError(f"hidden path {h} would hide {n}, which the run needs")
+    for r in project.ro:
+        for p in (plan.template, plan.run_dir):
+            if is_under(p, r):
+                raise SandboxError(f"{p} is under the read-only root {r}; the run could not write its layer")
+    under_tmp = [p for p in [project.fw, plan.template, plan.run_dir, *project.docs, project.atlas_dir] if is_under(p, "/tmp")]
+    if under_tmp:
+        plan.mask_tmp = False
+        plan.notes.append("/tmp is not masked: a path the run needs is under it")
+    if mode == OVERLAY:
+        for p in [project.fw, plan.template, plan.run_dir, project.atlas_dir, *project.docs]:
+            if UNSAFE_IN_OPTIONS.search(str(p)):
+                raise SandboxError(f"{p} holds a comma, colon, backslash or space, which an overlay option cannot carry")
+    return plan
+
+
+def _q(p: Path | str) -> str:
+    return shlex.quote(str(p))
+
+
+def prepare(plan: Plan) -> None:
+    r = plan.run_dir
+    for d in ("upper/repo", "work/repo", "upper/atlas", "work/atlas", "tmp", "stage"):
+        (r / d).mkdir(parents=True, exist_ok=True)
+    (r / "empty").write_text("")
+    if plan.mode == COPY:
+        copy_view(plan)
+
+
+def script(plan: Plan) -> str:
+    p, r, fw = plan.project, plan.run_dir, plan.project.fw
+    lines = ["set -e"]
+    for root in p.ro:
+        if Path(root).is_dir():
+            lines.append(f"mount --bind {_q(root)} {_q(root)} && mount -o remount,bind,ro {_q(root)}")
+    stages = []
+    for i, d in enumerate(plan.docs_inside()):
+        st = r / "stage" / f"docs{i}"
+        st.mkdir(parents=True, exist_ok=True)
+        lines.append(f"mount --bind {_q(d)} {_q(st)}")
+        stages.append((st, d))
+    if plan.with_atlas:
+        st = r / "stage" / "atlas"
+        st.mkdir(parents=True, exist_ok=True)
+        lines.append(f"mount --bind {_q(p.atlas_dir)} {_q(st)}")
+    lines.append(f"mount -t overlay overlay -o lowerdir={plan.template / 'repo'},upperdir={r / 'upper/repo'},"
+                 f"workdir={r / 'work/repo'} {_q(fw)}")
+    for st, d in stages:
+        lines.append(f"mkdir -p {_q(d)} && mount --bind {_q(st)} {_q(d)} && mount -o remount,bind,ro {_q(d)}")
+    for d in plan.docs_outside():
+        lines.append(f"mount --bind {_q(d)} {_q(d)} && mount -o remount,bind,ro {_q(d)}")
+    if plan.with_atlas:
+        lines.append(f"mkdir -p {_q(p.atlas_mount)} && mount -t overlay overlay -o lowerdir={r / 'stage/atlas'},"
+                     f"upperdir={r / 'upper/atlas'},workdir={r / 'work/atlas'} {_q(p.atlas_mount)}")
+    if plan.mask_tmp:
+        lines.append(f"mount --bind {_q(r / 'tmp')} /tmp")
+    for d in plan.hide_dirs:
+        lines.append(f"if [ -d {_q(d)} ]; then mount -t tmpfs -o size=1m,mode=755 tmpfs {_q(d)}; fi")
+    for f in plan.hide_files:
+        lines.append(f"if [ -f {_q(f)} ]; then mount --bind {_q(r / 'empty')} {_q(f)}; fi")
+    lines.append(f'exec unshare --user --map-user={os.getuid()} --map-group={os.getgid()} -- env -C {_q(plan.cwd)} "$@"')
+    return "\n".join(lines) + "\n"
+
+
+def command(plan: Plan, argv: list[str]) -> list[str]:
+    if plan.mode == COPY:
+        return ["env", "-C", str(plan.cwd), *argv]
+    return ["unshare", "--user", "--map-root-user", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc",
+            "--propagation", "private", "sh", "-c", script(plan), "sh", *argv]
+
+
+def copy_view(plan: Plan) -> None:
+    p = plan.project
+    root = plan.run_dir / "copy" / "repo"
+    if root.exists():
+        shutil.rmtree(root)
+    shutil.copytree(plan.template / "repo", root, symlinks=True)
+    for d in plan.docs_inside():
+        shutil.copytree(d, root / os.path.relpath(d, p.fw), symlinks=True, dirs_exist_ok=True)
+    if plan.with_atlas:
+        dst = root / p.atlas_rel
+        shutil.copytree(p.atlas_dir, dst, symlinks=True, dirs_exist_ok=True)
+        toml = dst / "atlas.toml"
+        if toml.exists():
+            text = toml.read_text()
+            new = re.sub(r'(?m)^(fw\s*=\s*)"[^"]*"', lambda m: f'{m.group(1)}"{root}"', text, count=1)
+            toml.write_text(new)
+
+
+def overlay_works(base: Path) -> tuple[bool, str]:
+    t = Path(tempfile.mkdtemp(prefix="overlay-probe-", dir=base))
+    for d in ("lower", "upper", "work", "target"):
+        (t / d).mkdir(parents=True)
+    (t / "lower" / "f").write_text("lower")
+    sh = (f"mount -t overlay overlay -o lowerdir={t / 'lower'},upperdir={t / 'upper'},workdir={t / 'work'} "
+          f"{_q(t / 'target')} && echo x > {_q(t / 'target' / 'g')} && cat {_q(t / 'target' / 'f')}")
+    try:
+        r = subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "sh", "-c", sh],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        remove(t)
+        return False, str(e)
+    ok = r.returncode == 0 and r.stdout.strip() == "lower" and (t / "upper" / "g").exists()
+    remove(t)
+    return ok, (r.stderr.strip() or "ok")[:300]
+
+
+FILE_TOOLS = ("Read", "Write", "Edit", "NotebookEdit")
+
+
+def _expand(token: str, cwd: str, home: str, loose: bool) -> str | None:
+    t = str(token).strip().strip("'\"")
+    if loose:
+        t = re.sub(r"^[0-9]*[<>]+&?", "", t)
+        if "=" in t and not t.startswith(("/", "~", ".")):
+            t = t.split("=", 1)[1]
+    t = t.replace("${HOME}", home).replace("$HOME", home)
+    if t == "~" or t.startswith("~/"):
+        t = home + t[1:]
+    if not t or (loose and not (PATH_TOKEN.match(t) or t in (".", ".."))):
+        return None
+    g = GLOB_CHARS.search(t)
+    if g:
+        t = t[:g.start()] or "/"
+    if t.startswith("/"):
+        top = "/" + t.lstrip("/").split("/", 1)[0]
+        if loose and top != "/" and not os.path.isdir(top):
+            return None
+        return os.path.normpath(t)
+    return os.path.normpath(os.path.join(cwd, t))
+
+
+def _strings(obj) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [s for v in obj.values() for s in _strings(v)]
+    if isinstance(obj, list):
+        return [s for v in obj for s in _strings(v)]
+    return []
+
+
+def _candidates(name: str, inp: dict, cwd: str) -> tuple[list[str], bool]:
+    if name in FILE_TOOLS:
+        return [inp.get("file_path") or inp.get("notebook_path") or ""], False
+    if name in ("Grep", "Glob"):
+        out = [inp.get("path") or cwd]
+        if name == "Glob" and str(inp.get("pattern", "")).startswith("/"):
+            out.append(inp["pattern"])
+        return out, False
+    if name == "Bash":
+        cmd = str(inp.get("command", ""))
+        try:
+            return shlex.split(cmd), True
+        except ValueError:
+            return cmd.split(), True
+    return [s for s in _strings(inp) if s.startswith(("/", "~/"))], False
+
+
+def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) -> list[str]:
+    cwd, home = str(cwd), str(home or Path.home())
+    out: list[str] = []
+    for tu in tool_uses:
+        cands, loose = _candidates(tu.name, tu.input if isinstance(tu.input, dict) else {}, cwd)
+        for c in cands:
+            p = _expand(c, cwd, home, loose)
+            if p:
+                out.append(p)
+    return out
+
+
+def audit(paths: list[str], allowed: list[str], forbidden: list[str]) -> list[str]:
+    escapes = []
+    for p in paths:
+        if any(is_under(p, f) for f in forbidden) or not any(is_under(p, a) for a in allowed):
+            escapes.append(p)
+    return sorted(set(escapes))
+
+
+def mtimes(paths: list[Path]) -> dict[str, float]:
+    out = {}
+    for root in paths:
+        root = Path(root)
+        if not root.exists():
+            continue
+        out[str(root)] = root.stat().st_mtime
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d != ".git"]
+            for n in dirnames + filenames:
+                f = Path(dirpath) / n
+                try:
+                    out[str(f)] = f.lstat().st_mtime
+                except OSError:
+                    pass
+    return out
+
+
+def remove(path: Path) -> None:
+    path = Path(path)
+    if not path.exists():
+        return
+    for root, dirs, _ in os.walk(path):
+        for d in dirs:
+            p = os.path.join(root, d)
+            if not os.path.islink(p):
+                os.chmod(p, 0o700)
+    shutil.rmtree(path)
+
+
+def upper_files(run_dir: Path) -> list[str]:
+    out = []
+    for layer in ("upper/repo", "upper/atlas", "tmp"):
+        root = Path(run_dir) / layer
+        if root.exists():
+            out += [f"{layer}/{p.relative_to(root)}" for p in sorted(root.rglob("*")) if p.is_file()]
+    return out
