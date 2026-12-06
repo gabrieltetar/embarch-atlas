@@ -54,7 +54,7 @@ def make_atlas(tmp: Path, with_map_files: bool = True) -> tuple[Path, Path]:
     return ad, atlas
 
 
-def run_graph(ad: Path, atlas: Path, relayout: bool = False) -> dict:
+def run_graph(ad: Path, atlas: Path, relayout: bool = False, pins: dict | None = None) -> dict:
     stamp = read_json(atlas / "atlas.json")
     dt = {"uses": [], "nodes": {path: {"labels": [label], "compats": ["pl1,node"], "okay": True}
                                 for path, label in DT_NODES.items()}}
@@ -64,7 +64,7 @@ def run_graph(ad: Path, atlas: Path, relayout: bool = False) -> dict:
             "calls": {(f"code:fw:{MODULES[0][1]}", f"code:{r}:{p}"): 1 for r, p, _l in MODULES[1:]},
             "devices": {}, "note": None}
     J, _root, _sysj = join.load_join(ad, atlas, stamp, dt, {"peripherals": {}}, log=lambda *a: None)
-    return graph.run(ad, atlas, J, stamp, {"pins": []}, {"candidates": [], "checks": []}, log=lambda *a: None,
+    return graph.run(ad, atlas, J, stamp, pins or {"pins": []}, {"candidates": [], "checks": []}, log=lambda *a: None,
                      code=code, relayout=relayout)
 
 

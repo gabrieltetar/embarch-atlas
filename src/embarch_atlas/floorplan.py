@@ -44,6 +44,8 @@ PAGE_SCALE_QUANTILE = 0.4
 PAGE_SHARE = 0.7
 PAGE_MAX_PARTS = 160
 PAGE_VOID = 14
+EXTENT_MODULE = 20
+FW_JOIN = " · "
 FLOOR_WIDTHS = (0.8, 1.0, 1.25)
 FLOOR_ASPECT_WEIGHT = 0.6
 ROW_NARROWING = (0.5, 0.6, 0.7, 0.8, 0.9)
@@ -182,6 +184,10 @@ def ref_order(ref: str):
 
 def grid(v: float) -> float:
     return float(round(v))
+
+
+def module_up(v: float) -> float:
+    return float(math.ceil(round(v, 6) / EXTENT_MODULE) * EXTENT_MODULE)
 
 
 def grid_up(v: float) -> float:
@@ -452,7 +458,7 @@ class Plan:
 
     def extents(self) -> None:
         from embarch_atlas import graph as G
-        net_text = {nid: n["name"] + (f" · {n['fw']['text']}" if n.get("fw") else "") for nid, n in self.nets.items()}
+        net_text = {nid: n["name"] for nid, n in self.nets.items()}
         for i, n in self.parts.items():
             if n["sym_kind"] == "testpoint":
                 reach = TEST_POINT_RADIUS + TEST_POINT_LABEL_GAP + G.text_w(n["ref"])
@@ -460,8 +466,17 @@ class Plan:
                 continue
             text = G.part_label(n)
             lab, (l, t, r, b) = G.place_label(n["sym"], text, net_text)
-            n["sym"].setdefault("lab", {**lab, "t": text})
-            self.ext[i] = (-grid_up(-l), -grid_up(-t), grid_up(r), grid_up(b))
+            n["sym"]["lab"] = {**lab, "t": text}
+            self.ext[i] = (-module_up(-l), -module_up(-t), module_up(r), module_up(b))
+
+    def fw_slots(self) -> dict[str, float]:
+        from embarch_atlas import graph as G
+        prev = (self.inp.get("previous") or {}).get("fw_slots") or {}
+        out = {k: float(v) for k, v in prev.items() if isinstance(v, (int, float))}
+        for nid, n in self.nets.items():
+            if n.get("fw") and n["fw"].get("text"):
+                out[nid] = max(out.get(nid, 0.0), grid_up(G.text_w(FW_JOIN + n["fw"]["text"])))
+        return dict(sorted(out.items()))
 
     def read_features(self) -> None:
         file = self.inp.get("features") or {}
@@ -857,9 +872,13 @@ class Plan:
         prev = (self.prev_pos or {})
         return {i: (prev[i]["x"], prev[i]["y"]) for i in ids if i in prev and prev[i].get("in") == container}
 
+    def _grew(self, i: str) -> bool:
+        was = self.prev_ext.get(i)
+        return was is None or tuple(was) != tuple(self.ext[i])
+
     def _grow(self, container: str, ids: list[str], kept: dict) -> tuple[dict, float, float]:
         least = (GROUP_PAD, GROUP_PAD + GROUP_HEAD)
-        order = sorted(kept, key=lambda i: (kept[i][1], kept[i][0], i))
+        order = sorted(kept, key=lambda i: (self._grew(i), kept[i][1], kept[i][0], i))
         at = settle(order, kept, self.ext, None, least)
         taken = [(at[i][0] + self.ext[i][0] - PART_GAP, at[i][1] + self.ext[i][1] - PART_GAP,
                   at[i][0] + self.ext[i][2] + PART_GAP, at[i][1] + self.ext[i][3] + PART_GAP) for i in at]
@@ -1086,13 +1105,14 @@ class Plan:
         usable = isinstance(prev, dict) and prev.get("engine") == LAYOUT_ENGINE and not self.relayout
         self.prev_fp = {f["id"]: f for f in prev.get("footprints", [])} if usable else {}
         self.prev_pos = (prev.get("pos") or {}).get("sch", {}) if usable else {}
+        self.prev_ext = (prev.get("ext") or {}) if usable else {}
         self.prev_groups = prev.get("groups", {}) if usable else {}
         items = self.groups + self.features
         known = sum(1 for it in items if any(i in self.prev_fp for i in [it["id"]] + it.get("aliases", [])))
         first_cut = bool(self.features) and not any(f.get("kind") == "feature" for f in self.prev_fp.values())
         self.fresh = first_cut or not (usable and items and known >= KEEP_SHARE * len(items))
         if self.fresh:
-            self.prev_fp, self.prev_pos, self.prev_groups = {}, {}, {}
+            self.prev_fp, self.prev_pos, self.prev_groups, self.prev_ext = {}, {}, {}, {}
 
         sizes: dict[str, tuple] = {}
         inner: dict[str, dict] = {}
@@ -1457,6 +1477,7 @@ class Plan:
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,
                 "footprints": list(self.footprints.values()), "pos": {"sch": self.pos},
+                "ext": {i: list(self.ext[i]) for i in sorted(self.pos)}, "fw_slots": self.fw_slots(),
                 "groups": {g["id"]: {"layout": g["layout"], "page": g["page"]} for g in self.groups}}
 
 

@@ -1683,9 +1683,12 @@ fixture only).
 position and nothing else. All coordinates are whole world units (pitch 10), so a child is inside
 its parent exactly, with no rounding to argue about.
 
-- **A part's extent** is its symbol with its label and the net names at its pins (`place_label`),
-  the same box the browser draws. A test point is a dot: a square of radius 5 with room for its
-  refdes, which is shown only under the test-points lens.
+- **A part's extent** is its symbol with its label and the hardware net names at its pins (`place_label`),
+  rounded up to a 20-unit module on each side, so a small value change rarely changes it. **Firmware text
+  sizes nothing**: a pin's firmware use is drawn beside its net name as an overlay, and `map_layout.json`
+  `fw_slots{<board>:<net>: width}` keeps the widest firmware text any build has given that net (it never
+  shrinks), for the tab to clip to. A firmware-only commit therefore moves no footprint. A test point is a
+  dot: a square of radius 5 with room for its refdes, which is shown only under the test-points lens.
 - **Inside a group.** `page`: when at least 70 % of the group's parts (test points aside) have a
   pin box on one schematic page, each part goes where the page has it, scaled by one factor per
   group (the 40th percentile of the scale each part needs to clear its neighbours, kept between 1
@@ -1718,7 +1721,8 @@ its parent exactly, with no rounding to argue about.
   positions and each group's `layout` and `page`. When at least half of the current groups and
   features are in it (by id or alias), nothing that still exists moves inside its parent: a kept
   part keeps its place in its group, a kept group its place in its feature, a kept tile its
-  origin on the floor. A new part goes to the free spot nearest its anchor, a new group to the
+  origin on the floor. `map_layout.json` `ext` keeps each part's extent: a part whose extent changed is
+  placed after every unchanged part, so **a part that grows moves itself, never its neighbours**. A new part goes to the free spot nearest its anchor, a new group to the
   first free room in its feature, a new feature to free floor. A footprint never shrinks. The strip a tile keeps for its
   name above its first group, and the least width of a tile, grow with the floor: they are sized so that a name of
   about 22 px by 84 px fits when the whole floor is fitted into an 800 px view (34 and 220 units at least, 260 and 720
