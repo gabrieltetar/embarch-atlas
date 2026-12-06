@@ -809,7 +809,7 @@ def render(rep: dict, stamp: dict) -> str:
     rank = {c: i for i, c in enumerate(ORDER)}
     for cls in sorted(by, key=lambda x: rank.get(x, len(ORDER))):
         items = by[cls]
-        L.append(f"### {cls} ({len(items)})")
+        L.append(f"### {cls} ({len(items)}" + (", warning)" if items[0].get("severity") == "warning" else ")"))
         L.append("")
         if items[0].get("settle"):
             L.append(f"Settled by: {items[0]['settle']}.")

@@ -926,6 +926,35 @@
         "pattern": "^act:"
       },
       "description": "activity claims in features.json whose activity this build does not have"
+    },
+    "peripherals": {
+      "type": "array",
+      "description": "per register block dt.json's mmio names: the functions that touch it (by address or through its driver data), their modules, and the entry points whose walk reaches one of them, grouped by entry module, kind and class",
+      "items": {
+        "type": "object",
+        "required": ["periph", "fns", "modules", "entries"],
+        "additionalProperties": false,
+        "properties": {
+          "periph": {"type": "string", "minLength": 1},
+          "fns": {"type": "integer", "minimum": 0},
+          "modules": {"type": "array", "items": {"type": "string", "pattern": "^code:"}},
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["module", "kind", "class", "n", "activities"],
+              "additionalProperties": false,
+              "properties": {
+                "module": {"type": ["string", "null"]},
+                "kind": {"type": "string"},
+                "class": {"enum": ["product", "bench", "init"]},
+                "n": {"type": "integer", "minimum": 1},
+                "activities": {"type": "array", "items": {"type": "string", "pattern": "^act:"}}
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

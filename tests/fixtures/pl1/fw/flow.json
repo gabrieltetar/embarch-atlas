@@ -2922,6 +2922,84 @@
    "gated": null
   }
  ],
+ "peripherals": [
+  {
+   "periph": "ADC1",
+   "fns": 2,
+   "modules": [
+    "code:zephyr:drivers/adc/adc_stm32"
+   ],
+   "entries": [
+    {
+     "module": "code:fw:apps/pl1/src/ph_logger.c",
+     "kind": "thread",
+     "class": "product",
+     "n": 1,
+     "activities": [
+      "act:ph-sample"
+     ]
+    },
+    {
+     "module": "code:fw:apps/pl1/src/power_mgr.c",
+     "kind": "thread",
+     "class": "product",
+     "n": 1,
+     "activities": [
+      "act:power-mon"
+     ]
+    },
+    {
+     "module": "code:zephyr:drivers/adc/adc_stm32",
+     "kind": "isr",
+     "class": "product",
+     "n": 1,
+     "activities": []
+    }
+   ]
+  },
+  {
+   "periph": "FLASH",
+   "fns": 2,
+   "modules": [
+    "code:zephyr:drivers/flash/flash_stm32"
+   ],
+   "entries": [
+    {
+     "module": "code:fw:lib/logstore",
+     "kind": "init",
+     "class": "product",
+     "n": 1,
+     "activities": [
+      "act:logstore-init"
+     ]
+    }
+   ]
+  },
+  {
+   "periph": "I2C2",
+   "fns": 2,
+   "modules": [
+    "code:fw:drivers/charger"
+   ],
+   "entries": [
+    {
+     "module": "code:fw:drivers/charger",
+     "kind": "shell",
+     "class": "bench",
+     "n": 2,
+     "activities": [
+      "act:shell-charger"
+     ]
+    }
+   ]
+  },
+  {
+   "periph": "TIM6",
+   "fns": 0,
+   "modules": [],
+   "entries": []
+  }
+ ],
  "absent_claims": [],
  "findings": [
   {

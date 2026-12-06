@@ -51,7 +51,9 @@ KINDS = {
 }
 STATUS = {
     "ok": "no finding", "mis": "mismatch", "unv": "unverified", "info": "expected or informational finding",
+    "warn": "warning",
 }
+PROBLEM_PREFIX = {"mis": "M", "warn": "W"}
 EDGE_KINDS = {
     "call": "calls", "device": "uses the device", "bind": "drives the part", "bus": "on the bus",
     "periph": "driver of the peripheral", "gpio": "DT gpio property", "pinctrl": "DT pinctrl function",
@@ -1001,14 +1003,14 @@ def build(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, code:
 
     problems, info = [], collections.defaultdict(list)
     for c in report.get("candidates", []):
-        sev = {"check": "mis", "info": "info"}.get(c.get("severity"))
+        sev = {"check": "mis", "warning": "warn", "info": "info"}.get(c.get("severity"))
         if not sev:
             continue
         ids = problem_nodes(c, G, mcu, module_for)
         rows = [evidence_row(e, docs_dir, sch_page) for e in c.get("evidence", [])]
         p = {"sev": sev, "cls": c["class"], "key": c.get("key"), "title": c["summary"], "settle": c.get("settle"),
              "nodes": ids, "rows": rows}
-        if sev == "mis":
+        if sev in ("mis", "warn"):
             problems.append(p)
         else:
             info[c["class"]].append(p)
@@ -1030,7 +1032,7 @@ def build(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, code:
     seq = collections.Counter()
     for p in problems:
         seq[p["sev"]] += 1
-        p["id"] = f"{'M' if p['sev'] == 'mis' else 'U'}{seq[p['sev']]}"
+        p["id"] = f"{PROBLEM_PREFIX.get(p['sev'], 'U')}{seq[p['sev']]}"
     for e in G.edges:
         a, b = G.nodes[e["a"]], G.nodes[e["b"]]
         if e["status"] == "ok" and "mis" in (a["status"], b["status"]) and e["kind"] in ("gpio", "bind", "net") \
@@ -1079,6 +1081,8 @@ def problem_nodes(c: dict, G: Graph, mcu, module_for) -> list[str]:
 
     key = str(c.get("key") or "")
     text = " ".join([c.get("summary") or ""] + list(c.get("evidence") or []))
+    if key.startswith("periph:"):
+        add(key)
     if re.fullmatch(r"P[A-Z]\d{1,2}", key):
         add(f"pin:{key}")
     if re.fullmatch(r"EXTI\d+", key):

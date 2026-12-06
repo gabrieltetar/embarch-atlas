@@ -20,5 +20,11 @@
   "jedec_spi_nor": ["zephyr:drivers/flash/spi_nor.c"]
  },
  "drivers_not_built": {},
- "uses": []
+ "uses": [],
+ "mmio": {
+  "ADC1": {"code": ["adc_stm32_read", "adc_stm32_isr"], "data": []},
+  "FLASH": {"code": ["flash_stm32_write", "flash_stm32_erase"], "data": []},
+  "I2C2": {"code": ["charger_status_get", "charger_current_set"], "data": []},
+  "TIM6": {"code": [], "data": []}
+ }
 }

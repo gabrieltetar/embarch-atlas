@@ -1956,6 +1956,10 @@
          "none"
         ]
        },
+       "warn": {
+        "type": "boolean",
+        "description": "a peripheral enabled in the devicetree that serves no feature: drawn as a warning mark in the block's place"
+       },
        "prov": {
         "enum": [
          "deterministic",

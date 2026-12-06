@@ -17,6 +17,10 @@ PIN_KINDS = ("part", "cap", "series", "connector", "mcu", "testpoint")
 AMPLIFIER_PIN = re.compile(r"^([+-]?IN[+-]?|IN[PN]|V?IN[PN]|NONINV|INV)$", re.I)
 GPIO_PORT = re.compile(r"^P([A-Z])\d+$")
 GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
+GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
+SECURE_SUFFIX = re.compile(r"_(S|NS)$")
+REACH_CLASSES = ("product", "init")
+BENCH_SHOWN = 4
 
 
 def signal_named(net: str) -> bool:
@@ -190,23 +194,49 @@ def enables(supplies: list[dict]) -> dict[str, list[dict]]:
     return dict(out)
 
 
+def bare(name: str) -> str:
+    return SECURE_SUFFIX.sub("", GLOBAL_PREFIX.sub("", name))
+
+
 def periph_of_pin(port: str, func: str | None, names: set[str]) -> str | None:
+    by_bare = {bare(n): n for n in sorted(names)}
     if func:
         head = func.split("_", 1)[0].upper()
-        if head in names:
-            return head
+        if head in names or head in by_bare:
+            return head if head in names else by_bare[head]
     m = GPIO_PORT.match(port) or GPIO_PORT_NUM.match(port)
     if m and not func:
         for cand in (f"GPIO{m[1]}", f"GPIO_P{m[1]}", f"P{m[1]}"):
-            if cand in names:
-                return cand
+            if cand in names or cand in by_bare:
+                return cand if cand in names else by_bare[cand]
+    return None
+
+
+def _periph_at(node_periph: dict[str, str], path: str | None) -> str | None:
+    while path and path != "/":
+        if path in node_periph:
+            return node_periph[path]
+        path = path.rsplit("/", 1)[0]
+    return None
+
+
+def _mcu_home(J, docs: dict[str, dict], derived_homes: dict[str, dict]) -> dict | None:
+    mcu = getattr(J, "mcu", None)
+    if not mcu:
+        return None
+    for g in (docs.get(mcu[0]) or {}).get("groups") or []:
+        if any(m["ref"] == mcu[1] for m in g["members"]):
+            home = g.get("home") if g.get("home") and g["home"]["prov"] != "deterministic" else None
+            return home or derived_homes.get(g["id"])
     return None
 
 
 def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: dict | None, chains: dict[str, list[dict]],
-                derived_homes: dict[str, dict], derived_links: dict[str, dict]) -> list[dict]:
+                derived_homes: dict[str, dict], derived_links: dict[str, dict], fl: dict | None = None) -> list[dict]:
+    from .dt import CORE_BLOCKS
     from .features import _node_files, chain_of, module_for_file
     from .graph import driver_names
+    from .mismatch import dt_intent
     dt = J.dt or {}
     nodes = dt.get("nodes") or {}
     names = driver_names(dt)
@@ -246,6 +276,7 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
             for name, mods in driver_of.items():
                 if l["id"] in mods:
                     hit(name, f["id"], l["id"], l["prov"])
+    node_periph = {p["node"]: n for n, p in sorted(in_use.items()) if p.get("node")}
     for board, doc in docs.items():
         for g in doc["groups"]:
             home = (g.get("home") if g.get("home") and g["home"]["prov"] != "deterministic" else None) or derived_homes.get(g["id"])
@@ -256,14 +287,127 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
                     continue
                 port = l["to"][4:]
                 for u in uses.get(port, []):
-                    name = periph_of_pin(port, u.get("func") if u.get("kind") == "pinctrl" else None, set(in_use))
+                    pinctrl = u.get("kind") == "pinctrl"
+                    name = periph_of_pin(port, u.get("func") if pinctrl else None, set(in_use))
+                    if not name and pinctrl:
+                        name = _periph_at(node_periph, u.get("owner") or u.get("node"))
                     if name:
                         hit(name, home["feature"], l["to"], home["prov"])
+    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit)
+    home = _mcu_home(J, docs, derived_homes)
+    if home:
+        for name in in_use:
+            if bare(name) in {n for n, _b, _s in CORE_BLOCKS}:
+                hit(name, home["feature"], "cpu-core", home["prov"])
+    _reached(fl, {n for n in in_use if not reach.get(n)}, mod_feat, hit)
+    direct = {name: dict(feats) for name, feats in reach.items()}
+    for q, feats in sorted(direct.items()):
+        for r in (nodes.get(in_use[q].get("node") or "") or {}).get("refs") or []:
+            p = _periph_at(node_periph, r.get("node"))
+            if p and p != q:
+                for f, (_via, pv) in sorted(feats.items()):
+                    hit(p, f, f"dt-ref:{_label(nodes, in_use[q]['node'])}.{r.get('prop')}", pv)
+    bench = _bench(fl, nodes, in_use)
+    touched = {r["periph"] for r in (fl or {}).get("peripherals") or [] if r["fns"]}
     out = []
     for name in sorted(in_use):
         feats = reach.get(name, {})
         scope = "dedicated" if len(feats) == 1 else ("shared" if feats else "none")
-        out.append({"id": f"periph:{name}", "node": in_use[name].get("node"), "scope": scope,
+        p = in_use[name]
+        node = nodes.get(p.get("node") or "") or {}
+        enabled = bool(p.get("dt_okay"))
+        intent = dt_intent(J, p.get("node"), _label(nodes, p.get("node")), name) or None if enabled else None
+        out.append({"id": f"periph:{name}", "node": p.get("node"), "scope": scope,
                     "features": [{"id": f, "via": v, "prov": pv} for f, (v, pv) in sorted(feats.items())],
-                    "prov": weakest(*(pv for _v, pv in feats.values())) or "deterministic"})
+                    "prov": weakest(*(pv for _v, pv in feats.values())) or "deterministic",
+                    "label": _label(nodes, p.get("node")), "enabled": enabled,
+                    "enabled_at": ((node.get("props") or {}).get("status") or {}).get("loc") if enabled else None,
+                    "touched": bool(p.get("touched_by_code")) or name in touched, "bench": bench.get(name, []),
+                    "intent": intent, "warn": scope == "none" and enabled and not intent})
     return out
+
+
+def _label(nodes: dict, path: str | None) -> str | None:
+    if not path:
+        return None
+    return ((nodes.get(path) or {}).get("labels") or [None])[0]
+
+
+def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, nodes: dict, label_path: dict,
+           in_use: dict, node_periph: dict[str, str], hit) -> dict[str, list[tuple[str, str]]]:
+    mod_feat: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+    for f in (fdoc or {}).get("features") or []:
+        dts = [l for l in f.get("dt") or [] if not l.get("missing") and not l.get("unresolved")] + \
+            (derived_links.get(f["id"]) or {}).get("dt", [])
+        mods = [l for l in f.get("modules") or [] if not l.get("missing") and not l.get("unresolved")] + \
+            (derived_links.get(f["id"]) or {}).get("modules", [])
+        for l in mods:
+            mod_feat[l["id"]].append((f["id"], l["prov"]))
+        for l in dts:
+            path = label_path.get(l["id"][3:]) or (l["id"][3:] if l["id"][3:] in nodes else None)
+            if not path:
+                continue
+            for npath, n in sorted(nodes.items()):
+                if npath != path and not npath.startswith(path + "/"):
+                    continue
+                for r in n.get("refs") or []:
+                    first = _periph_at(node_periph, r.get("node"))
+                    via = f"dt-ref:{_label(nodes, npath) or npath}.{r.get('prop')}"
+                    if first:
+                        hit(first, f["id"], via, l["prov"])
+                    for r2 in (nodes.get(r.get("node") or "") or {}).get("refs") or []:
+                        second = _periph_at(node_periph, r2.get("node"))
+                        if second and second != first:
+                            hit(second, f["id"], f"{via}>{_label(nodes, r.get('node')) or r.get('node')}.{r2.get('prop')}", l["prov"])
+    if not fl:
+        return mod_feat
+    for r in fl.get("peripherals") or []:
+        if r["periph"] in in_use:
+            for m in r.get("modules") or []:
+                for f, pv in mod_feat.get(m, ()):
+                    hit(r["periph"], f, m, pv)
+    callers = _device_callers(fl)
+    for name, p in sorted(in_use.items()):
+        for m, scope in callers.get(f"dt:{_label(nodes, p.get('node'))}", []):
+            if scope == "exact":
+                for f, pv in mod_feat.get(m, ()):
+                    hit(name, f, f"api:{m}", pv)
+    isr = {(e.get("detail") or {}).get("irq"): e for e in fl.get("entries") or [] if e["kind"] == "isr" and e.get("module")}
+    for name, p in sorted(in_use.items()):
+        for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or []:
+            e = isr.get((q or {}).get("irq"))
+            for f, pv in (mod_feat.get(e["module"], ()) if e else ()):
+                hit(name, f, f"isr:{e['fn']}", pv)
+    return mod_feat
+
+
+def _device_callers(fl: dict | None) -> dict[str, list[tuple[str, str]]]:
+    out: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+    for c in (fl or {}).get("calls") or []:
+        for t in c.get("targets") or []:
+            if t.get("dt") and (c["from"][0], c["scope"]) not in out[t["dt"]]:
+                out[t["dt"]].append((c["from"][0], c["scope"]))
+    return out
+
+
+def _bench(fl: dict | None, nodes: dict, in_use: dict) -> dict[str, list[str]]:
+    reach = (fl or {}).get("reach") or {}
+    callers = _device_callers(fl)
+    out: dict[str, list[str]] = {}
+    for r in (fl or {}).get("peripherals") or []:
+        out[r["periph"]] = sorted({e["module"] for e in r["entries"] if e["class"] == "bench" and e["module"]})
+    for name, p in in_use.items():
+        mods = [m for m, _s in callers.get(f"dt:{_label(nodes, p.get('node'))}", []) if (reach.get(m) or {}).get("class") in ("bench-only", "unreached")]
+        out[name] = sorted(set(out.get(name, [])) | set(mods))[:BENCH_SHOWN]
+    return out
+
+
+def _reached(fl: dict | None, left: set[str], mod_feat: dict[str, list[tuple[str, str]]], hit) -> None:
+    for r in (fl or {}).get("peripherals") or []:
+        if r["periph"] not in left:
+            continue
+        for e in r.get("entries") or []:
+            if e["class"] not in REACH_CLASSES or not e.get("module"):
+                continue
+            for f, pv in mod_feat.get(e["module"], ()):
+                hit(r["periph"], f, e["activities"][0] if e.get("activities") else f"{e['kind']}:{e['module']}", pv)

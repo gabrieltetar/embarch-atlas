@@ -1102,6 +1102,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     unresolved = _unresolved(fw, calls)
     for mid, rec in reach.items():
         rec["unresolved_indirect"] = unresolved.get(mid, 0)
+    periphs = _peripherals(fw, dt or {}, entries, walks, acts)
     resolved = sum(1 for _pc, o in fw.dw.inlines if o in wraps)
     stats = {"inline_records": len(fw.dw.inlines), "api_wrapper_records": resolved,
              "api_calls": len(calls), "api_exact": sum(1 for c in calls if c["scope"] == "exact"),
@@ -1121,7 +1122,8 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
            "calls": [{k: v for k, v in c.items() if not k.startswith("_")} for c in calls],
            "flows": flows, "rates": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rates],
            "reach": dict(sorted(reach.items())),
-           "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts]}
+           "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts],
+           "peripherals": periphs}
     built = {a["id"] for a in out["activities"]}
     out["absent_claims"] = sorted(c["id"] for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []
                                   if c["id"] not in built)
@@ -1202,6 +1204,39 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
         meta = fw.mod_meta.get(m) or {}
         out[m] = {"class": cls, "by": by, "layer": meta.get("layer")}
     return out, walks
+
+
+def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[dict]) -> list[dict]:
+    mmio = dt.get("mmio") or {}
+    by_fn: dict[int, set[str]] = collections.defaultdict(set)
+    for eid, w in walks.items():
+        for f, c in w.items():
+            by_fn[f].add(f"{c}|{eid}")
+    refs_to: dict[int, set[int]] = collections.defaultdict(set)
+    for f, ds in fw.refs_data.items():
+        for a in ds:
+            refs_to[a].add(f)
+    ent = {e["id"]: e for e in entries}
+    act_of: dict[str, list[str]] = collections.defaultdict(list)
+    for a in acts:
+        for eid in a.get("entries") or []:
+            act_of[eid].append(a["id"])
+    out = []
+    for name, h in sorted(mmio.items()):
+        fns = {a for n in h.get("code") or [] for a in fw.by_name.get(n, [])}
+        fns |= {f for n in h.get("data") or [] for a in fw.data_by_name.get(n, []) for f in refs_to.get(a, ())}
+        groups: dict[tuple, set[str]] = collections.defaultdict(set)
+        for f in fns:
+            for tag in by_fn.get(f, ()):
+                c, eid = tag.split("|", 1)
+                e = ent[eid]
+                groups[(e["module"] or "", e["kind"], c)].add(eid)
+        owners = {fw.module_of_data(a) for n in h.get("data") or [] for a in fw.data_by_name.get(n, [])}
+        out.append({"periph": name, "fns": len(fns), "modules": sorted(({fw.fmod(f) for f in fns} | owners) - {None}),
+                    "entries": [{"module": m or None, "kind": k, "class": c, "n": len(ids),
+                                 "activities": sorted({a for i in ids for a in act_of.get(i, [])})}
+                                for (m, k, c), ids in sorted(groups.items())]})
+    return out
 
 
 def _rates(fw: Fw, dt: dict, kconfig: dict | None, devs: dict[int, dict]) -> list[dict]:

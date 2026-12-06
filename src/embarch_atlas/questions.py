@@ -8,7 +8,8 @@ from pathlib import Path
 from . import story as storymod
 from .organize import CONNECTOR_REF, ROUND_CAP, Facts
 
-RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8")
+RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8", "G17")
+FIRMWARE_ROOT = "fw:"
 DONT_KNOW = "I don't know yet"
 POINT = "It exists, I will point to it"
 SIZE_FIRST = ("G2", "G12")
@@ -280,9 +281,51 @@ def g8(F: Facts, doc: dict | None) -> list[dict]:
     return out
 
 
+def _periph_name(p: dict) -> str:
+    return p.get("label") or p["id"][7:]
+
+
+def g17(F: Facts) -> list[dict]:
+    from .mapcheck import periph_evidence
+    warned = [p for _pid, p in sorted(F.periphs.items()) if p.get("warn")]
+    own = [p for p in warned if str(p.get("enabled_at") or "").startswith(FIRMWARE_ROOT)]
+    vendor = [p for p in warned if p not in own]
+    out = []
+    for p in own:
+        name = _periph_name(p)
+        out.append(question("G17", f"q:periph:{p['id'][7:]}", [p["id"]],
+                            f"{name} ({p['id'][7:]}) is enabled in the devicetree and serves no feature the atlas can trace. Is it needed?",
+                            "; ".join(periph_evidence(p)) + ".", [{"search": periph_evidence(p)[-1][10:]}],
+                            [option(0, "Yes, a feature uses it: link its node to that feature (prints the command)", [],
+                                    True, "the firmware's own devicetree turns it on, so someone meant it",
+                                    prints=[f"embarch-atlas declare-feature <feature> --link dt=dt:{name}"]),
+                             option(0, "Yes, with no feature of its own: record why it stays on", [f"intent {name}=needed with no feature of its own"]),
+                             option(0, "No: disable it in the devicetree (prints the overlay line)", [],
+                                    prints=[f"&{name} {{ status = \"disabled\"; }};"])],
+                            ["its warning mark on the map", "the periph-no-purpose finding"], {"periph": p["id"]}))
+    if vendor:
+        names = [_periph_name(p) for p in vendor]
+        out.append(question("G17", "q:periph:vendor-defaults", [p["id"] for p in vendor],
+                            f"{len(vendor)} peripherals are enabled by the vendor's devicetree and serve no feature the atlas can trace: "
+                            f"{', '.join(names)}. Are they needed?",
+                            "Each is turned on outside the firmware's own devicetree; "
+                            + ("none" if not any(p.get("touched") for p in vendor) else "only " + ", ".join(
+                                _periph_name(p) for p in vendor if p.get("touched")))
+                            + " has registers touched by code. Searched: feature devicetree nodes and their references, drivers, pins, "
+                              "register access, interrupts, activities.",
+                            [{"enabled_at": {_periph_name(p): p.get("enabled_at") for p in vendor}}],
+                            [option(0, "Yes, the SoC or its toolchain needs them: record that they stay on",
+                                    [f"intent {n}=a vendor default the SoC needs" for n in names], True,
+                                    "turning off a vendor default needs the vendor's word"),
+                             option(0, "Some are not needed: disable those in the devicetree (prints the overlay lines)", [],
+                                    prints=[f"&{n} {{ status = \"disabled\"; }};" for n in names])],
+                            ["their warning marks on the map", "the periph-no-purpose findings"], {"periphs": [p["id"] for p in vendor]}))
+    return out
+
+
 def detect(F: Facts, doc: dict | None, org: dict, origin: dict | None, ad: Path) -> list[dict]:
     qs = g1(F, doc, ad) + g10_g9(F, doc, org) + g2(F, doc, org) + g12(F) + g11(F, origin) + g3_g4(F, doc, ad) + g5(F, doc, org) \
-        + g7(F, doc) + g6(F) + g8(F, doc)
+        + g7(F, doc) + g6(F) + g8(F, doc) + g17(F)
     return rank(qs, doc)
 
 
@@ -379,7 +422,9 @@ def coverage(F: Facts, doc: dict | None, org: dict, ad: Path) -> list[dict]:
         if not s.get("source"):
             out.append(_check("supply-no-source", s["net"], [s["net"]], f"{s['net'][4:]}: no part is proven to drive this supply"))
     for p in F.periphs.values():
-        if p.get("scope") == "none":
+        if p.get("warn"):
+            out.append(_check("periph-no-purpose", p["id"], [p["id"]], f"{p['id']} is enabled in the devicetree and serves no feature"))
+        elif p.get("scope") == "none":
             out.append(_check("periph-no-feature", p["id"], [p["id"]], f"{p['id']} is in use and no feature reaches it"))
     on_board = {m["ref"] for _gid, (_b, g) in F.groups.items() for m in g["members"]}
     mpns = set()

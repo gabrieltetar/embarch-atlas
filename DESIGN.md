@@ -2011,7 +2011,7 @@ second MCU-like part). `tests/test_contract_v3.py` validates them and resolves e
 |---|---|---|---|
 | `story.json` (atlas root) | product, engineer-owned | `purpose`, `inputs[]`, `outputs[]`, `chains[]` (stages, `pivot`, `made_at`; no hops), `tiers{}`, `answers{}`, `history[]`, `source` | `story ingest`, `story answer`, `story confirm`, `declare-story` only; a `join` never opens it for writing |
 | `atlases/<id>/chain.json` | one build | the chain links (the flow's `api`, `entry`, `msg` and `callback` among them), and the rule-derived (`deterministic`) homes, serves and feature links, the supply edges and the peripheral memberships | `join` |
-| `atlases/<id>/flow.json` | one build | what the firmware image holds: entry points, API calls, kernel objects, reach, activities, `absent_claims` ("The flow file") | `join` |
+| `atlases/<id>/flow.json` | one build | what the firmware image holds: entry points, API calls, kernel objects, reach, activities, who touches each register block, `absent_claims` ("The flow file") | `join` |
 | `atlases/<id>/organize.json` | one build | each stage's `hop`, each tier hint, what this build leaves `unused[]`, the checks and the questions with their keys | `join`, the story verbs |
 | `atlases/<id>/near.json` | one build | the neighbour table | `graph`, after the layout |
 | `atlases/<id>/changes.json` | one build | what changed since a base atlas, by address | `join` |
@@ -2212,9 +2212,32 @@ weakest of the source's proof, each consumer's membership and each consumer's ho
 instantiated, okay in the devicetree, or touched by code) gets the top-level features that reach it: a feature whose
 devicetree links (its own and the rule-derived ones) name the peripheral's node or a node under it; a feature whose module
 links include the driver of that node; a feature whose home groups' chains reach an MCU pin whose pinctrl function names the
-peripheral (`SPI1_SCK`, `adc1_in0_pa0`), or a pin used as a GPIO, which reaches its port's peripheral. `scope` is
-`dedicated` (one feature), `shared` (two or more) or `none` (in use, no feature); `prov` is the weakest link used.
-`graph.json` `features[].peripherals[]` lists them.
+peripheral (`SPI1_SCK`, `adc1_in0_pa0`), or the pinctrl node that is the peripheral's own (a vendor whose pinctrl groups
+name no peripheral), or a pin used as a GPIO, which reaches its port's peripheral (names compared without a `GLOBAL_`
+prefix or an `_S`/`_NS` suffix). `scope` is `dedicated` (one feature), `shared` (two or more) or `none` (in use, no
+feature); `prov` is the weakest link used. `graph.json` `features[].peripherals[]` lists them.
+
+**The trace, then the warning.** On a real two-board atlas 38 of 52 peripherals in use were reached by no feature, so the
+rules above are followed by a trace, in this order, each hit naming its evidence in `via`:
+
+| Rule | A feature gets the peripheral when | `via` |
+|---|---|---|
+| devicetree reference | a node of its devicetree links (or under one) holds a phandle to the peripheral's node or a node under it (`pwms`, `io-channels`, `clocks`, a bus device), directly or through one more node's phandle | `dt-ref:<label>.<prop>[><label>.<prop>]` |
+| register access | a module it links holds a function that touches the peripheral's register block, or owns the driver data that holds its address (`flow.json` `peripherals[]`, from `dt.json` `mmio`) | the module |
+| API call | a module it links calls the API of the peripheral's device with an exact device (`flow.json` `calls[]`) | `api:<module>` |
+| interrupt | the ISR table entry for the peripheral node's interrupt is a function of a module it links | `isr:<function>` |
+| CPU core | the peripheral is a block of the CPU itself (SysTick, NVIC, SCB, MPU): the feature homing the MCU's group | `cpu-core` |
+| reach, for what is still unattributed | an entry point of class product or init whose walk reaches a touching function sits in a module it links (bench entries never attribute) | the activity, else `<kind>:<module>` |
+| inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
+
+The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
+feature. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
+`boards/bindings.json` `dt_intent` names it (the reason it stays on): `warn: true` in its record, with `enabled_at` (the
+file and line that set its status), `touched` (code touches its registers), `bench` (shell commands or unreached code that
+use it). One with no feature that is only touched by code stays `none` at info. The warning is the mismatch class
+`periph-no-purpose` at severity `warning` (`graph.json` `problems[]` with `sev: warn`, id `W<n>`; checks.md heads the class
+"warning"), a warning mark on the map in its block's place (the footprint's `warn: true`), the organizer check
+`periph-no-purpose`, and gap G17 in the question round.
 
 **Owned files that do not parse.** A `groups.json` or `features.json` that is not valid JSON stops the map step (and so
 `join` and `groups rules`) with one sentence naming the file, the line and the column, before anything is written; the
@@ -2335,6 +2358,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G10 | a primary chain names no `made_at` |
 | G2 | a top-level feature has no cited tier (options: the rule hints first, the earliest recommended) |
 | G12 | a top-level feature has no group, no sub-feature with one and reaches no peripheral |
+| G17 | a peripheral is enabled in the devicetree and serves no feature (`warn`): one question each for those the firmware's own devicetree enables ("Is it needed?"; yes, a feature uses it, prints the link command, recommended; yes with no feature of its own, writes its `dt_intent`; no, prints the overlay line that disables it), one question for every vendor default together (recommended: they stay on, since turning off a vendor default needs the vendor's word) |
 | G11 | the origin sits in a core feature (rung 2), or two parts match the MCU |
 | G9 | a primary chain crosses no MCU stage and names no pivot |
 | G3 | a `quirk` record of class `provenance` or `doc-artefact`, in a product document (one that holds requirement records, or of kind `prd`, `design` or `spec`), says a section describes another build: its text says "describes" and, in the same clause, earlier, previous, existing, first, another, a prototype or a proof of concept (a missing title, a page offset or an outline gap is not one). Quirks naming the same pages make one question, and taking it writes `history` for every page they name |
@@ -2348,7 +2372,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
   devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
   with its reason; "I don't know yet" last, always. A question id is built from the feature, the chain or the net, never
   from a designator (`q:orphan:net:main:STAT_LED`).
-- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, G7, G6, G8; at most seven are
+- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, G7, G6, G8, G17; at most seven are
   `in_round`, the rest wait for the next round. A round never blocks the map.
 - **Answer keys (RT-20).** A question's `key` hashes its gap, what it is about and the document and board facts it read
   (cited text and document keys, members and nets), never a firmware fact: an answered G5 stays answered when a build
@@ -2417,7 +2441,8 @@ person and an agent move the same way and the tab computes no neighbour.
   requirements, status), every drafted name, tier and count tagged `proposed` (review M1); twelve features fit well inside
   the file's cap.
 - **Organizer checks** (`organize.json` `checks[]`, drawn as `flags` in the table): `chain-broken-hop`,
-  `core-stage-no-circuit`, `supply-no-source`, `periph-no-feature`, `purpose-names-missing-part` (a confirmed purpose
+  `core-stage-no-circuit`, `supply-no-source`, `periph-no-feature` (in use, no feature, not enabled), `periph-no-purpose`
+  (enabled in the devicetree, no feature, no declared intent), `purpose-names-missing-part` (a confirmed purpose
   naming a designator no board holds), `doc-part-not-on-board` (a requirement naming a part number no board holds),
   `group-no-driver` (review M8: a group that reaches MCU pins and no driver binds), `requirement-link-missing`, beside
   `dormant-in-use` and `unused-not-dormant`. `graph.json` `problems[].tier` is the highest tier among what a problem marks.
@@ -2541,6 +2566,12 @@ an activity's entry function waits on (`rule: reach`); failing both, an activity
 module whose function it reaches with a verb in its name (`start`, `stop`, `enable`, `suspend` ..., `rule: verb`,
 drawn dotted like any rule draft). `reaches_out` says whether any of its functions reaches a module outside the
 machine's own.
+
+**Who touches each register block** (`peripherals[]`). For every block `dt.json` `mmio` names (the SVD blocks whose
+address a literal pool or a driver data object holds), the functions that touch it (by name, and those that reference its
+data objects), their modules and the modules owning those data objects, and the entry points whose walk reaches one of
+those functions, grouped by entry module, kind and class with the activities among them. The map step's peripheral trace
+("Peripherals as circuitry") reads it.
 
 **The file and the chain.** `join` writes `atlases/<id>/flow.json` after the code model and before the rule pass,
 rewritten whole, stamped with the ELF's hash; an atlas with no ELF has none (and a stale one is removed), and the

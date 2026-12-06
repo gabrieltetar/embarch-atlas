@@ -282,8 +282,12 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def _bindings(ad: Path) -> Path:
+    return Path(ad) / "boards" / "bindings.json"
+
+
 def _files(ad: Path) -> list[Path]:
-    return [storymod.path(ad), features.path(ad)] + sorted(Path(ad).glob("boards/*/groups.json"))
+    return [storymod.path(ad), features.path(ad), _bindings(ad)] + sorted(Path(ad).glob("boards/*/groups.json"))
 
 
 def _snapshot(ad: Path) -> dict[str, str | None]:
@@ -326,6 +330,11 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             f = features.find(fdoc, fid)
             if f:
                 features.link(f, {"dt": "dt", "modules": "modules"}.get(kind, kind), target, prov=prov, basis=basis)
+        elif verb == "intent":
+            node, _, why = rest.partition("=")
+            b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}
+            b.setdefault("dt_intent", {})[node] = f"{why} ({basis})"
+            write_json(_bindings(ad), b)
         elif verb == "history":
             d, _, page = rest.rpartition(":")
             doc["history"].append({"doc": d, "p": int(page) if page.isdigit() else None, "sec": None, "answer": q["id"]})

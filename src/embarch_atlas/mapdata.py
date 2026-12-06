@@ -72,12 +72,13 @@ def _run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, l
     docs, hubs, stats = rule_pass(ad, J, log, date)
     features.strip(docs, fdoc)
     chains = chains_of(J, pins, code, docs, hubs)
-    flow.extend_chains(chains, flow.read(atlas))
+    fl = flow.read(atlas)
+    flow.extend_chains(chains, fl)
     missing = features.refresh_missing(fdoc, known_ids(J, code), requirement_ids(J))
     derived, rep = features.assign(docs, fdoc, chains)
     derived["links"] = features.derive_links(fdoc, docs, chains, derived["homes"])
     derived["missing"] = missing
-    derived["peripherals"] = supply.peripherals(J, pins, code, docs, fdoc, chains, derived["homes"], derived["links"])
+    derived["peripherals"] = supply.peripherals(J, pins, code, docs, fdoc, chains, derived["homes"], derived["links"], fl)
     features.strip(docs, fdoc)
     for lab, doc in docs.items():
         groupfile.save(ad, lab, doc)

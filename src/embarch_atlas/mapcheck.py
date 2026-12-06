@@ -13,7 +13,9 @@ CHECKS = {
     "feature-no-circuit": ("a feature with a requirement has a circuit", "features.json, boards/*/groups.json"),
     "requirement-no-feature": ("a firmware-relevant requirement belongs to a feature", "requirement records, features.json"),
     "link-crosses-features": ("a signal net stays inside one product feature", "boards/*/groups.json, features.json, netlist.json"),
+    "periph-no-purpose": ("an MCU peripheral enabled in the devicetree serves a feature", "chain.json, dt.json, flow.json, boards/bindings.json"),
 }
+SEVERITY = {"periph-no-purpose": "warning"}
 SETTLE = {
     "part-not-grouped": "`declare-group <board> <group> --move <ref>`, or leave it: a part no rule placed is not placed by guessing",
     "group-unassigned": "`declare-group <board> <group> --home <feature>`, or the feature draft in a session",
@@ -21,12 +23,36 @@ SETTLE = {
     "feature-no-circuit": "a group's home, or the requirement belongs to another feature",
     "requirement-no-feature": "`declare-feature <feature> --link requirements=req:<rid>`",
     "link-crosses-features": "expected where two features talk; otherwise one of the two groups sits in the wrong feature",
+    "periph-no-purpose": "link its devicetree node to the feature that uses it, declare why it stays on (`boards/bindings.json` `dt_intent`), "
+                         "or disable it in the devicetree; `story ask` puts it to the engineer",
 }
 
 
 def _finding(cls: str, key: str, summary: str, evidence: list[str]) -> dict:
     return {"class": cls, "key": key, "summary": summary, "evidence": evidence, "check": CHECKS[cls][0],
-            "severity": "info", "settle": SETTLE[cls]}
+            "severity": SEVERITY.get(cls, "info"), "settle": SETTLE[cls]}
+
+
+def periph_evidence(p: dict) -> list[str]:
+    ev = [f"enabled at {p.get('enabled_at') or 'an unknown place in the devicetree'}"]
+    ev.append("its registers are touched by code" if p.get("touched") else "no code touches its registers")
+    if p.get("bench"):
+        ev.append(f"used only by shell commands or by code no entry point reaches: {', '.join(p['bench'])}")
+    ev.append("searched: feature devicetree nodes and their references, drivers, pins, register access, interrupts, activities")
+    return ev
+
+
+def periph_purpose(chain: dict, out: dict, ran: collections.Counter, passed: collections.Counter) -> None:
+    for p in chain.get("peripherals") or []:
+        if not p.get("enabled"):
+            continue
+        ran["periph-no-purpose"] += 1
+        if not p.get("warn"):
+            passed["periph-no-purpose"] += 1
+            continue
+        name = p["label"] or p["id"][7:]
+        out["findings"].append(_finding("periph-no-purpose", p["id"], f"{p['id']} ({name}) is enabled in the devicetree and serves no feature",
+                                        periph_evidence(p)))
 
 
 def run(ad: Path, atlas: Path | None = None) -> dict:
@@ -47,6 +73,11 @@ def run(ad: Path, atlas: Path | None = None) -> dict:
             nls[lab] = {}
     ran = collections.Counter()
     passed = collections.Counter()
+    chain = features.read_chains(atlas)
+    if chain["present"]:
+        periph_purpose(chain, out, ran, passed)
+    else:
+        out["not_run"].append({"check": CHECKS["periph-no-purpose"][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
     if not any(d["groups"] for d in docs.values()):
         out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
     else:
