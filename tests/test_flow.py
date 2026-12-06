@@ -125,3 +125,59 @@ def test_each_not_done_class_fires_once(flow):
                    ("object-no-reader", "obj:msgq:ph_alarms"),
                    ("state-starts-nothing", "st:pl1_sm:SYNC")]
     assert {f["gap"] for f in flow["findings"]} == {"G12", "G13", "G14", "G15", None}
+
+
+def base_chain(*links):
+    return [{"from": a, "to": b, "kind": k, "prov": "deterministic", "basis": "test"} for a, b, k in links]
+
+
+def test_the_chain_continues_past_the_driver_to_the_activity(flow):
+    from embarch_atlas import flow as F
+    chains = {"grp:main:u8": base_chain(("net:main:PH_ADC", "pin:PA0", "pin"), ("pin:PA0", "dt:adc1", "dt"),
+                                        ("dt:adc1", "code:zephyr:drivers/adc/adc_stm32", "driver"),
+                                        ("dt:adc1", "dt:ph_afe", "ref"), ("dt:ph_afe", "code:fw:drivers/adc_afe", "driver")),
+              "grp:main:log-flash": base_chain(("pin:PB0", "dt:logflash", "dt"),
+                                               ("dt:logflash", "code:zephyr:drivers/flash/spi_nor", "driver")),
+              "grp:main:d4": base_chain(("pin:PB5", "dt:stat_led", "dt"),
+                                        ("dt:stat_led", "code:fw:drivers/led_status", "driver"))}
+    F.extend_chains(chains, flow)
+    u8 = {(l["from"], l["to"], l["kind"]) for l in chains["grp:main:u8"]}
+    assert ("code:fw:drivers/adc_afe", APP + "ph_logger.c", "api") in u8
+    assert (APP + "ph_logger.c", "act:ph-sample", "entry") in u8
+    assert ("act:ph-sample", "act:logstore-flush", "msg") in u8
+    assert not any(b == "act:log-fetch" for _a, b, _k in u8)
+    flash = [l for l in chains["grp:main:log-flash"] if l["kind"] == "api"]
+    assert flash[0]["to"] == "code:fw:lib/logstore" and "one of 2 candidate devices" in flash[0]["basis"]
+    assert any(l["to"] == "act:logstore-flush" for l in chains["grp:main:log-flash"])
+    assert all(l["kind"] in ("dt", "pin", "driver") for l in chains["grp:main:d4"])
+
+
+def test_the_new_chain_kinds_do_not_move_homes_or_feature_links():
+    from embarch_atlas import features
+    links = base_chain(("dt:adc1", "code:x", "driver"), ("code:x", "code:y", "api"), ("code:y", "act:z", "entry"))
+    assert features.chain_targets(links) == {"code:x"}
+
+
+def test_the_not_done_classes_are_info_findings_of_the_mismatch_report(flow, tmp_path):
+    from embarch_atlas import flow as F
+    (tmp_path / "flow.json").write_text(json.dumps(flow))
+    fdoc = json.loads((pl1_fw.FW.parent / "features.json").read_text())
+    rep = F.report(tmp_path, fdoc)
+    classes = {f["class"] for f in rep["findings"]}
+    assert {"driver-bench-only", "driver-unreached", "state-starts-nothing", "handler-calls-nothing", "api-ambiguous",
+            "object-no-reader", "activity-no-requirement", "feature-no-activity"} <= classes
+    assert all(f["severity"] == "info" for f in rep["findings"])
+    assert {f["key"] for f in rep["findings"] if f["class"] == "feature-no-activity"} == {"feat:ph-temp-comp"}
+    assert any("tier" in n["why"] for n in rep["not_run"])
+    none = F.report(tmp_path / "absent", fdoc)
+    assert not none["findings"] and len(none["not_run"]) == len(F.REPORT)
+
+
+def test_join_without_an_elf_writes_no_flow(tmp_path):
+    from embarch_atlas import flow as F
+    atlas = tmp_path / "a"
+    atlas.mkdir()
+    (atlas / "flow.json").write_text("{}")
+    said = []
+    assert F.run(tmp_path, atlas, {"id": "x@1", "build": {"fw": "/nowhere"}}, {}, log=said.append) is None
+    assert not (atlas / "flow.json").exists() and "not read" in said[0]

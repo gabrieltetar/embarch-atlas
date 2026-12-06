@@ -2142,6 +2142,35 @@ module whose function it reaches with a verb in its name (`start`, `stop`, `enab
 drawn dotted like any rule draft). `reaches_out` says whether any of its functions reaches a module outside the
 machine's own.
 
+**The file and the chain.** `join` writes `atlases/<id>/flow.json` after the code model and before the rule pass,
+rewritten whole, stamped with the ELF's hash; an atlas with no ELF has none (and a stale one is removed), and the
+code plane says `not-read`. The rule pass then continues each group's chain past its driver, in `chain.json`, with
+four more link kinds: `api` (from a driver to a module that calls it through an API, on a device the chain reached
+or one the driver drives; one more level from that caller if it is a driver itself; a bounded call says "one of N
+candidate devices"), `entry` (from the chain's module an activity's walk reaches, its own module first, to the
+activity, marked when its reach is not `product`), `msg` (from such an activity to an activity whose entry function
+reads an object it writes) and `callback` (a registration out of a chain module). These four never feed homes or
+feature links: `features.chain_targets` and `derive_links` read only the seven earlier kinds, so a shared ADC that
+reaches two features' code moves no group.
+
+**Not-done findings** run inside the mismatch report at severity `info`, from `flow.json` (and `features.json` for
+the last two); they are per-atlas facts and are never written into an engineer-owned file:
+
+| Class | Gap | Fires for |
+|---|---|---|
+| `driver-bench-only` | G12 | a firmware or Zephyr driver with a device in the image, reached from shell commands only |
+| `state-starts-nothing` | G13 | a state whose functions reach no module outside the machine's own |
+| `handler-calls-nothing` | G14 | a callback activity (a GATT handler, a bus listener) that reaches no other module |
+| `driver-unreached` | G15 | a driver with a device in the image that no entry point outside it reaches |
+| `api-ambiguous` | | an API call with several candidate devices |
+| `object-no-reader`, `object-no-writer` | | a queue, semaphore, event or bus with one side missing |
+| `activity-no-requirement` | | an activity with no requirement claim and a feature with none |
+| `feature-no-activity` | | a feature (with its sub-features) that has a requirement and no activity in this build |
+
+`dormant-has-driver` waits for the organizer's tiers and is listed under "Not run". The questions G12 to G15 raise in
+the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, after the organizer's
+round exists.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

@@ -2005,6 +2005,12 @@
     "line": 13
    },
    "sentence": "thread ph_sample (prio 5): ph_sample_thread ▸ api adc_afe.read on ph_afe ▸ api adc.read on adc1 ▸ ph_cal.ph_cal_apply ▸ put ph_alarms ▸ put ph_readings; declares 10000 ms",
+   "modules": [
+    "code:fw:apps/pl1/src/ph_logger.c",
+    "code:fw:drivers/adc_afe",
+    "code:zephyr:drivers/adc/adc_stm32",
+    "code:fw:lib/ph_cal"
+   ],
    "waits_on": [
     {
      "object": "obj:sem:ph_run",
@@ -2092,6 +2098,11 @@
     "line": 7
    },
    "sentence": "thread power_mon (prio 7): power_mon_thread ▸ api isense.read on isense ▸ api adc.read on adc1 ▸ publish batt_chan; declares 1000 ms",
+   "modules": [
+    "code:fw:apps/pl1/src/power_mgr.c",
+    "code:fw:drivers/isense",
+    "code:zephyr:drivers/adc/adc_stm32"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2142,6 +2153,9 @@
     "line": 25
    },
    "sentence": "init APPLICATION #1: logstore_init ▸ submit flush_work",
+   "modules": [
+    "code:fw:lib/logstore"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2182,6 +2196,9 @@
     "line": 32
    },
    "sentence": "init APPLICATION #2: ble_svc_init: calls nothing outside its module",
+   "modules": [
+    "code:fw:apps/pl1/src/ble_svc.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2222,6 +2239,9 @@
     "line": 45
    },
    "sentence": "init APPLICATION #3: ph_logger_init: calls nothing outside its module",
+   "modules": [
+    "code:fw:apps/pl1/src/ph_logger.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2294,6 +2314,11 @@
     "line": 42
    },
    "sentence": "state BOOT of pl1_sm: boot_entry ▸ ble_svc.ble_svc_start ▸ bluetooth.bt_enable ▸ submit advertise_work ▸ boot_run",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c",
+    "code:fw:apps/pl1/src/ble_svc.c",
+    "code:zephyr:subsys/bluetooth"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2361,6 +2386,10 @@
     "line": 52
    },
    "sentence": "state IDLE of pl1_sm: idle_entry ▸ ph_logger.ph_logger_stop ▸ idle_run ▸ start idle_timer",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c",
+    "code:fw:apps/pl1/src/ph_logger.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2428,6 +2457,10 @@
     "line": 67
    },
    "sentence": "state LOGGING of pl1_sm: logging_entry ▸ ph_logger.ph_logger_start ▸ logging_run ▸ logging_exit",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c",
+    "code:fw:apps/pl1/src/ph_logger.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2475,6 +2508,10 @@
     "line": 96
    },
    "sentence": "state LOW_BATT of pl1_sm: low_batt_entry ▸ ph_logger.ph_logger_stop",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c",
+    "code:fw:apps/pl1/src/ph_logger.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2525,6 +2562,9 @@
     "line": 86
    },
    "sentence": "state SYNC of pl1_sm: sync_entry ▸ sync_run",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2604,6 +2644,10 @@
     "line": 4
    },
    "sentence": "shell `charger`: cmd_charger_status ▸ api charger.get_status on charger ▸ shell.shell_print_value ▸ cmd_charger_current ▸ api charger.set_current on charger",
+   "modules": [
+    "code:fw:drivers/charger",
+    "code:zephyr:subsys/shell"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2659,6 +2703,10 @@
     "line": 107
    },
    "sentence": "bus listener on batt_chan: pl1_sm_batt_listener ▸ read batt_chan ▸ ph_logger.ph_logger_stop",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c",
+    "code:fw:apps/pl1/src/ph_logger.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2699,6 +2747,9 @@
     "line": 9
    },
    "sentence": "GATT read on pl1_log_svc: log_fetch: calls nothing outside its module",
+   "modules": [
+    "code:fw:apps/pl1/src/ble_svc.c"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2746,6 +2797,10 @@
     "line": 19
    },
    "sentence": "work advertise_work: advertise_handler ▸ bluetooth.bt_le_adv_start",
+   "modules": [
+    "code:fw:apps/pl1/src/ble_svc.c",
+    "code:zephyr:subsys/bluetooth"
+   ],
    "waits_on": [],
    "gated": null
   },
@@ -2809,6 +2864,10 @@
     "line": 10
    },
    "sentence": "work flush_work: logstore_flush ▸ get ph_readings ▸ api flash.write on one of 2 devices",
+   "modules": [
+    "code:fw:lib/logstore",
+    "code:zephyr:drivers/flash/flash_stm32"
+   ],
    "waits_on": [
     {
      "object": "obj:msgq:ph_readings",
@@ -2856,6 +2915,9 @@
     "line": 35
    },
    "sentence": "timer idle_timer: idle_timeout: calls nothing outside its module",
+   "modules": [
+    "code:fw:apps/pl1/src/pl1_sm.c"
+   ],
    "waits_on": [],
    "gated": null
   }

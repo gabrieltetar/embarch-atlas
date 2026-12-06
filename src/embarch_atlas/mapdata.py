@@ -48,8 +48,10 @@ def known_ids(J, code: dict | None) -> set[str] | None:
 
 
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
+    from . import flow
     docs, hubs, stats = rule_pass(ad, J, log, date)
     chains = chains_of(J, pins, code, docs, hubs)
+    flow.extend_chains(chains, flow.read(atlas))
     fdoc = features.load(ad)
     rep = features.assign(docs, fdoc, chains)
     features.derive_links(fdoc, docs, chains, known_ids(J, code))

@@ -620,6 +620,13 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
     for f in mc["findings"]:
         R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
     R.not_run += mc["not_run"]
+    from embarch_atlas import features as _features, flow as _flow
+    fr = _flow.report(getattr(J, "atlas", None), _features.load(J.ad))
+    for c in fr["checks"]:
+        R.check(c["check"], c["sources"], c["ran"], c["passed"])
+    for f in fr["findings"]:
+        R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
+    R.not_run += fr["not_run"]
     if dt_known:
         # ---- register constants in the driver sources vs the datasheet register map
         from embarch_atlas import codecheck

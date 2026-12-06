@@ -1454,7 +1454,7 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
                "trigger": _trigger(e0, thr_by, sm_by), "mark": TRIGGER.get(e0["kind"], ""), "thread": thread,
                "steps": steps, "more_steps": more, "sinks": sinks, "rate": rate, "states": [], "touches": [],
                "reach": {"product": "product", "bench": "bench-only", "init": "init-only"}.get(cls or "", "unreached"),
-               "calls_out": bool(outside), "at": e0["at"], "sentence": "", "_fs": fns}
+               "calls_out": bool(outside), "at": e0["at"], "sentence": "", "_fs": fns, "modules": mods}
         waits = []
         for o in objs:
             if o["kind"] in ("sem", "msgq", "event", "queue", "fifo", "lifo", "condvar", "pipe") and set(o["_r"]) & set(fns):
@@ -1634,4 +1634,163 @@ def findings(flow: dict) -> list[dict]:
             out.append({"class": "object-no-writer", "key": o["id"], "gap": None,
                         "summary": f"{o['symbol']} is read by {', '.join(r[1] for r in o['readers'])} and written by nothing",
                         "evidence": [f"{o['kind']} in {o['module']}"]})
+    return out
+
+
+def run(ad: Path, atlas: Path, stamp: dict, dt: dict | None, log=print) -> dict | None:
+    from .common import no_build
+    from . import features as F
+    from .graph import Roots
+    if no_build(stamp):
+        return None
+    d, why = dumps_for(atlas, stamp)
+    if d is None:
+        log(f"flow: not read ({why}); the closed chain and the activities need the build's ELF")
+        if path(atlas).is_file():
+            path(atlas).unlink()
+        return None
+    kc = read_json(Path(atlas) / "kconfig.json") if (Path(atlas) / "kconfig.json").is_file() else None
+    out = build(d, Roots(ad, stamp), dt, kc, F.load(ad), stamp.get("id", Path(atlas).name), log=log)
+    write_json(path(atlas), out)
+    return out
+
+
+CHAIN_KINDS = ("api", "entry", "msg", "callback")
+
+
+def extend_chains(chains: dict[str, list[dict]], fl: dict | None) -> None:
+    if not fl:
+        return
+    dev_driver = {d["dt"]: d["driver"] for d in fl.get("devices") or []}
+    acts = fl.get("activities") or []
+    readers_of: dict[tuple, list[str]] = collections.defaultdict(list)
+    for o in fl.get("objects") or []:
+        for r in o.get("readers") or []:
+            readers_of[(o["id"], r[0], r[1])] = []
+    act_by_fn: dict[tuple, list[str]] = collections.defaultdict(list)
+    for a in acts:
+        for m, fn in a["fns"]:
+            act_by_fn[(m, fn)].append(a["id"])
+    obj_readers: dict[str, list[str]] = {}
+    for o in fl.get("objects") or []:
+        obj_readers[o["id"]] = sorted({aid for r in o.get("readers") or [] for aid in act_by_fn.get((r[0], r[1]), [])})
+    for gid, links in chains.items():
+        seen = {(l["from"], l["to"]) for l in links}
+
+        def add(a, b, kind, basis):
+            if a and b and a != b and (a, b) not in seen:
+                seen.add((a, b))
+                links.append({"from": a, "to": b, "kind": kind, "prov": "deterministic", "basis": basis})
+
+        dts = {x for l in links for x in (l["from"], l["to"]) if x.startswith("dt:")}
+        mods = [l["to"] for l in links if l["to"].startswith("code:") and l["kind"] in ("driver", "caller", "user")]
+        frontier = list(dict.fromkeys(mods))
+        chain_mods = set(frontier)
+        for depth in range(2):
+            nxt = []
+            for c in fl.get("calls") or []:
+                caller = c["from"][0]
+                if not caller:
+                    continue
+                for t in c["targets"]:
+                    tm = (t.get("to") or [None])[0]
+                    if tm not in frontier:
+                        continue
+                    if depth == 0 and t["dt"] not in dts and dev_driver.get(t["dt"]) != tm:
+                        continue
+                    how = "" if c["scope"] == "exact" else f" (one of {len(c['targets'])} candidate devices)"
+                    add(tm, caller, "api", f"{c['from'][1]} calls {c['api'][4:]}.{c['slot']} on {t['dt'][3:]}{how}")
+                    if caller not in chain_mods:
+                        chain_mods.add(caller)
+                        nxt.append(caller)
+            frontier = nxt
+        linked = []
+        for a in acts:
+            reach = a.get("modules") or [s["module"] for s in a["steps"] if s.get("module")]
+            hit = [m for m in reach if m in chain_mods]
+            if not hit:
+                continue
+            src = a["module"] if a["module"] in chain_mods else hit[0]
+            add(src, a["id"], "entry", f"{a['trigger']} reaches {src}" + (f" ({a['reach']})" if a["reach"] != "product" else ""))
+            linked.append(a)
+        for a in linked:
+            for sink in a["sinks"]:
+                for b in obj_readers.get(sink, []):
+                    if b != a["id"]:
+                        add(a["id"], b, "msg", f"{a['id'][4:]} writes {sink.split(':')[-1]}, {b[4:]} reads it")
+        for f in fl.get("flows") or []:
+            if f["kind"] == "callback" and f["from"][0] in chain_mods and f["to"][0]:
+                add(f["from"][0], f["to"][0], "callback", f["basis"])
+
+
+REPORT = {
+    "driver-bench-only": ("a built driver is reached from the product, not only from the bench (G12)",
+                          "`activity worklist` names the bench commands; the engineer says whether the product code is not written yet"),
+    "state-starts-nothing": ("a state of the state machine starts something (G13)", "not written yet, or it only waits by design"),
+    "handler-calls-nothing": ("a subsystem callback or interface handler does something (G14)", "a stub by design, or not written yet"),
+    "driver-unreached": ("a built driver is reached by an entry point (G15)", "remove it from the build, or its user is missing"),
+    "api-ambiguous": ("an API call names its device", "expected where a device is chosen at run time; the map draws every candidate dashed"),
+    "object-no-reader": ("a queue, semaphore or bus that is written is also read", "a reader is missing, or the object is a leftover"),
+    "object-no-writer": ("a queue, semaphore or bus that is read is also written", "a writer is missing, or the object is a leftover"),
+    "activity-no-requirement": ("an activity serves a requirement", "often true and fine: a requirement link is drafted with the feature's"),
+    "feature-no-activity": ("a feature with a requirement has an activity", "the firmware does not do it yet, or its module belongs to another feature"),
+}
+
+
+def report(atlas: Path | None, fdoc: dict | None) -> dict:
+    out = {"checks": [], "findings": [], "not_run": []}
+    fl = read(atlas)
+    if fl is None:
+        why = "no flow.json (the atlas has no ELF, or the join that writes it has not run)"
+        for cls, (name, _s) in REPORT.items():
+            out["not_run"].append({"check": name, "why": why})
+        return out
+    counts = collections.Counter()
+    for f in fl.get("findings") or []:
+        counts[f["class"]] += 1
+        out["findings"].append({"class": f["class"], "key": f["key"], "summary": f["summary"], "evidence": f["evidence"],
+                                "check": REPORT[f["class"]][0], "severity": "info", "settle": REPORT[f["class"]][1]})
+    ran = {"driver-bench-only": sum(1 for r in fl["reach"].values() if r.get("layer") == "drv"),
+           "driver-unreached": sum(1 for r in fl["reach"].values() if r.get("layer") == "drv"),
+           "state-starts-nothing": sum(len(m["states"]) for m in fl["machines"]),
+           "handler-calls-nothing": sum(1 for a in fl["activities"] if a["kind"] == "callback"),
+           "api-ambiguous": len(fl["calls"]),
+           "object-no-reader": sum(1 for o in fl["objects"] if o["kind"] not in ("work", "timer", "mutex")),
+           "object-no-writer": sum(1 for o in fl["objects"] if o["kind"] not in ("work", "timer", "mutex"))}
+    feats = {f["id"]: f for f in (fdoc or {}).get("features") or []}
+    if feats:
+        reqs = {fid: [l["id"] for l in f.get("requirements") or []] for fid, f in feats.items()}
+        claims = {c["id"]: c for f in feats.values() for c in f.get("activities") or []}
+        ran["activity-no-requirement"] = ran["feature-no-activity"] = 0
+        for a in fl["activities"]:
+            ran["activity-no-requirement"] += 1
+            c = claims.get(a["id"]) or {}
+            if c.get("requirements") or reqs.get(a["feature"] or ""):
+                continue
+            counts["activity-no-requirement"] += 1
+            out["findings"].append({"class": "activity-no-requirement", "key": a["id"],
+                                    "summary": f"{a['id']} ({a['trigger']}) has no requirement, and neither has its feature",
+                                    "evidence": [f"feature {a['feature'] or 'none'}"], "check": REPORT["activity-no-requirement"][0],
+                                    "severity": "info", "settle": REPORT["activity-no-requirement"][1]})
+        homes = collections.Counter(a["feature"] for a in fl["activities"] if a["feature"])
+        for fid, f in sorted(feats.items()):
+            if not reqs.get(fid):
+                continue
+            ran["feature-no-activity"] += 1
+            kids = [k for k, x in feats.items() if x.get("parent") == fid]
+            if homes.get(fid) or any(homes.get(k) for k in kids):
+                continue
+            counts["feature-no-activity"] += 1
+            out["findings"].append({"class": "feature-no-activity", "key": fid,
+                                    "summary": f"{fid} ({f['name']}) has a requirement and no activity in this build",
+                                    "evidence": [", ".join(reqs[fid][:4])], "check": REPORT["feature-no-activity"][0],
+                                    "severity": "info", "settle": REPORT["feature-no-activity"][1]})
+    else:
+        for cls in ("activity-no-requirement", "feature-no-activity"):
+            out["not_run"].append({"check": REPORT[cls][0], "why": "no features yet"})
+    for cls, n in ran.items():
+        out["checks"].append({"check": REPORT[cls][0], "sources": "flow.json" + (", features.json" if "activity" in cls else ""),
+                              "ran": n, "passed": max(0, n - counts[cls])})
+    out["not_run"].append({"check": "a dormant feature has no driver",
+                           "why": "features carry no tier yet (the organizer's tiers are not built on this branch)"})
     return out
