@@ -1570,6 +1570,18 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
     map_inputs["chains"] = chain.get("groups") or {}
     map_inputs["derived"] = chain
     featmod.overlay({b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"], chain)
+    from embarch_atlas import organize, story as storymod
+    from embarch_atlas.common import OwnedFileError
+    try:
+        story_doc = storymod.load(ad)
+    except OwnedFileError as e:
+        log(f"graph: {e}; the map is drawn with no story")
+        story_doc = None
+    facts = organize.facts_from_graph(ad, {b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"],
+                                      chain, pins, dt, out)
+    org = organize.build(facts, story_doc, stamp["id"], organize.story_key(ad))
+    organize.write(atlas, org)
+    map_inputs["story"], map_inputs["organize"] = story_doc, org
     remembered = floorplan.extend(out, map_inputs, dt=dt,
                                   requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
     write_json(atlas / "graph.json", out)

@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from embarch_atlas import organize, story as storymod
+from embarch_atlas.common import read_json, write_json
+
+import pl1_fw
+import pl1_variants
+from test_confirmation import run
+from test_floorplan import PL1, schema_errors
+
+FIXTURE = read_json(PL1 / "story.json")
+
+
+def answer_file(tmp: Path, edit=None) -> Path:
+    ans = copy.deepcopy(FIXTURE)
+    ans["tiers"] = {k: v for k, v in ans["tiers"].items() if v["prov"] == "llm-unverified"}
+    if edit:
+        edit(ans)
+    p = tmp / "answer.json"
+    write_json(p, ans)
+    return p
+
+
+def atlas_with_docs(tmp: Path, state: str = "A") -> tuple[Path, Path]:
+    ad, atlas = pl1_fw.make(tmp)
+    pl1_variants.with_docs(ad)
+    pl1_fw.build(ad, atlas, state)
+    return ad, atlas
+
+
+def test_a_draft_ingests_as_proposed_with_keyed_cites(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0, capsys.readouterr().out
+    doc = read_json(ad / "story.json")
+    assert doc["purpose"]["prov"] == "llm-unverified" and doc["purpose"]["status"] == "proposed"
+    assert doc["purpose"]["cites"][0]["key"] == storymod.doc_key(ad, "pl1-prd@1.2") == "5e0c2f6a91d8"
+    assert doc["tiers"]["feat:ph-measurement"]["status"] == "proposed" and doc["chains"][0]["made_at"] == "store"
+    assert doc["source"]["groups"] == ["grp:main:gain-filter", "grp:main:probe-buffer"]
+    assert (atlas / "organize.json").is_file()
+
+
+def test_a_claim_with_no_cite_is_refused_and_listed_as_a_gap(tmp_path, capsys):
+    ad, _atlas = atlas_with_docs(tmp_path)
+
+    def strip(ans):
+        ans["tiers"]["feat:charging"]["cites"] = []
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, strip))) == 1
+    out = capsys.readouterr().out
+    assert "feat:charging: tier with no cite" in out and "G2" in out
+    assert "feat:charging" not in read_json(ad / "story.json")["tiers"]
+
+
+def test_a_confirmed_claim_survives_a_second_ingest(tmp_path, capsys):
+    ad, _atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    assert run(ad, "story", "confirm") == 0
+    before = read_json(ad / "story.json")
+    assert before["purpose"]["prov"] == "engineer-confirmed"
+
+    def other(ans):
+        ans["purpose"]["text"] = "Something else entirely."
+    run(ad, "story", "ingest", str(answer_file(tmp_path, other)))
+    assert read_json(ad / "story.json")["purpose"] == before["purpose"]
+    capsys.readouterr()
+
+
+def test_a_story_with_a_primary_chain_and_no_core_is_refused(tmp_path, capsys):
+    ad, _atlas = atlas_with_docs(tmp_path)
+
+    def no_core(ans):
+        ans["chains"][0]["made_at"] = None
+        ans["tiers"] = {k: v for k, v in ans["tiers"].items() if v["tier"] != "core"}
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, no_core))) == 1
+    assert "no core feature" in capsys.readouterr().out and not (ad / "story.json").is_file()
+
+
+def cite(p: int = 1) -> list[dict]:
+    return [{"doc": "prd@A", "p": p}]
+
+
+INVENTED = {
+    "keyboard": ({"feat:keys", "feat:radio", "feat:battery", "periph:GPIO0"},
+                 [{"at": "ext:fingers", "label": "press"}, {"at": "feat:keys", "label": "scan"}, {"at": "periph:GPIO0", "label": "read"},
+                  {"at": "feat:radio", "label": "send"}, {"at": "ext:host", "label": "host"}], "read"),
+    "gateway": ({"feat:port-a", "feat:router", "feat:port-b", "feat:power"},
+                [{"at": "ext:net-a", "label": "frames"}, {"at": "feat:port-a", "label": "receive"}, {"at": "feat:router", "label": "route"},
+                 {"at": "feat:port-b", "label": "forward"}, {"at": "ext:net-b", "label": "frames out"}], "route"),
+    "display": ({"feat:radio", "feat:display", "feat:power"},
+                [{"at": "ext:hub", "label": "reading"}, {"at": "feat:radio", "label": "receive"}, {"at": "feat:display", "label": "show"},
+                 {"at": "ext:eyes", "label": "seen"}], "show"),
+}
+
+
+def test_a_keyboard_a_gateway_and_a_display_each_get_a_core(tmp_path):
+    for name, (known, stages, made_at) in INVENTED.items():
+        doc = storymod.empty(name)
+        ends = {s["at"] for s in stages if s["at"].startswith("ext:")}
+        ans = {"purpose": {"text": f"the {name}", "cites": cite()},
+               "inputs": [{"id": stages[0]["at"], "what": "in", "cites": cite()}],
+               "outputs": [{"id": stages[-1]["at"], "what": "out", "cites": cite()}],
+               "chains": [{"id": f"chain:{name}", "name": name, "kind": "signal", "primacy": "primary", "stages": stages,
+                           "made_at": made_at, "cites": cite()}]}
+        rep = storymod.ingest(tmp_path, doc, ans, {}, known | ends, {}, "2026-12-06")
+        assert not rep["refused"], (name, rep)
+        assert storymod.core_features(doc), name
+    assert storymod.core_features(doc) == {"feat:radio", "feat:display"}
+
+
+def test_a_tier_later_than_a_rule_hint_needs_a_rejects_cite_and_dormant_is_never_drafted(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+    hints = organize.read(atlas)["tiers"]["feat:debug"]["hints"]
+    assert hints and hints[0]["tier"] == "service"
+
+    def platform(ans):
+        ans["tiers"]["feat:debug"].update({"tier": "platform", "decided_by": 8})
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, platform))) == 1
+    assert "rejects cite" in capsys.readouterr().out
+
+    def with_rejects(ans):
+        ans["tiers"]["feat:debug"].update({"tier": "platform", "rejects": [{"tier": "service", "cite": {"doc": "sch:main", "p": 7}}]})
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, with_rejects))) == 0
+    assert read_json(ad / "story.json")["tiers"]["feat:debug"]["tier"] == "platform"
+
+    def dormant(ans):
+        ans["tiers"]["feat:charging"].update({"tier": "dormant"})
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, dormant))) == 1
+    assert "dormant comes from an engineer's answer" in capsys.readouterr().out
+
+
+def hops(atlas: Path) -> dict[str, dict | None]:
+    stages = organize.read(atlas)["chains"][0]["stages"]
+    return {s["label"]: s["hop"] for s in stages}
+
+
+def test_the_hops_the_atlas_holds_are_found_and_a_missing_one_is_null(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path, "B")
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    h = hops(atlas)
+    assert h["gain and filter"] == {"kind": "net", "basis": "PH_BUF", "via": ["grp:main:probe-buffer", "grp:main:gain-filter"]}
+    assert h["convert"]["kind"] == "pin" and "PA0" in h["convert"]["basis"] and "ADC1" in h["convert"]["basis"]
+    assert h["buffer"]["kind"] == "connector" and h["store"]["kind"] == "caller"
+    assert h["send"] is None and h["phone app"]["kind"] == "declared"
+    pl1_fw.build(ad, atlas, "A")
+    assert hops(atlas)["send"]["kind"] == "caller"
+    capsys.readouterr()
+
+
+def test_a_join_never_writes_the_story_and_a_changed_source_shows_as_a_view(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    assert run(ad, "story", "confirm") == 0
+    before = (ad / "story.json").read_bytes()
+    g = pl1_fw.build(ad, atlas, "B")
+    g = pl1_fw.build(ad, atlas, "A")
+    assert (ad / "story.json").read_bytes() == before
+    assert not schema_errors(g)
+    assert g["story"]["status"] == "confirmed" and g["story"]["organized"] is True
+    assert next(f for f in g["features"] if f["id"] == "feat:ph-temp-comp")["tier"]["id"] == "core"
+    meta = ad / "docs" / "pl1-prd@1.2" / "doc.json"
+    doc = read_json(meta)
+    doc["sha256"] = "0" * 64
+    write_json(meta, doc)
+    g = pl1_fw.build(ad, atlas, "A")
+    assert g["story"]["purpose"]["status"] == "confirmed-source-changed" and g["story"]["status"] == "confirmed-source-changed"
+    assert (ad / "story.json").read_bytes() == before
+    capsys.readouterr()
+
+
+def test_requirement_links_from_a_section_declared_history_are_historic(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    assert run(ad, "declare-story", "--history", "pl1-prd@1.2:5") == 0
+    g = pl1_fw.build(ad, atlas, "A")
+    links = [l for f in g["features"] for l in f["requirements"]]
+    assert links and all(l.get("historic") for l in links if not l["missing"])
+    capsys.readouterr()
+
+
+def test_the_worklist_lists_the_tests_the_hints_and_the_answer_shape(tmp_path, capsys):
+    ad, _atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "worklist") == 0
+    wl = json.loads((ad / "story-worklist.json").read_text())
+    assert [t["tier"] for t in wl["tests"]] == list(storymod.TIERS)
+    debug = next(f for f in wl["features"] if f["id"] == "feat:debug")
+    assert debug["hints"][0]["tier"] == "service" and "periph:ADC1" in wl["stages_known"]
+    assert "grp:main:u5" not in wl["stages_known"] and wl["answer"]["chains"][0]["made_at"]
+    capsys.readouterr()

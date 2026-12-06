@@ -42,6 +42,7 @@ MODULES = [
     "bump",
     "live",
     "mapcli",
+    "storycli",
     "query",
     "refs",
     "mcp_server",

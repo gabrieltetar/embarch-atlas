@@ -2237,6 +2237,53 @@ problem. They read the files, so they run with or without a build:
 
 Before any feature exists, the five feature checks are under "Not run" with the reason, not counted as passed.
 
+## The product story (`story.py`, `organize.py`, `storycli.py`)
+
+The organizer says what the product is for and what each top-level feature is to it. It has one product-specific input,
+`story.json` (the contract: "The organizer's contract"), and no product-specific rule.
+
+**Three hands, as for groups and features.** Rules compute, on every `join` and every `graph`, what the atlas can prove:
+each chain stage's hop, the tier hints, what the build leaves unused (`atlases/<id>/organize.json`). An LLM drafts, in a
+session, from `story worklist`, the claims (`story ingest`); a claim with no cite is refused and named as a gap, never filled
+with a plausible sentence. The engineer confirms (`story confirm`) or declares (`declare-story --purpose`, `--tier F=T`,
+`--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). A `join` never writes `story.json`.
+
+**The core can never be empty (RT-2).** Each primary chain names `made_at`, the label of the stage after which the result
+only travels. The core test is "a stage of a primary chain at or before `made_at`", asked third, after `dormant` and
+`service` and before `transport`: a radio after `made_at` is transport, a key matrix before it is core although a finger
+meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
+(`organize.json` `core[]` lists the features the test says yes for in this build).
+
+**Ingest rules.** Each claim needs a cite, and every cite gets its document's content key. A stage must be a feature, a group
+with a named slug, a peripheral, a devicetree label or an external this atlas holds; a group named after a designator draws a
+warning, a module path is refused. `made_at` must be a stage label and `pivot` a stage. A tier must be one of the eight, a
+drafted `dormant` is refused (it comes from an answer), and **a drafted tier later in the order than a rule hint needs a
+`rejects` cite for that hint**. A confirmed or declared claim is never touched by a later ingest.
+
+**Rule hints** (never written as a tier; tests 1 and 3 have none). `service` (2): every anchor of its groups is a connector or
+a test point and every port is a debug, programming or supply net. `transport` (4): it reaches a radio, USB, Ethernet or CAN
+peripheral, or it names an external system. `interface` (5): a group of it holds a part whose role is `button` or
+`indicator` and reaches an MCU pin. `power` (7): a group of it sources a shared supply. `platform` (8): it holds the MCU's
+group.
+
+**Hops** (`organize.json` `chains[].stages[].hop`, per build). Between two consecutive stages, the first of: from an external,
+a connector anchor of the next stage's groups (`connector`); to an external the story's `outputs[]` names (`declared`); a
+signal port net the two stages' groups share, or a mated pair (`net`); a net of one reaching an MCU pin whose pinctrl
+function or GPIO port is the other, a peripheral (`pin`); a call between their modules, or a module calling into both, a
+peripheral's modules being the drivers of its node and the nodes under it (`caller`); one feature holding the other
+(`contains`). None is `hop: null`, gap G5, and the chain is drawn with a break. Each stage also carries `resolved` (through
+aliases), `missing`, and `home` (its top-level feature); each chain its `pivot` (named, else the peripheral stage, the MCU's
+group or its feature), `loop`, and the side of the pivot each feature's stages fall on (`side`, for the floor).
+
+**Unused** (per build, a tag, never a tier): a group whose signal ports reach MCU pins and no devicetree use reaches; a
+feature whose groups are all such and whose own module and devicetree links are all missing.
+
+**Views, never states.** `graph.json` `story` (contract table) is computed: a confirmed claim whose cited document's key
+changed shows `confirmed-source-changed` while `story.json` keeps `confirmed`; `features[].tier` comes from the top-level
+feature (a sub-feature inherits), `features[].stage` and `groups[].stage` from the resolved stages, `unused` from the build. A
+requirement link whose record sits in a section `history[]` names is `historic: true` in `graph.json`, drawn struck through
+and left out of the coverage checks.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

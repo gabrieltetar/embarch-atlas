@@ -169,7 +169,7 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
     def key(path: Path) -> str | None:
         return sha256_file(path)[:12] if path.is_file() else None
 
-    out = {"roles": {}, "groups": {}, "keys": {}, "features": load(ad / "features.json"),
+    out = {"ad": ad, "roles": {}, "groups": {}, "keys": {}, "features": load(ad / "features.json"),
            "features_key": key(ad / "features.json"), "previous": None, "chains": None, "net_aliases": {}}
     for b in boards:
         d = ad / "boards" / b
@@ -451,6 +451,7 @@ def keep_and_place(children: list[tuple], kept: dict, least: tuple, room: tuple,
 class Plan:
     def __init__(self, graph: dict, inputs: dict, dt: dict | None, requirements, log):
         self.g = graph
+        self.ad = inputs.get("ad")
         self.inp = inputs
         self.dt = dt or {}
         self.requirements = list(requirements or [])
@@ -768,6 +769,14 @@ class Plan:
                                   "cite": {"t": "doc", "doc": r.get("doc") or doc, "p": page if isinstance(page, int) and page > 0 else None},
                                   "features": sorted(set(linked.get(f"req:{rid}", []))), "status": "ok"})
         self.entity_by = {e["id"]: e for e in self.entities}
+        history = {(h["doc"], h.get("p")) for h in ((self.inp.get("story") or {}).get("history") or [])}
+        if history:
+            for f in self.features:
+                for l in f["requirements"]:
+                    e = self.entity_by.get(l["id"])
+                    cite = (e or {}).get("cite") or {}
+                    if (cite.get("doc"), cite.get("p")) in history or (cite.get("doc"), None) in history:
+                        l["historic"] = True
         for f in self.features:
             for kind, known in (("modules", self.nodes), ("externals", self.nodes), ("dt", self.entity_by),
                                 ("requirements", self.entity_by)):
@@ -1706,19 +1715,30 @@ class Plan:
         return out
 
     def organize(self, graph: dict) -> None:
-        from embarch_atlas.story import VOCAB_TIERS
-        graph["vocab"]["tiers"] = [dict(t) for t in VOCAB_TIERS]
-        graph.setdefault("story", None)
+        from embarch_atlas import story as storymod
+        graph["vocab"]["tiers"] = [dict(t) for t in storymod.VOCAB_TIERS]
+        doc, org = self.inp.get("story"), self.inp.get("organize") or {}
+        graph["story"] = storymod.view(self.ad, doc, org) if self.ad else None
         graph.setdefault("changes", None)
         graph.setdefault("near", {})
+        tiers = (doc or {}).get("tiers") or {}
+        idle = set(org.get("unused") or [])
+        stages: dict[str, list[dict]] = collections.defaultdict(list)
+        for c in org.get("chains") or []:
+            for k, s in enumerate(c["stages"]):
+                if s.get("resolved"):
+                    stages[s["resolved"]].append({"chain": c["id"], "index": k, "label": s["label"]})
         for f in self.features:
-            f.setdefault("tier", None)
-            f.setdefault("stage", [])
-            f.setdefault("unused", False)
+            t = tiers.get(self.top_of.get(f["id"], f["id"]))
+            f["tier"] = {"id": t["tier"], "prov": t["prov"], "status": storymod.claim_view(self.ad, t) or t["status"],
+                         "decided_by": t["decided_by"], "also": list(t.get("also") or []), "basis": t.get("basis"),
+                         "cite": (t.get("cites") or [None])[0], "drafted": t["prov"] in PROPOSED} if t else None
+            f["stage"] = stages.get(f["id"], [])
+            f["unused"] = f["id"] in idle
             f.pop("_card", None)
         for g in self.groups:
-            g.setdefault("stage", [])
-            g.setdefault("unused", False)
+            g["stage"] = stages.get(g["id"], [])
+            g["unused"] = g["id"] in idle
         for pr in graph["problems"]:
             pr.setdefault("tier", None)
         m = graph["map"]

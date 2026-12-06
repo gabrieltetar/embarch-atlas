@@ -388,6 +388,14 @@
     "shown"
    ],
    "additionalProperties": false
+  },
+  "core": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^feat:"
+   },
+   "description": "the top-level features the core test says yes for in this build: core tiers and the homes of primary-chain stages at or before made_at"
   }
  },
  "required": [

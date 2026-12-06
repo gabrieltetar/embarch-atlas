@@ -1321,6 +1321,9 @@
         },
         "unresolved": {
          "type": "boolean"
+        },
+        "historic": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1362,6 +1365,9 @@
          "type": "boolean"
         },
         "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
          "type": "boolean"
         }
        },
@@ -1405,6 +1411,9 @@
         },
         "unresolved": {
          "type": "boolean"
+        },
+        "historic": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1446,6 +1455,9 @@
          "type": "boolean"
         },
         "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
          "type": "boolean"
         }
        },
