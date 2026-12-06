@@ -166,22 +166,25 @@ def cmd_confirm(args) -> int:
 def cmd_declare(args) -> int:
     ad = _ad(args)
     atlas = _atlas(ad, getattr(args, "atlas", None))
-    date = groupfile.today()
+    date = getattr(args, "date", None) or groupfile.today()
+    basis = getattr(args, "basis", None) or "declared by the engineer"
     try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            raise ValueError(f"--date is YYYY-MM-DD, not {date!r}")
         doc = storymod.load(ad) or storymod.empty(args.product or _product(ad))
         _F, known, _hints, _homes = context(ad, atlas)
         if args.product:
             doc["product"] = args.product
         cites = storymod.keyed(ad, args.cite or [])
         if args.purpose:
-            doc["purpose"] = {"text": args.purpose, **storymod.declared(date, "declared by the engineer"), "cites": cites}
+            doc["purpose"] = {"text": args.purpose, **storymod.declared(date, basis), "cites": cites}
         for spec in args.tier or []:
             fid, _, tier = spec.partition("=")
             fid = features.fid(fid)
             if fid not in known or tier not in storymod.TIERS:
                 raise ValueError(f"--tier is FEATURE=TIER with a top-level feature this atlas holds and one of {', '.join(storymod.TIERS)}")
             doc["tiers"][fid] = {"tier": tier, "decided_by": storymod.TIER_ORDER[tier], "also": [], "rejects": [],
-                                 **storymod.declared(date, "declared by the engineer"), "cites": cites}
+                                 **storymod.declared(date, basis), "cites": cites}
         for spec, key in [(s, "made_at") for s in args.made_at or []] + [(s, "pivot") for s in args.pivot or []]:
             cid, _, value = spec.partition("=")
             cid = cid if cid.startswith("chain:") else f"chain:{cid}"
@@ -232,6 +235,8 @@ def register(sub, groups) -> None:
     d.add_argument("--pivot", nargs="+", metavar="CHAIN=AT")
     d.add_argument("--history", nargs="+", metavar="DOC[:PAGE]", help="a document section that describes an earlier design")
     d.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
+    d.add_argument("--basis", help="who said it and where, when the engineer's own words are the source (default: declared by the engineer)")
+    d.add_argument("--date", help="the day the engineer said it, YYYY-MM-DD (default: today)")
     d.add_argument("--atlas")
     d.set_defaults(func=cmd_declare)
 

@@ -10,6 +10,7 @@ from embarch_atlas.common import read_json, write_json
 import pl1_fw
 import pl1_variants
 from test_confirmation import run
+from test_contract_v3 import errors as contract_errors
 from test_floorplan import PL1, schema_errors
 
 FIXTURE = read_json(PL1 / "story.json")
@@ -167,6 +168,23 @@ def test_a_join_never_writes_the_story_and_a_changed_source_shows_as_a_view(tmp_
     g = pl1_fw.build(ad, atlas, "A")
     assert g["story"]["purpose"]["status"] == "confirmed-source-changed" and g["story"]["status"] == "confirmed-source-changed"
     assert (ad / "story.json").read_bytes() == before
+    capsys.readouterr()
+
+
+def test_a_declaration_keeps_who_said_it_and_the_day(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+    said = "the engineer, in the 2026-01-02 design review"
+    assert run(ad, "declare-story", "--purpose", "Log the pH of a sample.", "--tier", "feat:charging=power",
+               "--basis", said, "--date", "2026-01-02") == 0
+    doc = read_json(ad / "story.json")
+    for claim in (doc["purpose"], doc["tiers"]["feat:charging"]):
+        assert claim["prov"] == "engineer-declared" and claim["basis"] == said and claim["confirmed"] == "2026-01-02"
+    assert contract_errors("story", doc) == []
+    before = (ad / "story.json").read_bytes()
+    assert run(ad, "declare-story", "--tier", "feat:charging=service", "--date", "2 January") == 2
+    assert (ad / "story.json").read_bytes() == before
+    assert run(ad, "declare-story", "--tier", "feat:debug=service") == 0
+    assert read_json(ad / "story.json")["tiers"]["feat:debug"]["basis"] == "declared by the engineer"
     capsys.readouterr()
 
 

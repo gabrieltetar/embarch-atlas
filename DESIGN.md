@@ -2284,7 +2284,9 @@ The organizer says what the product is for and what each top-level feature is to
 each chain stage's hop, the tier hints, what the build leaves unused (`atlases/<id>/organize.json`). An LLM drafts, in a
 session, from `story worklist`, the claims (`story ingest`); a claim with no cite is refused and named as a gap, never filled
 with a plausible sentence. The engineer confirms (`story confirm`) or declares (`declare-story --purpose`, `--tier F=T`,
-`--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). A `join` never writes `story.json`.
+`--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). When the engineer's own words are the source, relayed
+from a review or a message, `--basis` says who said it and where and `--date` the day it was said; both land in the claim's
+`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `join` never writes `story.json`.
 
 **The core can never be empty (RT-2).** Each primary chain names `made_at`, the label of the stage after which the result
 only travels. The core test is "a stage of a primary chain at or before `made_at`", asked third, after `dormant` and
