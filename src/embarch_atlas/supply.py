@@ -19,6 +19,7 @@ GPIO_PORT = re.compile(r"^P([A-Z])\d+$")
 GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
 GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
+IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
 SECURE_SUFFIX = re.compile(r"_(S|NS)$")
 REACH_CLASSES = ("product", "init")
 BENCH_SHOWN = 4
@@ -61,6 +62,18 @@ def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
                 " (the schematic's pin name: its datasheet pin record, a ground on a supply net, is for another package)"
                 if other_package else "")))
     return out
+
+
+def _takes_power(J, board: str, net: str) -> bool:
+    for it in members(J, board, net):
+        if it["kind"] != "part":
+            continue
+        rec = it.get("rec") or {}
+        if rec.get("flow") == "sink" and str(rec.get("type") or "").lower() in SUPPLY_TYPES:
+            return True
+        if not rec and IN_NAME.match(str(J.boards[board].pin_name.get(it["key"]) or "")):
+            return True
+    return False
 
 
 def _connector_groups(docs: dict[str, dict]) -> dict[tuple[str, str], list[str]]:
@@ -122,7 +135,7 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
                 candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": None}
             elif feed:
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
-            elif len(inlet) == 1 and not signal_named(net):
+            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net):
                 candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
             elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}

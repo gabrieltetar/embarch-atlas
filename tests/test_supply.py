@@ -221,3 +221,18 @@ def test_a_rail_made_on_one_board_and_used_on_another_is_followed(tmp_path):
     assert vs["source"] == "grp:M:u9" and "net:S:VS" in vs["nets"] and "grp:S:u1" in vs["consumers"]
     assert vs["scope"] == "dedicated" and vs["to"] == "feat:sensing"
     assert not any(c.startswith("grp:M:j1") for c in vs["consumers"])
+
+
+def test_a_connector_proves_only_a_net_some_part_takes_power_from(monkeypatch):
+    class Board:
+        pin_name = {"U7-4": "VREF", "U3-1": "VIN", "U5-3": "VDD"}
+
+    class Join:
+        boards = {"main": Board()}
+
+    pins = {"VREF": [{"kind": "part", "key": "U7-4", "rec": {"flow": None, "type": "analog", "name": "VREF"}}],
+            "IN_BY_NAME": [{"kind": "part", "key": "U3-1", "rec": None}],
+            "IN_BY_RECORD": [{"kind": "part", "key": "U5-3", "rec": {"flow": "sink", "type": "supply", "name": "VDD"}}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    assert not supply._takes_power(Join(), "main", "VREF")
+    assert supply._takes_power(Join(), "main", "IN_BY_NAME") and supply._takes_power(Join(), "main", "IN_BY_RECORD")
