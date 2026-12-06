@@ -721,7 +721,8 @@ class Plan:
                 1 for m in g["members"] if m["prov"] in PROPOSED and not m["missing"])
             g["roll"] = roll(parts, parts, proposed, None)
             g["worst"] = worst(g["roll"])
-            g["confirm_cmd"] = None if g["status"] == "confirmed" else f"embarch-atlas declare-group --confirm {g['id']}"
+            g["confirm_cmd"] = None if g["status"] == "confirmed" else (
+                f"embarch-atlas declare-group {g['board']} {g['id'].split(':', 2)[2]} --confirm")
         for f in self.features:
             family = [f["id"]] + f["children"]
             own = [g for g in self.groups if g["home"] and g["home"]["feature"] in family]

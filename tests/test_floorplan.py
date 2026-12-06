@@ -339,6 +339,18 @@ def test_a_tile_keeps_room_for_its_name_at_the_fitted_zoom(pl1):
     assert again["map"]["footprints"] == g["map"]["footprints"]
 
 
+def test_every_printed_confirm_command_runs(pl1, capsys):
+    from embarch_atlas import cli
+    ad, _atlas, g = pl1
+    printed = [x["confirm_cmd"] for x in g["groups"] + g["features"] if x["confirm_cmd"]]
+    assert printed
+    for line in printed:
+        words = line.split()
+        assert words[0] == "embarch-atlas"
+        assert cli.main(["--atlas-dir", str(ad)] + words[1:]) == 0, line
+    capsys.readouterr()
+
+
 def test_relayout_starts_from_scratch(pl1):
     ad, atlas, first = pl1
     add_group(ad, EXTRA_GROUP_REFS, "feat:debug")

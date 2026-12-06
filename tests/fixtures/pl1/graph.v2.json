@@ -10674,7 +10674,7 @@
     "parts": 8,
     "test_points": 1
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:u8",
+   "confirm_cmd": "embarch-atlas declare-group main u8 --confirm",
    "anchors": [
     "hw:main:U8"
    ],
@@ -10836,7 +10836,7 @@
     "parts": 5,
     "test_points": 1
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:u5",
+   "confirm_cmd": "embarch-atlas declare-group main u5 --confirm",
    "anchors": [
     "hw:main:U5"
    ],
@@ -10958,7 +10958,7 @@
     "parts": 3,
     "test_points": 0
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:rt1",
+   "confirm_cmd": "embarch-atlas declare-group main rt1 --confirm",
    "anchors": [
     "hw:main:RT1"
    ],
@@ -11059,7 +11059,7 @@
     "parts": 7,
     "test_points": 0
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:charger",
+   "confirm_cmd": "embarch-atlas declare-group main charger --confirm",
    "anchors": [
     "hw:main:U2"
    ],
@@ -12520,7 +12520,7 @@
     "parts": 2,
     "test_points": 0
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:d4",
+   "confirm_cmd": "embarch-atlas declare-group main d4 --confirm",
    "anchors": [
     "hw:main:D4"
    ],
@@ -12607,7 +12607,7 @@
     "parts": 6,
     "test_points": 1
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:ant1",
+   "confirm_cmd": "embarch-atlas declare-group main ant1 --confirm",
    "anchors": [
     "hw:main:ANT1"
    ],
@@ -13046,7 +13046,7 @@
     "parts": 4,
     "test_points": 0
    },
-   "confirm_cmd": "embarch-atlas declare-group --confirm grp:main:j5",
+   "confirm_cmd": "embarch-atlas declare-group main j5 --confirm",
    "anchors": [
     "hw:main:J5"
    ],
