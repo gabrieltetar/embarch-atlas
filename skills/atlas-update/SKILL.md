@@ -37,6 +37,10 @@ Current state:
                     is `missing`) and ask the engineer to re-confirm it (`declare-group <board> <group> --confirm`).
                     New rule drafts get names only on request, as atlas-build step 6b; `group`, `feature` and the
                     info-level coverage checks (part-not-grouped, group-unassigned, ...) say what is left
+- [ ] 6c story      the join refreshed organize.json and changes.json; `embarch-atlas story ask` prints the questions the
+                    new build reopened or raised (a changed cited page, a hop that vanished, a new orphan); relay them
+                    as atlas-build step 6c, never answer them; `embarch-atlas q near --changed` lists what changed since
+                    the previous atlas, core first
 - [ ] 7 report      diff-from-<previous>.md in the new atlas: what changed in firmware (pins, DT, drivers), in the
                     documents, in the board; new and resolved mismatch candidates; the backlog it did not batch
 ```
@@ -50,3 +54,5 @@ Current state:
 - If nothing moved, say so and stop: no rebuild.
 - Never confirm a group or feature for the engineer, and never edit `groups.json` or `features.json` by hand:
   `declare-group`, `declare-feature` and the two `ingest` verbs are the only writers besides the join.
+- Never answer a story question for the engineer, and never edit `story.json` by hand: `story ingest`, `story answer`,
+  `story confirm` and `declare-story` are its only writers; a join never touches it.

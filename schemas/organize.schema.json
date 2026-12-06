@@ -1,0 +1,537 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/organize.schema.json",
+ "title": "organize.json: the organizer's per-build facts",
+ "description": "atlases/<id>/organize.json, written by join (and by story verbs for the current atlas). Each stage's hop, each gap that fires with its evidence, what this build leaves unused, and the question list. Never engineer-owned.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": 1
+  },
+  "atlas": {
+   "type": "string"
+  },
+  "story_key": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "chains": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "pivot": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "made_at": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "loop": {
+      "type": "boolean"
+     },
+     "side": {
+      "type": "object",
+      "additionalProperties": {
+       "enum": [
+        "west",
+        "east",
+        null
+       ]
+      }
+     },
+     "stages": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "at": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "resolved": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "missing": {
+         "type": "boolean"
+        },
+        "home": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "hop": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "kind": {
+             "enum": [
+              "net",
+              "connector",
+              "pin",
+              "dt",
+              "driver",
+              "caller",
+              "user",
+              "ref",
+              "bind",
+              "declared",
+              "contains",
+              "periph",
+              "module"
+             ]
+            },
+            "basis": {
+             "type": "string"
+            },
+            "via": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           },
+           "required": [
+            "kind",
+            "basis"
+           ],
+           "additionalProperties": false
+          }
+         ]
+        }
+       },
+       "required": [
+        "at",
+        "label",
+        "resolved",
+        "missing",
+        "hop"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "id",
+     "pivot",
+     "made_at",
+     "stages"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "tiers": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "tier": {
+      "anyOf": [
+       {
+        "enum": [
+         "dormant",
+         "service",
+         "core",
+         "transport",
+         "interface",
+         "auxiliary",
+         "power",
+         "platform"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "hints": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "tier": {
+         "enum": [
+          "dormant",
+          "service",
+          "core",
+          "transport",
+          "interface",
+          "auxiliary",
+          "power",
+          "platform"
+         ]
+        },
+        "test": {
+         "type": "integer"
+        },
+        "rule": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "tier",
+        "test",
+        "rule"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "unused": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "tier",
+     "hints",
+     "unused"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "unused": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "checks": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "class": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "about": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "class",
+     "key",
+     "summary",
+     "about"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "questions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^q:"
+     },
+     "gap": {
+      "type": "string",
+      "pattern": "^G([1-9]|1[0-2])$"
+     },
+     "key": {
+      "type": "string",
+      "description": "answer key: hash of the cited pages' text and the board facts read (RT-20)"
+     },
+     "rank": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "about": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ask": {
+      "type": "string"
+     },
+     "fact": {
+      "type": "string"
+     },
+     "evidence": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "changes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "options": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "n": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "text": {
+         "type": "string"
+        },
+        "recommended": {
+         "type": "boolean"
+        },
+        "why": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "applies": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "prints": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "revisit": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "n",
+        "text",
+        "recommended",
+        "applies"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "free_text": {
+      "type": "boolean"
+     },
+     "state": {
+      "enum": [
+       "open",
+       "answered",
+       "obsolete",
+       "reopened",
+       "dont-know"
+      ]
+     },
+     "in_round": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "gap",
+     "key",
+     "rank",
+     "about",
+     "ask",
+     "evidence",
+     "options",
+     "state",
+     "in_round"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "round": {
+   "type": "object",
+   "properties": {
+    "cap": {
+     "type": "integer"
+    },
+    "open": {
+     "type": "integer"
+    },
+    "shown": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "cap",
+    "open",
+    "shown"
+   ],
+   "additionalProperties": false
+  },
+  "core": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^feat:"
+   },
+   "description": "the top-level features the core test says yes for in this build: core tiers and the homes of primary-chain stages at or before made_at"
+  }
+ },
+ "required": [
+  "schema",
+  "atlas",
+  "story_key",
+  "chains",
+  "tiers",
+  "unused",
+  "checks",
+  "questions",
+  "round"
+ ],
+ "additionalProperties": false,
+ "$defs": {
+  "question": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^q:"
+    },
+    "gap": {
+     "type": "string",
+     "pattern": "^G([1-9]|1[0-2])$"
+    },
+    "key": {
+     "type": "string",
+     "description": "answer key: hash of the cited pages' text and the board facts read (RT-20)"
+    },
+    "rank": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "about": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "ask": {
+     "type": "string"
+    },
+    "fact": {
+     "type": "string"
+    },
+    "evidence": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    },
+    "changes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "n": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "text": {
+        "type": "string"
+       },
+       "recommended": {
+        "type": "boolean"
+       },
+       "why": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "applies": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "prints": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "revisit": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "n",
+       "text",
+       "recommended",
+       "applies"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "free_text": {
+     "type": "boolean"
+    },
+    "state": {
+     "enum": [
+      "open",
+      "answered",
+      "obsolete",
+      "reopened",
+      "dont-know"
+     ]
+    },
+    "in_round": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "gap",
+    "key",
+    "rank",
+    "about",
+    "ask",
+    "evidence",
+    "options",
+    "state",
+    "in_round"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

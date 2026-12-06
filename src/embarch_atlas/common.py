@@ -62,6 +62,23 @@ def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+class OwnedFileError(ValueError):
+    pass
+
+
+def read_owned_json(path: Path, kind: type = dict) -> Any:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise OwnedFileError(f"{path}: not valid JSON at line {e.lineno}, column {e.colno} ({e.msg}); "
+                             f"fix the file by hand, nothing was written") from None
+    except OSError as e:
+        raise OwnedFileError(f"{path}: cannot be read ({e.strerror})") from None
+    if not isinstance(data, kind):
+        raise OwnedFileError(f"{path}: holds a {type(data).__name__}, not a JSON {kind.__name__}; fix the file by hand")
+    return data
+
+
 def write_jsonl(path: Path, rows: Iterable[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:

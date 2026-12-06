@@ -150,7 +150,7 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     pending = [r for r in rows if not r["docs"] and r["supplied"]]
     without = [r for r in rows if not r["docs"] and not r["supplied"]]
     from embarch_atlas.mapq import map_table
-    L += map_table(ad)
+    L += map_table(ad, atlas)
     L += ["## Parts on the boards with documents", ""]
     if with_doc:
         L += ["| part (MPN) | refs | doc | card |", "|---|---|---|---|"]

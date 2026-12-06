@@ -34,7 +34,7 @@ from pathlib import Path
 
 from embarch_atlas.common import no_build, read_json, read_jsonl, write_json
 
-SCHEMA = 2
+SCHEMA = 3
 
 LAYERS = [
     {"id": "ext", "name": "External"},
@@ -135,13 +135,26 @@ class Roots:
     def __init__(self, ad: Path, stamp: dict):
         b = stamp.get("build") or {}
         self.fw: list[Path] = []
+        self.tails: list[tuple[str, ...]] = []
         if b.get("worktree"):
             wt = Path(b["worktree"])
             self.fw.append((ad / wt).resolve() if not wt.is_absolute() else wt.resolve())
+            tail = tuple(x for x in wt.parts if x not in ("..", ".", "/"))
+            if not wt.is_absolute() and len(tail) >= 2:
+                self.tails.append(tail)
         if b.get("fw"):
             self.fw.append(Path(b["fw"]).resolve())
         self.zephyr = Path(b["zephyr_base"]).resolve() if b.get("zephyr_base") else None
         self.fw_repo = Path(b["fw"]).resolve() if b.get("fw") else (self.fw[0] if self.fw else None)
+
+    def remap(self, path: str) -> str | None:
+        parts = Path(path).parts
+        for tail in self.tails:
+            n = len(tail)
+            for i in range(len(parts) - n, -1, -1):
+                if parts[i:i + n] == tail and len(parts) > i + n:
+                    return Path(*parts[i + n:]).as_posix()
+        return None
 
     def split(self, path: str | None) -> tuple[str, str] | None:
         if not path:
@@ -161,7 +174,27 @@ class Roots:
                 return "zephyr", p.resolve().relative_to(self.zephyr).as_posix()
             except (ValueError, OSError):
                 pass
+        moved = self.remap(path)
+        if moved:
+            return "fw", moved
         return None
+
+
+def _check_paths(syms: list[dict], roots: Roots, stamp: dict) -> None:
+    files = sorted({s["file"] for s in syms if s["type"] in "Tt" and s["file"]})
+    if not files or not roots.fw:
+        return
+    where = [(f, roots.split(f)) for f in files]
+    if any(w and w[0] == "fw" for _f, w in where):
+        return
+    stray = [f for f, w in where if not w]
+    if not stray:
+        return
+    wt = (stamp.get("build") or {}).get("worktree")
+    raise SystemExit(f"code model stopped: the ELF names {len(stray)} source files and none is under the firmware worktree "
+                     f"({', '.join(str(r) for r in roots.fw)}, from build.worktree {wt!r}); the first is {stray[0]}. "
+                     "A copied atlas folder keeps the ELF's old paths: make build.worktree in atlas.json point at the "
+                     "checkout, or keep the .work/<commit>/<repo> part of the path so it can be remapped")
 
 
 def module_of(root: str, rel: str, driver_names: dict[str, str]) -> dict | None:
@@ -235,6 +268,7 @@ def code_model(ad: Path, atlas: Path, stamp: dict, dt: dict, log=print, nm_text:
         objdump_text = subprocess.run([od, "-d", "--no-show-raw-insn", str(elf)], capture_output=True, text=True).stdout
     syms = parse_nm(nm_text)
     fns = parse_objdump(objdump_text)
+    _check_paths(syms, roots, stamp)
 
     modules: dict[str, dict] = {}
     fn_mod: dict[int, str] = {}          # function address -> module
@@ -1492,7 +1526,7 @@ def docs_table(ad: Path, J) -> dict:
 
 
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=print,
-        code: dict | None = None, relayout: bool = False) -> dict:
+        code: dict | None = None, relayout: bool = False, base: str | None = None) -> dict:
     from embarch_atlas import floorplan
     dt = J.dt
     if code is None:
@@ -1530,17 +1564,54 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
                    "mismatches": sum(1 for p in res["problems"] if p["sev"] == "mis"),
                    "unverified": sum(1 for p in res["problems"] if p["sev"] == "unv")},
     }
+    from embarch_atlas import features as featmod
     map_inputs = floorplan.read_inputs(ad, boards, log=log)
-    chain_file = atlas / "chain.json"
-    if chain_file.is_file():
-        try:
-            map_inputs["chains"] = read_json(chain_file).get("groups") or {}
-        except (OSError, ValueError):
-            map_inputs["chains"] = None
+    chain = featmod.read_chains(atlas)
+    map_inputs["chains"] = chain.get("groups") or {}
+    map_inputs["derived"] = chain
+    featmod.overlay({b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"], chain)
+    from embarch_atlas import organize, story as storymod
+    from embarch_atlas.common import OwnedFileError
+    try:
+        story_doc = storymod.load(ad)
+    except OwnedFileError as e:
+        log(f"graph: {e}; the map is drawn with no story")
+        story_doc = None
+    facts = organize.facts_from_graph(ad, {b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"],
+                                      chain, pins, dt, out)
+    try:
+        org = organize.build(facts, story_doc, stamp["id"], organize.story_key(ad))
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        log(f"graph: the organizer stopped ({type(e).__name__}: {e}); the map is drawn with no story view, please report it")
+        org = {"schema": organize.SCHEMA, "atlas": stamp["id"], "story_key": None, "chains": [], "tiers": {}, "unused": [],
+               "checks": [], "questions": [], "round": {"cap": organize.ROUND_CAP, "open": 0, "shown": 0}, "core": []}
+    organize.write(atlas, org)
+    map_inputs["story"], map_inputs["organize"] = story_doc, org
     remembered = floorplan.extend(out, map_inputs, dt=dt,
                                   requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
+    from embarch_atlas import near
+    keys = {"layout": remembered.get("key"), "story": org.get("story_key"), "features": map_inputs.get("features_key"),
+            "chain": near.key_of(chain.get("groups") or {}), "groups": near.key_of(map_inputs.get("keys") or {})}
+    table = near.build(out, map_inputs["chains"], org, stamp["id"], keys, chain.get("supplies"))
+    out["near"] = table["rows"]
     write_json(atlas / "graph.json", out)
-    write_json(ad / floorplan.LAYOUT_FILE, remembered)
+    from embarch_atlas import changes as chg
+    base_dir = (ad / "atlases" / base) if base else chg.previous(ad, atlas)
+    if base_dir is not None and (base_dir / "graph.json").is_file():
+        diff = chg.compute(atlas, base_dir)
+        chg.apply(out, table["rows"], diff, remembered.get("tombstones") or {}, chg._load(base_dir, "graph.json"))
+    else:
+        if base:
+            log(f"graph: no built atlas {base} to compare with")
+        diff = chg.empty(stamp["id"])
+    chg.write(atlas, diff)
+    out["near"] = table["rows"]
+    near.write(atlas, table)
+    write_json(atlas / "graph.json", out)
+    if floorplan.keeps_layout(ad, atlas):
+        write_json(ad / floorplan.LAYOUT_FILE, remembered)
+    else:
+        log(f"graph: {atlas.name} is not the current atlas, so map_layout.json is read and not written")
     log(f"graph: {len(G.nodes)} nodes, {len(G.edges)} edges, {len(cl)} clusters, "
         f"{out['counts']['mismatches']} mismatches, {out['counts']['unverified']} unverified groups")
     return out
@@ -1560,7 +1631,7 @@ def cmd_graph(args) -> int:
         read_json(atlas / "dt.json"), read_json(atlas / "in_use.json"))
     J, _root, _sysj = load_join(ad, atlas, stamp, dt, in_use, log=lambda *a: None)
     run(ad, atlas, J, stamp, read_json(atlas / "pins.json"), read_json(atlas / "mismatches.json"),
-        relayout=bool(getattr(args, "relayout", False)))
+        relayout=bool(getattr(args, "relayout", False)), base=getattr(args, "base", None))
     return 0
 
 
@@ -1569,4 +1640,5 @@ def register(sub, groups) -> None:
     p.add_argument("atlas", help="atlas id (<target>@<commit12>), its dir, or a target name")
     p.add_argument("--relayout", action="store_true",
                    help="lay the map out from scratch instead of keeping the places map_layout.json remembers")
+    p.add_argument("--base", help="atlas id to write changes.json against (default: the previous atlas by build date)")
     p.set_defaults(func=cmd_graph)

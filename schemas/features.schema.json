@@ -106,6 +106,12 @@
         "string",
         "null"
        ]
+      },
+      "key": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "additionalProperties": false,
@@ -262,6 +268,9 @@
        },
        "missing": {
         "type": "boolean"
+       },
+       "unresolved": {
+        "type": "boolean"
        }
       },
       "additionalProperties": false,
@@ -300,6 +309,9 @@
         ]
        },
        "missing": {
+        "type": "boolean"
+       },
+       "unresolved": {
         "type": "boolean"
        }
       },
@@ -340,6 +352,9 @@
        },
        "missing": {
         "type": "boolean"
+       },
+       "unresolved": {
+        "type": "boolean"
        }
       },
       "additionalProperties": false,
@@ -379,12 +394,34 @@
        },
        "missing": {
         "type": "boolean"
+       },
+       "unresolved": {
+        "type": "boolean"
        }
       },
       "additionalProperties": false,
       "required": [
        "id",
        "prov"
+      ]
+     }
+    },
+    "fields": {
+     "type": "object",
+     "propertyNames": {
+      "enum": [
+       "id",
+       "name",
+       "purpose",
+       "cites",
+       "kind",
+       "parent"
+      ]
+     },
+     "additionalProperties": {
+      "enum": [
+       "engineer-confirmed",
+       "engineer-declared"
       ]
      }
     }

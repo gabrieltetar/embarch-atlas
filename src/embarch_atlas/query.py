@@ -1804,6 +1804,12 @@ def register(sub, groups) -> None:
         (["--offset"], {"type": int, "default": 0}))
     add("map_link", map_link, (["entities"], {"nargs": "+", "help": "addresses or names; the first is the focus"}),
         (["--note"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("story_questions", story_questions, (["--offset"], {"type": int, "default": 0}))
+    add("near", near, (["query"], {"nargs": "?"}), (["move"], {"nargs": "?"}), (["--to"], {}), (["--matrix"], {"action": "store_true"}),
+        (["--changed"], {"action": "store_true"}), (["--offset"], {"type": int, "default": 0}))
+    add("product", product, (["--offset"], {"type": int, "default": 0}))
+    add("chain", chain, (["name"], {"nargs": "?"}), (["--offset"], {"type": int, "default": 0}))
+    add("story_answer", story_answer, (["answers"], {"nargs": "*"}), (["--undo"], {}), (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -1827,12 +1833,20 @@ def _mapdata(a: Atlas):
     return mapq.MapData(a.dir, a.atlas)
 
 
+def _map_lookup(a: Atlas, answer) -> tuple:
+    from .common import OwnedFileError
+    try:
+        return answer(_mapdata(a))
+    except OwnedFileError as e:
+        return None, str(e)
+
+
 @_stamped
 def group(a: Atlas, query: str, board: str | None = None, offset: int = 0) -> str:
     """A circuit group by id, slug, refdes or net: what it is for, its members with their roles, ports, its feature, the
     firmware chain from its ports, the confirm command and its map address. A drafted name or purpose says proposed."""
     from . import mapq
-    src, body = mapq.group_answer(_mapdata(a), query, board)
+    src, body = _map_lookup(a, lambda M: mapq.group_answer(M, query, board))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"query={query!r}") + body, "group", offset)
@@ -1843,7 +1857,7 @@ def feature(a: Atlas, name: str | None = None, offset: int = 0) -> str:
     """A feature by id, slug or name: its groups, the groups it is served by, modules, devicetree nodes, requirements with
     their text, provenance per link: everything to read before changing it. No name: every feature, and the unassigned groups."""
     from . import mapq
-    src, body = mapq.feature_answer(_mapdata(a), name)
+    src, body = _map_lookup(a, lambda M: mapq.feature_answer(M, name))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"name={name!r}" if name else "") + body, "feature", offset)
@@ -1854,7 +1868,7 @@ def why(a: Atlas, entity: str, offset: int = 0) -> str:
     """Why is this part, net, group, module or devicetree node here: its role, group, feature, what it serves, the
     requirement that needs it, the firmware that reads it and any problem on it, each rung with provenance and cite."""
     from . import mapq
-    src, body = mapq.why_answer(_mapdata(a), entity)
+    src, body = _map_lookup(a, lambda M: mapq.why_answer(M, entity))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"entity={entity!r}") + body, "why", offset)
@@ -1867,7 +1881,11 @@ def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offse
     from . import mapq
     if isinstance(entities, str):
         entities = entities.replace(",", " ").split()
-    M = _mapdata(a)
+    from .common import OwnedFileError
+    try:
+        M = _mapdata(a)
+    except OwnedFileError as e:
+        return f"src: none\n\n{e}\n"
     url, good, bad = mapq.link(M, entities, note)
     if not url:
         return f"src: none\n\nNone of {', '.join(entities) or '(nothing)'} is in this atlas.\n"
@@ -1879,3 +1897,128 @@ def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offse
 
 
 TOOLS.update({"group": group, "feature": feature, "why": why, "map_link": map_link})
+
+
+BUDGET.update({"story_questions": 3000, "story_answer": 1500})
+
+
+def story_questions(a: Atlas, offset: int = 0) -> str:
+    """The product story's open questions for this round (at most seven, ranked), each with its fact and numbered options,
+    the recommendation first. Relay them to the engineer; never answer one."""
+    from . import storycli
+    org = storycli.refresh(a.dir, a.atlas) or {}
+    qs = [q for q in org.get("questions") or [] if q["in_round"]]
+    body = storycli.render_round(qs, (org.get("round") or {}).get("open", 0))
+    return _cap(_header(f"{a.atlas.name if a.atlas else 'no atlas'} organize.json") + body, "story_questions", offset)
+
+
+def story_answer(a: Atlas, answers: list[str] | None = None, undo: str | None = None, offset: int = 0) -> str:
+    """Record the engineer's answers (`Q1=2`, `Q3=a sentence`), or undo one answer by its question id."""
+    from . import groupfile, storycli
+    try:
+        if undo:
+            storycli.undo(a.dir, a.atlas, undo)
+            body = f"{undo}: undone\n"
+        else:
+            body = "\n".join(storycli.answer(a.dir, a.atlas, answers or [], groupfile.today())) + "\n"
+    except (OSError, ValueError) as e:
+        body = f"story_answer: {e}\n"
+    return _cap(_header("story.json") + body, "story_answer", offset)
+
+
+TOOLS.update({"story_questions": story_questions, "story_answer": story_answer})
+
+
+BUDGET.update({"near": 1500, "product": 2000, "chain": 2000})
+
+
+def _rows(a: Atlas) -> dict | None:
+    from . import nearq
+    doc = nearq.load(a.atlas)
+    return doc["rows"] if doc else None
+
+
+def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
+         changed: bool = False, offset: int = 0) -> str:
+    """The neighbour table: an entity's pointers along up, down, above, below, next, prev, beside (four each and a count),
+    with its tier, feature, stage and grid cell; `move` lists one move whole; `to` gives the shortest path to another entity;
+    `matrix` lists the top-level features against the planes. `query` may be `product` or `origin`."""
+    from . import nearq
+    rows = _rows(a)
+    if rows is None:
+        return "src: none\n\nNo near.json in this atlas yet (`join` or `graph` writes it).\n"
+    src = f"{a.atlas.name} near.json"
+    if changed:
+        from .story import PANEL_ORDER
+        hits = [(r["at"].get("tier"), k, r) for k, r in rows.items() if r["mark"] == "Δ" and k != "origin"]
+        hits.sort(key=lambda t: (PANEL_ORDER.index(t[0]) if t[0] in PANEL_ORDER else 99, t[1]))
+        lines = [f"{t or 'no tier'}  {k}  {r['label']}" for t, k, r in hits] or ["no entity changed since the base atlas"]
+        return _cap(_header(src) + "\n".join(lines) + "\n", "near", offset)
+    if matrix:
+        return _cap(_header(src) + "\n".join(nearq.full_matrix(rows)) + "\n", "near", offset)
+    hit = nearq.find(rows, query or "product")
+    if hit is None:
+        return f"src: none\n\nNothing in the table is called {query!r} (an address, a refdes, a group slug or a name).\n"
+    if to:
+        end = nearq.find(rows, to)
+        if end is None:
+            return f"src: none\n\nNothing in the table is called {to!r}.\n"
+        return _cap(_header(src) + nearq.render_path(rows, hit, end), "near", offset)
+    if move:
+        if move not in rows[hit]:
+            return f"src: none\n\n{move!r} is not a move (up, down, above, below, next, prev, beside, flags, w, e, n, s).\n"
+        items = rows[hit][move]
+        items = items if isinstance(items, list) and items and isinstance(items[0], list) else ([items] if items else [])
+        return _cap(_header(src) + f"{hit} {move}:\n" + "\n".join(f"  {nearq.pointer(p)}" for p in items) + "\n", "near", offset)
+    return _cap(_header(src) + "\n".join(nearq.render_row(rows, hit)) + "\n", "near", offset)
+
+
+def product(a: Atlas, offset: int = 0) -> str:
+    """What the product is for: its purpose with its tag and cite, what enters and leaves, each chain as one line of stages
+    (a break where no hop is found), the tier of every top-level feature and the open questions."""
+    from . import organize, story as storymod
+    doc = storymod.load(a.dir)
+    if not doc:
+        return "src: none\n\nNo product story yet: `embarch-atlas story worklist`, then `story ingest`.\n"
+    org = organize.read(a.atlas) or {}
+    view = storymod.view(a.dir, doc, org)
+    L = [f"product: {doc.get('product')}"]
+    p = view.get("purpose")
+    L.append(f"purpose: {p['text']}" + (f" ({p['status']}, {p['prov']}" + (f" · {p['cites'][0]['doc']} p{p['cites'][0]['p']}" if p['cites'] else "") + ")")
+             if p else "purpose: none yet (gap G1)")
+    for e in doc.get("inputs") or []:
+        L.append(f"in: {e['id']} {e['what']}")
+    for e in doc.get("outputs") or []:
+        L.append(f"out: {e['id']} {e['what']} -> {e.get('to') or 'no receiver named'}")
+    for c in view["chains"]:
+        stages = []
+        for k, s in enumerate(c["stages"]):
+            sep = "" if not k else (" ▸ " if s["hop"] else " ⌿ ")
+            stages.append(f"{sep}{s['label']}")
+        L.append(f"chain {c['id']} {c['name']} ({c['primacy']}, {c['status']}): " + "".join(stages) + "   ⌿ = no hop found")
+    for fid, t in sorted((doc.get("tiers") or {}).items(), key=lambda kv: storymod.TIER_ORDER.get(kv[1]["tier"], 9)):
+        L.append(f"tier {t['tier']}: {fid}" + ("" if t["prov"] in storymod.ENGINEER else " (proposed)") + (f" also {', '.join(t['also'])}" if t.get("also") else ""))
+    L.append(f"open questions: {view['questions']['open']}" + (f" (`{view['questions']['cmd']}`)" if view["questions"]["cmd"] else ""))
+    return _cap(_header("story.json + organize.json") + "\n".join(L) + "\n", "product", offset)
+
+
+def chain(a: Atlas, name: str | None = None, offset: int = 0) -> str:
+    """A chain of the product story, stage by stage: what each stage resolves to in this atlas, its feature, and the hop
+    from the stage before (net, pin, caller, connector) or the break where none is found."""
+    from . import organize
+    org = organize.read(a.atlas) or {}
+    chains = org.get("chains") or []
+    if not chains:
+        return "src: none\n\nNo chain in the product story yet.\n"
+    c = next((x for x in chains if not name or x["id"] in (name, f"chain:{name}")), None)
+    if c is None:
+        return f"src: none\n\nNo chain {name!r}; chains: {', '.join(x['id'] for x in chains)}.\n"
+    L = [f"{c['id']}: pivot {c.get('pivot') or 'none (gap G9)'}, made at {c.get('made_at') or 'none (gap G10)'}" + (", loops" if c.get("loop") else "")]
+    for k, s in enumerate(c["stages"]):
+        hop = s["hop"]
+        link = "" if not k else (f"  ← {hop['kind']}: {hop['basis']}" if hop else "  ← no hop found")
+        L.append(f" {k}. {s['label']}: {s['resolved'] or s['at'] + ' (not in this atlas)'}" + (f" in {s['home']}" if s.get("home") else "") + link)
+    return _cap(_header(f"{a.atlas.name} organize.json") + "\n".join(L) + "\n", "chain", offset)
+
+
+TOOLS.update({"near": near, "product": product, "chain": chain})

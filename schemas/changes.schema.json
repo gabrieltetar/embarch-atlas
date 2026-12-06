@@ -1,0 +1,635 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/changes.schema.json",
+ "title": "changes.json: what changed since a base atlas",
+ "description": "atlases/<id>/changes.json, written by join against a base atlas (the previous current one, or --base). By address. An LLM agent reads this instead of comparing two graphs.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": 1
+  },
+  "atlas": {
+   "type": "string"
+  },
+  "base": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "tools": {
+   "type": "object",
+   "properties": {
+    "atlas": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "base": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "atlas",
+    "base"
+   ],
+   "additionalProperties": false
+  },
+  "warnings": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "parts": {
+   "type": "object",
+   "properties": {
+    "added": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "removed": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "changed": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "changes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "field": {
+           "type": "string"
+          },
+          "was": {},
+          "now": {}
+         },
+         "required": [
+          "field",
+          "was",
+          "now"
+         ],
+         "additionalProperties": false
+        }
+       }
+      },
+      "required": [
+       "id",
+       "changes"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "added",
+    "removed",
+    "changed"
+   ],
+   "additionalProperties": false
+  },
+  "nets": {
+   "type": "object",
+   "properties": {
+    "renamed": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "was": {
+        "type": "string"
+       },
+       "now": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "was",
+       "now"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "added": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "removed": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "renamed",
+    "added",
+    "removed"
+   ],
+   "additionalProperties": false
+  },
+  "groups": {
+   "type": "object",
+   "properties": {
+    "added": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "removed": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "members_changed": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "added": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "removed": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "id",
+       "added",
+       "removed"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "added",
+    "removed",
+    "members_changed"
+   ],
+   "additionalProperties": false
+  },
+  "homes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "was": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "now": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "why": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "link": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "to": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "from",
+         "to",
+         "kind"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "was",
+     "now",
+     "why"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "feature_links": {
+   "type": "object",
+   "properties": {
+    "gained": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    },
+    "lost": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    }
+   },
+   "required": [
+    "gained",
+    "lost"
+   ],
+   "additionalProperties": false
+  },
+  "chain_links": {
+   "type": "object",
+   "properties": {
+    "gained": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    },
+    "lost": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    }
+   },
+   "required": [
+    "gained",
+    "lost"
+   ],
+   "additionalProperties": false
+  },
+  "supplies": {
+   "type": "object",
+   "properties": {
+    "gained": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    },
+    "lost": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    }
+   },
+   "required": [
+    "gained",
+    "lost"
+   ],
+   "additionalProperties": false
+  },
+  "peripherals": {
+   "type": "object",
+   "properties": {
+    "gained": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    },
+    "lost": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "kind"
+      ],
+      "additionalProperties": true
+     }
+    }
+   },
+   "required": [
+    "gained",
+    "lost"
+   ],
+   "additionalProperties": false
+  },
+  "hops": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "chain": {
+      "type": "string"
+     },
+     "stage": {
+      "type": "string"
+     },
+     "was": {},
+     "now": {}
+    },
+    "required": [
+     "chain",
+     "stage",
+     "was",
+     "now"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "tiles": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "was": {},
+     "now": {}
+    },
+    "required": [
+     "id",
+     "was",
+     "now"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "problems": {
+   "type": "object",
+   "properties": {
+    "gained": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cleared": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "gained",
+    "cleared"
+   ],
+   "additionalProperties": false
+  },
+  "entities": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "enum": [
+       "added",
+       "removed",
+       "changed",
+       "moved",
+       "renamed"
+      ]
+     },
+     "was": {},
+     "now": {},
+     "why": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "kind",
+     "was",
+     "now",
+     "why"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "atlas",
+  "base",
+  "tools",
+  "warnings",
+  "parts",
+  "nets",
+  "groups",
+  "homes",
+  "feature_links",
+  "chain_links",
+  "supplies",
+  "peripherals",
+  "hops",
+  "tiles",
+  "problems",
+  "entities"
+ ],
+ "additionalProperties": false,
+ "$defs": {
+  "change": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "added",
+      "removed",
+      "changed",
+      "moved",
+      "renamed"
+     ]
+    },
+    "was": {},
+    "now": {},
+    "why": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "kind",
+    "was",
+    "now",
+    "why"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import pytest
 
 from embarch_atlas import circuits, join, roles
 
-sys.path.insert(0, str(Path(__file__).parent))
-from pl1_board import copy_pl1, pl1_view  # noqa: E402
+from pl1_board import copy_pl1, pl1_view
 
 
 @pytest.fixture(scope="module")

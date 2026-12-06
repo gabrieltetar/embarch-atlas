@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import jsonschema
@@ -11,9 +10,8 @@ from embarch_atlas import cli, features, groupfile, mapcli, mapdata
 from embarch_atlas.common import read_json
 from embarch_atlas.join import load_join
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_graph import _code  # noqa: E402
-from test_join import make_project, run_join  # noqa: E402
+from test_graph import _code
+from test_join import make_project, run_join
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 
@@ -84,12 +82,14 @@ def test_a_declared_module_homes_the_groups_its_chain_reaches(project):
     fdoc["features"].append(f)
     features.save(ad, fdoc)
     rep = rebuild(ad, atlas)
-    g = groupfile.find(groupfile.load(ad, "M"), "u3")
-    assert g["home"] == {"feature": "feat:sensing", "prov": "deterministic", "basis": g["home"]["basis"]}
-    assert "dt:mon_a" in g["home"]["basis"]
+    assert groupfile.find(groupfile.load(ad, "M"), "u3")["home"] is None
+    chain = read_json(atlas / "chain.json")
+    home = chain["homes"]["grp:M:u3"]
+    assert (home["feature"], home["prov"]) == ("feat:sensing", "deterministic") and "dt:mon_a" in home["basis"]
     fdoc = features.load(ad)
     validate(fdoc, "features")
-    mods = {l["id"]: l for l in fdoc["features"][0]["modules"]}
+    assert not fdoc["features"][0]["modules"]
+    mods = {l["id"]: l for l in chain["links"]["feat:sensing"]["modules"]}
     assert mods["code:fw:drivers"]["prov"] == "deterministic"
     assert "grp:M:j3" in rep["assign"]["unassigned"]
     assert features.warnings(fdoc)[0]["code"] == "feature-count"
@@ -107,6 +107,10 @@ def test_feature_draft_ingest_then_confirm(project, capsys):
                                                                  "basis": "the debug header"}]}
     p = ad / "answer.json"
     p.write_text(json.dumps(answer))
+    records = ad / "docs" / "prd@A" / "records"
+    records.mkdir(parents=True, exist_ok=True)
+    (records / "requirement.jsonl").write_text(json.dumps({"kind": "requirement", "id": "prd@A:R1", "rid": "R1",
+                                                           "text": "Read the monitor", "p": 2, "doc": "prd@A"}) + "\n")
     assert cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)]) == 1
     fdoc = features.load(ad)
     validate(fdoc, "features")
@@ -155,7 +159,6 @@ def test_groups_rules_runs_with_and_without_an_atlas(project, tmp_path, capsys):
     (atlas / "chain.json").unlink()
     assert cli.main(["--atlas-dir", str(ad), "groups", "rules"]) == 0
     assert (atlas / "chain.json").is_file()
-    sys.path.insert(0, str(Path(__file__).parent))
     from pl1_board import copy_pl1
     bare = copy_pl1(tmp_path / "bare")
     assert cli.main(["--atlas-dir", str(bare), "groups", "rules"]) == 0

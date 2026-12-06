@@ -28,7 +28,10 @@
  ],
  "properties": {
   "schema": {
-   "const": 2
+   "enum": [
+    2,
+    3
+   ]
   },
   "atlas": {
    "type": "string",
@@ -177,6 +180,62 @@
        "name",
        "layers"
       ]
+     }
+    },
+    "tiers": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "enum": [
+         "dormant",
+         "service",
+         "core",
+         "transport",
+         "interface",
+         "auxiliary",
+         "power",
+         "platform"
+        ]
+       },
+       "name": {
+        "type": "string"
+       },
+       "order": {
+        "type": "integer"
+       },
+       "test": {
+        "type": "string"
+       },
+       "row": {
+        "enum": [
+         "north",
+         "axis",
+         "south"
+        ]
+       },
+       "slot": {
+        "type": "integer"
+       },
+       "zone": {
+        "type": "string"
+       },
+       "emph": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "order",
+       "test",
+       "row",
+       "slot",
+       "zone",
+       "emph"
+      ],
+      "additionalProperties": false
      }
     }
    }
@@ -485,6 +544,28 @@
        "type": "string",
        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
       }
+     },
+     "tier": {
+      "anyOf": [
+       {
+        "enum": [
+         "dormant",
+         "service",
+         "core",
+         "transport",
+         "interface",
+         "auxiliary",
+         "power",
+         "platform"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "key": {
+      "type": "string"
      }
     }
    }
@@ -674,6 +755,34 @@
         },
         "missing": {
          "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
+        },
+        "changed": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "field": {
+            "enum": [
+             "mpn",
+             "value",
+             "dni",
+             "pins",
+             "role"
+            ]
+           },
+           "was": {},
+           "now": {}
+          },
+          "required": [
+           "field",
+           "was",
+           "now"
+          ],
+          "additionalProperties": false
+         }
         }
        },
        "additionalProperties": false,
@@ -775,6 +884,9 @@
            "string",
            "null"
           ]
+         },
+         "missing": {
+          "type": "boolean"
          }
         },
         "additionalProperties": false,
@@ -863,6 +975,100 @@
         "type": "null"
        }
       ]
+     },
+     "fields": {
+      "type": "object",
+      "propertyNames": {
+       "enum": [
+        "id",
+        "name",
+        "purpose",
+        "cites",
+        "kind",
+        "parent"
+       ]
+      },
+      "additionalProperties": {
+       "enum": [
+        "engineer-confirmed",
+        "engineer-declared"
+       ]
+      }
+     },
+     "empty": {
+      "type": "boolean"
+     },
+     "enables": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "to": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "net": {
+         "type": "string"
+        },
+        "scope": {
+         "enum": [
+          "dedicated",
+          "shared",
+          "unknown"
+         ]
+        },
+        "prov": {
+         "enum": [
+          "deterministic",
+          "llm-unverified",
+          "engineer-confirmed",
+          "engineer-declared"
+         ]
+        },
+        "basis": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "to",
+        "net",
+        "scope",
+        "prov",
+        "basis"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "stage": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "chain": {
+         "type": "string"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "chain",
+        "index",
+        "label"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "unused": {
+      "type": "boolean"
      }
     },
     "additionalProperties": false,
@@ -1028,6 +1234,9 @@
         },
         "missing": {
          "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1066,6 +1275,9 @@
          ]
         },
         "missing": {
+         "type": "boolean"
+        },
+        "unresolved": {
          "type": "boolean"
         }
        },
@@ -1106,6 +1318,12 @@
         },
         "missing": {
          "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1144,6 +1362,12 @@
          ]
         },
         "missing": {
+         "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
          "type": "boolean"
         }
        },
@@ -1184,6 +1408,12 @@
         },
         "missing": {
          "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1223,6 +1453,12 @@
         },
         "missing": {
          "type": "boolean"
+        },
+        "unresolved": {
+         "type": "boolean"
+        },
+        "historic": {
+         "type": "boolean"
         }
        },
        "additionalProperties": false,
@@ -1230,6 +1466,162 @@
         "id",
         "prov"
        ]
+      }
+     },
+     "fields": {
+      "type": "object",
+      "propertyNames": {
+       "enum": [
+        "id",
+        "name",
+        "purpose",
+        "cites",
+        "kind",
+        "parent"
+       ]
+      },
+      "additionalProperties": {
+       "enum": [
+        "engineer-confirmed",
+        "engineer-declared"
+       ]
+      }
+     },
+     "tier": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "enum": [
+           "dormant",
+           "service",
+           "core",
+           "transport",
+           "interface",
+           "auxiliary",
+           "power",
+           "platform"
+          ]
+         },
+         "prov": {
+          "enum": [
+           "deterministic",
+           "llm-unverified",
+           "engineer-confirmed",
+           "engineer-declared"
+          ]
+         },
+         "status": {
+          "enum": [
+           "proposed",
+           "confirmed",
+           "confirmed-source-changed"
+          ]
+         },
+         "decided_by": {
+          "type": "integer"
+         },
+         "also": {
+          "type": "array",
+          "items": {
+           "enum": [
+            "dormant",
+            "service",
+            "core",
+            "transport",
+            "interface",
+            "auxiliary",
+            "power",
+            "platform"
+           ]
+          }
+         },
+         "basis": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "cite": {},
+         "drafted": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "id",
+         "prov",
+         "status",
+         "decided_by",
+         "also",
+         "drafted"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     },
+     "stage": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "chain": {
+         "type": "string"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "chain",
+        "index",
+        "label"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "unused": {
+      "type": "boolean"
+     },
+     "peripherals": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^periph:"
+        },
+        "scope": {
+         "enum": [
+          "dedicated",
+          "shared"
+         ]
+        },
+        "prov": {
+         "enum": [
+          "deterministic",
+          "llm-unverified",
+          "engineer-confirmed",
+          "engineer-declared"
+         ]
+        },
+        "via": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "scope",
+        "prov"
+       ],
+       "additionalProperties": false
       }
      }
     },
@@ -1473,21 +1865,25 @@
       "properties": {
        "id": {
         "type": "string",
-        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:not-grouped:[A-Za-z0-9_]+)$"
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+)$"
        },
        "kind": {
         "enum": [
          "feature",
          "group",
          "unassigned",
-         "not-grouped"
+         "no-home",
+         "not-grouped",
+         "periph",
+         "periph-ref",
+         "origin-card"
         ]
        },
        "parent": {
         "anyOf": [
          {
           "type": "string",
-          "pattern": "^(feat:[a-z0-9][a-z0-9-]*|map:unassigned)$"
+          "pattern": "^(feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:origin)$"
          },
          {
           "type": "null"
@@ -1513,6 +1909,71 @@
        "h": {
         "type": "number",
         "exclusiveMinimum": 0
+       },
+       "of": {
+        "type": "string",
+        "pattern": "^periph:"
+       },
+       "card": {
+        "type": "boolean"
+       },
+       "chip": {
+        "type": "boolean"
+       },
+       "ghost": {
+        "type": "boolean"
+       },
+       "tier": {
+        "anyOf": [
+         {
+          "enum": [
+           "dormant",
+           "service",
+           "core",
+           "transport",
+           "interface",
+           "auxiliary",
+           "power",
+           "platform"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "head": {
+        "type": "number",
+        "minimum": 0
+       },
+       "name": {
+        "type": "string"
+       },
+       "scope": {
+        "enum": [
+         "dedicated",
+         "shared",
+         "none"
+        ]
+       },
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified",
+         "engineer-confirmed",
+         "engineer-declared"
+        ]
+       },
+       "pts": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        }
        }
       },
       "additionalProperties": false,
@@ -1772,7 +2233,12 @@
              "test-point-dot",
              "wire",
              "pin-stub",
-             "strip"
+             "strip",
+             "periph-block",
+             "origin-face",
+             "chain-ribbon",
+             "zone-heading",
+             "card"
             ]
            }
           },
@@ -1795,8 +2261,86 @@
              "pin-name",
              "pin-net",
              "pin-fw",
-             "cite"
+             "cite",
+             "tier-tag",
+             "periph-name",
+             "chip-label"
             ]
+           }
+          },
+          "by_tier": {
+           "type": "object",
+           "propertyNames": {
+            "enum": [
+             "dormant",
+             "service",
+             "core",
+             "transport",
+             "interface",
+             "auxiliary",
+             "power",
+             "platform"
+            ]
+           },
+           "additionalProperties": {
+            "type": "object",
+            "properties": {
+             "draw": {
+              "type": "array",
+              "items": {
+               "enum": [
+                "feature-tile",
+                "feature-outline",
+                "feature-link",
+                "group-block",
+                "group-outline",
+                "group-port",
+                "part-symbol",
+                "part-dot",
+                "test-point-dot",
+                "wire",
+                "pin-stub",
+                "strip",
+                "periph-block",
+                "origin-face",
+                "chain-ribbon",
+                "zone-heading",
+                "card"
+               ]
+              }
+             },
+             "label": {
+              "type": "array",
+              "items": {
+               "enum": [
+                "feature-name",
+                "feature-purpose",
+                "feature-roll",
+                "feature-prov",
+                "group-name",
+                "group-purpose",
+                "group-roll",
+                "port-net",
+                "refdes",
+                "value",
+                "role",
+                "net-name",
+                "pin-name",
+                "pin-net",
+                "pin-fw",
+                "cite",
+                "tier-tag",
+                "periph-name",
+                "chip-label"
+               ]
+              }
+             }
+            },
+            "required": [
+             "draw",
+             "label"
+            ],
+            "additionalProperties": false
            }
           }
          },
@@ -1832,8 +2376,9 @@
       "properties": {
        "id": {
         "enum": [
-         "proposed",
+         "changed",
          "not-grouped",
+         "proposed",
          "test-points"
         ]
        },
@@ -1848,7 +2393,7 @@
         "type": "array",
         "items": {
          "type": "string",
-         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail|link):.+$"
         }
        },
        "count": {
@@ -1919,6 +2464,14 @@
          "maxItems": 2
         },
         "minItems": 2
+       },
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified",
+         "engineer-confirmed",
+         "engineer-declared"
+        ]
        }
       },
       "additionalProperties": false,
@@ -1967,6 +2520,574 @@
        "text"
       ]
      }
+    },
+    "moved": {
+     "type": "object",
+     "required": [
+      "mode",
+      "ids",
+      "reason"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "mode": {
+       "enum": [
+        "none",
+        "inside",
+        "floor",
+        "refloor",
+        "all"
+       ]
+      },
+      "ids": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     }
+    },
+    "origin": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "x": {
+         "type": "number",
+         "minimum": 0
+        },
+        "y": {
+         "type": "number",
+         "minimum": 0
+        },
+        "entity": {
+         "type": "string"
+        },
+        "tile": {
+         "type": "string"
+        },
+        "rung": {
+         "enum": [
+          1,
+          2,
+          3
+         ]
+        },
+        "reason": {
+         "type": "string"
+        },
+        "faces": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "periph": {
+            "type": "string",
+            "pattern": "^periph:"
+           },
+           "side": {
+            "enum": [
+             "n",
+             "s",
+             "e",
+             "w"
+            ]
+           },
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           },
+           "to": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "block": {
+            "type": "string"
+           },
+           "order": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "periph",
+           "side",
+           "x",
+           "y",
+           "to",
+           "block",
+           "order"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "unused": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "x",
+        "y",
+        "entity",
+        "tile",
+        "rung",
+        "reason",
+        "faces"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "zones": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "tier": {
+        "anyOf": [
+         {
+          "enum": [
+           "dormant",
+           "service",
+           "core",
+           "transport",
+           "interface",
+           "auxiliary",
+           "power",
+           "platform"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "row": {
+        "enum": [
+         "north",
+         "axis",
+         "south",
+         "untiered",
+         "drawer"
+        ]
+       },
+       "x": {
+        "type": "number",
+        "minimum": 0
+       },
+       "y": {
+        "type": "number",
+        "minimum": 0
+       },
+       "w": {
+        "type": "number",
+        "minimum": 0
+       },
+       "h": {
+        "type": "number",
+        "minimum": 0
+       },
+       "anchor": {
+        "enum": [
+         "tl",
+         "tr",
+         "bl",
+         "br"
+        ]
+       },
+       "tiles": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "drafted": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "tier",
+       "row",
+       "x",
+       "y",
+       "w",
+       "h",
+       "anchor",
+       "tiles",
+       "drafted",
+       "name"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "home": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "number",
+       "minimum": 0
+      },
+      "y": {
+       "type": "number",
+       "minimum": 0
+      },
+      "w": {
+       "type": "number",
+       "minimum": 0
+      },
+      "h": {
+       "type": "number",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "w",
+      "h"
+     ]
+    },
+    "core": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "x": {
+         "type": "number",
+         "minimum": 0
+        },
+        "y": {
+         "type": "number",
+         "minimum": 0
+        },
+        "w": {
+         "type": "number",
+         "minimum": 0
+        },
+        "h": {
+         "type": "number",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "drawer": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "x": {
+         "type": "number",
+         "minimum": 0
+        },
+        "y": {
+         "type": "number",
+         "minimum": 0
+        },
+        "w": {
+         "type": "number",
+         "minimum": 0
+        },
+        "h": {
+         "type": "number",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "chains": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "primacy": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified",
+         "engineer-confirmed",
+         "engineer-declared"
+        ]
+       },
+       "route": {
+        "enum": [
+         "axis",
+         "above"
+        ]
+       },
+       "breaks": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "chips": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "stage": {
+           "type": "integer"
+          },
+          "at": {
+           "type": "string"
+          },
+          "label": {
+           "type": "string"
+          },
+          "x": {
+           "type": "number"
+          },
+          "y": {
+           "type": "number"
+          },
+          "w": {
+           "type": "number"
+          },
+          "h": {
+           "type": "number"
+          },
+          "in": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "hop": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string"
+              },
+              "basis": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "kind",
+              "basis"
+             ]
+            }
+           ]
+          }
+         },
+         "required": [
+          "stage",
+          "at",
+          "label",
+          "x",
+          "y",
+          "w",
+          "h",
+          "in",
+          "hop"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "pts": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        }
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "primacy",
+       "status",
+       "prov",
+       "route",
+       "breaks",
+       "chips",
+       "pts"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "panel": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "purpose",
+         "tier",
+         "untiered",
+         "drawer"
+        ]
+       },
+       "tier": {
+        "anyOf": [
+         {
+          "enum": [
+           "dormant",
+           "service",
+           "core",
+           "transport",
+           "interface",
+           "auxiliary",
+           "power",
+           "platform"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "text": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "prov": {
+        "anyOf": [
+         {
+          "enum": [
+           "deterministic",
+           "llm-unverified",
+           "engineer-confirmed",
+           "engineer-declared"
+          ]
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "kind",
+       "tier",
+       "title",
+       "ids"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "ghosts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "enum": [
+         "part",
+         "group"
+        ]
+       },
+       "in": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       },
+       "w": {
+        "type": "number"
+       },
+       "h": {
+        "type": "number"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "in",
+       "x",
+       "y",
+       "w",
+       "h",
+       "name"
+      ],
+      "additionalProperties": false
+     }
     }
    },
    "additionalProperties": false,
@@ -2000,7 +3121,10 @@
         "needed-by",
         "read-by",
         "implemented-by",
-        "problem"
+        "problem",
+        "enables",
+        "tier",
+        "product"
        ]
       },
       "text": {
@@ -2126,6 +3250,264 @@
      "created"
     ]
    }
+  },
+  "story": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "status": {
+       "enum": [
+        "none",
+        "proposed",
+        "confirmed",
+        "confirmed-source-changed"
+       ]
+      },
+      "prov": {
+       "anyOf": [
+        {
+         "enum": [
+          "deterministic",
+          "llm-unverified",
+          "engineer-confirmed",
+          "engineer-declared"
+         ]
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "key": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "purpose": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "properties": {
+          "text": {
+           "type": "string"
+          },
+          "status": {
+           "enum": [
+            "proposed",
+            "confirmed",
+            "confirmed-source-changed"
+           ]
+          },
+          "prov": {
+           "enum": [
+            "deterministic",
+            "llm-unverified",
+            "engineer-confirmed",
+            "engineer-declared"
+           ]
+          },
+          "cites": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "text",
+          "status",
+          "prov",
+          "cites"
+         ]
+        }
+       ]
+      },
+      "inputs": {
+       "type": "array"
+      },
+      "outputs": {
+       "type": "array"
+      },
+      "chains": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "primacy": {
+          "type": "string"
+         },
+         "status": {
+          "type": "string"
+         },
+         "prov": {
+          "enum": [
+           "deterministic",
+           "llm-unverified",
+           "engineer-confirmed",
+           "engineer-declared"
+          ]
+         },
+         "pivot": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "made_at": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "loop": {
+          "type": "boolean"
+         },
+         "stages": {
+          "type": "array"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "kind",
+         "primacy",
+         "status",
+         "prov",
+         "pivot",
+         "made_at",
+         "stages"
+        ]
+       }
+      },
+      "questions": {
+       "type": "object",
+       "properties": {
+        "open": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "cmd": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "open",
+        "cmd"
+       ]
+      },
+      "organized": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "confirm_cmd": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "status",
+      "prov",
+      "key",
+      "purpose",
+      "outputs",
+      "chains",
+      "questions",
+      "organized",
+      "reason",
+      "confirm_cmd"
+     ]
+    }
+   ]
+  },
+  "changes": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "base": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "warnings": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "entities": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "enum": [
+           "added",
+           "removed",
+           "changed",
+           "moved",
+           "renamed"
+          ]
+         },
+         "was": {},
+         "now": {},
+         "why": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "kind",
+         "was",
+         "now",
+         "why"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "base",
+      "entities"
+     ]
+    }
+   ]
+  },
+  "near": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object"
+   }
   }
  },
  "$defs": {
@@ -2206,6 +3588,12 @@
        ]
       },
       "q": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "key": {
        "type": [
         "string",
         "null"
@@ -2328,5 +3716,42 @@
     "parts"
    ]
   }
- }
+ },
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "schema": {
+      "const": 3
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "story",
+     "changes",
+     "near"
+    ],
+    "properties": {
+     "map": {
+      "required": [
+       "origin",
+       "zones",
+       "home",
+       "core",
+       "chains",
+       "panel",
+       "moved",
+       "drawer"
+      ]
+     },
+     "vocab": {
+      "required": [
+       "tiers"
+      ]
+     }
+    }
+   }
+  }
+ ]
 }

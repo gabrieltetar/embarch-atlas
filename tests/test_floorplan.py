@@ -8,7 +8,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from embarch_atlas import floorplan, graph, join
+from embarch_atlas import features, floorplan, graph, groupfile, join
 from embarch_atlas.common import read_json, write_json
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,7 +54,7 @@ def make_atlas(tmp: Path, with_map_files: bool = True) -> tuple[Path, Path]:
     return ad, atlas
 
 
-def run_graph(ad: Path, atlas: Path, relayout: bool = False) -> dict:
+def run_graph(ad: Path, atlas: Path, relayout: bool = False, pins: dict | None = None) -> dict:
     stamp = read_json(atlas / "atlas.json")
     dt = {"uses": [], "nodes": {path: {"labels": [label], "compats": ["pl1,node"], "okay": True}
                                 for path, label in DT_NODES.items()}}
@@ -64,7 +64,7 @@ def run_graph(ad: Path, atlas: Path, relayout: bool = False) -> dict:
             "calls": {(f"code:fw:{MODULES[0][1]}", f"code:{r}:{p}"): 1 for r, p, _l in MODULES[1:]},
             "devices": {}, "note": None}
     J, _root, _sysj = join.load_join(ad, atlas, stamp, dt, {"peripherals": {}}, log=lambda *a: None)
-    return graph.run(ad, atlas, J, stamp, {"pins": []}, {"candidates": [], "checks": []}, log=lambda *a: None,
+    return graph.run(ad, atlas, J, stamp, pins or {"pins": []}, {"candidates": [], "checks": []}, log=lambda *a: None,
                      code=code, relayout=relayout)
 
 
@@ -121,7 +121,8 @@ def assert_layout_holds(g: dict) -> None:
             assert at["in"] == (n["group"] or f"map:not-grouped:{n['board']}")
             assert (n["x"], n["y"]) == (prints[at["in"]]["x"] + at["x"], prints[at["in"]]["y"] + at["y"])
     for group in g["groups"]:
-        home = group["home"]["feature"] if group["home"] else "map:unassigned"
+        strip = "map:no-home" if group["serves"] else "map:unassigned"
+        home = group["home"]["feature"] if group["home"] and not group["home"].get("missing") else strip
         assert prints[group["id"]]["parent"] == home
         assert all(0 <= p["x"] <= prints[group["id"]]["w"] and 0 <= p["y"] <= prints[group["id"]]["h"] for p in group["ports"])
 
@@ -140,12 +141,14 @@ def resolves(g: dict, address: str) -> bool:
         return any(e["id"] == address for e in g["entities"])
     if kind == "prob":
         return any(p["id"] == key for p in g["problems"])
+    if kind == "link":
+        return any(l["id"] == address for l in g["map"]["links"])
     return False
 
 
-def test_pl1_graph_is_schema_2_and_validates(pl1):
+def test_pl1_graph_is_schema_3_and_validates(pl1):
     _ad, _atlas, g = pl1
-    assert g["schema"] == 2 and g["clusters_use"] == "draft-hint" and g["product"]["name"] == "PL-1 pocket pH logger"
+    assert g["schema"] == 3 and g["clusters_use"] == "draft-hint" and g["product"]["name"] == "PL-1 pocket pH logger"
     assert not schema_errors(g)
     assert len(g["groups"]) == 18 and len(g["features"]) == 8 and g["counts"]["not_grouped"] == 3
     assert [p["id"] for p in g["planes"]] == ["sch", "feat", "bind", "code", "prod"]
@@ -200,6 +203,7 @@ def test_test_points_are_dots_and_carry_their_lens(pl1):
 def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     ad, _atlas, g = pl1
     file_groups = {x["id"]: x for x in read_json(ad / "boards" / BOARD / "groups.json")["groups"]}
+    file_features = {x["id"]: x for x in read_json(ad / "features.json")["features"]}
     roles = read_json(ad / "boards" / BOARD / "roles.json")["roles"]
     assert set(file_groups) == {x["id"] for x in g["groups"]}
     overrides = {m["ref"]: m["role"] for x in file_groups.values() for m in x["members"] if "role" in m}
@@ -213,7 +217,7 @@ def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     for x in g["groups"]:
         src = file_groups[x["id"]]
         assert (x["status"], x["prov"], x["name"], x["home"]) == (src["status"], src["prov"], src["name"], src["home"])
-        assert (x["confirm_cmd"] is None) == (x["status"] == "confirmed")
+        assert (x["confirm_cmd"] is None) == (groupfile.confirm_cmd(src, BOARD) is None), x["id"]
     named: list[str] = []
     for x in g["groups"]:
         named += x["anchors"] + [m["id"] for m in x["members"] if not m["missing"]] + x["internal_nets"]
@@ -221,7 +225,7 @@ def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     for f in g["features"]:
         named += f["children"] + [l["id"] for k in ("groups", "served_by", "modules", "dt", "requirements", "externals")
                                   for l in f[k] if not l.get("missing")]
-        assert (f["confirm_cmd"] is None) == (f["status"] != "proposed")
+        assert (f["confirm_cmd"] is None) == (features.confirm_cmd(file_features[f["id"]], {BOARD: {"groups": list(file_groups.values())}}) is None), f["id"]
     named += [i for plane in g["map"]["pos"].values() for i in plane] + [i for l in g["map"]["lenses"] for i in l["marks"]]
     named += [i for l in g["map"]["links"] for i in [l["a"], l["b"], *l["nets"]]]
     named += list(g["why"]) + [r["target"] for rungs in g["why"].values() for r in rungs if r["target"]]
@@ -294,11 +298,13 @@ def test_one_added_group_does_not_reshuffle_the_board(pl1):
     after = {f["id"]: f for f in second["map"]["footprints"]}
     assert set(after) - set(before) == {gid} and after[gid]["parent"] == "feat:debug"
     for fid, was in before.items():
+        if fid.startswith("map:"):
+            continue
         assert (after[fid]["x"], after[fid]["y"]) == (was["x"], was["y"]), fid
         assert after[fid]["w"] >= was["w"] and after[fid]["h"] >= was["h"]
     moved = {f"hw:{BOARD}:{r}" for r in EXTRA_GROUP_REFS}
     for part, was in first["map"]["pos"]["sch"].items():
-        if part not in moved:
+        if part not in moved and not was["in"].startswith("map:"):
             assert second["map"]["pos"]["sch"][part] == was, part
     assert all(second["map"]["pos"]["sch"][p]["in"] == gid for p in moved)
 
@@ -357,7 +363,7 @@ def test_relayout_starts_from_scratch(pl1):
     kept = run_graph(ad, atlas)
     fresh = run_graph(ad, atlas, relayout=True)
     assert_layout_holds(fresh)
-    assert kept["map"]["footprints"] != fresh["map"]["footprints"]
+    assert fresh["map"]["moved"]["mode"] == "all" and kept["map"]["moved"]["mode"] != "all"
 
 
 def test_the_first_cut_into_features_lays_the_floor_out_again(tmp_path):
@@ -387,7 +393,9 @@ def test_without_the_map_files_every_part_sits_in_the_not_grouped_strip(tmp_path
     assert_layout_holds(g)
     strip = f"map:not-grouped:{BOARD}"
     assert g["groups"] == [] and g["features"] == [] and g["map"]["links"] == []
-    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", strip}
+    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", "map:no-home", "map:origin", strip}
+    assert all(f.get("chip") for f in g["map"]["footprints"] if f["id"] not in (strip, "map:origin"))
+    assert g["map"]["origin"]["rung"] == 3 and "no circuit group" in g["map"]["origin"]["reason"]
     parts = [n for n in g["nodes"] if n["kind"] == "part"]
     assert len(parts) == 106 and all(g["map"]["pos"]["sch"][n["id"]]["in"] == strip for n in parts)
     assert all(n["group"] is None and n["role"] is None and n["member_prov"] is None for n in parts)
