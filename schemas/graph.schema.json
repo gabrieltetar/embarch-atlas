@@ -1941,6 +1941,39 @@
           "type": "null"
          }
         ]
+       },
+       "head": {
+        "type": "number",
+        "minimum": 0
+       },
+       "name": {
+        "type": "string"
+       },
+       "scope": {
+        "enum": [
+         "dedicated",
+         "shared",
+         "none"
+        ]
+       },
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified",
+         "engineer-confirmed",
+         "engineer-declared"
+        ]
+       },
+       "pts": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        }
        }
       },
       "additionalProperties": false,
@@ -2343,8 +2376,9 @@
       "properties": {
        "id": {
         "enum": [
-         "proposed",
+         "changed",
          "not-grouped",
+         "proposed",
          "test-points"
         ]
        },
@@ -2359,7 +2393,7 @@
         "type": "array",
         "items": {
          "type": "string",
-         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail|link):.+$"
         }
        },
        "count": {
@@ -2430,6 +2464,14 @@
          "maxItems": 2
         },
         "minItems": 2
+       },
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified",
+         "engineer-confirmed",
+         "engineer-declared"
+        ]
        }
       },
       "additionalProperties": false,
@@ -2994,6 +3036,55 @@
        "tier",
        "title",
        "ids"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "ghosts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "enum": [
+         "part",
+         "group"
+        ]
+       },
+       "in": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       },
+       "w": {
+        "type": "number"
+       },
+       "h": {
+        "type": "number"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "in",
+       "x",
+       "y",
+       "w",
+       "h",
+       "name"
       ],
       "additionalProperties": false
      }

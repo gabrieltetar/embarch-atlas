@@ -137,20 +137,20 @@ def _level(draw: list[str], label: list[str]) -> dict:
 
 LEVELS = [
     {"id": "Z0", "name": "Product", "container": "floor", "fill": FILL_WIDE, "budget": BUDGET_FEATURES, "planes": {
-        "sch": _level(["feature-outline", "group-block", "feature-link", "strip"], ["feature-name", "feature-roll"]),
+        "sch": _level(["feature-outline", "group-block", "periph-block", "feature-link", "strip"], ["feature-name", "feature-roll"]),
         "feat": _level(["feature-tile", "feature-link", "strip"],
                        ["feature-name", "feature-purpose", "feature-prov", "feature-roll"])}},
     {"id": "Z1", "name": "Feature", "container": "feature", "fill": FILL_WIDE, "budget": BUDGET_BLOCKS, "planes": {
-        "sch": _level(["feature-outline", "group-block", "group-port", "test-point-dot", "strip"],
+        "sch": _level(["feature-outline", "group-block", "periph-block", "group-port", "test-point-dot", "strip"],
                       ["feature-name", "group-name", "group-purpose", "group-roll", "port-net"]),
-        "feat": _level(["feature-tile", "feature-link", "group-outline"],
-                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll", "group-name"])}},
+        "feat": _level(["feature-tile", "feature-link", "group-outline", "periph-block"],
+                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll", "group-name", "periph-name"])}},
     {"id": "Z2", "name": "Group", "container": "group", "fill": FILL_WIDE, "budget": BUDGET_PARTS, "planes": {
-        "sch": _level(["feature-outline", "group-outline", "group-port", "part-symbol", "test-point-dot", "wire"],
-                      ["group-name", "port-net", "refdes", "value", "role", "net-name"]),
-        "feat": _level(["feature-tile", "group-outline"], ["feature-name", "group-name", "group-purpose"])}},
+        "sch": _level(["feature-outline", "group-outline", "periph-block", "group-port", "part-symbol", "test-point-dot"],
+                      ["group-name", "port-net", "refdes", "value", "role", "net-name", "periph-name"]),
+        "feat": _level(["feature-tile", "group-outline", "periph-block"], ["feature-name", "group-name", "group-purpose", "periph-name"])}},
     {"id": "Z3", "name": "Part", "container": "part", "fill": FILL_PART, "budget": None, "planes": {
-        "sch": _level(["group-outline", "part-symbol", "test-point-dot", "wire", "pin-stub"],
+        "sch": _level(["group-outline", "periph-block", "part-symbol", "test-point-dot", "pin-stub"],
                       ["refdes", "value", "role", "net-name", "pin-name", "pin-net", "pin-fw", "cite"]),
         "feat": _level(["feature-tile", "group-outline"], ["feature-name", "group-name"])}},
 ]
@@ -1761,7 +1761,9 @@ class Plan:
         for (a, b, kind), nets in sorted(bundles.items()):
             nets = sorted(set(nets))
             out.append({"id": f"link:{a[5:]}:{b[5:]}:{kind}", "a": a, "b": b, "kind": kind, "nets": nets, "n": len(nets),
+                        "prov": weakest(self.feature_by[a]["prov"], self.feature_by[b]["prov"]),
                         "pts": self._route(self.footprints[a], self.footprints[b], LINK_OFFSET[kind], tiles)})
+        self.link_list = out
         return out
 
     @staticmethod
@@ -1828,6 +1830,13 @@ class Plan:
                           + [f["id"] for f in self.features if f["status"] == "proposed"]
                           + [m["id"] for g in self.groups if g["status"] != "proposed" for m in g["members"]
                              if m["prov"] in PROPOSED and not m["missing"]])
+        proposed += [g["id"] for g in self.groups if g["status"] != "proposed" and (
+            (g["home"] and g["home"]["prov"] in PROPOSED) or any(x["prov"] in PROPOSED for x in g["serves"])
+            or any(p["prov"] in PROPOSED for p in g["ports"]))]
+        proposed += [f["id"] for f in self.features if f["status"] != "proposed" and any(
+            l["prov"] in PROPOSED and not l["missing"] for k in ("modules", "dt", "requirements", "externals") for l in f[k])]
+        proposed += [l["id"] for l in getattr(self, "link_list", []) if l.get("prov") in PROPOSED]
+        proposed = sorted(set(proposed))
         loose = sorted(i for i in self.parts if i not in self.group_of) + [g["id"] for g in self.groups if not g["home"]]
         dots = sorted(i for i, n in self.parts.items() if n["sym_kind"] == "testpoint")
         return [{"id": "proposed", "name": "Proposed", "on": True, "marks": proposed, "count": len(proposed),
@@ -2061,6 +2070,28 @@ class Plan:
             m["home"] = {"x": max(0.0, home["x"] - pad), "y": max(0.0, home["y"] - pad), "w": home["w"] + 2 * pad, "h": home["h"] + 2 * pad}
             m["core"] = None
         m["chains"] = self._ribbons()
+        chips = [c for ch in m["chains"] for c in ch["chips"]]
+        if chips and m.get("home"):
+            h = m["home"]
+            x0 = min([h["x"]] + [c["x"] for c in chips])
+            y0 = min([h["y"]] + [c["y"] for c in chips])
+            x1 = max([h["x"] + h["w"]] + [c["x"] + c["w"] for c in chips])
+            y1 = max([h["y"] + h["h"]] + [c["y"] + c["h"] for c in chips])
+            core = m.get("core")
+            if core:
+                cx0, cx1 = core["x"], core["x"] + core["w"]
+                if (x0 + x1) / 2 > cx1 - PITCH_SLACK:
+                    x0 = max(0.0, 2 * (cx1 - PITCH_SLACK) - x1)
+                if (x0 + x1) / 2 < cx0 + PITCH_SLACK:
+                    x1 = 2 * (cx0 + PITCH_SLACK) - x0
+                cy0, cy1 = core["y"], core["y"] + core["h"]
+                if (y0 + y1) / 2 > cy1 - PITCH_SLACK:
+                    y0 = max(0.0, 2 * (cy1 - PITCH_SLACK) - y1)
+                if (y0 + y1) / 2 < cy0 + PITCH_SLACK:
+                    y1 = 2 * (cy0 + PITCH_SLACK) - y0
+            m["home"] = {"x": round(x0, 1), "y": round(y0, 1), "w": round(x1 - x0, 1), "h": round(y1 - y0, 1)}
+            self.w = max(self.w, grid_up(x1 + FEATURE_GAP))
+            m["w"] = self.w
         m["panel"] = self._panel(graph, tops, strips)
         m["levels"] = self._levels()
 
@@ -2116,7 +2147,10 @@ class Plan:
             mcu_stage = bool(pivot) and (pivot.startswith("periph:") or pivot in (self.mcu_feature, self.origin and self.origin["entity"]))
             route = "axis" if mcu_stage else "above"
             chips, used = [], collections.Counter()
-            top_y = min((f["y"] for f in self.footprints.values() if f["parent"] is None), default=0.0)
+            axis = [f for f in self.footprints.values() if f["parent"] is None and not f["id"].startswith("map:")
+                    and (not self.hearth or self.zone.get(f["id"]) in ("west-core", "origin", "east-core", "transport"))]
+            top_y = min((f["y"] for f in axis), default=float(FEATURE_GAP))
+            line_y = max(0.0, top_y - H.CHIP_H - 11)
             for k, st in enumerate(c["stages"]):
                 r = st.get("resolved")
                 fp = self.footprints.get(r) if r else None
@@ -2127,14 +2161,15 @@ class Plan:
                 if fp is not None:
                     n = used[fp["id"]]
                     used[fp["id"]] += 1
-                    x = fp["x"] + 4 + n * (H.CHIP_W + 6)
-                    y = fp["y"] - H.CHIP_H / 2 if route == "axis" else top_y - H.CHIP_H - 6
+                    x = fp["x"] + fp["w"] / 2 - H.CHIP_W / 2 + n * (H.CHIP_W + 6)
                     inside = fp["id"]
                 else:
                     prev = chips[-1] if chips else None
                     x = (prev["x"] + prev["w"] + 12) if prev else 6.0
-                    y = prev["y"] if prev else (top_y - H.CHIP_H - 6 if route == "above" else top_y)
                     inside = None
+                if chips and x < chips[-1]["x"] + chips[-1]["w"] + 6:
+                    x = chips[-1]["x"] + chips[-1]["w"] + 6
+                y = line_y
                 chips.append({"stage": k, "at": st["at"], "label": st["label"], "x": round(max(x, 0.0), 1), "y": round(max(y, 0.0), 1),
                               "w": float(H.CHIP_W), "h": float(H.CHIP_H), "in": inside, "hop": st.get("hop")})
             first_real = next((ch for ch in chips if ch["in"]), None)
@@ -2181,10 +2216,35 @@ class Plan:
                                 for t in TIERS}
         return levels
 
+    def dress_footprints(self) -> None:
+        derived = {p["id"]: p for p in (self.inp.get("derived") or {}).get("peripherals") or []}
+        names = {"map:unassigned": "Used by no feature", "map:no-home": "No home, serves features"}
+        for fid, fp in self.footprints.items():
+            if fp["kind"] == "feature" and fp["parent"] is None:
+                fp["head"] = float(self.head)
+            elif fid in names:
+                fp["name"] = names[fid]
+            elif fp["kind"] == "not-grouped":
+                fp["name"] = f"Not grouped · board {fp['board']}"
+            elif fp["kind"] == "origin-card" and self.origin:
+                ent = self.origin["entity"]
+                fp["name"] = f"MCU · {ent.rsplit(':', 1)[-1]}"
+            elif fp["kind"] in ("periph", "periph-ref"):
+                d = derived.get(fp["of"]) or {}
+                mine = next((f for f in d.get("features") or [] if f["id"] == fp["parent"]), None)
+                fp["scope"] = d.get("scope", "none")
+                fp["prov"] = (mine or {}).get("prov") or d.get("prov") or "deterministic"
+                if fp["kind"] == "periph-ref" and fp["of"] in self.footprints:
+                    real = self.footprints[fp["of"]]
+                    fp["pts"] = [[round(fp["x"] + fp["w"] / 2, 1), round(fp["y"] + fp["h"] / 2, 1)],
+                                 [round(real["x"] + real["w"] / 2, 1), round(real["y"] + real["h"] / 2, 1)]]
+
     def _organizer_problems(self, graph: dict, org: dict) -> None:
         from embarch_atlas.story import PANEL_ORDER
         rank = {t: k for k, t in enumerate(PANEL_ORDER)}
+        from embarch_atlas.changes import problem_key
         for p in graph["problems"]:
+            p["key"] = problem_key(p)
             tiers = []
             for a in p.get("marks", p.get("nodes", [])):
                 feat = None
@@ -2257,6 +2317,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     plan.budget_warnings()
     links = plan.links()
     lenses = plan.lenses()
+    plan.dress_footprints()
     roles = dict(ROLE_PHRASE)
     for n in plan.parts.values():
         if n["role"]:

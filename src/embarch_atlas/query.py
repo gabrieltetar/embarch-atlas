@@ -1806,7 +1806,7 @@ def register(sub, groups) -> None:
         (["--note"], {}), (["--offset"], {"type": int, "default": 0}))
     add("story_questions", story_questions, (["--offset"], {"type": int, "default": 0}))
     add("near", near, (["query"], {"nargs": "?"}), (["move"], {"nargs": "?"}), (["--to"], {}), (["--matrix"], {"action": "store_true"}),
-        (["--offset"], {"type": int, "default": 0}))
+        (["--changed"], {"action": "store_true"}), (["--offset"], {"type": int, "default": 0}))
     add("product", product, (["--offset"], {"type": int, "default": 0}))
     add("chain", chain, (["name"], {"nargs": "?"}), (["--offset"], {"type": int, "default": 0}))
     add("story_answer", story_answer, (["answers"], {"nargs": "*"}), (["--undo"], {}), (["--offset"], {"type": int, "default": 0}))
@@ -1939,7 +1939,7 @@ def _rows(a: Atlas) -> dict | None:
 
 
 def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
-         offset: int = 0) -> str:
+         changed: bool = False, offset: int = 0) -> str:
     """The neighbour table: an entity's pointers along up, down, above, below, next, prev, beside (four each and a count),
     with its tier, feature, stage and grid cell; `move` lists one move whole; `to` gives the shortest path to another entity;
     `matrix` lists the top-level features against the planes. `query` may be `product` or `origin`."""
@@ -1948,6 +1948,12 @@ def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | 
     if rows is None:
         return "src: none\n\nNo near.json in this atlas yet (`join` or `graph` writes it).\n"
     src = f"{a.atlas.name} near.json"
+    if changed:
+        from .story import PANEL_ORDER
+        hits = [(r["at"].get("tier"), k, r) for k, r in rows.items() if r["mark"] == "Δ" and k != "origin"]
+        hits.sort(key=lambda t: (PANEL_ORDER.index(t[0]) if t[0] in PANEL_ORDER else 99, t[1]))
+        lines = [f"{t or 'no tier'}  {k}  {r['label']}" for t, k, r in hits] or ["no entity changed since the base atlas"]
+        return _cap(_header(src) + "\n".join(lines) + "\n", "near", offset)
     if matrix:
         return _cap(_header(src) + "\n".join(nearq.full_matrix(rows)) + "\n", "near", offset)
     hit = nearq.find(rows, query or "product")

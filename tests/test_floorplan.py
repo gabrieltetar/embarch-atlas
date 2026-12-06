@@ -141,6 +141,8 @@ def resolves(g: dict, address: str) -> bool:
         return any(e["id"] == address for e in g["entities"])
     if kind == "prob":
         return any(p["id"] == key for p in g["problems"])
+    if kind == "link":
+        return any(l["id"] == address for l in g["map"]["links"])
     return False
 
 

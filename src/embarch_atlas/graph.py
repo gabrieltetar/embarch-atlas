@@ -1526,7 +1526,7 @@ def docs_table(ad: Path, J) -> dict:
 
 
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=print,
-        code: dict | None = None, relayout: bool = False) -> dict:
+        code: dict | None = None, relayout: bool = False, base: str | None = None) -> dict:
     from embarch_atlas import floorplan
     dt = J.dt
     if code is None:
@@ -1589,6 +1589,18 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
             "chain": near.key_of(chain.get("groups") or {}), "groups": near.key_of(map_inputs.get("keys") or {})}
     table = near.build(out, map_inputs["chains"], org, stamp["id"], keys, chain.get("supplies"))
     out["near"] = table["rows"]
+    write_json(atlas / "graph.json", out)
+    from embarch_atlas import changes as chg
+    base_dir = (ad / "atlases" / base) if base else chg.previous(ad, atlas)
+    if base_dir is not None and (base_dir / "graph.json").is_file():
+        diff = chg.compute(atlas, base_dir)
+        chg.apply(out, table["rows"], diff, remembered.get("tombstones") or {}, chg._load(base_dir, "graph.json"))
+    else:
+        if base:
+            log(f"graph: no built atlas {base} to compare with")
+        diff = chg.empty(stamp["id"])
+    chg.write(atlas, diff)
+    out["near"] = table["rows"]
     near.write(atlas, table)
     write_json(atlas / "graph.json", out)
     if floorplan.keeps_layout(ad, atlas):
@@ -1614,7 +1626,7 @@ def cmd_graph(args) -> int:
         read_json(atlas / "dt.json"), read_json(atlas / "in_use.json"))
     J, _root, _sysj = load_join(ad, atlas, stamp, dt, in_use, log=lambda *a: None)
     run(ad, atlas, J, stamp, read_json(atlas / "pins.json"), read_json(atlas / "mismatches.json"),
-        relayout=bool(getattr(args, "relayout", False)))
+        relayout=bool(getattr(args, "relayout", False)), base=getattr(args, "base", None))
     return 0
 
 
@@ -1623,4 +1635,5 @@ def register(sub, groups) -> None:
     p.add_argument("atlas", help="atlas id (<target>@<commit12>), its dir, or a target name")
     p.add_argument("--relayout", action="store_true",
                    help="lay the map out from scratch instead of keeping the places map_layout.json remembers")
+    p.add_argument("--base", help="atlas id to write changes.json against (default: the previous atlas by build date)")
     p.set_defaults(func=cmd_graph)

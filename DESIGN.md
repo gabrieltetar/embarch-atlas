@@ -1756,8 +1756,8 @@ its parent exactly, with no rounding to argue about.
   edge. `map.origin.faces[]` puts a face on the origin tile for every block, ordered along each edge by where its tile
   is, so no two faces cross. `map.home` is the whole organized floor without the drawer, widened on one side when needed
   so that its centre falls inside `map.core` (the core zone with the origin tile). `map.chains[]` draws each chain's chips
-  on the tiles, groups and blocks its stages resolve to, along the axis when the pivot is the MCU and above the floor,
-  with no chip in the origin tile, when it is not; `breaks[]` are the stages with no hop. `map.panel` gives the purpose,
+  on one line above the axis, over the tiles, groups and blocks its stages resolve to (`route` axis when the pivot is
+  the MCU, above when it is not, with no chip over the origin tile); `breaks[]` are the stages with no hop. `map.panel` gives the purpose,
   then the tiers in the order core, transport, interface, auxiliary, power, platform, service, dormant (the core in chain
   order), the untiered tiles and the drawer. `levels[0]` `by_tier` draws a core tile's groups, blocks and ribbon at the
   first screen and only the tile for every other tier (the core's sub-feature tiles instead of its groups past 12 core
@@ -2414,6 +2414,33 @@ person and an agent move the same way and the tab computes no neighbour.
   `dormant-in-use` and `unused-not-dormant`. `graph.json` `problems[].tier` is the highest tier among what a problem marks.
 - `map_link` now checks every kind of address against the atlas (review M7), and the `feature` lookup tags the groups that
   serve a feature and their serves links (review L1).
+
+## Changed since (`changes.py`)
+
+Every atlas used to be drawn alone. `graph` (and so `join`) now writes `atlases/<id>/changes.json` against a base atlas:
+`--base <atlas id>` on `join` or `graph`, else the newest other built atlas created before this one. By address it holds
+parts added, removed and changed (`value`, `mpn`, `dni`, the pin count when a pin's net moved; a net renamed through its
+alias does not count as a change), nets renamed, added and removed, groups added, removed and whose members changed,
+**homes moved from and to, with the chain link that vanished or appeared as the reason** (a link the old or new home
+feature declares is named first), feature links, chain links, supply edges and peripheral memberships gained and lost,
+hops that came or went, top-level tiles whose origin-relative place changed, and problems gained and cleared by their
+stable key (`problems[].key`, the check's class and the addresses it marks, D16). When the two atlases were built by
+different embarch-atlas versions (the stamps' `tool`), the first warning says so (D17). An atlas against itself has no
+change. An LLM agent reads this file instead of comparing two graphs.
+
+`graph.json` carries `changes {base, warnings, entities}`, a `changed` lens (off by default) marking the live entities
+that changed, `map.ghosts[]` (`{id, kind (part, group), in, x, y, w, h, name}`: a removed part or group drawn at its
+tombstone, the place `map_layout.json` remembered), and the `sch` plane turns `moved` with the changed parts and nets
+when the hardware changed since the base (D15). In the neighbour table a changed entity's mark is `Δ` (a problem's `!`
+wins), on its row and on every pointer to it; `near --changed` lists the changed entities by tier, core first.
+
+**What the tab reads besides, served for it.** Peripheral footprints carry `scope` and `prov`, a `periph-ref` its `pts`
+to the real block; strip and origin-card footprints carry a `name`; top-level feature tiles carry `head`, the band kept
+for the name; `map.links[]` carry `prov` (the weaker of their two features'), and the `proposed` lens also marks
+proposed links, confirmed groups with a drafted home, serves or port, and confirmed features with a drafted link (review
+L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is gone (no wire geometry is served). The
+chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
+on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`.
 
 ## Not yet built (deliberately)
 

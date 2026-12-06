@@ -272,12 +272,13 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
 
     @server.tool(annotations=READ_ONLY)
     def near(query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
-             offset: int = 0) -> str:
+             changed: bool = False, offset: int = 0) -> str:
         """The cheap first call: an entity's neighbours as pointers (address, short label, mark: ? drafted, ! a problem)
         along up and down (containment), above and below (devicetree, driver, module, requirement), next and prev (the
         flow), beside, with its tier, feature, chain stage and grid cell. `move` lists one move whole; `to` the shortest
-        path to another entity; `matrix` the features against the planes; `query` `product` or `origin` starts there."""
-        return query_mod.near(view(), query, move, to, matrix, offset)
+        path to another entity; `matrix` the features against the planes; `changed` what changed since the base atlas, by
+        tier, core first; `query` `product` or `origin` starts there."""
+        return query_mod.near(view(), query, move, to, matrix, changed, offset)
 
     @server.tool(annotations=READ_ONLY)
     def product(offset: int = 0) -> str:
