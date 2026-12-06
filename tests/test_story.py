@@ -261,6 +261,7 @@ def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_a
     assert first["chain:ph"]["kind"] == "physical" and first["chain:ph"]["medium"] == "electrical-contact"
     assert first["chain:temp"]["kind"] == "physical" and first["chain:temp"]["medium"] == "thermal"
     assert not [q for q in org["questions"] if q["gap"] == "G5" and q["about"][0] == "ext:ph-probe"]
+    assert not [q for q in org["questions"] if q["gap"] == "G8" and q["about"] == ["ext:phone-app"]]
     assert not [c for c in org["checks"] if c["class"] == "chain-broken-hop" and c["about"][0] == "ext:ph-probe"]
     assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
     kept = next(c for c in read_json(ad / "story.json")["chains"] if c["id"] == "chain:ph")

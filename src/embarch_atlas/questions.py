@@ -272,7 +272,7 @@ def g6(F: Facts) -> list[dict]:
 def g8(F: Facts, doc: dict | None) -> list[dict]:
     out = []
     for e in (doc or {}).get("outputs") or []:
-        if e.get("to"):
+        if e.get("to") or e.get("role") == "sink":
             continue
         out.append(question("G8", f"q:receiver:{e['id']}", [e["id"]], f"Who receives {e.get('what') or e['id']}?",
                             f"{e['id']} names no receiver.", [{"output": e["id"]}],

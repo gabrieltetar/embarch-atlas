@@ -2402,7 +2402,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
 | G7 | a drafted tier records a later test in `also` |
 | G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source |
-| G8 | an output names no receiver |
+| G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the
   devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
