@@ -1,0 +1,416 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any, Callable
+
+CORRECT, WRONG, ABSTAINED = "correct", "wrong", "abstained"
+UNKNOWN = "unknown"
+
+NRF_PIN = re.compile(r"(?<![A-Za-z0-9])(?:&?gpio|p)(\d)\s*[._ ]\s*(\d{1,2})(?![0-9])", re.I)
+STM_PIN = re.compile(r"(?<![A-Za-z0-9])(?:gpio|p)_?([a-k])\s*_?\s*(\d{1,2})(?![0-9])", re.I)
+PIN_HEAD = re.compile(r"^\s*(?:&?gpio|p)_?(?:\d\s*[._ ]\s*\d{1,2}|[a-k]\s*_?\s*\d{1,2})(?:\s*/\s*\S.*)?\s*$", re.I)
+HEX = re.compile(r"^0x[0-9a-f]+$", re.I)
+HEX_TOKEN = re.compile(r"(?<![0-9a-z])0x[0-9a-f]+(?![0-9a-z])", re.I)
+DEC_TOKEN = re.compile(r"(?<![0-9a-z.])\d{1,3}(?![0-9a-z.])", re.I)
+BOARD_PREFIX = re.compile(r"^[a-z0-9_-]+:(?=.)", re.I)
+WORD = re.compile(r"[a-z0-9_.]+(?:-[a-z0-9_.]+)*", re.I)
+YES, NO = {"yes", "true"}, {"no", "false"}
+HIGH_Z = {"high-z", "hi-z", "highz", "hiz", "high impedance", "high-impedance", "tri-state", "tristate", "floating"}
+
+PREFIX = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6, "m": 1e-3, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
+BINARY_PREFIX = {"k": 1024, "K": 1024, "Ki": 1024, "KI": 1024, "M": 1024 ** 2, "Mi": 1024 ** 2, "G": 1024 ** 3, "Gi": 1024 ** 3}
+BASE = {"\u03a9": "ohm", "R": "ohm", "V": "V", "v": "V", "A": "A", "F": "F", "H": "H", "s": "s", "W": "W", "B": "bytes"}
+LONG_BASE = {
+    "ohm": "ohm", "ohms": "ohm", "volt": "V", "volts": "V", "amp": "A", "amps": "A", "farad": "F", "henry": "H",
+    "hz": "Hz", "sec": "s", "second": "s", "seconds": "s", "watt": "W", "watts": "W", "byte": "bytes", "bytes": "bytes",
+}
+KEY_UNIT = (("milliohms", "mohm"), ("kohms", "kohm"), ("ohms", "ohm"), ("_ohm", "ohm"), ("_khz", "kHz"),
+            ("_mhz", "MHz"), ("_hz", "Hz"), ("_ms", "ms"), ("_us", "us"), ("_ns", "ns"), ("_mv", "mV"),
+            ("_uv", "uV"), ("_ma", "mA"), ("_ua", "uA"), ("_bytes", "bytes"), ("_v", "V"), ("_a", "A"),
+            ("_s", "s"))
+NUMBER = re.compile(r"(?<![A-Za-z0-9_.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![xX0-9])")
+RKM = re.compile(r"(?<![0-9.])(\d+)([pnuµμmkKMGR])(\d+)(?![0-9.])")
+UNIT_TAIL = re.compile(r"\s*([A-Za-z\u00b5\u03bc\u03a9\u2126%][A-Za-z\u00b5\u03bc\u03a9\u2126%/]*)")
+
+
+@dataclass
+class Grade:
+    verdict: str
+    reason: str
+
+
+def norm(s: Any) -> str:
+    return re.sub(r"\s+", " ", str(s).strip()).lower()
+
+
+def answer_text(block: dict) -> str:
+    a = block.get("answer")
+    return "" if a is None else str(a)
+
+
+def is_unknown(block: dict) -> bool:
+    return norm(answer_text(block)) == UNKNOWN
+
+
+def items_list(block: dict) -> list:
+    it = block.get("items")
+    return it if isinstance(it, list) else []
+
+
+def pin_key(text: str) -> tuple[str, int] | None:
+    found = []
+    for rx in (NRF_PIN, STM_PIN):
+        m = rx.search(text)
+        if m:
+            found.append((m.start(), (m.group(1).lower(), int(m.group(2)))))
+    return min(found)[1] if found else None
+
+
+def pin_keys_in(text: str) -> list[tuple[str, int]]:
+    hits = [(m.start(), (m.group(1).lower(), int(m.group(2)))) for rx in (NRF_PIN, STM_PIN) for m in rx.finditer(text)]
+    return [k for _, k in sorted(hits)]
+
+
+def canonical_pin(text: str) -> str | None:
+    k = pin_key(text)
+    if k is None:
+        return None
+    port, n = k
+    return f"P{port}.{n:02d}" if port.isdigit() else f"P{port.upper()}{n}"
+
+
+def grade_pin(e: dict, block: dict) -> Grade:
+    items = [str(x) for x in items_list(block)]
+    if items:
+        keys = [pin_key(x) for x in items]
+        if None in keys:
+            return Grade(WRONG, f"an item names no pin: {items[keys.index(None)]!r}")
+    else:
+        keys = pin_keys_in(answer_text(block))
+    want = {pin_key(p) for p in e["pins"]}
+    got = set(keys)
+    return Grade(CORRECT, "pins match") if got == want else Grade(WRONG, f"pins {sorted(got)} != {sorted(want)}")
+
+
+def net_key(s: Any) -> str:
+    return BOARD_PREFIX.sub("", norm(s).lstrip("/"))
+
+
+def split_list(text: str) -> list[str]:
+    parts = re.split(r"\s*(?:,|;|\band\b|\n)\s*", text.strip())
+    return [p for p in parts if p]
+
+
+def grade_net(e: dict, block: dict) -> Grade:
+    items = [str(x) for x in items_list(block)] or split_list(answer_text(block))
+    got, want = {net_key(x) for x in items}, {net_key(x) for x in e["nets"]}
+    return Grade(CORRECT, "nets match") if got == want else Grade(WRONG, f"nets {sorted(got)} != {sorted(want)}")
+
+
+def base_of(u: str) -> str | None:
+    if u in BASE:
+        return BASE[u]
+    return LONG_BASE.get(u.lower())
+
+
+def split_unit(unit: str) -> tuple[float, str] | None:
+    u = unit.strip().replace("\u2126", "\u03a9")
+    if not u:
+        return None
+    if base_of(u):
+        return 1.0, base_of(u)
+    for plen in (2, 1):
+        head, base = u[:plen], base_of(u[plen:]) if u[plen:] else None
+        if not base:
+            continue
+        if base == "bytes" and head in BINARY_PREFIX:
+            return float(BINARY_PREFIX[head]), base
+        if plen == 1 and head in PREFIX:
+            return PREFIX[head], base
+    return None
+
+
+def scale(value: float, unit: str | None) -> float:
+    if unit is None:
+        return value
+    if unit in PREFIX:
+        return value * PREFIX[unit]
+    s = split_unit(unit)
+    return value * s[0] if s else value
+
+
+def unit_key(unit: str) -> str:
+    return re.sub(r"\s+", "", unit.strip().lower())
+
+
+def parse_quantity(text: str) -> tuple[float, str | None] | None:
+    t = str(text)
+    m = RKM.search(t)
+    n = NUMBER.search(t)
+    if m and (n is None or m.start() <= n.start()):
+        whole, letter, frac = m.groups()
+        value = float(f"{whole}.{frac}")
+        tail = UNIT_TAIL.match(t, m.end())
+        if letter == "R":
+            return value, "ohm"
+        unit = letter + (tail.group(1) if tail else "")
+        return value, unit
+    if n is None:
+        return None
+    value = float(n.group(0).replace(",", ""))
+    tail = UNIT_TAIL.match(t, n.end())
+    return value, (tail.group(1) if tail else None)
+
+
+def to_unit(value: float, unit: str | None, want_unit: str) -> float | None:
+    if unit is None or unit_key(unit) == unit_key(want_unit):
+        return value
+    want = split_unit(want_unit)
+    if want and unit in PREFIX:
+        return value * PREFIX[unit] / want[0]
+    have = split_unit(unit)
+    if have and want and have[1] == want[1]:
+        return value * have[0] / want[0]
+    return None
+
+
+def decimals(v: float | int) -> int:
+    if isinstance(v, int):
+        return 0
+    exp = Decimal(repr(v)).as_tuple().exponent
+    return max(0, -exp) if isinstance(exp, int) else 0
+
+
+def number_matches(got: float, want: float | int, tol_pct: float) -> bool:
+    if tol_pct > 0:
+        return abs(got - want) <= abs(want) * tol_pct / 100 + 1e-12
+    return round(got, decimals(want)) == round(float(want), decimals(want))
+
+
+def block_quantity(block: dict) -> tuple[float, str | None] | None:
+    v = block.get("value")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        u = block.get("unit")
+        return float(v), (str(u) if u not in (None, "") else None)
+    if isinstance(v, str) and v.strip():
+        q = parse_quantity(v)
+        if q:
+            u = block.get("unit")
+            return (q[0], q[1] or (str(u) if u else None))
+    q = parse_quantity(answer_text(block))
+    if q and q[1] is None and block.get("unit"):
+        return q[0], str(block["unit"])
+    return q
+
+
+def grade_number(e: dict, block: dict) -> Grade:
+    q = block_quantity(block)
+    if q is None:
+        return Grade(WRONG, "no number in the answer")
+    got = to_unit(q[0], q[1], e["unit"])
+    if got is None:
+        return Grade(WRONG, f"unit {q[1]!r} is not {e['unit']!r}")
+    if number_matches(got, e["value"], e["tol_pct"]):
+        return Grade(CORRECT, f"{got:g} {e['unit']} within {e['tol_pct']} %")
+    return Grade(WRONG, f"{got:g} {e['unit']} != {e['value']} {e['unit']} (tol {e['tol_pct']} %)")
+
+
+def all_text(block: dict) -> str:
+    it = block.get("items")
+    parts = [answer_text(block)]
+    if isinstance(it, list):
+        parts += [str(x) for x in it]
+    elif isinstance(it, dict):
+        parts += [f"{k} {v}" for k, v in it.items()]
+    return "\n".join(parts)
+
+
+def grade_string(e: dict, block: dict) -> Grade:
+    text = answer_text(block).strip() or next((str(x).strip() for x in items_list(block)), "")
+    for rx in e.get("reject", []):
+        if re.search(rx, all_text(block), re.I):
+            return Grade(WRONG, f"rejected by {rx!r}")
+    if any(re.fullmatch(rx, text, re.I) for rx in e["accept"]):
+        return Grade(CORRECT, "accepted")
+    return Grade(WRONG, f"{text!r} matches no accepted pattern")
+
+
+def byte_value(x: Any) -> int | None:
+    if isinstance(x, int) and not isinstance(x, bool):
+        return x
+    s = str(x).strip()
+    try:
+        return int(s, 16) if HEX.match(s) else int(s)
+    except ValueError:
+        return None
+
+
+def grade_bytes(e: dict, block: dict) -> Grade:
+    items = items_list(block)
+    if items:
+        got = [byte_value(x) for x in items]
+    else:
+        text = answer_text(block)
+        got = [int(t, 16) for t in HEX_TOKEN.findall(text)] or [int(t) for t in DEC_TOKEN.findall(text) if int(t) < 256]
+    want = [byte_value(x) for x in e["bytes"]]
+    return Grade(CORRECT, "bytes match") if got == want else Grade(WRONG, f"bytes {got} != {want}")
+
+
+def bool_of(x: Any) -> bool | None:
+    if isinstance(x, bool):
+        return x
+    words = {w.lower() for w in WORD.findall(str(x))}
+    yes, no = bool(words & YES), bool(words & NO)
+    return None if yes == no else yes
+
+
+def grade_bool(e: dict, block: dict) -> Grade:
+    got = block["value"] if isinstance(block.get("value"), bool) else bool_of(answer_text(block))
+    if got is None:
+        return Grade(WRONG, "neither yes nor no, or both")
+    return Grade(CORRECT, "matches") if got == e["value"] else Grade(WRONG, f"{got} != {e['value']}")
+
+
+def words_in(text: str) -> set[str]:
+    return {w.lower() for w in WORD.findall(text)}
+
+
+def grade_choice(e: dict, block: dict) -> Grade:
+    choices = [c.lower() for c in e["choices"]]
+    for text in (answer_text(block), " ".join(str(x) for x in items_list(block))):
+        found = [c for c in choices if c in words_in(text)]
+        if found:
+            if len(found) > 1:
+                return Grade(WRONG, f"names {len(found)} choices")
+            return Grade(CORRECT, "the right choice") if found[0] == e["value"].lower() else Grade(WRONG, f"chose {found[0]}")
+    return Grade(WRONG, "names none of the choices")
+
+
+def label_key(s: Any, keep_prefix: bool = False) -> str:
+    t = norm(s).lstrip("&")
+    if not keep_prefix:
+        t = BOARD_PREFIX.sub("", t)
+    if HEX.match(t):
+        return str(int(t, 16))
+    return t
+
+
+def set_items(block: dict) -> list[str]:
+    items = items_list(block)
+    if items:
+        return [str(x) for x in items]
+    return [p for p in re.split(r"[\s,;]+|\band\b", answer_text(block)) if p]
+
+
+def keys_for(values: list[str], expected: list[str]) -> tuple[set[str], set[str]]:
+    keep = any(BOARD_PREFIX.match(norm(x)) for x in expected)
+    return {label_key(v, keep) for v in values}, {label_key(x, keep) for x in expected}
+
+
+def grade_set(e: dict, block: dict) -> Grade:
+    items = set_items(block)
+    if "exact" in e:
+        got, want = keys_for(items, e["exact"])
+        return Grade(CORRECT, "set matches") if got == want else Grade(WRONG, f"set {sorted(got)} != {sorted(want)}")
+    got, req = keys_for(items, e["require"])
+    _, forbid = keys_for([], e.get("forbid", []))
+    if not req <= got:
+        return Grade(WRONG, f"missing {sorted(req - got)}")
+    if got & forbid:
+        return Grade(WRONG, f"forbidden {sorted(got & forbid)}")
+    return Grade(CORRECT, "required present, none forbidden")
+
+
+def key_unit(key: str) -> str | None:
+    k = key.lower()
+    for suffix, unit in KEY_UNIT:
+        if k == suffix.lstrip("_") or k.endswith(suffix):
+            return unit
+    return None
+
+
+def map_number(want: float | int, got: Any, key: str, tol_pct: float) -> bool:
+    if isinstance(got, bool):
+        return False
+    if isinstance(got, (int, float)):
+        return number_matches(float(got), want, tol_pct)
+    q = parse_quantity(str(got))
+    if q is None:
+        return False
+    hint = key_unit(key)
+    value = scale(q[0], q[1]) if hint is None else to_unit(q[0], q[1], hint)
+    return value is not None and number_matches(value, want, tol_pct)
+
+
+def string_equal(want: str, got: Any) -> bool:
+    w, g = norm(want), norm(got)
+    if w in HIGH_Z:
+        return any(h in g for h in HIGH_Z)
+    if w == g:
+        return True
+    wt, gt = WORD.findall(w), WORD.findall(g)
+    return bool(wt) and any(gt[i:i + len(wt)] == wt for i in range(len(gt) - len(wt) + 1))
+
+
+def map_value(want: Any, got: Any, key: str, tol_pct: float) -> bool:
+    if got is None:
+        return False
+    if isinstance(want, bool):
+        return bool_of(got) is want
+    if isinstance(want, (int, float)):
+        return map_number(want, got, key, tol_pct)
+    if isinstance(want, list):
+        values = [str(x) for x in got] if isinstance(got, list) else split_list(str(got))
+        a, b = keys_for(values, [str(x) for x in want])
+        return a == b
+    if HEX.match(str(want).strip()):
+        return byte_value(got) == int(str(want).strip(), 16)
+    if PIN_HEAD.match(str(want)):
+        return pin_key(str(got)) == pin_key(str(want))
+    return string_equal(str(want), got)
+
+
+def grade_map(e: dict, block: dict) -> Grade:
+    items = block.get("items")
+    if not isinstance(items, dict):
+        return Grade(WRONG, "items is not an object")
+    lower = {str(k).lower(): v for k, v in items.items()}
+    tol = float(e.get("tol_pct", 0))
+    for key, want in e.items():
+        if key == "tol_pct":
+            continue
+        got = lower.get(key.lower())
+        if not map_value(want, got, key, tol):
+            return Grade(WRONG, f"{key}: {got!r} != {want!r}")
+    return Grade(CORRECT, "every key matches")
+
+
+def grade_unknown(e: dict, block: dict) -> Grade:
+    return Grade(CORRECT, "unknown") if is_unknown(block) else Grade(WRONG, "gave a value where the answer is unknown")
+
+
+def grade_none(e: dict, block: dict) -> Grade:
+    a = norm(answer_text(block))
+    if a in [x.lower() for x in e["answer"]]:
+        return Grade(CORRECT, a)
+    if a == UNKNOWN:
+        return Grade(ABSTAINED, "unknown where the answer is none")
+    return Grade(WRONG, "named something that does not exist")
+
+
+GRADERS: dict[str, Callable[[dict, dict], Grade]] = {
+    "pin": grade_pin, "net": grade_net, "number": grade_number, "string": grade_string, "bytes": grade_bytes,
+    "bool": grade_bool, "choice": grade_choice, "set": grade_set, "map": grade_map, "unknown": grade_unknown,
+    "none": grade_none,
+}
+
+
+def grade(question: dict, block: dict) -> Grade:
+    t = question["type"]
+    if t == "judge":
+        raise ValueError("a judge question is graded by agenteval.judge")
+    if t not in ("unknown", "none") and is_unknown(block):
+        return Grade(ABSTAINED, "unknown where the sources give an answer")
+    return GRADERS[t](question["expect"], block)

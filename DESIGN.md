@@ -1410,6 +1410,26 @@ The loader refuses a set, naming every problem with its line number: a row that 
 
 `tests/fixtures/pl1/golden.jsonl` is twelve invented questions on the PL-1 board, every kind and every grader type once at least. A client's golden set stays local, beside that project's atlas, in a folder git already excludes.
 
+### Deterministic graders (`agenteval/grade.py`)
+
+Pure functions from a question and the agent's answer block to `correct`, `wrong` or `abstained`. **Abstained** is the literal `unknown` given to a question that has an answer (a `none` question included, unless its `expect` lists `unknown`). Comparisons are case-insensitive after trimming, except SI prefixes, where `m` and `M` differ. An answer block's `items` is read first; with no items, the grader reads the `answer` text.
+
+| `type` | Correct when |
+|---|---|
+| `pin` | The set of pins equals the expected set after normalising each to its port and number: `P1.3`, `gpio1 3`, `&gpio1 3`, `GPIO1_3`, `P1_03` are `P1.03`; `PA_4`, `GPIOA 4` are `PA4`. An item that names no pin is wrong |
+| `net` | Set equality, board prefix (`main:`) and a leading `/` stripped |
+| `number` | The value, read from `value` and `unit` or else from the answer text (`10 mΩ`, `797 mV`, `4 KiB`, `4,096 bytes`, the RKM forms `4k7` and `2R2`), converted to the expected unit within `tol_pct`; 0 means equal after rounding to the expected value's printed decimals. A missing unit is taken as the expected one; a unit of another kind, or an unconvertible one (`mmHg` for `psi`), is wrong. Byte prefixes are binary (`k`, `K`, `Ki` = 1024). A number glued to a letter (`R17`) or a hex literal is never read as the value |
+| `string` | An `accept` regex matches the whole answer and no `reject` regex matches anywhere in the answer or its items |
+| `bytes` | The items, or else the `0x` tokens of the answer (else its decimal tokens under 256), in order, equal the list |
+| `bool` | `value` if it is a JSON boolean, else exactly one polarity among `yes`, `true`, `no`, `false` in the answer |
+| `choice` | The answer names exactly one of the choices as a whole word, and it is the value |
+| `set` | `exact`: set equality after normalising refs and labels (board prefix and `&` stripped unless the expected item carries a prefix; hex compared as numbers). `require`/`forbid`: every required item present, no forbidden one |
+| `map` | `items` is an object holding every expected key (case-insensitive), each equal under the rule its expected value's shape implies: a boolean as `bool`; a number as `number`, with the unit taken from the key's suffix (`_ua`, `_mv`, `_hz`, `_ms`, `ohms`, `milliohms` …), so `"70 mA"` matches `current_ua: 70000`, and the map's own `tol_pct`; a list as `set`; a hex string as a number; a pin string (`P0.00/TX`) as `pin` on its pin; any other string as equal or as a whole-word run inside the answer (`high` in `pulled high`), with the high-impedance synonyms (`hi-z`, `high impedance`, `tri-state`, `floating`) one word |
+| `unknown` | The answer is the literal `unknown`. A value, however hedged in prose, is wrong |
+| `none` | The answer is one of the listed literals |
+
+`judge` questions are graded by the judge (below), never here.
+
 ## What an LLM step may and may not do
 
 - May: read page images and the text layer; write records, prose, the card, the
