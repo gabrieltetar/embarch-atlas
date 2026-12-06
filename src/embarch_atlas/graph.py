@@ -34,7 +34,7 @@ from pathlib import Path
 
 from embarch_atlas.common import no_build, read_json, read_jsonl, write_json
 
-SCHEMA = 2
+SCHEMA = 3
 
 LAYERS = [
     {"id": "ext", "name": "External"},
@@ -1573,7 +1573,10 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
     remembered = floorplan.extend(out, map_inputs, dt=dt,
                                   requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
     write_json(atlas / "graph.json", out)
-    write_json(ad / floorplan.LAYOUT_FILE, remembered)
+    if floorplan.keeps_layout(ad, atlas):
+        write_json(ad / floorplan.LAYOUT_FILE, remembered)
+    else:
+        log(f"graph: {atlas.name} is not the current atlas, so map_layout.json is read and not written")
     log(f"graph: {len(G.nodes)} nodes, {len(G.edges)} edges, {len(cl)} clusters, "
         f"{out['counts']['mismatches']} mismatches, {out['counts']['unverified']} unverified groups")
     return out

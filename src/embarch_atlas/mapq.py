@@ -356,7 +356,11 @@ def feature_answer(M: MapData, name: str | None) -> tuple[str | None, str]:
             L.append(f"| {ind}{f['id']} {f['name']}{tag(f['prov'])} | {f['kind']} | {f['status']} | {ng} | {len(f.get('modules') or [])} "
                      f"| {len(f.get('requirements') or [])} |")
         un = [g["id"] for _lab, g in M.groups() if not g.get("home") and not g.get("serves")]
-        L += ["", f"unassigned groups ({len(un)}): {', '.join(un[:20])}{' ...' if len(un) > 20 else ''}"]
+        nh = [g["id"] for _lab, g in M.groups() if not g.get("home") and g.get("serves")]
+        loose = sum(1 for lab in M.boards for _r in not_grouped(M, lab))
+        L += ["", f"used by no feature ({len(un)}): {', '.join(un[:20])}{' ...' if len(un) > 20 else ''}",
+              f"no home, serves features ({len(nh)}): {', '.join(nh[:20])}{' ...' if len(nh) > 20 else ''}",
+              f"parts in no group: {loose}"]
         L += [f"warning: {w['text']}" for w in features.warnings(fdoc)]
         return "features.json + boards/*/groups.json", "\n".join(L) + "\n"
     f = M.feature(name)
@@ -513,10 +517,16 @@ def entity_of(c: dict, boards: set[str]) -> str | None:
     return None
 
 
-def map_table(ad: Path) -> list[str]:
+def not_grouped(M: MapData, lab: str) -> list[str]:
+    held = {m["ref"] for g in M.boards[lab]["groups"] for m in g["members"] if not m.get("missing")}
+    return sorted(r for r in ((M.netlists.get(lab) or {}).get("components") or {}) if r not in held)
+
+
+def map_table(ad: Path, atlas: Path | None = None) -> list[str]:
     try:
         fdoc = features.load(ad)
         docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
+        features.overlay(docs, fdoc, features.read_chains(atlas))
     except OwnedFileError as e:
         return ["## Features and circuit groups", "", f"Not read: {e}", ""]
     groups = [g for d in docs.values() for g in d["groups"]]
@@ -538,6 +548,7 @@ def map_table(ad: Path) -> list[str]:
         ind = "↳ " if f.get("parent") else ""
         st = f["status"] if f["prov"] not in groupfile.DRAFT_PROV else f"{PROPOSED} ({f['prov']})"
         L.append(f"| {ind}`{f['id']}` {f['name']} | {f['kind']} | {names or '-'} | {mods or '-'} | {st} |")
-    L += ["", f"{len(groups)} circuit groups, {drafted} proposed, {len(un)} unassigned. "
+    nh = [g for g in groups if not g.get("home") and g.get("serves")]
+    L += ["", f"{len(groups)} circuit groups, {drafted} proposed, {len(un)} used by no feature, {len(nh)} with no home that serve features. "
           "`feature <name>` lists everything to read before changing one; `why <part|net|group>` climbs from a part to its feature.", ""]
     return L

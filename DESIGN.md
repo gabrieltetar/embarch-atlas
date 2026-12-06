@@ -1715,10 +1715,30 @@ its parent exactly, with no rounding to argue about.
   the smallest area, weighted by its distance from 1.6:1, is kept. A shorter tile of a band is
   first narrowed until it is as tall as the band allows (no tile is narrower than 8 % of the floor);
   **a tile is never stretched**: it keeps the size its content gives it, tiles are top-aligned, and
-  what is left of a band is floor, not tile. The unassigned strip and one not-grouped strip per
-  board follow below, **re-flowed on every build** at the floor's width (no engineer places them,
-  so they shrink as they empty); with no feature, at the width that brings the strip closest to
-  1.6:1, so a board with only groups is not one tall column.
+  what is left of a band is floor, not tile. **The drawer** follows below: `map:unassigned` (groups
+  used by no feature: no home and no serves), `map:no-home` (groups with no home that serve
+  features) and one `map:not-grouped:<board>` strip per board, **re-flowed on every build** at
+  the floor's width (no engineer places them, so they shrink as they empty); with no feature, at
+  the width that brings the strip closest to 1.6:1, so a board with only groups is not one tall
+  column. An empty strip is a chip (`chip: true`, one line, 220 by 60). `graph.json` `counts`
+  `unassigned`, `no_home` and `not_grouped` and the `feature` lookup's list use the same three
+  definitions (`MAP.md` too).
+- **A tile with no hardware is a card** (`card: true`): a top-level feature with no group, no
+  sub-feature and no peripheral block is sized for its name and one line of purpose, never a tall
+  empty column; it raises gap G12 in the question round.
+- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 120 by 56) are laid with
+  the groups inside the tile of the feature a peripheral is dedicated to (`chain.json`
+  `peripherals[]`); a shared one, and one in use by no feature, sit in the tile of the feature that
+  holds the MCU's group. A top-level feature with no group that reaches only shared peripherals
+  gets a `periph-ref` block (`ref:<feature slug>:<peripheral>`, `of` the real block), the one
+  stand-in left. The Hearth floor (below) moves the shared blocks to the origin tile's edges.
+- **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
+  `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
+  `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
+  drawer. `LAYOUT_ENGINE` is 2: a kept layout of engine 1 is laid afresh once.
+- **The layout is kept for the current atlas only.** `graph` writes `map_layout.json` when the
+  atlas it builds is the one `current.json` names (or when there is no `current.json`); building
+  any other atlas reads the kept layout and leaves the file as it was.
 - **Ports** sit on the group's edge: `in` and `power` left, `out` right, the rest at the bottom,
   ordered along the edge by where the net's first pin is inside the group.
 - **Links** are bundled per pair of top-level features and kind. A net the firmware drives runs

@@ -121,7 +121,8 @@ def assert_layout_holds(g: dict) -> None:
             assert at["in"] == (n["group"] or f"map:not-grouped:{n['board']}")
             assert (n["x"], n["y"]) == (prints[at["in"]]["x"] + at["x"], prints[at["in"]]["y"] + at["y"])
     for group in g["groups"]:
-        home = group["home"]["feature"] if group["home"] and not group["home"].get("missing") else "map:unassigned"
+        strip = "map:no-home" if group["serves"] else "map:unassigned"
+        home = group["home"]["feature"] if group["home"] and not group["home"].get("missing") else strip
         assert prints[group["id"]]["parent"] == home
         assert all(0 <= p["x"] <= prints[group["id"]]["w"] and 0 <= p["y"] <= prints[group["id"]]["h"] for p in group["ports"])
 
@@ -143,9 +144,9 @@ def resolves(g: dict, address: str) -> bool:
     return False
 
 
-def test_pl1_graph_is_schema_2_and_validates(pl1):
+def test_pl1_graph_is_schema_3_and_validates(pl1):
     _ad, _atlas, g = pl1
-    assert g["schema"] == 2 and g["clusters_use"] == "draft-hint" and g["product"]["name"] == "PL-1 pocket pH logger"
+    assert g["schema"] == 3 and g["clusters_use"] == "draft-hint" and g["product"]["name"] == "PL-1 pocket pH logger"
     assert not schema_errors(g)
     assert len(g["groups"]) == 18 and len(g["features"]) == 8 and g["counts"]["not_grouped"] == 3
     assert [p["id"] for p in g["planes"]] == ["sch", "feat", "bind", "code", "prod"]
@@ -390,7 +391,8 @@ def test_without_the_map_files_every_part_sits_in_the_not_grouped_strip(tmp_path
     assert_layout_holds(g)
     strip = f"map:not-grouped:{BOARD}"
     assert g["groups"] == [] and g["features"] == [] and g["map"]["links"] == []
-    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", strip}
+    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", "map:no-home", strip}
+    assert all(f.get("chip") for f in g["map"]["footprints"] if f["id"] != strip)
     parts = [n for n in g["nodes"] if n["kind"] == "part"]
     assert len(parts) == 106 and all(g["map"]["pos"]["sch"][n["id"]]["in"] == strip for n in parts)
     assert all(n["group"] is None and n["role"] is None and n["member_prov"] is None for n in parts)

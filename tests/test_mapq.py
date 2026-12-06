@@ -42,7 +42,7 @@ def test_feature_lookup_and_list(atlas):
     assert "dt:mon_a (proposed, llm-unverified)" in one and "grp:M:u3" in one
     assert "confirm: embarch-atlas declare-feature sensing --confirm" in one
     allf = query.feature(a)
-    assert "| feat:sensing Sensing" in allf and "unassigned groups" in allf and "warning:" in allf
+    assert "| feat:sensing Sensing" in allf and "used by no feature (" in allf and "no home, serves features (" in allf and "warning:" in allf
 
 
 def test_why_climbs_from_a_part_to_its_feature(atlas):

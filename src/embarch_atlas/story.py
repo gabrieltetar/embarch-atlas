@@ -46,3 +46,18 @@ def doc_key(ad: Path, doc: str) -> str | None:
     except (OSError, ValueError):
         sha = None
     return sha[:12] if sha else hashlib.sha256(meta.read_bytes()).hexdigest()[:12]
+
+
+VOCAB_TIERS = [
+    {"id": "dormant", "name": "Dormant", "test": "The product does not use it (an engineer's answer only)", "row": "south", "slot": 4},
+    {"id": "service", "name": "Service", "test": "Its only counterpart is the maker: bench, factory, update", "row": "south", "slot": 3},
+    {"id": "core", "name": "Core", "test": "A stage of a primary chain at or before made_at", "row": "axis", "slot": 0},
+    {"id": "transport", "name": "Transport", "test": "It only moves data between the product and another machine", "row": "axis", "slot": 2},
+    {"id": "interface", "name": "Interface", "test": "A person operates or senses it", "row": "north", "slot": 1},
+    {"id": "auxiliary", "name": "Auxiliary", "test": "It measures or acts on an outside quantity the purpose does not name", "row": "north", "slot": 2},
+    {"id": "power", "name": "Power", "test": "Energy for the product's own electronics passes through it", "row": "south", "slot": 2},
+    {"id": "platform", "name": "Platform", "test": "None of the above", "row": "south", "slot": 1},
+]
+for _k, _t in enumerate(VOCAB_TIERS):
+    _t.update({"order": _k + 1, "zone": "west-core" if _t["id"] == "core" else _t["id"], "emph": 2 if _t["id"] == "core" else 0})
+PANEL_ORDER = ("core", "transport", "interface", "auxiliary", "power", "platform", "service", "dormant")
