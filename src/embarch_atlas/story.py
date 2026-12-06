@@ -360,6 +360,7 @@ def view(ad: Path, doc: dict | None, org: dict | None) -> dict | None:
             "purpose": {"text": purpose["text"], "status": claim_view(ad, purpose), "prov": purpose["prov"], "cites": purpose["cites"]}
             if purpose else None,
             "inputs": list(doc.get("inputs") or []), "outputs": list(doc.get("outputs") or []), "chains": chains,
+            "fanin": fanins(doc),
             "questions": {"open": open_q, "cmd": "embarch-atlas story ask" if open_q else None},
             "organized": bool(core), "reason": None if core else "no feature is core yet: name made_at on a primary chain, or tier a feature core",
             "confirm_cmd": "embarch-atlas story confirm" if has_drafts(doc) else None}

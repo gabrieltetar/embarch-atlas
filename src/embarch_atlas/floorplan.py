@@ -59,6 +59,12 @@ TOMBSTONE_BUILDS = 5
 STRIP_ASPECT_FREE = 1.6
 PITCH_SLACK = 10
 PERIPH_W = 120
+LANE_GAP = 18.0
+OUTSIDE_W = 220.0
+OUTSIDE_H = 96.0
+OUTSIDE_SHARE = 0.12
+OUTSIDE_ASPECT = 0.45
+SOURCE_X = 8.0
 BLOCKS_PER_LINE = 4
 PERIPH_H = 56
 CARD_BODY = 40
@@ -2093,6 +2099,20 @@ class Plan:
             m["home"] = {"x": round(x0, 1), "y": round(y0, 1), "w": round(x1 - x0, 1), "h": round(y1 - y0, 1)}
             self.w = max(self.w, grid_up(x1 + FEATURE_GAP))
             m["w"] = self.w
+        m["lanes"], outside = self._lanes()
+        m["footprints"] = [f for f in m["footprints"] if f["kind"] != "outside"] + outside
+        if outside and m.get("home"):
+            h, core = m["home"], m.get("core")
+            x0, x1 = h["x"], max(h["x"] + h["w"], max(f["x"] + f["w"] for f in outside) + FEATURE_GAP / 2)
+            y0 = min(h["y"], min(f["y"] for f in outside))
+            y1 = max(h["y"] + h["h"], max(f["y"] + f["h"] for f in outside))
+            if core and (x0 + x1) / 2 > core["x"] + core["w"] - PITCH_SLACK:
+                x0 = max(0.0, 2 * (core["x"] + core["w"] - PITCH_SLACK) - x1)
+            m["home"] = {"x": round(x0, 1), "y": round(y0, 1), "w": round(x1 - x0, 1), "h": round(y1 - y0, 1)}
+        if outside:
+            self.w = max(self.w, grid_up(max(f["x"] + f["w"] for f in outside) + FEATURE_GAP))
+            self.h = max(self.h, grid_up(max(f["y"] + f["h"] for f in outside) + FEATURE_GAP))
+            m["w"], m["h"] = self.w, self.h
         m["panel"] = self._panel(graph, tops, strips)
         m["levels"] = self._levels()
 
@@ -2182,6 +2202,74 @@ class Plan:
                         "breaks": [k for k, st in enumerate(c["stages"]) if k and st.get("hop") is None],
                         "chips": chips, "pts": [[round(ch["x"] + ch["w"] / 2, 1), round(ch["y"] + ch["h"] / 2, 1)] for ch in chips]})
         return out
+
+    def _stage_box(self, st: dict) -> dict | None:
+        r = st.get("resolved")
+        fp = self.footprints.get(r) if r else None
+        if fp is None and st.get("home"):
+            fp = self.footprints.get(st["home"])
+        return fp
+
+    def _lanes(self) -> tuple[list[dict], list[dict]]:
+        from embarch_atlas.story import fanins, sinks, sources
+        doc = self.inp.get("story") or {}
+        fans = fanins(doc)
+        views = {c["id"]: c for c in self.chain_views}
+        claims = {c["id"]: c for c in doc.get("chains") or []}
+        tops = [f for f in self.footprints.values() if f["parent"] is None]
+        if not fans or not tops:
+            return [], []
+        right = max(f["x"] + f["w"] for f in tops)
+        origin = self.footprints.get(self.origin["tile"]) if self.origin else None
+        lanes, outside = [], []
+        for fan in fans:
+            chains = [views[c] for c in fan["chains"] if c in views]
+            merge_box = next((self._stage_box(s) for s in chains[0]["stages"] if s["at"] == fan["merge"]), None) if fan["merge"] else None
+            starts = [self._stage_box(c["stages"][1]) for c in chains if len(c["stages"]) > 1]
+            starts = [b for b in starts if b]
+            src_y = sum(b["y"] + b["h"] / 2 for b in starts) / len(starts) if starts else float(FEATURE_GAP)
+            sink_cy = (merge_box["y"] + merge_box["h"] / 2) if merge_box else src_y
+            sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
+            sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
+            sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": round(right + 2 * FEATURE_GAP, 1),
+                    "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
+                    "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:],
+                    "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
+            outside.append(sink)
+            end = [sink["x"], round(sink["y"] + sink["h"] / 2, 1)]
+            n = len(chains)
+            for k, c in enumerate(chains):
+                off = (k - (n - 1) / 2) * LANE_GAP
+                pts = [[SOURCE_X, round(src_y, 1)]]
+                marks = [{"i": 0, "at": c["stages"][0]["at"], "label": (sources(doc).get(c["stages"][0]["at"]) or {}).get("what")
+                          or c["stages"][0]["label"], "hop": None}]
+                breaks, merged, through = [], None, False
+                for si, st in enumerate(c["stages"][1:-1], start=1):
+                    box = self._stage_box(st)
+                    if box is None:
+                        continue
+                    at_merge = merged is not None or st["at"] == fan["merge"]
+                    if at_merge and not through and origin is not None and box["id"] != origin["id"]:
+                        pts.append([round(origin["x"] + origin["w"] / 2, 1), round(origin["y"] + origin["h"] / 2 + off, 1)])
+                        marks.append({"i": len(pts) - 1, "at": origin["id"], "label": "MCU", "hop": None})
+                    through = through or at_merge or (origin is not None and box["id"] == origin["id"])
+                    dy = 0.0 if at_merge else off
+                    pts.append([round(box["x"] + box["w"] / 2, 1), round(box["y"] + box["h"] / 2 + dy, 1)])
+                    marks.append({"i": len(pts) - 1, "at": st["at"], "label": st["label"], "hop": st.get("hop")})
+                    if st.get("hop") is None:
+                        breaks.append(len(pts) - 2)
+                    if st["at"] == fan["merge"]:
+                        merged = len(pts) - 1
+                pts.append(end)
+                last = c["stages"][-1]
+                marks.append({"i": len(pts) - 1, "at": last["at"], "label": last["label"], "hop": last.get("hop")})
+                if last.get("hop") is None:
+                    breaks.append(len(pts) - 2)
+                claim = claims.get(c["id"]) or {}
+                lanes.append({"chain": c["id"], "name": claim.get("name") or c["id"], "lane": k, "source": fan["source"],
+                              "sink": fan["sink"], "merge": merged, "status": claim.get("status") or "proposed",
+                              "prov": claim.get("prov") or "llm-unverified", "pts": pts, "marks": marks, "breaks": breaks})
+        return lanes, outside
 
     def _panel(self, graph: dict, tops: list[str], strips: list[str]) -> list[dict]:
         from embarch_atlas.story import PANEL_ORDER

@@ -261,6 +261,7 @@ def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_a
     assert first["chain:ph"]["kind"] == "physical" and first["chain:ph"]["medium"] == "electrical-contact"
     assert first["chain:temp"]["kind"] == "physical" and first["chain:temp"]["medium"] == "thermal"
     assert not [q for q in org["questions"] if q["gap"] == "G5" and q["about"][0] == "ext:ph-probe"]
+    assert not [q for q in org["questions"] if q["gap"] == "G8" and q["about"] == ["ext:phone-app"]]
     assert not [c for c in org["checks"] if c["class"] == "chain-broken-hop" and c["about"][0] == "ext:ph-probe"]
     assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
     kept = next(c for c in read_json(ad / "story.json")["chains"] if c["id"] == "chain:ph")
@@ -296,3 +297,68 @@ def test_power_entering_through_a_connector_is_an_electrical_contact_and_a_signa
     h = organize.physical(F, "ext:wall", stage, "feat:ports", power=True)
     assert h["medium"] == "electrical-contact" and "J3" in h["basis"]
     assert "medium" not in organize.physical(F, "ext:wall", stage, "feat:ports")
+
+
+def test_the_branches_of_a_fan_in_are_checked_for_one_shared_clock(tmp_path, capsys):
+    from embarch_atlas import mapcheck
+
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def fan_in(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, fan_in)
+    assert run(ad, "declare-feature", "ph-temp-comp", "--link", "modules=code:fw:drivers/isense") == 0
+    pl1_fw.build(ad, atlas, "A")
+
+    def clocks(rows):
+        write_json(atlas / "flow.json", {"clocks": [{"module": m, "fn": fn, "reads": r, "clock": c, "what": "x", "at": None}
+                                                   for m, fn, r, c in rows]})
+        return {f["class"]: f for f in mapcheck.run(ad, atlas)["findings"] if f["class"].startswith("timebase")}
+
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer"),
+                  ("code:fw:drivers/isense", "temp_stamp", "k_uptime_get", "system-timer")])
+    assert set(got) == {"timebase-shared"} and got["timebase-shared"]["severity"] == "info"
+    assert "not a measured alignment" in got["timebase-shared"]["summary"]
+    assert any(e.startswith("[read] chain:temp via feat:ph-temp-comp: temp_stamp") for e in got["timebase-shared"]["evidence"])
+    assert "chain:ph: system-timer and chain:temp: system-timer" in got["timebase-shared"]["summary"]
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", f"ph_read_{n}", "k_uptime_ticks", "system-timer") for n in range(4)] +
+                 [("code:fw:drivers/isense", "temp_stamp", "k_uptime_get", "system-timer")])
+    assert [e.split(" via ")[0] for e in got["timebase-shared"]["evidence"][:2]] == ["[read] chain:ph", "[read] chain:temp"]
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer"),
+                  ("code:fw:drivers/isense", "temp_stamp", "z_nrf_rtc_timer_read", "rtc")])
+    assert set(got) == {"timebase-split"} and got["timebase-split"]["severity"] == "warning", got
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer")])
+    assert "chain:temp: no stamp" in got["timebase-split"]["summary"]
+    capsys.readouterr()
+
+
+def test_a_fan_in_is_drawn_as_lanes_from_the_source_to_the_outside_sink(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def fan_in(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, fan_in)
+    assert run(ad, "declare-story", "--source", "ext:ph-probe=the sample", "--sink", "ext:phone-app=the phone app",
+               "--combines", "the compensated reading") == 0
+    g = pl1_fw.build(ad, atlas, "A")
+    assert not schema_errors(g)
+    lanes = {l["chain"]: l for l in g["map"]["lanes"]}
+    assert set(lanes) == {"chain:ph", "chain:temp"} and {l["lane"] for l in lanes.values()} == {0, 1}
+    ph, temp = lanes["chain:ph"], lanes["chain:temp"]
+    assert ph["pts"][0] == temp["pts"][0] and ph["pts"][-1] == temp["pts"][-1]
+    assert ph["pts"][ph["merge"]] == temp["pts"][temp["merge"]] and ph["marks"][-1]["at"] == "ext:phone-app"
+    assert 0 not in ph["breaks"] and 0 not in temp["breaks"]
+    sink = next(f for f in g["map"]["footprints"] if f["id"] == "ext:phone-app")
+    tops = [f for f in g["map"]["footprints"] if f["parent"] is None and f["kind"] != "outside"]
+    assert sink["kind"] == "outside" and sink["x"] > max(f["x"] + f["w"] for f in tops) and sink["x"] + sink["w"] <= g["map"]["w"]
+    assert sink["outside"] == {"role": "sink", "combines": "the compensated reading", "note": "computed outside the product"}
+    assert g["story"]["fanin"][0]["sink"] == "ext:phone-app"
+    home = g["map"]["home"]
+    assert home["x"] + home["w"] >= sink["x"] + sink["w"]
+    capsys.readouterr()

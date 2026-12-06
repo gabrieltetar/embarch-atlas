@@ -1865,7 +1865,7 @@
       "properties": {
        "id": {
         "type": "string",
-        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+)$"
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
        },
        "kind": {
         "enum": [
@@ -1876,8 +1876,16 @@
          "not-grouped",
          "periph",
          "periph-ref",
-         "origin-card"
+         "origin-card",
+         "outside"
         ]
+       },
+       "outside": {
+        "type": "object",
+        "description": "an outside sink past the product's east edge: where the fan-in's chains are combined",
+        "properties": {"role": {"enum": ["sink", "source"]}, "combines": {"type": ["string", "null"]}, "note": {"type": "string"}},
+        "required": ["role"],
+        "additionalProperties": false
        },
        "parent": {
         "anyOf": [
@@ -2847,6 +2855,30 @@
       }
      ]
     },
+    "lanes": {
+     "type": "array",
+     "description": "one lane per primary chain of a fan-in: from the outside source on the west edge, through each stage's tile and the MCU's, merging at the first shared stage, to the outside-sink tile; every point computed by the backend",
+     "items": {
+      "type": "object",
+      "properties": {
+       "chain": {"type": "string", "pattern": "^chain:"},
+       "name": {"type": "string"},
+       "lane": {"type": "integer", "minimum": 0},
+       "source": {"type": ["string", "null"]},
+       "sink": {"type": "string", "pattern": "^ext:"},
+       "merge": {"type": ["integer", "null"], "minimum": 0},
+       "status": {"type": "string"},
+       "prov": {"type": "string"},
+       "pts": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "minItems": 2},
+       "marks": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer", "minimum": 0}, "at": {"type": "string"},
+                                                                             "label": {"type": "string"}, "hop": {"type": ["object", "null"]}},
+                                               "required": ["i", "at", "label", "hop"], "additionalProperties": false}},
+       "breaks": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+      },
+      "required": ["chain", "lane", "sink", "pts", "marks", "breaks"],
+      "additionalProperties": false
+     }
+    },
     "chains": {
      "type": "array",
      "items": {
@@ -3403,6 +3435,11 @@
          "stages"
         ]
        }
+      },
+      "fanin": {
+       "type": "array",
+       "items": {"type": "object"},
+       "description": "organize.json fanin[]: primary chains meeting at an outside sink"
       },
       "questions": {
        "type": "object",

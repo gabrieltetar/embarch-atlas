@@ -2368,6 +2368,14 @@ driver whose pins on the net are all one-way outputs (`one_way[]`, a unidirectio
 from the bus. Nothing else proves a power hop: with no such supply the hop is null and G5 asks, which on a rail with no
 proven source is the honest answer until the engineer names the source.
 
+**The shared-timebase check** (mapcheck, per fan-in). `flow.json` `clocks[]` lists every direct call from a module's
+function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
+clock) and every counter API read. For each fan-in, each branch is the first stage after the source, its feature and that
+feature's modules; their clock reads are the branch's stamp sources. One clock for every branch is `timebase-shared` at
+info; two clocks, or a branch with no read, is `timebase-split` at warning. Both summaries name every branch's clock. The
+evidence names each function and the read it calls, up to four per branch, taken in turns across the branches so the first
+lines `checks.md` shows cover every branch; it is a reading of the code and says nothing of alignment at run time.
+
 **Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
 one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
 meet, the shared stages written alike in both. No hop is then asked between the two inputs, each chain gets its row in the
@@ -2422,7 +2430,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
 | G7 | a drafted tier records a later test in `also` |
 | G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers also offers "a shared bus") |
-| G8 | an output names no receiver |
+| G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the
   devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
@@ -2534,7 +2542,13 @@ L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is
 chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
 on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`. The ribbon
 is drawn at the feature level too (`levels[1]` `by_tier.core` adds `chain-ribbon` and `chip-label`), so the core view the
-tab's `f` key opens still shows the chain.
+tab's `f` key opens still shows the chain. **A fan-in is drawn as lanes** (`map.lanes[]`, every point the backend's): one
+lane per primary chain, starting together at the outside source on the floor's west edge, through each stage's tile (lanes
+18 units apart), into the MCU's origin tile before the shared stage, merged from the first stage every chain passes, to
+the outside-sink tile (footprint kind `outside`, `outside {role, combines, note: "computed outside the product"}`) placed
+past the floor's east edge, level with the merge, and sized to the floor (12% of its width, at least 220 by 96 units,
+height 0.45 of width) so its name, note and combines stay readable at the zoom that shows the whole floor; `marks[]` name the stage at each point and `breaks[]` the segments
+ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 

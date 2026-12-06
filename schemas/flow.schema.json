@@ -927,6 +927,23 @@
       },
       "description": "activity claims in features.json whose activity this build does not have"
     },
+    "clocks": {
+      "type": "array",
+      "description": "every direct call from a module's function to a clock read (kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's clock) and every counter API read: where a sample can be stamped",
+      "items": {
+        "type": "object",
+        "required": ["module", "fn", "reads", "clock", "what", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "module": {"type": "string", "pattern": "^code:"},
+          "fn": {"type": "string"},
+          "reads": {"type": "string"},
+          "clock": {"type": "string"},
+          "what": {"type": "string"},
+          "at": {"type": ["object", "null"]}
+        }
+      }
+    },
     "peripherals": {
       "type": "array",
       "description": "per register block dt.json's mmio names: the functions that touch it (by address or through its driver data), their modules, and the entry points whose walk reaches one of them, grouped by entry module, kind and class",

@@ -87,3 +87,16 @@ def test_the_cpu_own_blocks_tie_no_peripheral_to_another():
     fw = SimpleNamespace(by_name={"adc_irq_on": [0x8000300]}, refs_data={}, data_by_name={}, fmod=lambda f: None, module_of_data=lambda a: None)
     by = {r["periph"]: r for r in flow._peripherals(fw, {"mmio": {}, "blocks": blocks}, [], {}, [], text)}
     assert by["ADC"]["fns"] == 1 and by["NVIC"]["fns"] == 1 and by["ADC"]["with"] == []
+
+
+def test_the_flow_file_lists_each_clock_read_a_module_makes():
+    names = {1: "sampler_thread", 2: "z_impl_k_uptime_ticks", 3: "k_sleep", 4: "isr_stamp", 5: "z_nrf_grtc_timer_read"}
+    fw = SimpleNamespace(calls={1: [2, 3], 4: [5], 2: [5]}, fname=names.get,
+                         fmod={1: "code:fw:drivers/sampler", 4: "code:fw:drivers/probe", 2: None}.get,
+                         where=lambda f: {"root": "fw", "path": "drivers/x.c", "line": 10})
+    calls = [{"api": "api:counter_driver_api", "slot": "get_value", "from": ["code:fw:apps/main.c", "stamp"],
+              "targets": [{"dt": "dt:rtc0", "to": None}], "scope": "exact"}]
+    got = [(r["module"], r["fn"], r["reads"], r["clock"]) for r in flow._clocks(fw, calls)]
+    assert got == [("code:fw:apps/main.c", "stamp", "counter_driver_api.get_value", "counter:dt:rtc0"),
+                   ("code:fw:drivers/probe", "isr_stamp", "z_nrf_grtc_timer_read", "grtc"),
+                   ("code:fw:drivers/sampler", "sampler_thread", "z_impl_k_uptime_ticks", "system-timer")]
