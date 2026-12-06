@@ -107,6 +107,10 @@ def test_feature_draft_ingest_then_confirm(project, capsys):
                                                                  "basis": "the debug header"}]}
     p = ad / "answer.json"
     p.write_text(json.dumps(answer))
+    records = ad / "docs" / "prd@A" / "records"
+    records.mkdir(parents=True, exist_ok=True)
+    (records / "requirement.jsonl").write_text(json.dumps({"kind": "requirement", "id": "prd@A:R1", "rid": "R1",
+                                                           "text": "Read the monitor", "p": 2, "doc": "prd@A"}) + "\n")
     assert cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)]) == 1
     fdoc = features.load(ad)
     validate(fdoc, "features")

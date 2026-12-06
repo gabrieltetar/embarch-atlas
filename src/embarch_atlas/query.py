@@ -1827,12 +1827,20 @@ def _mapdata(a: Atlas):
     return mapq.MapData(a.dir, a.atlas)
 
 
+def _map_lookup(a: Atlas, answer) -> tuple:
+    from .common import OwnedFileError
+    try:
+        return answer(_mapdata(a))
+    except OwnedFileError as e:
+        return None, str(e)
+
+
 @_stamped
 def group(a: Atlas, query: str, board: str | None = None, offset: int = 0) -> str:
     """A circuit group by id, slug, refdes or net: what it is for, its members with their roles, ports, its feature, the
     firmware chain from its ports, the confirm command and its map address. A drafted name or purpose says proposed."""
     from . import mapq
-    src, body = mapq.group_answer(_mapdata(a), query, board)
+    src, body = _map_lookup(a, lambda M: mapq.group_answer(M, query, board))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"query={query!r}") + body, "group", offset)
@@ -1843,7 +1851,7 @@ def feature(a: Atlas, name: str | None = None, offset: int = 0) -> str:
     """A feature by id, slug or name: its groups, the groups it is served by, modules, devicetree nodes, requirements with
     their text, provenance per link: everything to read before changing it. No name: every feature, and the unassigned groups."""
     from . import mapq
-    src, body = mapq.feature_answer(_mapdata(a), name)
+    src, body = _map_lookup(a, lambda M: mapq.feature_answer(M, name))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"name={name!r}" if name else "") + body, "feature", offset)
@@ -1854,7 +1862,7 @@ def why(a: Atlas, entity: str, offset: int = 0) -> str:
     """Why is this part, net, group, module or devicetree node here: its role, group, feature, what it serves, the
     requirement that needs it, the firmware that reads it and any problem on it, each rung with provenance and cite."""
     from . import mapq
-    src, body = mapq.why_answer(_mapdata(a), entity)
+    src, body = _map_lookup(a, lambda M: mapq.why_answer(M, entity))
     if not src:
         return f"src: none\n\n{body}\n"
     return _cap(_header(src, extra=f"entity={entity!r}") + body, "why", offset)
@@ -1867,7 +1875,11 @@ def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offse
     from . import mapq
     if isinstance(entities, str):
         entities = entities.replace(",", " ").split()
-    M = _mapdata(a)
+    from .common import OwnedFileError
+    try:
+        M = _mapdata(a)
+    except OwnedFileError as e:
+        return f"src: none\n\n{e}\n"
     url, good, bad = mapq.link(M, entities, note)
     if not url:
         return f"src: none\n\nNone of {', '.join(entities) or '(nothing)'} is in this atlas.\n"

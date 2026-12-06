@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from . import circuits, features, groupfile, roles
-from .common import sha256_file
+from .common import OwnedFileError, sha256_file
 
 
 def rule_pass(ad: Path, J, log=print, date: str | None = None) -> tuple[dict[str, dict], dict[str, set[str]], dict[str, Any]]:
@@ -13,7 +13,7 @@ def rule_pass(ad: Path, J, log=print, date: str | None = None) -> tuple[dict[str
     stats: dict[str, Any] = {}
     for lab in sorted(J.boards):
         nl = Path(ad) / "boards" / lab / "netlist.json"
-        V = roles.load_view(ad, J, lab)
+        V = roles.load_view(ad, J, lab, log)
         R = roles.board_roles(V)
         roles.write(ad, V, R)
         res = circuits.candidate_groups(V, R)
@@ -47,12 +47,24 @@ def known_ids(J, code: dict | None) -> set[str] | None:
     return mods | dts
 
 
+def requirement_ids(J) -> set[str]:
+    return {f"req:{r['rid']}" for _doc, r in J.docs.all_records("requirement") if r.get("rid")}
+
+
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
+    try:
+        return _run(ad, atlas, J, stamp, pins, code, log, date)
+    except OwnedFileError as e:
+        raise SystemExit(f"map step stopped: {e}") from None
+
+
+def _run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
+    fdoc = features.load(ad)
     docs, hubs, stats = rule_pass(ad, J, log, date)
     chains = chains_of(J, pins, code, docs, hubs)
-    fdoc = features.load(ad)
+    features.refresh_missing(fdoc, known_ids(J, code), requirement_ids(J))
     rep = features.assign(docs, fdoc, chains)
-    features.derive_links(fdoc, docs, chains, known_ids(J, code))
+    features.derive_links(fdoc, docs, chains)
     for lab, doc in docs.items():
         groupfile.save(ad, lab, doc)
     if fdoc is not None:

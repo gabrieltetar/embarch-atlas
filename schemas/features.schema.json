@@ -262,6 +262,9 @@
        },
        "missing": {
         "type": "boolean"
+       },
+       "unresolved": {
+        "type": "boolean"
        }
       },
       "additionalProperties": false,
@@ -300,6 +303,9 @@
         ]
        },
        "missing": {
+        "type": "boolean"
+       },
+       "unresolved": {
         "type": "boolean"
        }
       },
@@ -340,6 +346,9 @@
        },
        "missing": {
         "type": "boolean"
+       },
+       "unresolved": {
+        "type": "boolean"
        }
       },
       "additionalProperties": false,
@@ -378,6 +387,9 @@
         ]
        },
        "missing": {
+        "type": "boolean"
+       },
+       "unresolved": {
         "type": "boolean"
        }
       },

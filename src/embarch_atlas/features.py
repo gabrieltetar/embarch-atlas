@@ -5,12 +5,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import groupfile, roles
-from .common import read_json, write_json
+from . import addresses, groupfile, roles
+from .common import read_json, read_owned_json, write_json
 
 SCHEMA = 1
 TOP_MIN, TOP_MAX = 5, 12
 LINK_KINDS = ("modules", "dt", "requirements", "externals")
+KINDS = ("product", "commons")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -22,7 +23,7 @@ def load(ad: Path) -> dict | None:
     p = path(ad)
     if not p.is_file():
         return None
-    doc = read_json(p)
+    doc = read_owned_json(p)
     doc.setdefault("features", [])
     return doc
 
@@ -219,8 +220,7 @@ def assign(groups_by_board: dict[str, dict], fdoc: dict | None, chains: dict[str
     return report
 
 
-def derive_links(fdoc: dict | None, groups_by_board: dict[str, dict], chains: dict[str, list[dict]],
-                 known: set[str] | None = None) -> None:
+def derive_links(fdoc: dict | None, groups_by_board: dict[str, dict], chains: dict[str, list[dict]]) -> None:
     if not fdoc:
         return
     homes: dict[str, list[str]] = collections.defaultdict(list)
@@ -241,14 +241,31 @@ def derive_links(fdoc: dict | None, groups_by_board: dict[str, dict], chains: di
             for t, why in sorted(want.items()):
                 if t not in have:
                     f[k].append({"id": t, "prov": "deterministic", "basis": why, "cite": None})
-        if known is not None:
-            for k in LINK_KINDS:
-                for l in f.get(k) or []:
-                    if l["prov"] != "deterministic":
-                        if l["id"] in known:
-                            l.pop("missing", None)
-                        elif l["id"].startswith(("dt:", "code:")):
-                            l["missing"] = True
+
+
+def refresh_missing(fdoc: dict | None, known: set[str] | None, requirements: set[str] | None = None) -> None:
+    if not fdoc:
+        return
+    for f in fdoc["features"]:
+        for k in LINK_KINDS:
+            for l in f.get(k) or []:
+                if l["prov"] == "deterministic":
+                    continue
+                if not addresses.well_formed(l["id"]):
+                    l["unresolved"] = True
+                    l.pop("missing", None)
+                    continue
+                l.pop("unresolved", None)
+                if k in ("modules", "dt") and known is not None:
+                    pool = known
+                elif k == "requirements" and requirements is not None:
+                    pool = requirements
+                else:
+                    continue
+                if l["id"] in pool:
+                    l.pop("missing", None)
+                else:
+                    l["missing"] = True
 
 
 def confirm(f: dict, groups_by_board: dict[str, dict], date: str | None = None) -> None:
@@ -275,8 +292,8 @@ def new_feature(slug: str, name: str, kind: str = "product", parent: str | None 
                 purpose: str | None = None, cites: list | None = None, date: str | None = None) -> dict:
     if not SLUG_RE.match(slug):
         raise ValueError(f"{slug!r} is not a slug ([a-z0-9][a-z0-9-]*)")
-    if kind not in ("product", "commons"):
-        raise ValueError("kind is product or commons")
+    if kind not in KINDS:
+        raise ValueError(f"kind is product or commons (got {kind!r})")
     date = date or groupfile.today()
     engineer = prov in groupfile.ENGINEER_PROV
     return {"id": fid(slug), "aliases": [], "name": name, "purpose": purpose, "kind": kind,
@@ -287,18 +304,22 @@ def new_feature(slug: str, name: str, kind: str = "product", parent: str | None 
 
 
 def link(f: dict, kind: str, target: str, prov: str = "engineer-declared", basis: str | None = None,
-         cite: dict | None = None) -> None:
-    if kind not in LINK_KINDS:
-        raise ValueError(f"link kind is one of {', '.join(LINK_KINDS)}")
-    prefix = {"modules": "code:", "dt": "dt:", "requirements": "req:", "externals": "ext:"}[kind]
-    if not target.startswith(prefix):
-        target = prefix + target
+         cite: dict | None = None, requirements: set[str] | None = None) -> str:
+    target = addresses.link_target(kind, target)
+    if kind == "requirements" and requirements is not None and target not in requirements:
+        raise ValueError(f"{target}: no requirement record of this atlas has that id")
     f[kind] = [l for l in f.get(kind) or [] if l["id"] != target]
     f[kind].append({"id": target, "prov": prov, "basis": basis, "cite": cite})
+    return target
 
 
 def unlink(f: dict, kind: str, target: str) -> None:
+    if kind not in LINK_KINDS:
+        raise ValueError(f"link kind is one of {', '.join(LINK_KINDS)} (got {kind!r})")
+    before = len(f.get(kind) or [])
     f[kind] = [l for l in f.get(kind) or [] if l["id"] != target and l["id"].split(":", 1)[-1] != target]
+    if len(f[kind]) == before:
+        raise ValueError(f"{f['id']} has no {kind} link {target!r}")
 
 
 def apply_draft(f: dict, name: str | None, purpose: str | None, cites: list[dict], date: str | None = None) -> bool:

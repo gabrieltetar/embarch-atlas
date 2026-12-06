@@ -492,7 +492,8 @@ class Plan:
                     "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": []}
             for kind in ("modules", "dt", "requirements", "externals"):
                 item[kind] = [{"id": l["id"], "prov": l.get("prov", "deterministic"), "basis": l.get("basis"),
-                               "cite": l.get("cite"), "missing": bool(l.get("missing"))}
+                               "cite": l.get("cite"), "missing": bool(l.get("missing")),
+                               **({"unresolved": True} if l.get("unresolved") else {})}
                               for l in f.get(kind, []) if isinstance(l, dict) and l.get("id")]
             self.features.append(item)
             self.feature_by[item["id"]] = item

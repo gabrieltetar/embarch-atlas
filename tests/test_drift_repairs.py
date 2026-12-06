@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from embarch_atlas import floorplan
 from embarch_atlas.common import read_json, write_json
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_floorplan import BOARD, assert_layout_holds, make_atlas, run_graph, schema_errors  # noqa: E402
+import pl1_fw
+from test_floorplan import BOARD, assert_layout_holds, make_atlas, run_graph, schema_errors
 
 
 def fw_pins(rows: list[tuple[str, str, int, list[tuple[str, str, str | None]]]]) -> dict:
@@ -81,3 +80,90 @@ def test_a_value_change_moves_no_sibling(tmp_path):
         was, now = first["map"]["pos"]["sch"], second["map"]["pos"]["sch"]
         siblings = [i for i, at in was.items() if at["in"] == group and i != f"hw:{BOARD}:{ref}"]
         assert siblings and all(now[i] == was[i] for i in siblings), ref
+
+
+def cli_run(ad: Path, *argv: str) -> int:
+    from embarch_atlas import cli
+    return cli.main(["--atlas-dir", str(ad), *argv])
+
+
+def map_files(ad: Path, atlas: Path) -> dict[str, bytes]:
+    return {**pl1_fw.root_bytes(ad), "chain.json": (atlas / "chain.json").read_bytes()}
+
+
+def test_the_map_step_twice_leaves_every_file_byte_identical(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    groups = read_json(ad / "boards" / BOARD / "groups.json")
+    next(g for g in groups["groups"] if g["id"] == f"grp:{BOARD}:log-flash")["home"] = None
+    write_json(ad / "boards" / BOARD / "groups.json", groups)
+    fdoc = read_json(ad / "features.json")
+    store = next(f for f in fdoc["features"] if f["id"] == "feat:log-storage")
+    store["dt"].append({"id": "dt:spi1", "prov": "llm-unverified", "basis": "drafted", "cite": None, "missing": True})
+    write_json(ad / "features.json", fdoc)
+    pl1_fw.map_step(ad, atlas, "A")
+    first = map_files(ad, atlas)
+    pl1_fw.map_step(ad, atlas, "A")
+    assert map_files(ad, atlas) == first
+    homed = next(g for g in read_json(ad / "boards" / BOARD / "groups.json")["groups"] if g["id"] == f"grp:{BOARD}:log-flash")
+    assert homed["home"]["feature"] == "feat:log-storage"
+
+
+def test_missing_and_unresolved_are_apart_and_requirements_are_checked(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    fdoc = read_json(ad / "features.json")
+    ph = next(f for f in fdoc["features"] if f["id"] == "feat:ph-measurement")
+    ph["dt"].append({"id": "dt:zephyr,user", "prov": "llm-unverified", "basis": None, "cite": None})
+    ph["modules"].append({"id": "code:fw:lib/not_built", "prov": "llm-unverified", "basis": None, "cite": None})
+    ph["requirements"].append({"id": "req:PL-099", "prov": "llm-unverified", "basis": None, "cite": None})
+    write_json(ad / "features.json", fdoc)
+    pl1_fw.map_step(ad, atlas, "A")
+    ph = next(f for f in read_json(ad / "features.json")["features"] if f["id"] == "feat:ph-measurement")
+    by = {l["id"]: l for k in ("dt", "modules", "requirements") for l in ph[k]}
+    assert by["dt:zephyr,user"].get("unresolved") and not by["dt:zephyr,user"].get("missing")
+    assert by["code:fw:lib/not_built"].get("missing") and not by["code:fw:lib/not_built"].get("unresolved")
+    assert by["req:PL-099"].get("missing") and not by["req:PL-001"].get("missing")
+    assert not by["dt:adc1"].get("missing") and not by["dt:adc1"].get("unresolved")
+
+
+def test_an_ingest_naming_an_unknown_requirement_or_kind_is_refused(tmp_path, capsys):
+    ad, _atlas = make_atlas(tmp_path)
+    before = (ad / "features.json").read_bytes()
+    answer = tmp_path / "answer.json"
+    write_json(answer, {"features": [
+        {"id": "sensing", "name": "Sensing", "kind": "sensor", "cites": ["sch:main:3"]},
+        {"id": "alarm", "name": "Alarm", "cites": ["sch:main:3"], "requirements": ["req:NO-SUCH"]},
+        {"id": "bad-node", "name": "Bad", "cites": ["sch:main:3"], "dt": ["dt:zephyr,user"]}]})
+    assert cli_run(ad, "features", "ingest", str(answer)) == 1
+    out = capsys.readouterr().out
+    assert "kind is product or commons" in out and "req:NO-SUCH" in out and "zephyr,user" in out
+    assert {f["id"] for f in read_json(ad / "features.json")["features"]} == {f["id"] for f in __import__("json").loads(before)["features"]}
+    write_json(answer, [{"id": "x"}])
+    assert cli_run(ad, "groups", "ingest", str(answer)) == 1
+    assert "JSON object" in capsys.readouterr().out
+
+
+def test_cli_edits_that_would_write_an_invalid_file_are_refused(tmp_path, capsys):
+    ad, _atlas = make_atlas(tmp_path)
+    feats, groups = (ad / "features.json").read_bytes(), (ad / "boards" / BOARD / "groups.json").read_bytes()
+    assert cli_run(ad, "declare-feature", "charging", "--unlink", "module=drivers/charger") == 2
+    assert cli_run(ad, "declare-feature", "charging", "--link", "modules") == 2
+    assert cli_run(ad, "declare-feature", "charging", "--link", "requirements=req:NO-SUCH") == 2
+    assert cli_run(ad, "declare-group", BOARD, "d4", "--home", "no-such-feature") == 2
+    assert cli_run(ad, "declare-group", BOARD, "d4", "--serves", "no-such-feature") == 2
+    capsys.readouterr()
+    assert (ad / "features.json").read_bytes() == feats and (ad / "boards" / BOARD / "groups.json").read_bytes() == groups
+
+
+def test_a_json_typo_in_an_owned_file_stops_the_map_step_and_the_lookups_say_so(tmp_path):
+    import pytest
+    from embarch_atlas import query
+    ad, atlas = pl1_fw.make(tmp_path)
+    groups = (ad / "boards" / BOARD / "groups.json").read_bytes()
+    (ad / "features.json").write_text('{"schema": 1, "product": "x", "features": [ }')
+    with pytest.raises(SystemExit) as stop:
+        pl1_fw.map_step(ad, atlas, "A")
+    assert "features.json" in str(stop.value) and "line 1" in str(stop.value)
+    assert (ad / "boards" / BOARD / "groups.json").read_bytes() == groups
+    for answer in (query.group(query.Atlas(ad), "R17"), query.feature(query.Atlas(ad)), query.why(query.Atlas(ad), "R17"),
+                   query.map_link(query.Atlas(ad), "hw:main:R17")):
+        assert "features.json" in answer and "not valid JSON" in answer

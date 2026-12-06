@@ -33,14 +33,15 @@ def test_coverage_findings(tmp_path):
     doc = groupfile.load(ad, "M")
     doc["groups"] = [g for g in doc["groups"] if g["id"] != "grp:M:j2"]
     groupfile.save(ad, "M", doc)
+    (ad / "docs" / "prd@A" / "records").mkdir(parents=True)
+    (ad / "docs" / "prd@A" / "records" / "requirement.jsonl").write_text(
+        json.dumps({"id": "prd.req.R7", "kind": "requirement", "rid": "R7", "text": "shall log", "fw_relevant": True, "p": 3}) + "\n"
+        + json.dumps({"id": "prd.req.R9", "kind": "requirement", "rid": "R9", "text": "shall key", "fw_relevant": True, "p": 4}) + "\n")
     mapcli.ingest_features(ad, {"features": [
         {"id": "sensing", "name": "Sensing", "kind": "product", "cites": ["sch:M:1"]},
         {"id": "keys", "name": "Keys", "kind": "product", "cites": ["sch:M:1"], "requirements": ["req:R9"]},
         {"id": "aux", "name": "Aux out", "kind": "product", "cites": ["sch:M:1"], "modules": ["code:fw:lib/led"]}],
         "homes": [{"group": "grp:M:u3", "home": "sensing"}, {"group": "grp:S:u1", "home": "aux"}]})
-    (ad / "docs" / "prd@A" / "records").mkdir(parents=True)
-    (ad / "docs" / "prd@A" / "records" / "requirement.jsonl").write_text(
-        json.dumps({"id": "prd.req.R7", "kind": "requirement", "rid": "R7", "text": "shall log", "fw_relevant": True, "p": 3}) + "\n")
     rep = classes(mapcheck.run(ad))
     assert {f["key"] for f in rep["part-not-grouped"]} == {"M:J2"}
     assert "grp:M:j1" in {f["key"] for f in rep["group-unassigned"]}

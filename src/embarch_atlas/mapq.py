@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import features, groupfile, roles
-from .common import read_json, read_jsonl
+from .common import OwnedFileError, read_json, read_jsonl
 
 PORT_RE = re.compile(r"^(P[A-Z]\d{1,2}|P\d\.\d{1,2})$")
 PROPOSED = "proposed"
@@ -494,8 +494,11 @@ def entity_of(c: dict, boards: set[str]) -> str | None:
 
 
 def map_table(ad: Path) -> list[str]:
-    fdoc = features.load(ad)
-    docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
+    try:
+        fdoc = features.load(ad)
+        docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
+    except OwnedFileError as e:
+        return ["## Features and circuit groups", "", f"Not read: {e}", ""]
     groups = [g for d in docs.values() for g in d["groups"]]
     if not groups and not fdoc:
         return []

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import circuits, roles
-from .common import read_json, write_json
+from .common import read_json, read_owned_json, write_json
 
 SCHEMA = 1
 DRAFT_PROV = {"deterministic", "llm-unverified"}
@@ -30,7 +30,7 @@ def load(ad: Path, board: str) -> dict:
     p = path(ad, board)
     if not p.is_file():
         return empty(board)
-    doc = read_json(p)
+    doc = read_owned_json(p)
     doc.setdefault("groups", [])
     return doc
 

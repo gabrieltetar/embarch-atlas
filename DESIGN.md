@@ -1736,7 +1736,8 @@ its parent exactly, with no rounding to argue about.
   mark any entity of the group or feature (its parts, and for a feature its linked modules,
   devicetree nodes and requirements).
 - **A feature link whose target this atlas does not hold** (a module that is not in the build, a
-  requirement no document carries) is kept with `missing: true` and is left out of `why`.
+  requirement no document carries) is kept with `missing: true` and is left out of `why`; one whose address can never
+  resolve also carries `unresolved: true`.
 - **Planes.** `feat` is `moved` when parts are not grouped, groups are unassigned or a confirmed
   group's members changed, with those ids in `moved`, and `not-read` with neither file; the other
   four are `not-tracked` until the atlas has per-plane staleness.
@@ -2004,8 +2005,23 @@ empty: an engineer or the LLM draft picks it. Deterministic homes and serves are
 links. A group with no home and no `serves` is **unassigned**, and nothing fills it by guessing. **Feature links from the
 chain**: each feature gets, as `deterministic` `modules` and `dt` links, everything the chains of its home groups reach;
 an engineer or LLM link whose module or node is not in this build gets `missing: true` (only when the build has a code
-model). `features.json` is never created by the rule pass: the first feature comes from `declare-feature --new` or
-`features ingest`.
+model), and a requirement link no requirement record carries gets `missing: true` too. **`missing` is refreshed before
+the homes are assigned**, so the pass is idempotent: the map step run twice on the same inputs leaves `groups.json`,
+`features.json` and `chain.json` byte-identical (the homes lagged one build before). A link whose address is not
+well-formed (`dt:zephyr,user`, where a node with no label is `dt:/zephyr,user`) is `unresolved: true`, a state apart from
+`missing`: it will not resolve in any build. `features.json` is never created by the rule pass: the first feature comes
+from `declare-feature --new` or `features ingest`.
+
+**Owned files that do not parse.** A `groups.json` or `features.json` that is not valid JSON stops the map step (and so
+`join` and `groups rules`) with one sentence naming the file, the line and the column, before anything is written; the
+lookups (`group`, `feature`, `why`, `map_link`) answer with the same sentence, `MAP.md` says the table was not read, and
+the coverage checks list themselves as not run.
+
+**Addresses are checked when written** (`addresses.py`): `--link` and `features ingest` refuse a malformed address, a
+requirement no record of the atlas carries, and a kind that is not `modules`, `dt`, `requirements` or `externals`;
+`--unlink` refuses a link the feature does not hold; `--home` and `--serves` refuse a feature `features.json` does not
+hold; `features ingest` refuses an entry whose `kind` is not `product` or `commons` and an answer that is not a JSON object
+with the expected lists, entry by entry, with a `refused:` line, and still applies the good entries.
 
 **Verbs.**
 

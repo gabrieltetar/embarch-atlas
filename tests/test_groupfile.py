@@ -116,6 +116,9 @@ def test_declare_group_verbs(ad, capsys):
     doc, _ = rule_pass(ad)
     groupfile.save(ad, BOARD, doc)
     assert run_cli(ad, "declare-group", BOARD, "u3", "--split", "U8", "R3", "R4", "R5", "C3", "--into", "gain-stage") == 0
+    assert run_cli(ad, "declare-group", BOARD, "u3", "--home", "ph-measurement") == 2
+    assert run_cli(ad, "declare-feature", "ph-measurement", "--new", "--name", "pH measurement") == 0
+    assert run_cli(ad, "declare-feature", "ble-link", "--new", "--name", "BLE link") == 0
     assert run_cli(ad, "declare-group", BOARD, "u3", "--rename", "probe-buffer", "--name", "Probe input buffer",
                    "--home", "ph-measurement", "--confirm") == 0
     assert run_cli(ad, "declare-group", BOARD, "y1", "--serves", "ble-link") == 0
