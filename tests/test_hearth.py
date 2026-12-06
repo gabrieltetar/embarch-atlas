@@ -207,5 +207,7 @@ def test_the_first_screen_draws_core_groups_and_not_power_groups(tmp_path):
     _ad, _atlas, g = hearth(tmp_path)
     by = g["map"]["levels"][0]["planes"]["feat"]["by_tier"]
     assert "group-block" in by["core"]["draw"] and "group-block" not in by["power"]["draw"]
+    z1 = g["map"]["levels"][1]["planes"]["feat"]
+    assert "chain-ribbon" in z1["by_tier"]["core"]["draw"] and "chain-ribbon" not in z1["draw"]
     ribbon = g["map"]["chains"][0]
     assert ribbon["breaks"] == [] and len(ribbon["chips"]) == 7 and ribbon["chips"][3]["in"] == "periph:ADC1"

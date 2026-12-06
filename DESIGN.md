@@ -2492,7 +2492,9 @@ for the name; `map.links[]` carry `prov` (the weaker of their two features'), an
 proposed links, confirmed groups with a drafted home, serves or port, and confirmed features with a drafted link (review
 L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is gone (no wire geometry is served). The
 chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
-on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`.
+on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`. The ribbon
+is drawn at the feature level too (`levels[1]` `by_tier.core` adds `chain-ribbon` and `chip-label`), so the core view the
+tab's `f` key opens still shows the chain.
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 

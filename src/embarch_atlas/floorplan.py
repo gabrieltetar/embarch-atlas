@@ -2215,6 +2215,8 @@ class Plan:
         z0["sch"]["by_tier"] = {t: ({"draw": ["feature-outline", "group-block", "periph-block", "feature-link"], "label": ["feature-name", "group-name"]}
                                     if t == "core" else {"draw": ["feature-outline", "feature-link"], "label": ["feature-name", "feature-roll"]})
                                 for t in TIERS}
+        z1 = levels[1]["planes"]["feat"]
+        z1["by_tier"] = {"core": {"draw": z1["draw"] + ["chain-ribbon"], "label": z1["label"] + ["chip-label"]}}
         return levels
 
     def dress_footprints(self) -> None:
