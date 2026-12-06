@@ -2236,6 +2236,8 @@ class Plan:
                 fp["scope"] = d.get("scope", "none")
                 if fp["kind"] == "periph" and d.get("warn"):
                     fp["warn"] = True
+                if fp["kind"] == "periph" and d.get("change"):
+                    fp["change"] = {"status": d["change"]["status"], "overlay": d["change"].get("overlay")}
                 fp["prov"] = (mine or {}).get("prov") or d.get("prov") or "deterministic"
                 if fp["kind"] == "periph-ref" and fp["of"] in self.footprints:
                     real = self.footprints[fp["of"]]

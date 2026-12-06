@@ -330,6 +330,11 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             f = features.find(fdoc, fid)
             if f:
                 features.link(f, {"dt": "dt", "modules": "modules"}.get(kind, kind), target, prov=prov, basis=basis)
+        elif verb == "change":
+            node, _, status = rest.partition("=")
+            b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}
+            b.setdefault("dt_change", {})[node] = {"status": status, "overlay": f"&{node} {{ status = \"{status}\"; }};", "basis": basis}
+            write_json(_bindings(ad), b)
         elif verb == "intent":
             node, _, why = rest.partition("=")
             b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}

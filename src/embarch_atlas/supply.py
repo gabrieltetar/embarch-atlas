@@ -363,14 +363,24 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
         node = nodes.get(p.get("node") or "") or {}
         enabled = bool(p.get("dt_okay"))
         intent = dt_intent(J, p.get("node"), _label(nodes, p.get("node")), name) or None if enabled else None
+        change = _dt_change(J, p.get("node"), _label(nodes, p.get("node")), name) if enabled else None
         out.append({"id": f"periph:{name}", "node": p.get("node"), "scope": scope,
                     "features": [{"id": f, "via": v, "prov": pv} for f, (v, pv) in sorted(feats.items())],
                     "prov": weakest(*(pv for _v, pv in feats.values())) or "deterministic",
                     "label": _label(nodes, p.get("node")), "enabled": enabled,
                     "enabled_at": ((node.get("props") or {}).get("status") or {}).get("loc") if enabled else None,
                     "touched": bool(p.get("touched_by_code")) or name in touched, "bench": bench.get(name, []),
-                    "intent": intent, "warn": scope == "none" and enabled and not intent})
+                    "intent": intent, "change": change, "warn": scope == "none" and enabled and not intent and not change})
     return out
+
+
+def _dt_change(J, *keys: str | None) -> dict | None:
+    decided = (getattr(J, "bindings", None) or {}).get("dt_change") or {}
+    for k in keys:
+        v = decided.get(k) if k else None
+        if isinstance(v, dict) and v.get("status"):
+            return {"status": str(v["status"]), "overlay": v.get("overlay"), "basis": v.get("basis")}
+    return None
 
 
 def _label(nodes: dict, path: str | None) -> str | None:

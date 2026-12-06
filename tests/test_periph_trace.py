@@ -182,3 +182,21 @@ def test_the_flow_file_lists_who_touches_each_register_block():
     assert by["I2C2"]["entries"] == [{"module": "code:fw:drivers/charger", "kind": "shell", "class": "bench", "n": 2,
                                       "activities": ["act:shell-charger"]}]
     assert by["TIM6"] == {"periph": "TIM6", "fns": 0, "modules": [], "entries": []}
+
+
+def test_no_disable_it_turns_the_warning_into_a_decided_change(tmp_path, capsys):
+    ad, atlas = pl1_fw.make(tmp_path)
+    write_json(ad / "boards" / "bindings.json", {"dt_intent": {"tim4": "kept for the next board's buzzer"}})
+    build(ad, atlas)
+    assert run(ad, "story", "answer", "q:periph:TIM2=3") == 0
+    change = read_json(ad / "boards" / "bindings.json")["dt_change"]["tim2"]
+    assert change["status"] == "disabled" and change["overlay"] == '&tim2 { status = "disabled"; };'
+    g = build(ad, atlas)
+    assert not schema_errors(g)
+    fp = {f["id"]: f for f in g["map"]["footprints"]}["periph:TIM2"]
+    assert fp["change"] == {"status": "disabled", "overlay": '&tim2 { status = "disabled"; };'} and "warn" not in fp
+    found = {f["class"]: f for f in mapcheck.run(ad, atlas)["findings"] if f["key"] == "periph:TIM2"}
+    assert set(found) == {"periph-change-decided"} and found["periph-change-decided"]["severity"] == "info"
+    assert '&tim2 { status = "disabled"; };' in found["periph-change-decided"]["evidence"]
+    assert "q:periph:TIM2" not in {q["id"] for q in organize.read(atlas)["questions"]}
+    capsys.readouterr()

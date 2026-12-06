@@ -2244,7 +2244,11 @@ file and line that set its status), `touched` (code touches its registers), `ben
 use it). One with no feature that is only touched by code stays `none` at info. The warning is the mismatch class
 `periph-no-purpose` at severity `warning` (`graph.json` `problems[]` with `sev: warn`, id `W<n>`; checks.md heads the class
 "warning"), a warning mark on the map in its block's place (the footprint's `warn: true`), the organizer check
-`periph-no-purpose`, and gap G17 in the question round.
+`periph-no-purpose`, and gap G17 in the question round. Answering "No: disable it" records a decided change in
+`boards/bindings.json` `dt_change` (`{status, overlay, basis}`): the warning ends, the record and the footprint carry
+`change` with the overlay line (`&<label> { status = "disabled"; };`) the tab shows as the change to make, and the
+mismatch report lists `periph-change-decided` at info until a build no longer enables it. The atlas never writes in the
+firmware repository.
 
 **Owned files that do not parse.** A `groups.json` or `features.json` that is not valid JSON stops the map step (and so
 `join` and `groups rules`) with one sentence naming the file, the line and the column, before anything is written; the

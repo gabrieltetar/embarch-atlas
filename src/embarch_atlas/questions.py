@@ -300,7 +300,7 @@ def g17(F: Facts) -> list[dict]:
                                     True, "the firmware's own devicetree turns it on, so someone meant it",
                                     prints=[f"embarch-atlas declare-feature <feature> --link dt=dt:{name}"]),
                              option(0, "Yes, with no feature of its own: record why it stays on", [f"intent {name}=needed with no feature of its own"]),
-                             option(0, "No: disable it in the devicetree (prints the overlay line)", [],
+                             option(0, "No: disable it in the devicetree (records the decision, prints the overlay line)", [f"change {name}=disabled"],
                                     prints=[f"&{name} {{ status = \"disabled\"; }};"])],
                             ["its warning mark on the map", "the periph-no-purpose finding"], {"periph": p["id"]}))
     if vendor:

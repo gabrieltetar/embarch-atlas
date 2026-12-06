@@ -1956,6 +1956,13 @@
          "none"
         ]
        },
+       "change": {
+        "type": "object",
+        "description": "a devicetree change the engineer decided for this peripheral and the firmware has not made yet",
+        "properties": {"status": {"type": "string"}, "overlay": {"type": ["string", "null"]}},
+        "required": ["status"],
+        "additionalProperties": false
+       },
        "warn": {
         "type": "boolean",
         "description": "a peripheral enabled in the devicetree that serves no feature: drawn as a warning mark in the block's place"

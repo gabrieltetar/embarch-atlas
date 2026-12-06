@@ -14,6 +14,7 @@ CHECKS = {
     "requirement-no-feature": ("a firmware-relevant requirement belongs to a feature", "requirement records, features.json"),
     "link-crosses-features": ("a signal net stays inside one product feature", "boards/*/groups.json, features.json, netlist.json"),
     "periph-no-purpose": ("an MCU peripheral enabled in the devicetree serves a feature", "chain.json, dt.json, flow.json, boards/bindings.json"),
+    "periph-change-decided": ("a devicetree change the engineer decided is in the build", "chain.json, boards/bindings.json dt_change"),
 }
 SEVERITY = {"periph-no-purpose": "warning"}
 SETTLE = {
@@ -25,6 +26,7 @@ SETTLE = {
     "link-crosses-features": "expected where two features talk; otherwise one of the two groups sits in the wrong feature",
     "periph-no-purpose": "link its devicetree node to the feature that uses it, declare why it stays on (`boards/bindings.json` `dt_intent`), "
                          "or disable it in the devicetree; `story ask` puts it to the engineer",
+    "periph-change-decided": "apply the overlay line in the firmware's devicetree; the next build closes it",
 }
 
 
@@ -47,6 +49,12 @@ def periph_purpose(chain: dict, out: dict, ran: collections.Counter, passed: col
         if not p.get("enabled"):
             continue
         ran["periph-no-purpose"] += 1
+        if p.get("change"):
+            ran["periph-change-decided"] += 1
+            name = p["label"] or p["id"][7:]
+            out["findings"].append(_finding("periph-change-decided", p["id"],
+                                            f"{p['id']} ({name}): the engineer decided status {p['change']['status']}, and this build still enables it",
+                                            [p["change"].get("overlay") or "", p["change"].get("basis") or ""] + periph_evidence(p)[:1]))
         if not p.get("warn"):
             passed["periph-no-purpose"] += 1
             continue
