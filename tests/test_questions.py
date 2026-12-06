@@ -209,6 +209,31 @@ def test_record_pages_given_as_lists_and_quirks_outside_product_documents(tmp_pa
     capsys.readouterr()
 
 
+def test_only_a_quirk_saying_a_section_describes_an_earlier_build_is_stale(tmp_path, capsys):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_variants.with_docs(ad)
+    pl1_variants.with_story(ad)
+    quirk = ad / "docs" / "pl1-prd@1.2" / "records" / "quirk.jsonl"
+    first = json.loads(quirk.read_text())
+    first["p"] = [9, 10]
+    second = dict(first, id="pl1-prd.quirk.logger-photo", p=[9, 10], text="The photo on p.9 describes the first prototype's case")
+    noise = [dict(first, id=f"pl1-prd.quirk.n{k}", p=[2], **{"class": cls}, text=text) for k, (cls, text) in enumerate([
+        ("doc-artefact", "Printed page labels run one behind the PDF pages"),
+        ("provenance", "The page has no title, version or date; nothing ties it to a hardware revision"),
+        ("doc-artefact", "Section 9.2 (prototype display timing) is in the printed contents but not in the PDF outline")])]
+    quirk.write_text("".join(json.dumps(r) + "\n" for r in [first, second] + noise))
+    pl1_fw.build(ad, atlas)
+    g3 = [q for q in org(atlas)["questions"] if q["gap"] == "G3"]
+    assert [q["id"] for q in g3] == ["q:stale:pl1-prd@1.2:9"]
+    assert "earlier build" in g3[0]["fact"] and "first prototype" in g3[0]["fact"] and "p.9-10" in g3[0]["ask"]
+    assert answer(ad, "q:stale:pl1-prd@1.2:9=1") == 0
+    history = read_json(ad / "story.json")["history"]
+    assert sorted((h["doc"], h["p"]) for h in history) == [("pl1-prd@1.2", 9), ("pl1-prd@1.2", 10)]
+    pl1_fw.build(ad, atlas)
+    assert not [q for q in org(atlas)["questions"] if q["gap"] == "G3"]
+    capsys.readouterr()
+
+
 def test_with_no_features_yet_groups_raise_no_orphan_question_and_home_is_the_floor(tmp_path, capsys):
     ad, atlas = pl1_fw.make(tmp_path)
     pl1_variants.no_features(ad)

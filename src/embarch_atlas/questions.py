@@ -12,6 +12,8 @@ RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8
 DONT_KNOW = "I don't know yet"
 POINT = "It exists, I will point to it"
 SIZE_FIRST = ("G2", "G12")
+EARLIER_BUILD = re.compile(r"\bdescrib\w*\b[^.;]{0,60}?\b(earlier|previous|prior|older|existing|first|initial|legacy|superseded|"
+                           r"another|other|poc|proof of concept|prototype)\b", re.I)
 
 
 def key_of(gap: str, about: list[str], facts: object) -> str:
@@ -142,18 +144,27 @@ def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
     out = []
     history = {(h["doc"], h.get("p")) for h in (doc or {}).get("history") or []}
     product_docs = {r["doc"] for r in _requirements(ad)} | _product_docs(ad)
+    stale: dict[tuple, list[dict]] = {}
     for r in _records(ad, "quirk"):
         if r.get("class") not in ("provenance", "doc-artefact") or r.get("doc") not in product_docs:
             continue
-        d, p = r.get("doc"), _page(r.get("p"))
-        if (d, p) in history:
+        if not EARLIER_BUILD.search(str(r.get("text") or "")):
             continue
-        out.append(question("G3", f"q:stale:{d}:{p}", [f"{d}:{p}"], f"{d} p.{p}: {r.get('text')}. Treat that section as history?",
-                            str(r.get("text")), [{"doc": d, "p": p}],
-                            [option(0, "Yes: it describes an earlier design", [f"history {d}:{p}"], True, "a quirk record says so"),
+        d, pages = r.get("doc"), _pages(r.get("p"))
+        if pages and all((d, p) in history for p in pages):
+            continue
+        stale.setdefault((d, tuple(pages)), []).append(r)
+    for (d, pages), recs in sorted(stale.items(), key=lambda x: (str(x[0][0]), x[0][1])):
+        p = pages[0] if pages else None
+        text = " ".join(str(r.get("text")).rstrip(".") + "." for r in recs)
+        span = f"p.{p}" if len(pages) < 2 else f"p.{pages[0]}-{pages[-1]}"
+        out.append(question("G3", f"q:stale:{d}:{p}", [f"{d}:{x}" for x in pages] or [d], f"{d} {span}: {text} Treat that section as history?",
+                            text, [{"doc": d, "p": x} for x in pages],
+                            [option(0, "Yes: it describes an earlier design", [f"history {d}:{x}" for x in pages] or [f"history {d}"], True,
+                                    "a quirk record says so"),
                              option(0, "No: it holds for this product today", ["note holds"])],
-                            ["requirement links drafted from it", "the coverage checks"], {"doc": d, "p": p, "text": r.get("text"),
-                                                                                           "key": storymod.doc_key(ad, d)}))
+                            ["requirement links drafted from it", "the coverage checks"],
+                            {"doc": d, "p": p, "text": text if len(recs) > 1 else recs[0].get("text"), "key": storymod.doc_key(ad, d)}))
     req_feat = {}
     for f in F.fdoc["features"]:
         for l in f.get("requirements") or []:
@@ -321,6 +332,10 @@ def _product_docs(ad: Path) -> set[str]:
         except (OSError, ValueError):
             continue
     return out
+
+
+def _pages(p) -> list[int]:
+    return sorted({x for x in (p if isinstance(p, list) else [p]) if isinstance(x, int)})
 
 
 def _page(p) -> int | None:
