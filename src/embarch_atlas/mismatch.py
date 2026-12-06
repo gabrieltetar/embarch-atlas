@@ -614,7 +614,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
     for k, v in mv["folded"].items():
         R.folded[k] += v
     from embarch_atlas import mapcheck
-    mc = mapcheck.run(J.ad)
+    mc = mapcheck.run(J.ad, getattr(J, "atlas", None))
     for c in mc["checks"]:
         R.check(c["check"], c["sources"], c["ran"], c["passed"])
     for f in mc["findings"]:

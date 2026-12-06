@@ -84,12 +84,14 @@ def test_a_declared_module_homes_the_groups_its_chain_reaches(project):
     fdoc["features"].append(f)
     features.save(ad, fdoc)
     rep = rebuild(ad, atlas)
-    g = groupfile.find(groupfile.load(ad, "M"), "u3")
-    assert g["home"] == {"feature": "feat:sensing", "prov": "deterministic", "basis": g["home"]["basis"]}
-    assert "dt:mon_a" in g["home"]["basis"]
+    assert groupfile.find(groupfile.load(ad, "M"), "u3")["home"] is None
+    chain = read_json(atlas / "chain.json")
+    home = chain["homes"]["grp:M:u3"]
+    assert (home["feature"], home["prov"]) == ("feat:sensing", "deterministic") and "dt:mon_a" in home["basis"]
     fdoc = features.load(ad)
     validate(fdoc, "features")
-    mods = {l["id"]: l for l in fdoc["features"][0]["modules"]}
+    assert not fdoc["features"][0]["modules"]
+    mods = {l["id"]: l for l in chain["links"]["feat:sensing"]["modules"]}
     assert mods["code:fw:drivers"]["prov"] == "deterministic"
     assert "grp:M:j3" in rep["assign"]["unassigned"]
     assert features.warnings(fdoc)[0]["code"] == "feature-count"

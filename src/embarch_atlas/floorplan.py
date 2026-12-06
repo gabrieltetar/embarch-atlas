@@ -470,6 +470,22 @@ class Plan:
         self.caps: dict[str, float | None] = {}
         self.prev_caps: dict[str, float | None] = {}
 
+    def read_derived(self) -> None:
+        from embarch_atlas import supply
+        derived = self.inp.get("derived") or {}
+        lifts = supply.enables(derived.get("supplies") or [])
+        for g in self.groups:
+            g["enables"] = [e for e in lifts.get(g["id"], []) if e["net"][4:] in self.nets and (e["to"] is None or e["to"] in self.feature_by)]
+        reach: dict[str, list[dict]] = collections.defaultdict(list)
+        for p in derived.get("peripherals") or []:
+            if p["scope"] == "none" or p["id"] not in self.nodes:
+                continue
+            for f in p["features"]:
+                if f["id"] in self.feature_by:
+                    reach[f["id"]].append({"id": p["id"], "scope": p["scope"], "prov": f["prov"], "via": f["via"]})
+        for f in self.features:
+            f["peripherals"] = reach.get(f["id"], [])
+
     def net_aliases(self) -> None:
         for board, doc in (self.inp.get("net_aliases") or {}).items():
             for net, olds in (doc or {}).get("aliases", {}).items():
@@ -1632,6 +1648,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     plan.extents()
     plan.read_features()
     plan.read_groups()
+    plan.read_derived()
     plan.link_nets()
     plan.read_entities()
     plan.mark_problems()

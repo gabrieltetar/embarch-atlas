@@ -156,7 +156,9 @@ def cmd_declare_group(args) -> int:
             groupfile.drop_serves(g, args.drop_serves)
             edited = True
         if args.confirm:
+            features.overlay({args.board: doc}, None, features.read_chains(_atlas(ad, getattr(args, "atlas", None))))
             groupfile.confirm(g, V=V, R=roles_doc(ad, args.board))
+            features.strip({args.board: doc}, None)
             out.append("confirmed")
         if not (edited or args.confirm or args.new):
             raise ValueError("nothing to do: give --confirm or an edit")
@@ -238,7 +240,9 @@ def cmd_declare_feature(args) -> int:
             features.unlink(f, kind, target)
             edited = True
         if args.confirm:
+            features.overlay(docs, fdoc, features.read_chains(_atlas(ad, None)))
             features.confirm(f, docs)
+            features.strip(docs, fdoc)
         if not (edited or args.confirm):
             raise ValueError("nothing to do: give --confirm or an edit")
         features.save(ad, fdoc)
@@ -353,8 +357,10 @@ def groups_worklist(ad: Path, atlas: Path | None, board: str | None = None, ever
     J = load_join_for(ad, atlas)
     texts = _texts(ad)
     chains = features.read_chains(atlas)
+    docs = board_docs(ad)
+    features.overlay(docs, None, chains)
     out_groups = []
-    for lab, doc in board_docs(ad).items():
+    for lab, doc in docs.items():
         if board and lab != board:
             continue
         V = roles.load_view(ad, J, lab)
@@ -405,8 +411,10 @@ def features_worklist(ad: Path, atlas: Path | None) -> dict:
     texts = _texts(ad)
     chains = features.read_chains(atlas)
     fdoc = features.load(ad)
+    docs = board_docs(ad)
+    features.overlay(docs, fdoc, chains)
     groups = []
-    for lab, doc in board_docs(ad).items():
+    for lab, doc in docs.items():
         for g in doc["groups"]:
             targets = sorted(features.chain_targets(chains.get("groups", {}).get(g["id"], [])))
             groups.append({"id": g["id"], "name": g["name"], "purpose": g.get("purpose"), "prov": g["prov"],

@@ -1564,13 +1564,12 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
                    "mismatches": sum(1 for p in res["problems"] if p["sev"] == "mis"),
                    "unverified": sum(1 for p in res["problems"] if p["sev"] == "unv")},
     }
+    from embarch_atlas import features as featmod
     map_inputs = floorplan.read_inputs(ad, boards, log=log)
-    chain_file = atlas / "chain.json"
-    if chain_file.is_file():
-        try:
-            map_inputs["chains"] = read_json(chain_file).get("groups") or {}
-        except (OSError, ValueError):
-            map_inputs["chains"] = None
+    chain = featmod.read_chains(atlas)
+    map_inputs["chains"] = chain.get("groups") or {}
+    map_inputs["derived"] = chain
+    featmod.overlay({b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"], chain)
     remembered = floorplan.extend(out, map_inputs, dt=dt,
                                   requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
     write_json(atlas / "graph.json", out)

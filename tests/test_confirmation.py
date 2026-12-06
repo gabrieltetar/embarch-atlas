@@ -124,10 +124,11 @@ def test_confirming_holds_the_home_when_the_firmware_link_goes(tmp_path):
     write_json(ad / GROUPS, doc)
     assert run(ad, "declare-feature", "log-storage", "--link", "dt=dt:spi1") == 0
     pl1_fw.map_step(ad, atlas, "A")
-    assert group(ad, "log-flash")["home"]["prov"] == "deterministic"
+    assert group(ad, "log-flash")["home"] is None
+    assert read_json(atlas / "chain.json")["homes"]["grp:main:log-flash"]["prov"] == "deterministic"
     assert run(ad, "declare-group", BOARD, "log-flash", "--confirm") == 0
-    assert group(ad, "log-flash")["home"] == {"feature": "feat:log-storage", "prov": "engineer-confirmed",
-                                               "basis": group(ad, "log-flash")["home"]["basis"]}
+    home = group(ad, "log-flash")["home"]
+    assert (home["feature"], home["prov"]) == ("feat:log-storage", "engineer-confirmed") and "spi1" in home["basis"]
     pl1_fw.map_step(ad, atlas, "C")
     assert group(ad, "log-flash")["home"]["feature"] == "feat:log-storage"
 

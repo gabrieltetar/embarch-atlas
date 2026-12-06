@@ -33,6 +33,7 @@ class MapData:
                 self.roles[lab] = {}
         self.features = features.load(self.dir)
         self.chains = features.read_chains(atlas)
+        features.overlay(self.boards, self.features, self.chains)
         self._dt = None
         self._pins = None
         self._problems = None

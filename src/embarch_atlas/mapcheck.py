@@ -29,12 +29,13 @@ def _finding(cls: str, key: str, summary: str, evidence: list[str]) -> dict:
             "severity": "info", "settle": SETTLE[cls]}
 
 
-def run(ad: Path) -> dict:
+def run(ad: Path, atlas: Path | None = None) -> dict:
     out = {"checks": [], "findings": [], "not_run": [], "folded": {}}
     labels = sorted(p.parent.name for p in Path(ad).glob("boards/*/netlist.json"))
     try:
         docs = {lab: groupfile.load(ad, lab) for lab in labels}
-        features.load(ad)
+        fdoc = features.load(ad)
+        features.overlay(docs, fdoc, features.read_chains(atlas))
     except OwnedFileError as e:
         out["not_run"] += [{"check": c[0], "why": str(e)} for c in CHECKS.values()]
         return out
@@ -63,7 +64,6 @@ def run(ad: Path) -> dict:
                 out["findings"].append(_finding("part-not-grouped", f"{lab}:{ref}",
                                                 f"{lab}:{ref} ({c.get('mpn') or c.get('value') or 'no part number'}) is in no circuit group",
                                                 [f"schematic {lab}:{ref} on {', '.join(nets[:4])}"]))
-    fdoc = features.load(ad)
     groups = [(lab, g) for lab, d in docs.items() for g in d["groups"]]
     if not fdoc or not fdoc.get("features"):
         why = "no features yet (`features worklist` drafts them in a session, `declare-feature --new` declares one)"

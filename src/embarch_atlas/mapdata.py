@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from . import circuits, features, groupfile, netalias, roles
+from . import circuits, features, groupfile, netalias, roles, supply
 from .common import OwnedFileError, sha256_file
 
 
@@ -69,18 +69,26 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, lo
 def _run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
     fdoc = features.load(ad)
     docs, hubs, stats = rule_pass(ad, J, log, date)
+    features.strip(docs, fdoc)
     chains = chains_of(J, pins, code, docs, hubs)
-    features.refresh_missing(fdoc, known_ids(J, code), requirement_ids(J))
-    rep = features.assign(docs, fdoc, chains)
-    features.derive_links(fdoc, docs, chains)
+    missing = features.refresh_missing(fdoc, known_ids(J, code), requirement_ids(J))
+    derived, rep = features.assign(docs, fdoc, chains)
+    derived["links"] = features.derive_links(fdoc, docs, chains, derived["homes"])
+    derived["missing"] = missing
+    derived["peripherals"] = supply.peripherals(J, pins, code, docs, fdoc, chains, derived["homes"], derived["links"])
+    features.strip(docs, fdoc)
     for lab, doc in docs.items():
         groupfile.save(ad, lab, doc)
     if fdoc is not None:
         features.save(ad, fdoc)
+    view = {lab: {**doc, "groups": [dict(g) for g in doc["groups"]]} for lab, doc in docs.items()}
+    features.overlay(view, None, derived)
+    derived["supplies"] = supply.tree(J, view, fdoc, ad)
     modules = sorted(({"id": k, "layer": m.get("layer"), "label": m.get("label")}
                       for k, m in ((code or {}).get("modules") or {}).items()), key=lambda m: m["id"])
     dt_labels = sorted({(n.get("labels") or [p])[0] for p, n in ((J.dt or {}).get("nodes") or {}).items() if n.get("okay", True)})
-    features.write_chains(atlas, stamp.get("id", atlas.name), chains, modules, dt_labels)
+    features.write_chains(atlas, stamp.get("id", atlas.name), chains, modules, dt_labels, derived)
     log(f"features: {len((fdoc or {}).get('features') or [])} features; {len(rep['homed'])} groups homed by their chain, "
-        f"{len(rep['unassigned'])} unassigned")
-    return {"boards": stats, "assign": rep}
+        f"{len(rep['unassigned'])} unassigned; {len(derived['supplies'])} supply nets, "
+        f"{sum(1 for x in derived['peripherals'] if x['scope'] != 'none')} peripherals reached by a feature")
+    return {"boards": stats, "assign": rep, "derived": derived}

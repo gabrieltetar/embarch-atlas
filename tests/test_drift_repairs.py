@@ -104,8 +104,7 @@ def test_the_map_step_twice_leaves_every_file_byte_identical(tmp_path):
     first = map_files(ad, atlas)
     pl1_fw.map_step(ad, atlas, "A")
     assert map_files(ad, atlas) == first
-    homed = next(g for g in read_json(ad / "boards" / BOARD / "groups.json")["groups"] if g["id"] == f"grp:{BOARD}:log-flash")
-    assert homed["home"]["feature"] == "feat:log-storage"
+    assert read_json(atlas / "chain.json")["homes"][f"grp:{BOARD}:log-flash"]["feature"] == "feat:log-storage"
 
 
 def test_missing_and_unresolved_are_apart_and_requirements_are_checked(tmp_path):
@@ -119,10 +118,11 @@ def test_missing_and_unresolved_are_apart_and_requirements_are_checked(tmp_path)
     pl1_fw.map_step(ad, atlas, "A")
     ph = next(f for f in read_json(ad / "features.json")["features"] if f["id"] == "feat:ph-measurement")
     by = {l["id"]: l for k in ("dt", "modules", "requirements") for l in ph[k]}
-    assert by["dt:zephyr,user"].get("unresolved") and not by["dt:zephyr,user"].get("missing")
-    assert by["code:fw:lib/not_built"].get("missing") and not by["code:fw:lib/not_built"].get("unresolved")
-    assert by["req:PL-099"].get("missing") and not by["req:PL-001"].get("missing")
-    assert not by["dt:adc1"].get("missing") and not by["dt:adc1"].get("unresolved")
+    gone = set(read_json(atlas / "chain.json")["missing"]["feat:ph-measurement"])
+    assert by["dt:zephyr,user"].get("unresolved") and "dt:zephyr,user" not in gone
+    assert "code:fw:lib/not_built" in gone and not by["code:fw:lib/not_built"].get("unresolved")
+    assert "req:PL-099" in gone and "req:PL-001" not in gone and "dt:adc1" not in gone
+    assert not any(l.get("missing") for l in by.values()) and not by["dt:adc1"].get("unresolved")
 
 
 def test_an_ingest_naming_an_unknown_requirement_or_kind_is_refused(tmp_path, capsys):

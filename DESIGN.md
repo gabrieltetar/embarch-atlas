@@ -2127,6 +2127,37 @@ well-formed (`dt:zephyr,user`, where a node with no label is `dt:/zephyr,user`) 
 `missing`: it will not resolve in any build. `features.json` is never created by the rule pass: the first feature comes
 from `declare-feature --new` or `features ingest`.
 
+**Per-build facts stay in the atlas (RT-1).** The rule-derived homes, serves and feature links, and the `missing` flags,
+are facts of one firmware build, so they are written to `atlases/<id>/chain.json` (`homes{}`, `serves{}`, `links{}`,
+`missing{}`) and never to `groups.json` or `features.json`; the map step strips any `deterministic` home, serve or link and
+any `missing` flag from the root files before it saves them. Every reader (`graph`, the lookups, the coverage checks, the
+worklists, the confirm verbs) overlays the current atlas's `chain.json` in memory (`features.overlay`); an atlas with no
+`chain.json` reads the root files as they are. So building at firmware state A, then B, then A leaves `story.json`,
+`groups.json` and `features.json` byte-identical, and `--confirm` copies a rule-derived home or link from `chain.json`
+into the root file as `engineer-confirmed`.
+
+**The supply tree** (`supply.py`, per build, `chain.json` `supplies[]`). A net is a supply when a pin is proven to drive
+it (a datasheet pin record with `flow` source and a supply `type`, or a pin named `OUT`, `VOUT`, `VREG` and the like on a
+part that is not an amplifier, on a net whose name has no signal word), when `boards/system.json` `power_feeds` names it,
+or when it is a `power` port of two or more groups and its name has no signal word; with no proven driver it is listed
+with `source: null`. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
+parts (inductors, ferrites, resistors up to 100 Ω, so an RC filter on a reference is followed; `net_trace` stops at 1 Ω)
+into nets with no driver of their own; a part that is not fitted stops it and makes the scope `unknown`. Every group with a
+pin on those nets, other than the source's group, a crossed series part or a mated connector pin, is a consumer. An
+entry is `{net, nets[], source (group or null), source_pin, consumers[], scope, to, prov, basis}`: `scope` is `shared`
+when the consumers' homes span two or more top-level features, else `unknown` when a consumer part is in no group, a
+consumer group has no feature or the walk met a part not fitted, else `dedicated` (`to` the feature); `prov` is the
+weakest of the source's proof, each consumer's membership and each consumer's home, so drafted homes make the edge
+`llm-unverified`. `graph.json` `groups[].enables[]` lists the source group's edges.
+
+**Peripherals as circuitry** (`chain.json` `peripherals[]`, per build). Every MCU peripheral in use (`in_use.json`:
+instantiated, okay in the devicetree, or touched by code) gets the top-level features that reach it: a feature whose
+devicetree links (its own and the rule-derived ones) name the peripheral's node or a node under it; a feature whose module
+links include the driver of that node; a feature whose home groups' chains reach an MCU pin whose pinctrl function names the
+peripheral (`SPI1_SCK`, `adc1_in0_pa0`), or a pin used as a GPIO, which reaches its port's peripheral. `scope` is
+`dedicated` (one feature), `shared` (two or more) or `none` (in use, no feature); `prov` is the weakest link used.
+`graph.json` `features[].peripherals[]` lists them.
+
 **Owned files that do not parse.** A `groups.json` or `features.json` that is not valid JSON stops the map step (and so
 `join` and `groups rules`) with one sentence naming the file, the line and the column, before anything is written; the
 lookups (`group`, `feature`, `why`, `map_link`) answer with the same sentence, `MAP.md` says the table was not read, and
