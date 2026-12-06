@@ -2381,7 +2381,9 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 - **Answering.** `story ask` prints the round; `story answer Q1=2 Q3="a sentence"` (or question ids) records it, and MCP
   `story_questions` and `story_answer` do the same for an LLM agent that relays its engineer's answers (it never answers
   one itself). A taken recommendation is `engineer-confirmed` with `origin: organizer`; another option or typed text is
-  `engineer-declared`; each entry keeps `recommended`, `took_recommended`, `applied[]` and, for an option worded around a
+  `engineer-declared`; an answer relayed from the engineer's own words (`--basis` who said it and where, `--date` the day)
+  is `engineer-declared` even when it is the recommendation, and keeps `basis`; each entry keeps `recommended`,
+  `took_recommended`, `applied[]` and, for an option worded around a
   fact to watch, `revisit`. An option may create a feature, set a group's home, a tier, `made_at`, a pivot, a feature link
   or a history section. **A split option prints its commands and applies nothing** (RT-19), and the answer stores the
   intent. `story answer --undo <question id>` puts `story.json`, `features.json` and every `groups.json` back to their

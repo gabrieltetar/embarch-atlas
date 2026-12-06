@@ -67,6 +67,22 @@ def test_an_answer_on_the_led_creates_a_feature_its_tier_and_moves_it_into_the_i
     capsys.readouterr()
 
 
+def test_a_relayed_answer_keeps_who_said_it_and_is_declared_even_on_the_recommendation(tmp_path, capsys):
+    ad, atlas, _g = hearth(tmp_path)
+    led = next(q for q in by_id(atlas).values() if q["about"] == ["grp:main:d4"])
+    said = "the engineer, 2026-01-03, in review: the status LED"
+    assert answer(ad, f"{led['id']}=1", "--basis", said, "--date", "2026-01-03") == 0
+    story = read_json(ad / "story.json")
+    entry = story["answers"][led["key"]]
+    assert entry["took_recommended"] and entry["prov"] == "engineer-declared" and entry["basis"] == said
+    assert entry["date"] == "2026-01-03"
+    slug = entry["applied"][0].split(" ", 1)[1]
+    tier = story["tiers"][f"feat:{slug}"]
+    assert tier["prov"] == "engineer-declared" and tier["basis"].endswith(said) and tier["confirmed"] == "2026-01-03"
+    assert answer(ad, "q:nothing=1", "--date", "3 Jan") == 2
+    capsys.readouterr()
+
+
 def test_a_typed_answer_is_declared_and_undo_restores_the_bytes(tmp_path, capsys):
     ad, atlas, _g = hearth(tmp_path)
     before = files(ad)

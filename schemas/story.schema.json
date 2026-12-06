@@ -693,6 +693,13 @@
     "dont_know": {
      "type": "boolean"
     },
+    "basis": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "who answered and where, when the engineer's words were relayed (story answer --basis); such an answer is engineer-declared"
+    },
     "undo": {
      "type": [
       "object",

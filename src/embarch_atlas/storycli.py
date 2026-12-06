@@ -294,10 +294,10 @@ def _snapshot(ad: Path) -> dict[str, str | None]:
     return {str(p.relative_to(ad)): (p.read_text() if p.is_file() else None) for p in _files(ad)}
 
 
-def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date: str) -> dict:
+def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date: str, said: str | None = None) -> dict:
     took = bool(opt and opt["recommended"])
-    prov = "engineer-confirmed" if took else "engineer-declared"
-    basis = f"answer {q['id']}, {date}"
+    prov = "engineer-confirmed" if took and not said else "engineer-declared"
+    basis = f"answer {q['id']}, {date}" + (f": {said}" if said else "")
     fdoc = features.load(ad) or features.empty(doc.get("product") or "product")
     docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
     applied, intent = [], None
@@ -347,12 +347,13 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
         groupfile.save(ad, lab, d)
     rec = next((o["n"] for o in q["options"] if o["recommended"]), None)
     return {"question": q["id"], "gap": q["gap"], "choice": opt["n"] if opt else None, "text": text, "recommended": rec,
+            "basis": said,
             "took_recommended": took, "prov": prov if not text or opt else "engineer-declared", "origin": "organizer",
             "date": date, "applied": applied, "intent": intent, "revisit": (opt or {}).get("revisit"),
             "dont_know": bool(opt and opt["text"] == "I don't know yet")}
 
 
-def answer(ad: Path, atlas: Path | None, specs: list[str], date: str) -> list[str]:
+def answer(ad: Path, atlas: Path | None, specs: list[str], date: str, said: str | None = None) -> list[str]:
     org = refresh(ad, atlas) or organize.read(atlas) or {}
     qs = org.get("questions") or []
     shown = [q for q in qs if q["in_round"]]
@@ -371,7 +372,7 @@ def answer(ad: Path, atlas: Path | None, specs: list[str], date: str) -> list[st
             raise ValueError(f"{ref}: give an option number or a sentence")
         undo[q["id"]] = _snapshot(ad)
         doc = storymod.load(ad) or doc
-        entry = apply(ad, doc, q, opt, text, date)
+        entry = apply(ad, doc, q, opt, text, date, said)
         doc["answers"][q["key"]] = entry
         storymod.save(ad, doc)
         out.append(f"{q['id']}: {opt['text'] if opt else repr(text)} [{entry['prov']}]" + (f"\n  prints: {entry['intent']}" if entry["intent"] else ""))
@@ -404,7 +405,10 @@ def cmd_answer(args) -> int:
             undo(ad, atlas, args.undo)
             print(f"{args.undo}: undone; the files are as they were before the answer")
             return 0
-        lines = answer(ad, atlas, args.answers or [], groupfile.today())
+        date = getattr(args, "date", None) or groupfile.today()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            raise ValueError(f"--date is YYYY-MM-DD, not {date!r}")
+        lines = answer(ad, atlas, args.answers or [], date, getattr(args, "basis", None))
     except (OSError, ValueError) as e:
         print(f"story answer: {e}", file=sys.stderr)
         return 2
@@ -419,5 +423,7 @@ def register_round(g) -> None:
     p = g.add_parser("answer", help="record the engineer's answers: Q1=2 Q3=\"a sentence\", or --undo <question id>")
     p.add_argument("answers", nargs="*")
     p.add_argument("--undo", metavar="QUESTION")
+    p.add_argument("--basis", help="who answered and where, when the engineer's words are relayed: the answer is engineer-declared")
+    p.add_argument("--date", help="the day the engineer answered, YYYY-MM-DD (default: today)")
     p.add_argument("--atlas")
     p.set_defaults(func=cmd_answer)
