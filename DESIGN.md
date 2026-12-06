@@ -65,6 +65,12 @@ all-or-nothing, so a session may also start one on its own judgement, a trade-of
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
 loads for every hardware question. `install.py` copies them to `~/.claude/skills/`.
 
+`atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
+claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
+and never answers one**, and records the engineer's answers exactly as given (`story answer`, MCP `story_answer`). The
+groups and features worklists carry the engineer-confirmed part of the story (`story`: purpose, chains, tiers), so later
+drafts are written toward the core.
+
 ## On-disk layout (under `<fw>/embarch/atlas/`, git-excluded)
 
 ```
@@ -566,11 +572,11 @@ rule a configuration value can break. `join` evaluates every one against the pin
   (`update.rm_todo`) just before it renders the MAP, so `update` and a hand-run `build` + `join`
   both list the chapters in use; a worklist left for another atlas is rewritten, not skipped.
 - **The MCP server** is registered in a project `.mcp.json` with `alwaysLoad: true`
-  (https://code.claude.com/docs/en/mcp.md), so its twenty-seven lookups skip deferred tool search.
+  (https://code.claude.com/docs/en/mcp.md), so its thirty-five lookups skip deferred tool search.
   Claude Code asks the engineer to approve a project server on first use.
 - A tool declares `readOnlyHint` only when it cannot change the board, because a host (plan
   mode, an auto-approval rule, a permission classifier, a worker's allowlist) trusts the hint.
-  The twenty-seven lookups and `live_stacks` carry it. `shell` carries it because it runs only
+  Every lookup but `story_answer` (it writes `story.json`) carries it, and so does `live_stacks`. `shell` carries it because it runs only
   commands that match the `[live] read_only` list (default: `device list`, `kernel thread stacks`,
   `kernel uptime`, `i2c read *`, `i2c read_byte *`; `i2c scan` stays out, it addresses every device
   on the bus) and refuses any other, naming `shell_run`. `reg_read` carries it and refuses
@@ -583,7 +589,7 @@ rule a configuration value can break. `join` evaluates every one against the pin
 
 ## Query surface
 
-`query.py` holds the twenty-seven lookups as plain functions returning markdown: `part_card` (`board="all"`
+`query.py` holds the thirty-five lookups as plain functions returning markdown: `part_card` (`board="all"`
 adds every board's refs and nets, a label one board's; no tool documents an empty string as a value: a model
 writes `"board": }` for it, and the call never reaches the server. **With no atlas** it still answers a board
 MPN: the MPN-to-document join `pins.json` would hold is made from the netlists and `coverage.py`
@@ -717,7 +723,7 @@ answer then shows the file as it is now. Measured on an upstream Zephyr v4.4.0 U
 
 ### `refs`: the lists in one read (`refs.py`)
 
-`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays twenty-seven. Without `--json`, a header line and one count line per list.
+`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays thirty-five. Without `--json`, a header line and one count line per list.
 
 `--json` prints one object: `{"atlas_refs": 1, "atlas_dir", "atlas", "commit", "stale", "sections", "symbols", "nodes"}`.
 
@@ -749,6 +755,16 @@ schema 1 already had, plus the map ("The map contract"), which `floorplan.py` ad
   functions sharing a name stay apart; a literal-pool word that points at
   `__device_dts_ord_<N>` is a device use, and one that points at a function is a
   callback registration (a dependency). Kernel, arch and HAL code are not modules.
+  The ELF keeps the absolute paths of the machine and folder it was built in. A path under
+  neither the worktree nor the Zephyr base is **remapped by its trailing part**: when
+  `build.worktree` is relative (`.work/<commit12>/<repo>`), the part of the path after that
+  sequence is taken as the file under the worktree, so a copied atlas folder still finds its
+  modules; the remap is tried before the firmware repository's own root, because the old
+  worktree usually sits inside that repository (`<repo>/embarch/atlas/.work/...`) and would
+  otherwise resolve there to a path no module rule knows. When the ELF names source files and still none lands under the worktree, the code
+  model **stops** with a sentence naming the first such path and `build.worktree`, so `join` and
+  `graph` exit non-zero instead of writing an atlas with no firmware module (a plain copy used
+  to lose every module silently).
 - **Edges:** `call`, `device` (labelled with the DT node), `bind` (driver to part,
   from the I2C identity join, else from a node whose gpio pins all reach one part),
   `bus`, `periph`, `gpio` (the property and its flags), `pinctrl` (the function),
@@ -959,7 +975,7 @@ scoring each declared interface.
 
 ## Live (`live.py`)
 
-The live module reads the running board. It is not part of the twenty-seven lookups: the atlas never
+The live module reads the running board. It is not part of the thirty-five lookups: the atlas never
 touches hardware, so `reg_read` names addresses and decodes the answer, and embarch-core does the
 read (its decision 81) through the `embarch-api mem-read` subcommand, which resolves Core and its
 token the way every suite tool does. Core picks the probe and chip from the role's enrollment,
@@ -1310,14 +1326,14 @@ An atlas id is `<target>@<commit12>`.
 | `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
 | `groups rules`, `groups worklist [--board] [--all]`, `groups ingest <file>` | `mapcli` | the rule pass alone; the LLM naming worklist; its answers as `llm-unverified` names |
 | `features worklist`, `features ingest <file>` | `mapcli` | the LLM feature-draft worklist; its features and group homes as `llm-unverified` |
-| `q <lookup>` | `query` | the twenty-seven lookups (same answers as the MCP tools) |
+| `q <lookup>` | `query` | the thirty-five lookups (same answers as the MCP tools) |
 | `refs [--json] [--atlas-dir D] [--atlas <id>]` | `refs` | every section (each translated document's `toc.json` or `outline.json` entries, with its `kind`, `part` and first physical page), Kconfig symbol (`kconfig.json`: name, prompt, type) and devicetree node (`dt.json`: path, labels, compatibles, status, aliases) the atlas holds, in one read for another tool (the chat linker); the `atlas_refs: 1` document is the shape `embarch-promptu` `docs/contract.md` §15.3 fixes (below) |
 | `live reg-read <PERIPH[.REG] or LABEL[.REG]> [--allow-clear] [--role R]` | `live` | an MCU register or peripheral (SWD), or an external part's register (`i2c read` on the shell), read on the board through embarch-core and decoded |
 | `live core-state [--halt] [--samples N] [--build DIR] [--role R]` | `live` | where the core is: DHCSR and ICSR by field name, PC samples (or with `--halt` PC, LR and the registers) as functions and lines once the flash matches the ELF, else raw with the refusal named |
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the twenty-seven lookups as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench |
+| `mcp` | `mcp_server` | the thirty-five lookups as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench; `--without TOOL` (repeatable) leaves a lookup out, so an eval arm can measure what it adds |
 
 ### When `update` stops
 
@@ -1450,7 +1466,7 @@ The agent under test must not read the golden set, the real atlas in arm A, sibl
 
 ### Arms and the runner (`agenteval/arms.py`, `agenteval/runner.py`, `agent_eval.py`)
 
-A local TOML names the golden set, the results folder (outside every repository), the models, arms, repeats, parallelism, the per-run limits and, under `[project]`, the atlas folder and id, the Python and atlas source that serve the MCP lookups, the `atlas-use` skill file and extra folders to hide or keep read-only; `[arms.<name>]` overrides any of the atlas fields for one arm, so arm B can point at a snapshot of today's atlas while arm C reads the organizer's rebuild. Arms are declared in `arms.py`: **A** documents, **B** atlas, **C** neighbours. **Arm C refuses to run** until its atlas holds `near.json`, the MCP server from its source lists a `near` tool (listed by starting the server with `live=False`, no Core call) and its skill text mentions `near`; a run asking for an arm that is not ready refuses as a whole, before any session starts, naming each missing piece.
+A local TOML names the golden set, the results folder (outside every repository), the models, arms, repeats, parallelism, the per-run limits and, under `[project]`, the atlas folder and id, the Python and atlas source that serve the MCP lookups, the `atlas-use` skill file and extra folders to hide or keep read-only; `[arms.<name>]` overrides any of the atlas fields for one arm, so arm B can point at a snapshot of today's atlas while arm C reads the organizer's rebuild. Arms are declared in `arms.py`: **A** documents; **B** atlas, whose MCP server is started with `--without near --without product --without chain`; **C** neighbours, the same server with those three organizer lookups. B and C share the atlas folder, `MAP.md` and the skill text, so the difference between them is the three lookups. **Arm C refuses to run** until its atlas holds `near.json` and the MCP server from its source lists `near`, `product` and `chain` (listed by starting the server with `live=False`, no Core call); a run asking for an arm that is not ready refuses as a whole, before any session starts, naming each missing piece. Each run checks the lookups the session was really offered in its `init` event: an atlas arm offered a lookup it must not have, or lacking one it must, is a harness failure.
 
 One run is one question, one arm, one model, one repeat, one fresh session: `claude -p --model <alias> --output-format stream-json --verbose --setting-sources "" --strict-mcp-config --mcp-config <JSON> --tools Read,Grep,Glob,Bash --allowedTools <the four, plus mcp__embarch-atlas for B and C> --permission-mode dontAsk --disable-slash-commands --system-prompt <text> --max-budget-usd <cap> --no-session-persistence`, the question on stdin, the stream to the run's folder. The MCP configuration and the prompt are passed inline, since the results folder is hidden inside the sandbox; the server entry is `<python> -m embarch_atlas.cli --atlas-dir <the view's atlas> mcp --no-live --atlas <id>` with `alwaysLoad`. `--json-schema` with the answer schema is added under `answer_mode = "schema"`; the default is the fenced block, because structured output is a tool the model must call and whether the CLI offers it beside `--tools` has not been measured. Before anything runs, `claude --help` must list every flag the command uses (`--system-prompt-file` exists but is not listed, so the prompt is passed as text). The environment drops the parent session's `CLAUDECODE` and `CLAUDE_CODE_*` variables and sets `CLAUDE_CONFIG_DIR` when the TOML names a login.
 
@@ -1751,9 +1767,12 @@ fixture only).
 position and nothing else. All coordinates are whole world units (pitch 10), so a child is inside
 its parent exactly, with no rounding to argue about.
 
-- **A part's extent** is its symbol with its label and the net names at its pins (`place_label`),
-  the same box the browser draws. A test point is a dot: a square of radius 5 with room for its
-  refdes, which is shown only under the test-points lens.
+- **A part's extent** is its symbol with its label and the hardware net names at its pins (`place_label`),
+  rounded up to a 20-unit module on each side, so a small value change rarely changes it. **Firmware text
+  sizes nothing**: a pin's firmware use is drawn beside its net name as an overlay, and `map_layout.json`
+  `fw_slots{<board>:<net>: width}` keeps the widest firmware text any build has given that net (it never
+  shrinks), for the tab to clip to. A firmware-only commit therefore moves no footprint. A test point is a
+  dot: a square of radius 5 with room for its refdes, which is shown only under the test-points lens.
 - **Inside a group.** `page`: when at least 70 % of the group's parts (test points aside) have a
   pin box on one schematic page, each part goes where the page has it, scaled by one factor per
   group (the 40th percentile of the scale each part needs to clear its neighbours, kept between 1
@@ -1769,11 +1788,64 @@ its parent exactly, with no rounding to argue about.
   above and below, split so the two areas are as equal as they can be. Commons are ordered
   centre-out by how many nets they share with the rest, and a product feature sits over the
   commons it shares most nets with. Each arrangement is tried at three widths and the one with
-  the smallest area, weighted by its distance from 1.6:1, is kept. Tiles of a band share its
-  height: a shorter tile is first narrowed until it is as tall as the band allows, then all are
-  widened to fill the width; no tile is narrower than 8 % of the floor. The
-  unassigned strip and one not-grouped strip per board follow below, and are always present,
-  empty or not.
+  the smallest area, weighted by its distance from 1.6:1, is kept. A shorter tile of a band is
+  first narrowed until it is as tall as the band allows (no tile is narrower than 8 % of the floor);
+  **a tile is never stretched**: it keeps the size its content gives it, tiles are top-aligned, and
+  what is left of a band is floor, not tile. **The drawer** follows below: `map:unassigned` (groups
+  used by no feature: no home and no serves), `map:no-home` (groups with no home that serve
+  features) and one `map:not-grouped:<board>` strip per board, **re-flowed on every build** at
+  the floor's width (no engineer places them, so they shrink as they empty); with no feature, at
+  the width that brings the strip closest to 1.6:1, so a board with only groups is not one tall
+  column. An empty strip is a chip (`chip: true`, one line, 220 by 60). `graph.json` `counts`
+  `unassigned`, `no_home` and `not_grouped` and the `feature` lookup's list use the same three
+  definitions (`MAP.md` too).
+- **A tile with no hardware is a card** (`card: true`): a top-level feature with no group, no
+  sub-feature and no peripheral block is sized for its name and one line of purpose, never a tall
+  empty column; it raises gap G12 in the question round.
+- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 120 by 56) are laid with
+  the groups inside the tile of the feature a peripheral is dedicated to (`chain.json`
+  `peripherals[]`); a shared one, and one in use by no feature, sit in the tile of the feature that
+  holds the MCU's group. A top-level feature with no group that reaches only shared peripherals
+  gets a `periph-ref` block (`ref:<feature slug>:<peripheral>`, `of` the real block), the one
+  stand-in left. The Hearth floor (below) moves the shared blocks to the origin tile's edges.
+- **The Hearth floor** (`hearth.py`; layout engine 2), once the story makes one feature core and an origin is known.
+  **The origin ladder**: rung 1, the MCU's group is homed in a top-level feature that is not core, whose tile is the
+  origin tile; rung 2, it is homed in a core feature, and an origin card (`map:origin`, kind `origin-card`) stands at the
+  origin, with gap G11; rung 3, no group holds the MCU, its group has no feature, or two parts carry the MCU's part number
+  and `atlas.toml` `[mcu]` names neither, and an origin card says why; rung 4, no MCU known: `map.origin` null and the
+  packed floor. **The origin is the origin tile's top-left corner**, and stability is measured origin-relative
+  (`map_layout.json` `rel`). **Rows**: the axis holds the west core column (one row per chain, tiles laid right to left
+  from the origin, anchored top-right), the origin tile, the east core tiles and the transport tiles (anchored top-left);
+  the north row (`interface`, `auxiliary`, bottom-aligned) sits above it, the south row (`platform`, `power`, `service`,
+  `dormant`, in that fixed order) below it, then the "no tier yet" row and the drawer. A core tile goes west when any of
+  its stages comes before the pivot on a chain, east when all come after; with no pivot it goes west. **Zones** are rounded
+  up to a 100-unit module, which is their slack: a growth inside the slack moves nothing; past it, every zone outward of
+  the grown one is translated by one vector and `map.moved` lists the tiles that moved. The floor is a function of the
+  tiers, the stage order and the tile sizes alone, so tiering the same features in any order ends on the same bytes; a
+  change of tiers or stage order (keyed on each item's first id, so a rename changes nothing) re-lays the floor as
+  `refloor`, and nothing inside a tile moves. Inside a west core tile, kept children keep their distance from the tile's
+  right edge (the keep logic runs mirrored), so a tile that grows grows away from the origin. **Inside a core tile** the
+  groups that are chain stages run left to right in stage order, the rest below; a stage-order change re-lays only the
+  core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin, wrapped four to a line or to
+  the width (height) of the tile's groups, whichever is more; on the origin tile a shared
+  block faces the zone holding most of its users (ties to the core), and one in use by no feature sits on the south
+  edge. `map.origin.faces[]` puts a face on the origin tile for every block, ordered along each edge by where its tile
+  is, so no two faces cross. `map.home` is the whole organized floor without the drawer, widened on one side when needed
+  so that its centre falls inside `map.core` (the core zone with the origin tile). `map.chains[]` draws each chain's chips
+  on one line above the axis, over the tiles, groups and blocks its stages resolve to (`route` axis when the pivot is
+  the MCU, above when it is not, with no chip over the origin tile); `breaks[]` are the stages with no hop. `map.panel` gives the purpose,
+  then the tiers in the order core, transport, interface, auxiliary, power, platform, service, dormant (the core in chain
+  order), the untiered tiles and the drawer. `levels[0]` `by_tier` draws a core tile's groups, blocks and ribbon at the
+  first screen and only the tile for every other tier (the core's sub-feature tiles instead of its groups past 12 core
+  groups). Before the first core feature, the packed floor stands and the origin is only reported; the first core lays
+  the Hearth once, as a `refloor`.
+- **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
+  `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
+  `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
+  drawer. `LAYOUT_ENGINE` is 2: a kept layout of engine 1 is laid afresh once.
+- **The layout is kept for the current atlas only.** `graph` writes `map_layout.json` when the
+  atlas it builds is the one `current.json` names (or when there is no `current.json`); building
+  any other atlas reads the kept layout and leaves the file as it was.
 - **Ports** sit on the group's edge: `in` and `power` left, `out` right, the rest at the bottom,
   ordered along the edge by where the net's first pin is inside the group.
 - **Links** are bundled per pair of top-level features and kind. A net the firmware drives runs
@@ -1786,13 +1858,28 @@ its parent exactly, with no rounding to argue about.
   positions and each group's `layout` and `page`. When at least half of the current groups and
   features are in it (by id or alias), nothing that still exists moves inside its parent: a kept
   part keeps its place in its group, a kept group its place in its feature, a kept tile its
-  origin on the floor. A new part goes to the free spot nearest its anchor, a new group to the
-  first free room in its feature, a new feature to free floor. A footprint never shrinks. The strip a tile keeps for its
+  origin on the floor. `map_layout.json` `ext` keeps each part's extent: a part whose extent changed is
+  placed after every unchanged part, so **a part that grows moves itself, never its neighbours**. A new part goes to the free spot nearest its anchor, a new group to the
+  first free room in its feature, a new feature to free floor. **A footprint can shrink**: a kept group or feature
+  whose footprint is more than 25 % larger in area than its content is re-packed once (a group afresh, a feature at the
+  width it was first laid at, kept in `map_layout.json` `caps`), and the container of a re-packed item is re-packed in
+  turn; when a top-level tile is re-packed, the floor is re-arranged with every tile's inside kept. `map.moved` says
+  which happened (`mode` `none`, `inside`, `floor` or `all`, the re-packed `ids`, a `reason`). A footprint whose kept
+  record carries `pinned: true` (nothing writes it yet; it is reserved for a place an engineer set) is never re-packed.
+  **A removed part or group leaves a tombstone** in `map_layout.json` `tombstones` (its container and place) for 5
+  builds; a part that comes back into the same container in that time returns to its place. The strip a tile keeps for its
   name above its first group, and the least width of a tile, grow with the floor: they are sized so that a name of
   about 22 px by 84 px fits when the whole floor is fitted into an 800 px view (34 and 220 units at least, 260 and 720
   at most; the floor is laid once to learn its width, then once more with these), and `map_layout.json` keeps both so a kept layout does not shift. One
   that has to grow pushes what it now overlaps straight down, so order is kept even then.
   Below half, or with `graph --relayout`, the map is laid out afresh.
+- **An emptied group** (no member left on the board) is kept with `empty: true` in `graph.json`, has no `confirm_cmd`,
+  and refuses `--confirm`; `declare-group <board> <group> --drop` removes it and records its id (and aliases) in the
+  file's `dropped[]`, so no rule draft takes that id again.
+- **A home whose feature is gone** (`features.json` no longer holds it) is drawn in the unassigned strip, and
+  `graph.json` keeps it as `home {feature, prov, basis, missing: true}`; the why rung says "its home feat:x is not in
+  features.json" and `planes.feat.reason` counts such groups. A group with no home that serves features says so on its
+  rung instead of "no feature has taken this group".
 - **Honest when a file is absent.** No `groups.json`: every part of that board is in its
   not-grouped strip. No `features.json`: every group is in the unassigned strip. No `roles.json`:
   `role` is `null`. The map still draws, and the features plane says `not-read`.
@@ -1800,7 +1887,8 @@ its parent exactly, with no rounding to argue about.
   mark any entity of the group or feature (its parts, and for a feature its linked modules,
   devicetree nodes and requirements).
 - **A feature link whose target this atlas does not hold** (a module that is not in the build, a
-  requirement no document carries) is kept with `missing: true` and is left out of `why`.
+  requirement no document carries) is kept with `missing: true` and is left out of `why`; one whose address can never
+  resolve also carries `unresolved: true`.
 - **Planes.** `feat` is `moved` when parts are not grouped, groups are unassigned or a confirmed
   group's members changed, with those ids in `moved`, and `not-read` with neither file; the other
   four are `not-tracked` until the atlas has per-plane staleness.
@@ -1887,18 +1975,41 @@ the first two. `vocab.prov` serves the outline, the tag and that flag, so the ta
 
 The rule pass owns what is `deterministic` and nothing else.
 
-1. A part that is a member of an item whose `prov` is not `deterministic` is **held**. The rules never move it.
-2. Every `deterministic` group is dropped and rewritten from the new candidates, minus held parts. One whose id survives
-   keeps its `home`, `serves` and `aliases`.
+1. An item is **held** when its `prov` is not `deterministic`, when it carries `fields` (below), or when one of its members
+   is not `deterministic`. A part that is a member of a held item is held too. The rules never move it.
+2. Every other group is dropped and rewritten from the new candidates, minus held parts. One whose id survives keeps its
+   `home`, `serves` and `aliases`. One whose id does not survive (its first anchor was renumbered, or a rule change picked
+   another anchor) but that carried an engineer or LLM `home` or `serves`, or aliases, hands them to the new candidate
+   holding at least half of its members, and its id becomes an alias of that candidate; with no such candidate the drop
+   is reported by name. Engineer-owned links are never lost silently.
 3. A candidate part that is not held and belongs with a held anchor is appended to that anchor's item as a
-   `deterministic` member. A removed part stays in its item with `missing: true`. Either flips a `confirmed` item to
-   `confirmed-members-changed`; neither touches its name, purpose, cites, `prov` or other members.
+   `deterministic` member. A removed part stays in its item with `missing: true`. Neither touches its name, purpose,
+   cites, `prov` or other members.
 4. On an item it does not own, the pass recomputes only the `deterministic` ports and, in `features.json`, the
-   `deterministic` links; a link whose target is gone gets `missing: true`.
-5. `--confirm` on an item makes it and its proposed members and ports `engineer-confirmed`, drops its `missing`
-   members, sets `confirmed`, and returns the status to `confirmed`. Confirming a feature also confirms the links
-   that name it at that moment, a group's `home` and `serves` included; a link drafted later is proposed again.
-6. `merged` records the netlist hash and rules version of the last pass. A group left with no present member is
+   `deterministic` links; a link whose target is gone gets `missing: true`. An engineer port on an auto-named net that a
+   rework renamed follows the net's alias (below).
+5. **`--confirm`** on a group makes it, its proposed members and ports, its `home` and its `serves` `engineer-confirmed`,
+   drops its `missing` members, and returns the status to `confirmed`. It also **holds what it confirmed**: each member
+   gets a fingerprint `fp {mpn, value, dni, pins}` (`pins` is a hash of its pin-to-net map), and a member with no role of
+   its own gets the rule's role copied in (`from_rules: true`, `engineer-confirmed`), so a later rule change cannot change
+   it silently. A group with no member left on the board is refused (`--drop` is the verb). Confirming a feature also
+   confirms the links that name it at that moment, a group's `home` and `serves` included; a link drafted later is
+   proposed again.
+6. **The status of a confirmed group is recomputed on every pass** from what it confirmed: `confirmed-members-changed`
+   when a member is `missing`, a member was appended by the rules since, or a member differs from its fingerprint or its
+   held role, and `confirmed` again when none of that holds (a part that leaves and comes back leaves the group
+   confirmed). A differing member carries `changed[{field, was, now}]`, `field` one of `mpn`, `value`, `dni`, `pins`,
+   `role`, and the group's `confirm_cmd` is printed until the engineer confirms what changed.
+7. **An edit holds the field it edits, never the item.** `--name`, `--purpose`, `--cite` and `--rename` on a draft write
+   the field and record `fields{<field>: engineer-declared}` on the item; the item keeps its `prov` and `proposed`
+   status, so the drafted text beside the edited field stays tagged. `--home`, `--serves`, `--move`, `--split`, `--merge`,
+   `--link` and `--unlink` write a link or a membership with its own `engineer-declared` provenance and leave the item
+   alone. Only `--confirm` confirms an item; it clears `fields`. `--new` on an existing feature is refused.
+8. **Auto-named nets** (`NetR12_2`, `Net-(R3-Pad1)`, `N$7`) are not stable: a rework renames them. The rule pass keeps
+   `boards/<label>/net_aliases.json` (derived, kept): the pins of every auto-named net it saw, and, when one disappears
+   and a net of this build holds more than half of its pins, the old name as an alias of the new one. `graph.json`
+   `nets[].aliases` lists them, and the lookups resolve an old `net:` address through them.
+9. `merged` records the netlist hash and rules version of the last pass. A group left with no present member is
    reported, never deleted.
 
 ### `graph.json` schema 2
@@ -1949,16 +2060,85 @@ no longer a thing to draw.
   computes the set.
 - **Why.** Rungs `role`, `group`, `feature`, `serves`, `needed-by`, `read-by`, `implemented-by`, `problem`, each
   `{text, detail, prov, basis, cite, target, empty}`. An unfilled rung is present with `empty: true` and a sentence that
-  says so.
+  says so. A group's `feature` rung carries the weaker of its home link's `prov` and the feature's own (`prov.py`: an LLM
+  draft is weaker than a rule, a rule weaker than an engineer), and the home link's `basis`: an LLM-drafted home into a
+  confirmed feature reads as a draft.
 - **Warnings.** `feature-count` when the top-level features, commons included, number fewer than 5 or more than 12;
   `level-budget` when a level's container holds more than its `budget`; `sub-feature-depth`.
+
+### The organizer's contract: `graph.json` schema 3 and four new files
+
+Fixed before the code that fills them (`schemas/story.schema.json`, `organize.schema.json`, `near.schema.json`,
+`changes.schema.json`; `graph.schema.json` accepts schema 2 and 3 and requires the fields below when `schema` is 3).
+The invented fixture is `tests/fixtures/pl1/story.json` (the product story) and `graph.v3.json` (a hand-made schema-3
+graph), with requirement, conflict and quirk records under `tests/fixtures/pl1/docs/`, and the variants the origin
+ladder needs in `tests/pl1_variants.py` (no groups file, no features file, the MCU's group homed in a core feature, a
+second MCU-like part). `tests/test_contract_v3.py` validates them and resolves every id they name.
+
+**Which file holds what.** A product claim and a build fact never share a file.
+
+| File | Scope | Holds | Written by |
+|---|---|---|---|
+| `story.json` (atlas root) | product, engineer-owned | `purpose`, `inputs[]`, `outputs[]`, `chains[]` (stages, `pivot`, `made_at`; no hops), `tiers{}`, `answers{}`, `history[]`, `source` | `story ingest`, `story answer`, `story confirm`, `declare-story` only; a `join` never opens it for writing |
+| `atlases/<id>/chain.json` | one build | the chain links (the flow's `api`, `entry`, `msg` and `callback` among them), and the rule-derived (`deterministic`) homes, serves and feature links, the supply edges and the peripheral memberships | `join` |
+| `atlases/<id>/flow.json` | one build | what the firmware image holds: entry points, API calls, kernel objects, reach, activities, who touches each register block, `absent_claims` ("The flow file") | `join` |
+| `atlases/<id>/organize.json` | one build | each stage's `hop`, each tier hint, what this build leaves `unused[]`, the checks and the questions with their keys | `join`, the story verbs |
+| `atlases/<id>/near.json` | one build | the neighbour table | `graph`, after the layout |
+| `atlases/<id>/changes.json` | one build | what changed since a base atlas, by address | `join` |
+| `map_layout.json` | product | the kept layout | `graph`, for the atlas `current.json` names only |
+
+**`story.json`.** Every claim (`purpose`, a chain, a tier, an input or output) has `prov` and `status` paired as for groups
+(`proposed` with `deterministic` or `llm-unverified`; `confirmed` or `confirmed-source-changed` with an engineer class)
+and `cites[]`; **every cite carries `key`, the cited document's content key when the cite was written** (`story.doc_key`:
+the netlist's source hash for `sch:<board>`, else `doc.json` `sha256`, else a hash of `doc.json`). A chain stage is
+`{at, label}`, `at` a feature, a group with a named slug, a peripheral, a devicetree label or an external; a group named
+after a designator (`grp:main:u5`) or a module path is refused by `story.stage_problem`. `made_at` is the label of the
+stage after which the result only travels; `pivot` the `at` of the stage where the chain crosses the MCU (null: the
+stage that is a peripheral, the MCU's group or its feature). `tiers{}` keys are top-level features only; an entry is
+`{tier, decided_by (the test number, 1 to 8), also[], rejects[{tier, cite}], status, prov, cites, basis}`. `answers{}` is
+keyed by the question's answer key.
+
+**Tiers**, asked in this order, the first yes being the tier: `dormant` (1), `service` (2), `core` (3, a stage of a primary
+chain at or before `made_at`), `transport` (4), `interface` (5), `auxiliary` (6), `power` (7), `platform` (8). `vocab.tiers[]`
+serves each one's `name`, `order`, `test`, `row` (`north`, `axis`, `south`), `slot`, `zone` and `emph`; the tab reads it and
+never a tier's name.
+
+**`graph.json` schema 3** adds, beside every schema-2 field:
+
+| Field | Holds |
+|---|---|
+| `story` | `status` (`none`, `proposed`, `confirmed`, `confirmed-source-changed`), `prov`, `key`, `purpose`, `inputs[]`, `outputs[]`, `chains[]` with each stage's `resolved`, `missing` and `hop` from `organize.json`, `questions {open, cmd}`, `organized` (false with `reason` before the first `core`), `confirm_cmd`; or null |
+| `features[].tier` | `{id, prov, status, decided_by, also[], basis, cite, drafted}` or null; a sub-feature carries its parent's |
+| `features[].stage`, `groups[].stage` | `[{chain, index, label}]` where the item is a chain stage |
+| `features[].peripherals[]` | `{id, scope (dedicated, shared), prov, via}` |
+| `features[].unused`, `groups[].unused` | this build's tag: no devicetree use reaches it |
+| `groups[].enables[]` | `{to (a feature, or null when shared), net, scope (dedicated, shared, unknown), prov (the weakest input's), basis}` |
+| `problems[].tier`, `problems[].key` | the highest tier among the entities it marks; a stable key from the check's class and the addresses it marks |
+| `map.origin` | `{x, y (the origin tile's top-left, absolute), entity, tile, rung (1 to 3), reason, faces[{periph, side, x, y, to, block, order}], unused}`, or null (rung 4: no MCU known) |
+| `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
+| `map.home`, `map.core`, `map.drawer` | rectangles: the whole organized floor without the drawer (the first view), the core zone with the origin tile (the second stop of `f`), the drawer row |
+| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}` |
+| `map.panel[]` | ordered sections `{kind (purpose, tier, untiered, drawer), tier, title, text, prov, ids[]}`, the purpose first |
+| `map.moved` | `{mode (none, inside, floor, refloor, all), ids[], reason}` |
+| `map.levels[].planes.<plane>.by_tier` | `{<tier>: {draw[], label[]}}`, overriding the plane's lists for tiles of that tier |
+| `map.footprints[]` | new kinds `periph` (a peripheral block, `of` its address), `periph-ref` (id `ref:<feature slug>:<peripheral>`, a stand-in that selects the real block), `origin-card` (id `map:origin`), `no-home` (id `map:no-home`, the strip of groups with no home that serve features); flags `card` (a tile with no group), `chip` (an empty strip drawn as one line), `ghost` (a removed item at its tombstone), `tier` on top-level tiles. Every coordinate is non-negative |
+| `near` | the rows of `near.json`, copied whole |
+| `changes` | `{base, warnings[], entities{<address>: {kind, was, now, why}}}`, or null |
+
+`organize.json`, `near.json` and `changes.json` are described in their schemas; their builders are in the sections that
+follow ("The product story", "The neighbour table", "Changed since").
 
 ### What the tab may assume
 
 - Every address in the file resolves by the table above, except a group member or a feature link with `missing: true`.
 - Every feature and group has exactly one footprint; every part has one `sch` position, in its group's footprint or the
   not-grouped strip.
-- `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print.
+- `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print. For a group,
+  something to confirm is a drafted item, a held field, a drafted or missing or changed member, a drafted port, home or
+  serves, or `confirmed-members-changed`; for a feature, a drafted item, a held field, a drafted link, or a group whose
+  home or serves names it as a draft. The lookups apply the same rule. An empty group gets none (`--drop` is its verb).
+- An item may carry `fields{<field>: engineer-declared}` while it is still proposed: those fields were written by the
+  engineer and are drawn without the draft tag; the rest of the item keeps it.
 - It computes no position, no membership, no role sentence, no roll-up and no lens set. It adds a footprint's origin to a
   relative position, picks the level from `fill`, and draws.
 - A drafted `purpose` or name is never shown without the tag `vocab.prov` gives its `prov`.
@@ -2068,14 +2248,96 @@ empty: an engineer or the LLM draft picks it. Deterministic homes and serves are
 links. A group with no home and no `serves` is **unassigned**, and nothing fills it by guessing. **Feature links from the
 chain**: each feature gets, as `deterministic` `modules` and `dt` links, everything the chains of its home groups reach;
 an engineer or LLM link whose module or node is not in this build gets `missing: true` (only when the build has a code
-model). `features.json` is never created by the rule pass: the first feature comes from `declare-feature --new` or
-`features ingest`.
+model), and a requirement link no requirement record carries gets `missing: true` too. **`missing` is refreshed before
+the homes are assigned**, so the pass is idempotent: the map step run twice on the same inputs leaves `groups.json`,
+`features.json` and `chain.json` byte-identical (the homes lagged one build before). A link whose address is not
+well-formed (`dt:zephyr,user`, where a node with no label is `dt:/zephyr,user`) is `unresolved: true`, a state apart from
+`missing`: it will not resolve in any build. `features.json` is never created by the rule pass: the first feature comes
+from `declare-feature --new` or `features ingest`.
+
+**Per-build facts stay in the atlas (RT-1).** The rule-derived homes, serves and feature links, and the `missing` flags,
+are facts of one firmware build, so they are written to `atlases/<id>/chain.json` (`homes{}`, `serves{}`, `links{}`,
+`missing{}`) and never to `groups.json` or `features.json`; the map step strips any `deterministic` home, serve or link and
+any `missing` flag from the root files before it saves them. Every reader (`graph`, the lookups, the coverage checks, the
+worklists, the confirm verbs) overlays the current atlas's `chain.json` in memory (`features.overlay`); an atlas with no
+`chain.json` reads the root files as they are. So building at firmware state A, then B, then A leaves `story.json`,
+`groups.json` and `features.json` byte-identical, and `--confirm` copies a rule-derived home or link from `chain.json`
+into the root file as `engineer-confirmed`.
+
+**The supply tree** (`supply.py`, per build, `chain.json` `supplies[]`). A net is a supply when a pin is proven to drive
+it (a datasheet pin record with `flow` source and a supply `type`, or a pin named `OUT`, `VOUT`, `VREG` and the like on a
+part that is not an amplifier, on a net whose name has no signal word; the schematic's pin name counts too, and alone when
+the datasheet record calls the pin a ground on a net that is not one, a record for another package, as a real two-board
+atlas showed on three regulators), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
+connector has a `power` port on it and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
+`VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its
+protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
+signal word; with no proven driver it is listed with `source: null`. A `power_feeds` entry whose `from` is a group
+makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says
+whether the declared feed agrees ("power_feeds declares the same" or "declares X instead"), so an engineer's statement
+checks the rule instead of hiding it. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
+parts (inductors, ferrites, resistors up to 100 Ω, so an RC filter on a reference is followed; `net_trace` stops at 1 Ω)
+into nets with no driver of their own; a part that is not fitted stops it and makes the scope `unknown`. Every group with a
+pin on those nets, other than the source's group, a crossed series part or a mated connector pin, is a consumer. An
+entry is `{net, nets[], source (group or null), source_pin, consumers[], scope, to, prov, basis}`: `scope` is `shared`
+when the consumers' homes span two or more top-level features, else `unknown` when a consumer part is in no group, a
+consumer group has no feature or the walk met a part not fitted, else `dedicated` (`to` the feature); `prov` is the
+weakest of the source's proof, each consumer's membership and each consumer's home, so drafted homes make the edge
+`llm-unverified`. `graph.json` `groups[].enables[]` lists the source group's edges.
+
+**Peripherals as circuitry** (`chain.json` `peripherals[]`, per build). Every MCU peripheral in use (`in_use.json`:
+instantiated, okay in the devicetree, or touched by code) gets the top-level features that reach it: a feature whose
+devicetree links (its own and the rule-derived ones) name the peripheral's node or a node under it; a feature whose module
+links include the driver of that node; a feature whose home groups' chains reach an MCU pin whose pinctrl function names the
+peripheral (`SPI1_SCK`, `adc1_in0_pa0`), or the pinctrl node that is the peripheral's own (a vendor whose pinctrl groups
+name no peripheral), or a pin used as a GPIO, which reaches its port's peripheral (names compared without a `GLOBAL_`
+prefix or an `_S`/`_NS` suffix). `scope` is `dedicated` (one feature), `shared` (two or more) or `none` (in use, no
+feature); `prov` is the weakest link used. `graph.json` `features[].peripherals[]` lists them.
+
+**The trace, then the warning.** On a real two-board atlas 38 of 52 peripherals in use were reached by no feature, so the
+rules above are followed by a trace, in this order, each hit naming its evidence in `via`:
+
+| Rule | A feature gets the peripheral when | `via` |
+|---|---|---|
+| devicetree reference | a node of its devicetree links (or under one) holds a phandle to the peripheral's node or a node under it (`pwms`, `io-channels`, `clocks`, a bus device), directly or through one more node's phandle | `dt-ref:<label>.<prop>[><label>.<prop>]` |
+| register access | a module it links holds a function that touches the peripheral's register block, or owns the driver data that holds its address (`flow.json` `peripherals[]`, from `dt.json` `mmio`) | the module |
+| API call | a module it links calls the API of the peripheral's device with an exact device (`flow.json` `calls[]`) | `api:<module>` |
+| interrupt | the ISR table entry for the peripheral node's interrupt is a function of a module it links | `isr:<function>` |
+| CPU core | the peripheral is a block of the CPU itself (SysTick, NVIC, SCB, MPU): the feature homing the MCU's group | `cpu-core` |
+| reach, for what is still unattributed | an entry point of class product or init whose walk reaches a touching function sits in a module it links (bench entries never attribute) | the activity, else `<kind>:<module>` |
+| a property-only consumer, for what is still unattributed | a source file that names the peripheral's node or a child of it (`dt.json` `consumers`: `DT_PROP` of a child, a label) is in a module it links; a file of Zephyr's SoC layer (`soc/`) belongs to the feature homing the MCU's group | `consumer:<file>` |
+| a shared function, for what is still unattributed | a function touching the peripheral also touches a peripheral already attributed (one routine configuring both ends of a route): it serves that one's features; a function touching more than four blocks (a SoC start-up routine) ties none together, and the CPU's own blocks (an interrupt enable every driver makes) tie nothing | `with:<peripheral>` |
+| inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
+
+The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
+feature. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
+`boards/bindings.json` `dt_intent` names it (the reason it stays on): `warn: true` in its record, with `enabled_at` (the
+file and line that set its status), `touched` (code touches its registers), `bench` (shell commands or unreached code that
+use it). One with no feature that is only touched by code stays `none` at info. The warning is the mismatch class
+`periph-no-purpose` at severity `warning` (`graph.json` `problems[]` with `sev: warn`, id `W<n>`; checks.md heads the class
+"warning"), a warning mark on the map in its block's place (the footprint's `warn: true`), the organizer check
+`periph-no-purpose`, and gap G17 in the question round. Answering "No: disable it" records a decided change in
+`boards/bindings.json` `dt_change` (`{status, overlay, basis}`): the warning ends, the record and the footprint carry
+`change` with the overlay line (`&<label> { status = "disabled"; };`) the tab shows as the change to make, and the
+mismatch report lists `periph-change-decided` at info until a build no longer enables it. The atlas never writes in the
+firmware repository.
+
+**Owned files that do not parse.** A `groups.json` or `features.json` that is not valid JSON stops the map step (and so
+`join` and `groups rules`) with one sentence naming the file, the line and the column, before anything is written; the
+lookups (`group`, `feature`, `why`, `map_link`) answer with the same sentence, `MAP.md` says the table was not read, and
+the coverage checks list themselves as not run.
+
+**Addresses are checked when written** (`addresses.py`): `--link` and `features ingest` refuse a malformed address, a
+requirement no record of the atlas carries, and a kind that is not `modules`, `dt`, `requirements` or `externals`;
+`--unlink` refuses a link the feature does not hold; `--home` and `--serves` refuse a feature `features.json` does not
+hold; `features ingest` refuses an entry whose `kind` is not `product` or `commons` and an answer that is not a JSON object
+with the expected lists, entry by entry, with a `refused:` line, and still applies the good entries.
 
 **Verbs.**
 
 | Verb | Does |
 |---|---|
-| `declare-group <board> <group>` | `--confirm`; `--name`, `--purpose`, `--cite DOC:PAGE`; `--rename SLUG` (old id to `aliases`); `--merge G...` (their members and ids come in); `--split REF... --into SLUG` (a new `engineer-declared` group); `--move REF...` (parts come in from wherever they were, `engineer-declared`); `--home FEATURE\|none`, `--serves F...`, `--drop-serves F...`; `--new` declares a group. Any edit makes the item `engineer-confirmed` (or keeps `engineer-declared`) and so held; only `--confirm` confirms its proposed members and ports |
+| `declare-group <board> <group>` | `--confirm`; `--name`, `--purpose`, `--cite DOC:PAGE`; `--rename SLUG` (old id to `aliases`); `--merge G...` (their members and ids come in); `--split REF... --into SLUG` (a new `engineer-declared` group); `--move REF...` (parts come in from wherever they were, `engineer-declared`); `--home FEATURE\|none`, `--serves F...`, `--drop-serves F...`; `--new` declares a group. An edit holds the field or link it edits ("Merge on rebuild" 7) and never confirms the item; only `--confirm` confirms it, with its members, ports, home and serves |
 | `declare-feature <feature>` | `--new`, `--confirm` (and the links that name it, a group's home and serves included), `--name`, `--purpose`, `--kind`, `--parent`, `--rename` (homes, serves and children follow), `--link KIND=ID`, `--unlink`, `--cite`, `--product`. Prints the 5–12 warning (M7) |
 | `groups worklist [--board] [--all]` | `groups-worklist.json` and `.md` at the atlas root: every group not yet confirmed with its sheet, basis, anchors (part number, documents, the head of each card), members with their role sentence, ports, chain, and the requirement records and design-document lines that name one of its parts, nets or part numbers; the task and the answer's shape |
 | `groups ingest <answer.json>` | Per group: a name and/or purpose with at least one cite, else refused; a confirmed group is left as it is. Writes the group `llm-unverified` (origin `llm-unverified`): proposed, and held from the rules |
@@ -2118,6 +2380,398 @@ problem. They read the files, so they run with or without a build:
 | `link-crosses-features` | a signal net (no rail, no ground) whose parts sit in groups of two different top-level product features; commons never count |
 
 Before any feature exists, the five feature checks are under "Not run" with the reason, not counted as passed.
+
+## The product story (`story.py`, `organize.py`, `storycli.py`)
+
+The organizer says what the product is for and what each top-level feature is to it. It has one product-specific input,
+`story.json` (the contract: "The organizer's contract"), and no product-specific rule.
+
+**Three hands, as for groups and features.** Rules compute, on every `join` and every `graph`, what the atlas can prove:
+each chain stage's hop, the tier hints, what the build leaves unused (`atlases/<id>/organize.json`). An LLM drafts, in a
+session, from `story worklist`, the claims (`story ingest`); a claim with no cite is refused and named as a gap, never filled
+with a plausible sentence. The engineer confirms (`story confirm`) or declares (`declare-story --purpose`, `--tier F=T`,
+`--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). When the engineer's own words are the source, relayed
+from a review or a message, `--basis` says who said it and where and `--date` the day it was said; both land in the claim's
+`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `join` never writes `story.json`.
+
+**The core can never be empty (RT-2).** Each primary chain names `made_at`, the label of the stage after which the result
+only travels. The core test is "a stage of a primary chain at or before `made_at`", asked third, after `dormant` and
+`service` and before `transport`: a radio after `made_at` is transport, a key matrix before it is core although a finger
+meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
+(`organize.json` `core[]` lists the features the test says yes for in this build).
+
+**Outside sources and sinks, and the fan-in.** An external is a `source` (the measured site a chain starts at) or a `sink`
+(where a chain's result is consumed or combined, with `combines`, what it is combined into); the engineer declares them
+(`declare-story --source ext:x=WHAT`, `--sink ext:y=WHAT --combines TEXT`, `--drop-external` for a draft). Primary chains
+that end at one sink are a **fan-in** (`organize.json` `fanin[]`: the sink, the shared source, the chains, `merge`, the
+first inner stage every chain passes, and `combines`). **The hop from an outside source into the first stage is
+`physical`**: never a question, never a broken-hop check, drawn unbroken. Its `medium` (optical, pneumatic, thermal,
+mechanical, electrical-contact) is the one the engineer names (`declare-story --medium CHAIN=STAGE:KIND`, kept through
+later ingests), else thermal when a group of the stage holds a temperature-sense part, else left unnamed.
+
+**The shared-timebase check** (mapcheck, per fan-in). `flow.json` `clocks[]` lists every direct call from a module's
+function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
+clock) and every counter API read. For each fan-in, each branch is the first stage after the source, its feature and that
+feature's modules; their clock reads are the branch's stamp sources. One clock for every branch is `timebase-shared` at
+info; two clocks, or a branch with no read, is `timebase-split` at warning. Both summaries name every branch's clock. The
+evidence names each function and the read it calls, up to four per branch, taken in turns across the branches so the first
+lines `checks.md` shows cover every branch; it is a reading of the code and says nothing of alignment at run time.
+
+**Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
+one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
+meet, the shared stages written alike in both. No hop is then asked between the two inputs, each chain gets its row in the
+west core column, and a meeting stage outside the product is an external (`ext:`), so the product's boundary stays visible.
+
+**Ingest rules.** Each claim needs a cite, and every cite gets its document's content key. A stage must be a feature, a group
+with a named slug, a peripheral, a devicetree label or an external this atlas holds; a group named after a designator draws a
+warning, a module path is refused. `made_at` must be a stage label and `pivot` a stage. A tier must be one of the eight, a
+drafted `dormant` is refused (it comes from an answer), and **a drafted tier later in the order than a rule hint needs a
+`rejects` cite for that hint**. A confirmed or declared claim is never touched by a later ingest.
+
+**Rule hints** (never written as a tier; tests 1 and 3 have none). `service` (2): every anchor of its groups is a connector or
+a test point and every port is a debug, programming or supply net. `transport` (4): it reaches a radio, USB, Ethernet or CAN
+peripheral, or it names an external system. `interface` (5): a group of it holds a part whose role is `button` or
+`indicator` and reaches an MCU pin. `power` (7): a group of it sources a shared supply. `platform` (8): it holds the MCU's
+group.
+
+**Hops** (`organize.json` `chains[].stages[].hop`, per build). Between two consecutive stages, the first of: from an external,
+a connector anchor of the next stage's groups (`connector`); to an external the story's `outputs[]` names (`declared`); a
+signal port net the two stages' groups share, or a mated pair (`net`); a net of one reaching an MCU pin whose pinctrl
+function or GPIO port is the other, a peripheral (`pin`); a call between their modules, or a module calling into both, a
+peripheral's modules being the drivers of its node and the nodes under it (`caller`); one feature holding the other
+(`contains`). None is `hop: null`, gap G5, and the chain is drawn with a break. Each stage also carries `resolved` (through
+aliases), `missing`, and `home` (its top-level feature); each chain its `pivot` (named, else the peripheral stage, the MCU's
+group or its feature), `loop`, and the side of the pivot each feature's stages fall on (`side`, for the floor).
+
+**Unused** (per build, a tag, never a tier): a group whose signal ports reach MCU pins and no devicetree use reaches; a
+feature whose groups are all such and whose own module and devicetree links are all missing.
+
+**Views, never states.** `graph.json` `story` (contract table) is computed: a confirmed claim whose cited document's key
+changed shows `confirmed-source-changed` while `story.json` keeps `confirmed`; `features[].tier` comes from the top-level
+feature (a sub-feature inherits), `features[].stage` and `groups[].stage` from the resolved stages, `unused` from the build. A
+requirement link whose record sits in a section `history[]` names is `historic: true` in `graph.json`, drawn struck through
+and left out of the coverage checks.
+
+### The question round (`questions.py`)
+
+A drafted claim needs a cite; where the documents fail, the organizer asks the engineer instead of guessing. The detectors
+run on every `join` and `graph` and write `organize.json` `questions[]`; nothing is asked twice.
+
+| Gap | Fires when |
+|---|---|
+| G1 | the story has no purpose (the only free-text question) |
+| G10 | a primary chain names no `made_at` |
+| G2 | a top-level feature has no cited tier (options: the rule hints first, the earliest recommended) |
+| G12 | a top-level feature has no group, no sub-feature with one and reaches no peripheral |
+| G17 | a peripheral is enabled in the devicetree and serves no feature (`warn`): one question each for those the firmware's own devicetree enables ("Is it needed?"; yes, a feature uses it, prints the link command, recommended; yes with no feature of its own, writes its `dt_intent`; no, records a decided change in `dt_change` and prints the overlay line that disables it), one question for every vendor default together (recommended: they stay on, since turning off a vendor default needs the vendor's word) |
+| G11 | the origin sits in a core feature (rung 2), or two parts match the MCU |
+| G9 | a primary chain crosses no MCU stage and names no pivot |
+| G3 | a `quirk` record of class `provenance` or `doc-artefact`, in a product document (one that holds requirement records, or of kind `prd`, `design` or `spec`), says a section describes another build: its text says "describes" and, in the same clause, earlier, previous, existing, first, another, a prototype or a proof of concept (a missing title, a page offset or an outline gap is not one). Quirks naming the same pages make one question, and taking it writes `history` for every page they name |
+| G4 | a `conflict` record touches a requirement of a core or transport feature |
+| G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
+| G7 | a drafted tier records a later test in `also` |
+| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source |
+| G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
+
+- **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the
+  devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
+  with its reason; "I don't know yet" last, always. A question id is built from the feature, the chain or the net, never
+  from a designator (`q:orphan:net:main:STAT_LED`).
+- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, G7, G6, G8, G17; at most seven are
+  `in_round`, the rest wait for the next round. A round never blocks the map.
+- **Answer keys (RT-20).** A question's `key` hashes its gap, what it is about and the document and board facts it read
+  (cited text and document keys, members and nets), never a firmware fact: an answered G5 stays answered when a build
+  without the hop comes back. `story.json` `answers{}` is keyed by it. A question whose gap no longer fires disappears; one
+  whose key changed after an answer is `reopened`; "obsolete" and "reopened" are views, never written states.
+- **Answering.** `story ask` prints the round; `story answer Q1=2 Q3="a sentence"` (or question ids) records it, and MCP
+  `story_questions` and `story_answer` do the same for an LLM agent that relays its engineer's answers (it never answers
+  one itself). A taken recommendation is `engineer-confirmed` with `origin: organizer`; another option or typed text is
+  `engineer-declared`; an answer relayed from the engineer's own words (`--basis` who said it and where, `--date` the day)
+  is `engineer-declared` even when it is the recommendation, and keeps `basis`; each entry keeps `recommended`,
+  `took_recommended`, `applied[]` and, for an option worded around a
+  fact to watch, `revisit`. An option may create a feature, set a group's home, a tier, `made_at`, a pivot, a feature link
+  or a history section. **A split option prints its commands and applies nothing** (RT-19), and the answer stores the
+  intent. `story answer --undo <question id>` puts `story.json`, `features.json` and every `groups.json` back to their
+  bytes before that answer (`story-undo.json` keeps them).
+- **Checks** (`organize.json` `checks[]`, per build): `dormant-in-use` when the story calls a feature dormant and this
+  build's devicetree reaches its pins, `unused-not-dormant` the other way round.
+
+## The neighbour table (`near.py`)
+
+One structure for the tab's keys and for an LLM agent's moves: every entity gets short lists of pointers to its
+neighbours along fixed moves, written once by `graph` after the layout (`atlases/<id>/near.json`, compact JSON, its `keys`
+carrying the layout key and the content keys of what it was built from) and copied whole into `graph.json` `near`, so a
+person and an agent move the same way and the tab computes no neighbour.
+
+- **Rows**: parts, nets other than grounds, groups, features, peripherals, MCU pins, devicetree nodes, modules,
+  requirements, the problems and open questions that flag them, `product` (the root) and `origin` (a copy of the origin
+  tile's row). A row is `{label, mark, kind, at, up, down, above, below, next, prev, beside, flags, w, e, n, s}`.
+- **A pointer** is `[address, label, mark]`. Its mark is the weaker of the target's own state and the link's provenance
+  (RT-12): `?` a draft, `!` a problem, empty when confirmed and clean (`~` and `Δ` come with the changed-since unit). A
+  confirmed group behind a drafted home points up with `?`.
+- **Moves.** `up` is containment only: part to group, group to home feature, sub-feature to parent, top-level feature to
+  `product`, a peripheral to the tile its block sits in, a net internal to a group to that group; `down` is its inverse.
+  `above` climbs the planes: a feature to its devicetree, module and requirement links, a group to the MCU pins its chain
+  reaches, a pin to its devicetree nodes, a node to its driver, a driver to its callers, a peripheral to its driver;
+  `below` is the inverse. `next` follows the flow: a chain stage to the next stage that has a hop, a supply's source to its
+  consumers, a group's output to the groups that take it, a peripheral to and from the groups its pins' nets reach by
+  pinctrl function; `prev` is the inverse. `beside` (groups and features only) holds siblings in one container and groups
+  sharing a signal net (a net on more than six groups links none). Every pair mirrors by construction, and a suite check
+  says so. `w`, `e`, `n`, `s` (one pointer each, rows with a footprint, exempt from the mirror check) are the nearest
+  sibling footprint in each direction. Lists are full and ordered (chain stage order, then flow kind, then address); the
+  cap of four applies when a lookup prints.
+- **`at`**: `{tier, feature, group, plane, stage (chain:<id>#<index>), grid}`, `grid` `{row, col, order, zone}` signed
+  from the origin (row 0 the axis, -1 north, 1 south, 2 untiered, 3 the drawer; column 0 the origin tile, negative
+  west), null on the packed floor. A group or block carries its tile's cell.
+- **Size**: a synthetic 2,000-part board gives a 1.3 MB `near.json` (the budget is 2 MB); two builds of the same inputs give
+  the same bytes, and `graph --relayout` leaves the two copies equal.
+
+### The organizer's lookups (`nearq.py`, `query.py`)
+
+- **`near <entity> [move] [--to <entity>] [--matrix]`** (a `q` verb and an MCP tool, the cheap first call). With no move it
+  prints the row: the head (address, label, mark, kind, plane, tier and feature, stage), then `up` and `down` always and
+  every other non-empty move, four pointers each and a count, a `beside` pointer already listed under another move left out,
+  and a `read` line naming the card, the `why` and the map link (the PL-1 group of the 2.5 V reference prints in under 160
+  tokens). A move prints its full list. `near product` and `near origin` start from the root and the origin rows.
+  **`--to`** gives the shortest path as one line, every hop with its move and its mark, within eight hops and only along
+  containment (never past a top-level feature to the product), the planes upward, a requirement down to its features and
+  the chain from stage to stage; anything else is "no path" (the PL-1 shunt has no path to the BLE requirement).
+  **`--matrix`** lists the top-level features against the planes (circuits, binding, code, requirements), a count and the
+  first pointer per cell.
+- **`product`**: the purpose with its status, provenance and cite, inputs and outputs, each chain as one line of stage
+  labels (`▸` a hop found, `⌿` none), the tier of every top-level feature, the open questions. **`chain [name]`**: a chain
+  stage by stage, what each resolves to, its feature, and the hop from the stage before.
+- **`why`** gains three rungs: `enables` (a group's supply edges: "enables pH measurement, and among grouped parts only it",
+  or "supplies X, shared"), `tier` and `product` (the purpose), so the ladder climbs past the feature.
+- **`MAP.md`** opens its map section with "What this product is for" (the purpose, each chain on one line with its breaks,
+  the open questions), then the top-level features as a matrix with counts and no addresses (tier, groups, binding, code,
+  requirements, status), every drafted name, tier and count tagged `proposed` (review M1); twelve features fit well inside
+  the file's cap.
+- **Organizer checks** (`organize.json` `checks[]`, drawn as `flags` in the table): `chain-broken-hop`,
+  `core-stage-no-circuit`, `supply-no-source`, `periph-no-feature` (in use, no feature, not enabled), `periph-no-purpose`
+  (enabled in the devicetree, no feature, no declared intent), `purpose-names-missing-part` (a confirmed purpose
+  naming a designator no board holds), `doc-part-not-on-board` (a requirement naming a part number no board holds),
+  `group-no-driver` (review M8: a group that reaches MCU pins and no driver binds), `requirement-link-missing`, beside
+  `dormant-in-use` and `unused-not-dormant`. `graph.json` `problems[].tier` is the highest tier among what a problem marks.
+- `map_link` now checks every kind of address against the atlas (review M7), and the `feature` lookup tags the groups that
+  serve a feature and their serves links (review L1).
+
+## Changed since (`changes.py`)
+
+Every atlas used to be drawn alone. `graph` (and so `join`) now writes `atlases/<id>/changes.json` against a base atlas:
+`--base <atlas id>` on `join` or `graph`, else the newest other built atlas created before this one. By address it holds
+parts added, removed and changed (`value`, `mpn`, `dni`, the pin count when a pin's net moved; a net renamed through its
+alias does not count as a change), nets renamed, added and removed, groups added, removed and whose members changed,
+**homes moved from and to, with the chain link that vanished or appeared as the reason** (a link the old or new home
+feature declares is named first), feature links, chain links, supply edges and peripheral memberships gained and lost,
+hops that came or went, top-level tiles whose origin-relative place changed, and problems gained and cleared by their
+stable key (`problems[].key`, the check's class and the addresses it marks, D16). When the two atlases were built by
+different embarch-atlas versions (the stamps' `tool`), the first warning says so (D17). An atlas against itself has no
+change. An LLM agent reads this file instead of comparing two graphs.
+
+`graph.json` carries `changes {base, warnings, entities}`, a `changed` lens (off by default) marking the live entities
+that changed, `map.ghosts[]` (`{id, kind (part, group), in, x, y, w, h, name}`: a removed part or group drawn at its
+tombstone, the place `map_layout.json` remembered), and the `sch` plane turns `moved` with the changed parts and nets
+when the hardware changed since the base (D15). In the neighbour table a changed entity's mark is `Δ` (a problem's `!`
+wins), on its row and on every pointer to it; `near --changed` lists the changed entities by tier, core first.
+
+**What the tab reads besides, served for it.** Peripheral footprints carry `scope` and `prov`, a `periph-ref` its `pts`
+to the real block; strip and origin-card footprints carry a `name`; top-level feature tiles carry `head`, the band kept
+for the name; `map.links[]` carry `prov` (the weaker of their two features'), and the `proposed` lens also marks
+proposed links, confirmed groups with a drafted home, serves or port, and confirmed features with a drafted link (review
+L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is gone (no wire geometry is served). The
+chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
+on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`. The ribbon
+is drawn at the feature level too (`levels[1]` `by_tier.core` adds `chain-ribbon` and `chip-label`), so the core view the
+tab's `f` key opens still shows the chain. **A fan-in is drawn as lanes** (`map.lanes[]`, every point the backend's): one
+lane per primary chain, starting together at the outside source on the floor's west edge, through each stage's tile (lanes
+18 units apart), into the MCU's origin tile before the shared stage, merged from the first stage every chain passes, to
+the outside-sink tile (footprint kind `outside`, `outside {role, combines, note: "computed outside the product"}`) placed
+past the floor's east edge, level with the merge, and sized to the floor (12% of its width, at least 220 by 96 units,
+height 0.45 of width) so its name, note and combines stay readable at the zoom that shows the whole floor; `marks[]` name the stage at each point and `breaks[]` the segments
+ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
+
+## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
+
+The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the
+driver's API table, so the disassembly shows an indirect call and no target. `flow.json` closes that gap from the
+build's own ELF, by rule, with no source parsing and no LLM: every link it writes is `deterministic` and carries a
+`basis` that names the evidence. Nothing in it says what the firmware does at run time; it says what the image
+holds, and a path the image allows is not a path taken.
+
+**Inputs, all read from the ELF.** `nm -l --defined-only -S` (functions and objects, each placed in a file and so a
+module), `objdump -d` (direct calls with their addresses, literal-pool words, indirect-call counts), `readelf
+--debug-dump=info` (structure layouts, the type of each object by address, and every inlined-call record: the
+wrapper and the function it was inlined into), the allocated sections' bytes (device objects, API tables, init
+entries, thread tables, state objects, bus and GATT tables), and the image's shell commands (`shell.json`, else read
+from the ELF by `shellcmds`). `readelf` is the toolchain's, beside its `objdump`, else the host's (any GNU `readelf`
+reads an ARM ELF). The DWARF parser streams the dump and keeps only types, subprograms, inlined records and
+file-scope or wrapper-local variables: the small client atlas's 94 MB dump parses in about a second.
+
+**The contract and its fixture.** `schemas/flow.schema.json` fixes the file. The fixture is an invented firmware for
+the PL-1 logger, `tests/fixtures/pl1/fw/`: about 25 C files over a minimal stand-in for Zephyr's headers, laid out
+as Zephyr 4.x lays its objects out (`struct device`, `init_entry` in `initlevel`, `_static_thread_data`, `smf_state`
+behind a project wrapper macro, `k_msgq`, `k_sem`, `k_work`, `k_timer`, zbus channels and listeners, a GATT
+service, shell tables, API objects in `<class>_driver_api_area`), with seven threads, the state machine `pl1_sm`
+(five states), two queues, one bus channel, a GATT read handler that calls nothing, a driver reached only from a
+shell command and one reached by nothing. `tests/pl1_image.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
+(`-Os -gdwarf-4`, paths mapped to `/pl1/fw` and `/pl1/zephyr`) and writes the dumps the parsers read
+(`dumps/symbols.txt`, `disasm.txt`, `info.txt.gz`, `rodata.json`, `shell.json`), so the tests need no toolchain; a
+test rebuilds the image and compares its symbols when the SDK is installed. `dt.json` and `kconfig.json` beside it
+give the fixture's devicetree (ordinals matching the image's devices) and settings. `tests/pl1_image.py --flow` rewrites
+the golden `fw/flow.json`, which `tests/test_flow.py` compares with what the code builds.
+
+**Structures are read by their layout, not assumed.** Every offset (a device's `config` and `api`, a thread table's
+`init_entry`, a work item's `handler`, a zbus observer's `callback` inside its anonymous union, a container's embedded
+`smf_state`) comes from the DWARF type of the object at that address, with Zephyr 4.x's layout as the fallback when an
+image has no debug information for it.
+
+**Entry points** (`entries[]`, each `{kind, fn, module, static, created_in, detail, at}`):
+
+| Kind | Found from |
+|---|---|
+| `thread` | the static thread table between `__static_thread_data_list_start` and `_end`; and every function that calls a thread creator (`z_impl_k_thread_create`, `z_setup_new_thread`, `k_work_queue_start`) with the `k_thread` or `k_work_q` objects, stacks and function addresses it holds. A creator holding no thread object names its thread after the stack it holds, or that its callers or its driver's ROM config hold. The entry is the one function it holds, else the one whose name says thread, worker or loop. Priority: the table's, else `CONFIG_<NAME>_THREAD_PRIORITY` (or `_PRIO`) by name, else none |
+| `init` | the `__init_*` objects of `initlevel`, the level from the `__init_<LEVEL>_start` symbols (an empty level takes no entry), the order from their addresses; a device's entry names its devicetree node, and its function falls back to the device's `ops.init` |
+| `state` | every object whose type is `struct smf_state`, an array of it, or a struct (or array) embedding it, as a project's own wrapper macro makes. States of one array, of one container type, or bare states of one module are one machine; its name is the common prefix of their symbols less `state` or `container`, the state's name the rest. A container's other function pointers are extra roles. Transitions: a state function holding another state's address |
+| `shell` | the image's shell commands, each subcommand's handler |
+| `isr` | `_sw_isr_table`, spurious handlers aside |
+| `callback` | GATT attributes' `read` and `write` (services from `bt_gatt_service_static`), zbus listeners (with the channels their observations name), and every other function pointer in an object of an iterable `*_area` section, API tables, state containers and the kinds above aside |
+| `work`, `timer` | the handler or expiry function of a `k_work`, `k_work_delayable` or `k_timer` object; a function calling `k_work_init` or `k_timer_init` with one such object and one function address |
+
+**API closure.** A device is a `__device_dts_ord_<N>` object: its name, config and API pointers, its node by ordinal.
+The API structure's type comes from the DWARF type of the object the API pointer lands in (else its section
+`<class>_driver_api_area`); each function-pointer member is a slot, implemented by the function its word points to,
+and the device's driver is the module most slots land in. A **wrapper** is an inlined function with a local variable
+or parameter typed as a pointer to an API structure, or whose name, `z_impl_` aside, is the API's class then a slot;
+its slot is the one its source body calls through (when a source index is passed), else the one its name ends in.
+Each inlined-call record of a wrapper is a call from the function it was inlined into; a call to a wrapper compiled
+out of line counts the same, and a call from an out-of-line copy of a header function moves to that copy's callers.
+**Which device**, in order: a device address in the caller; a device address inside a small object the caller holds
+(a `gpio_dt_spec`, a constant pointer: its initial bytes); the caller's driver's ROM config holding one device that
+implements the API; a string the caller passes to `device_get_binding` that is a device's name; the only device with
+that API. Otherwise every implementing device is a candidate and the call is `scope: class`. `calls[]` holds one
+record per caller, API and slot, with its sites, targets and basis.
+
+**Kernel objects and flows.** `objects[]` are the objects typed (or placed in the iterable sections of) `k_msgq`,
+`k_sem`, `k_queue`, `k_fifo`, `k_lifo`, `k_event`, `k_pipe`, `k_mutex`, `k_work`, `k_timer`, zbus channels and the
+rest of the kernel's kinds. A function that holds an object's address and calls its kind's put-side primitive writes
+it, the get side reads it (co-occurrence, said in the basis); zbus listeners read the channels they observe, in the
+publisher's thread. `flows[]` pairs writers with readers (`msg`), and records a function holding another module's
+function address as a `callback` registration.
+
+**Reach.** A walk from every entry point over direct calls, API calls (to every candidate of a bounded call),
+function addresses held, zbus publication to listeners, work submission to handlers, timer starts to expiry functions
+and thread creation to the entry. Roots: threads, interrupts, table callbacks and state functions are `product`,
+shell commands `bench`, init entries `init`; work items, timers and registered callbacks have no class of their own
+and take their starter's, and an `init` crossing one of those deferred hops becomes `product` (an init that starts a
+periodic work item hands over to running code). A module's class is `product`, else `bench-only`, else `init-only`,
+else `unreached`. **A driver's own entries other than its shell commands do not count for its own class**: its
+interrupt, its thread and its device init run whether or not anything uses it. `reach{}` also keeps up to four of
+the entries that reached it and the indirect calls in it that no API record explains.
+
+**Periods** are declared values, never measured ones: a devicetree property of an okay node whose name ends in a
+unit (`-hz`, `-ms`, `-us`, `-s`), and a Kconfig symbol defined in the firmware's own tree whose name says period,
+rate, interval or frequency and ends in a unit. A property applies to a thread, work or timer activity that reaches
+the node's device by an exact API call, holds its address, or is that device's driver's own thread; a symbol to the
+modules whose file stem it names. The map prints "declares 10 s", never "runs every 10 s".
+
+**What a state starts** (`machines[].states[].starts[]`): from a state's entry and exit functions (and extra roles),
+walking without entering other states' functions, an activity's entry function it reaches, or a write to an object
+an activity's entry function waits on (`rule: reach`); failing both, an activity of thread, work or timer kind in a
+module whose function it reaches with a verb in its name (`start`, `stop`, `enable`, `suspend` ..., `rule: verb`,
+drawn dotted like any rule draft). `reaches_out` says whether any of its functions reaches a module outside the
+machine's own.
+
+**Who touches each register block** (`peripherals[]`). For every block `dt.json` `mmio` names (the SVD blocks whose
+address a literal pool or a driver data object holds), and every block a computed address lands in, the functions that
+touch it (by name, and those that reference its data objects), their modules and the modules owning those data objects,
+the entry points whose walk reaches one of those functions, grouped by entry module, kind and class with the activities
+among them, `computed` (functions found only at a computed address) and `with` (the other blocks those functions touch).
+**Computed addresses** (`regaccess.py`): inside one function, in straight-line order, a register loaded from a literal or
+built with `movw`/`movt` is followed through `add`, `sub` and `mov` with immediates to the loads and stores it addresses
+(binary libraries reach a neighbour block at the base of another, minus 0x40000); branches and addresses passed in are not
+followed, so a block it misses is not proven untouched. **A shared base** (two SVD peripherals at one address, the second
+an `alternatePeripheral`) is resolved by offset: an access goes to the block whose register map (`dt.json` `blocks[].regs`,
+the SVD's register and cluster offsets with their arrays) has that offset, and a literal-pool hit on the other is dropped
+for a function whose accesses all resolve elsewhere. The map step's peripheral trace
+("Peripherals as circuitry") reads it.
+
+**The file and the chain.** `join` writes `atlases/<id>/flow.json` after the code model and before the rule pass,
+rewritten whole, stamped with the ELF's hash; an atlas with no ELF has none (and a stale one is removed), and the
+code plane says `not-read`. The rule pass then continues each group's chain past its driver, in `chain.json`, with
+four more link kinds: `api` (from a driver to a module that calls it through an API, on a device the chain reached
+or one the driver drives; one more level from that caller if it is a driver itself; a bounded call says "one of N
+candidate devices"), `entry` (from the chain's module an activity's walk reaches, its own module first, to the
+activity, marked when its reach is not `product`), `msg` (from such an activity to an activity whose entry function
+reads an object it writes) and `callback` (a registration out of a chain module). These four never feed homes,
+feature links, the story's hops or the reason `changes.json` gives for a moved home: `features.chain_targets`,
+`derive_links`, the organizer's stage modules and `changes` read only the seven earlier kinds, so a shared ADC that
+reaches two features' code moves no group.
+
+**Not-done findings** run inside the mismatch report at severity `info`, from `flow.json` (and `features.json` for
+the last two); they are per-atlas facts and are never written into an engineer-owned file:
+
+| Class | Gap | Fires for |
+|---|---|---|
+| `driver-bench-only` | G13 | a firmware or Zephyr driver with a device in the image, reached from shell commands only |
+| `state-starts-nothing` | G14 | a state whose functions reach no module outside the machine's own |
+| `handler-calls-nothing` | G15 | a callback activity (a GATT handler, a bus listener) that reaches no other module |
+| `driver-unreached` | G16 | a driver with a device in the image that no entry point outside it reaches |
+| `api-ambiguous` | | an API call with several candidate devices |
+| `object-no-reader`, `object-no-writer` | | a queue, semaphore, event or bus with one side missing |
+| `activity-no-requirement` | | an activity with no requirement claim and a feature with none |
+| `feature-no-activity` | | a feature (with its sub-features) that has a requirement and no activity in this build |
+
+**Activities** (`activity.py`). An activity is one entry point of a module in the firmware's own tree, or a few the
+rules merge: the functions of one state, every command under one shell root. Device init entries are mechanics, not
+activities. Its rule-drafted id is `act:<slug>`: the thread's name for a thread, `<machine>-<state>` for a state,
+`shell-<root>`, else the entry function. Its steps are a depth-first walk in call order, at module grain (at most
+six, then `+n`): the entry, each API call with its devices, each call into another module, each put or get on a
+queue, semaphore, event or bus that crosses modules or lacks a side, each work submission and timer start; Zephyr
+subsystems are a step and are not entered. It also carries its home feature (the feature linking the entry's
+module), its thread (the thread's own; the system work queue for work submitted to it; the thread that runs the
+state machine's module for a state; the shell's for a command; the publisher's for a bus listener), its sinks, the
+states that start it, the features it touches, its reach (its roots' class, or its starters'), what its entry waits
+on and, when every writer of what it waits on is bench-only, `gated: bench-only`. The rules write a mechanical
+sentence from these, `<trigger>: <steps>; declares <period>`, so the plane reads before any LLM step. The home
+feature and the touches read the module links as every reader of the features does: `features.json` with this
+atlas's rule-derived links from `chain.json` overlaid (`flow.feature_view`). `flow.json` is written before the rule
+pass, so the map step places the activities again (`flow.place`) once it has written `chain.json`; two builds of
+the same inputs give the same `flow.json`.
+
+**Names are product claims, presence is per atlas** (amendment, RT-1). `features.json` holds, per feature,
+`activities[]`: `{id, name, purpose, requirements[], cites[], status, prov, origin, drafted, confirmed}`, with the
+schema's status and provenance pairing. Nothing about a build is stored there: `flow.json` lists `absent_claims`, the
+claims whose activity this build does not have, and the lookups say "not in this build". `activity worklist` writes
+`activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule sentence,
+steps, thread, period, states, code location, its feature's purpose and requirement records, and the task and answer
+shape. `activity ingest <answer.json>` takes a name or purpose with at least one cite (a code location or a document
+page) as `llm-unverified`, stored on the activity's feature (or the answer's `feature`); it refuses an id this build
+does not have, and an activity no feature links unless `feature` is given; an engineer's claim is left as it is.
+`declare-activity <act>` names (`--name`, `--purpose`), links (`--req`, `--unreq`), moves (`--feature`) or confirms
+(`--confirm`, its proposed requirement links included) a claim; an edit makes a draft `engineer-confirmed`, a new
+claim is `engineer-declared`. The rule pass never touches the claims, so a confirmed name survives every rebuild.
+
+**Lookups on the flow** (`flowq.py`), each a `q` verb and an MCP tool, reading `flow.json` and `features.json` only;
+a drafted name says "(proposed, `<prov>`)", an unnamed activity says "(rule sentence)", and every period says
+"declares":
+
+| Lookup | Takes | Answers |
+|---|---|---|
+| `activity` | an activity id, slug, claimed name, or a feature | its name and purpose, rule sentence, trigger and thread (priority, stack), declared period with its source, reach and bench gating, steps with each API call's module (bounded calls say so), sinks, the states that start it and by which rule, its feature and touches, its requirements (the claim's, else the feature's), code location, confirm command and map address. With no name: one line per activity under its feature, then the claims this build lacks |
+| `threads` | nothing | the roster by priority: stack, declared period, home feature (else the origin), entry, the activities each runs; each state machine with the states that start nothing; the queues and buses that cross modules |
+| `flow` | an activity, module, kernel object, thread or devicetree node; `--to` a second one | what the image links it to (API callers and targets, writers and readers, the thread that runs it) and its reach; with `--to`, the shortest path over those links, or the break |
+
+`MAP.md` carries "What the firmware does" after the features table: one line per activity under its feature, its
+period and its reach when not `product`, then the not-done counts. **The 5K budget's ladder** (`mapgen.SHRINK`): the
+full file, then the two lists of untranslated and undocumented parts cut to 20, 10 and 0 entries, and last the compact
+rung, where each feature's activities become one line of counts by kind and reach with their declared periods, and the
+parts table's card column says `card` instead of repeating the document's path. The small client atlas needed the last
+rung once the organizer's matrix and this section were both in (5,243 tokens with every part list cut, 4,474 compact).
+
+The four gaps continue the question round's numbering (G1 to G12 are the organizer's). `dormant-has-driver` is not
+built yet (it will read the tiers of `story.json`) and is listed under "Not run". The questions G13 to G16 raise in
+the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, not built yet.
 
 ## Not yet built (deliberately)
 

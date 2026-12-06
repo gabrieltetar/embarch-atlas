@@ -479,8 +479,29 @@ def mmio_refs(elf: Elf, blocks: list[tuple[str, int, int]]) -> dict:
 
 # ---------------------------------------------------------------- SVD (stdlib reader)
 
+def _svd_int(text: str | None, default: int = 0) -> int:
+    try:
+        return int((text or "").strip(), 0)
+    except ValueError:
+        return default
+
+
+def _register_offsets(el, base: int = 0) -> list[int]:
+    out = []
+    for child in el:
+        if child.tag not in ("register", "cluster"):
+            continue
+        off = base + _svd_int(child.findtext("addressOffset"))
+        dim = _svd_int(child.findtext("dim"), 1) or 1
+        step = _svd_int(child.findtext("dimIncrement"), 0)
+        for k in range(dim):
+            at = off + k * step
+            out += [at] if child.tag == "register" else _register_offsets(child, at)
+    return out
+
+
 def svd_peripherals(svd: Path) -> list[dict]:
-    """[{name, base, size, group}] with derivedFrom resolved."""
+    """[{name, base, size, group, regs}] with derivedFrom resolved; regs are the register offsets in the block."""
     root = ET.parse(svd).getroot()
     raw = {}
     for p in root.iter("peripheral"):
@@ -488,15 +509,20 @@ def svd_peripherals(svd: Path) -> list[dict]:
         if not name:
             continue
         ab = p.find("addressBlock")
+        regs = p.find("registers")
         raw[name] = {"name": name, "base": int(p.findtext("baseAddress") or "0", 0),
                      "size": int(ab.findtext("size"), 0) if ab is not None and ab.findtext("size") else None,
-                     "group": (p.findtext("groupName") or "").strip() or None, "derived": p.get("derivedFrom")}
+                     "group": (p.findtext("groupName") or "").strip() or None, "derived": p.get("derivedFrom"),
+                     "regs": sorted(set(_register_offsets(regs))) if regs is not None else None}
     for r in raw.values():
         if r["size"] is None and r["derived"] in raw:
             r["size"] = raw[r["derived"]]["size"]
         if r["group"] is None and r["derived"] in raw:
             r["group"] = raw[r["derived"]]["group"]
-    return [{"name": r["name"], "base": r["base"], "size": r["size"] or 0x400, "group": r["group"]} for r in raw.values()]
+        if r["regs"] is None and r["derived"] in raw:
+            r["regs"] = raw[r["derived"]]["regs"]
+    return [{"name": r["name"], "base": r["base"], "size": r["size"] or 0x400, "group": r["group"], "regs": r["regs"] or []}
+            for r in raw.values()]
 
 
 def family(name: str) -> str:
@@ -656,6 +682,7 @@ def run(atlas: Path, ad: Path, svd: str | None = None) -> tuple[dict, dict]:
     svd_path = svd or (stamp.get("mcu") or {}).get("svd")
     svdp = svd_peripherals(Path(svd_path)) if svd_path and Path(svd_path).is_file() else None
     blocks = [(p["name"], p["base"], p["size"]) for p in svdp] if svdp else []
+    regs_of = {p["name"]: p["regs"] for p in svdp or []}
     if not svdp:
         for path, info in raw["nodes"].items():
             regs = info.get("regs") or []
@@ -682,6 +709,7 @@ def run(atlas: Path, ad: Path, svd: str | None = None) -> tuple[dict, dict]:
         "armed": armed,
         "instantiated_ordinals": sorted(inst),
         "mmio": {k: {"code": sorted(v["code"]), "data": sorted(v["data"])} for k, v in sorted(mmio.items())},
+        "blocks": [{"name": n, "base": b, "size": s, "regs": regs_of.get(n, [])} for n, b, s in sorted(blocks, key=lambda x: (x[1], x[0]))],
         "n_tus": len(tus),
         "svd": bool(svdp),
     }

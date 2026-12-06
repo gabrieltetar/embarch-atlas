@@ -35,7 +35,11 @@ def main(argv):
         open(spec["hang_once"], "w").write("x")
         time.sleep(3600)
     servers = json.loads(arg(argv, "--mcp-config") or "{}").get("mcpServers", {})
-    tools = (arg(argv, "--tools") or "").split(",") + [f"mcp__{s}__pin_trace" for s in servers]
+    tools = (arg(argv, "--tools") or "").split(",")
+    for s, conf in servers.items():
+        args = conf.get("args", [])
+        left = {args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"}
+        tools += [f"mcp__{s}__{t}" for t in ("pin_trace", "near", "product", "chain") if t not in left]
     full = f"claude-{model}-5-5"
     emit({"type": "system", "subtype": "init", "model": full, "tools": tools, "claude_code_version": "0.0.1",
           "mcp_servers": [{"name": s, "status": "connected"} for s in servers], "permissionMode": "dontAsk"})

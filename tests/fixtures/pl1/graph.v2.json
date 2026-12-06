@@ -347,7 +347,7 @@
    "cluster": "c0"
   },
   {
-   "id": "code:fw:app/ble_svc",
+   "id": "code:fw:apps/pl1/src/ble_svc.c",
    "layer": "app",
    "kind": "module",
    "label": "app/ble_svc",
@@ -374,7 +374,7 @@
    "cluster": "c2"
   },
   {
-   "id": "code:fw:app/ph_logger",
+   "id": "code:fw:apps/pl1/src/ph_logger.c",
    "layer": "app",
    "kind": "module",
    "label": "app/ph_logger",
@@ -401,7 +401,7 @@
    "cluster": "c0"
   },
   {
-   "id": "code:fw:app/power_mgr",
+   "id": "code:fw:apps/pl1/src/power_mgr.c",
    "layer": "app",
    "kind": "module",
    "label": "app/power_mgr",
@@ -2707,7 +2707,7 @@
    ],
    "x": 825.4,
    "y": 247.4,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "filter",
@@ -3350,7 +3350,7 @@
    ],
    "x": 607.5,
    "y": 326.9,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "decoupling",
@@ -3423,7 +3423,7 @@
    ],
    "x": 615.4,
    "y": 247.4,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "feedback",
@@ -6594,7 +6594,7 @@
    ],
    "x": 793.2,
    "y": 166.1,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "feedback",
@@ -6799,7 +6799,7 @@
    ],
    "x": 861.2,
    "y": 166.1,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "feedback",
@@ -6872,7 +6872,7 @@
    ],
    "x": 708.6,
    "y": 247.4,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "series",
@@ -7402,7 +7402,7 @@
    ],
    "x": 701.5,
    "y": 303.8,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "deterministic",
    "role": {
     "kind": "test-point",
@@ -8745,7 +8745,7 @@
    ],
    "x": 671.3,
    "y": 176.3,
-   "group": "grp:main:u8",
+   "group": "grp:main:gain-filter",
    "member_prov": "llm-unverified",
    "role": null,
    "cluster": "c0"
@@ -8923,49 +8923,49 @@
    "prov": "by-pin"
   },
   {
-   "a": "code:fw:app/ble_svc",
+   "a": "code:fw:apps/pl1/src/ble_svc.c",
    "b": "code:fw:lib/logstore",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ble_svc",
+   "a": "code:fw:apps/pl1/src/ble_svc.c",
    "b": "code:zephyr:subsys/bluetooth",
    "kind": "call",
    "status": "ok",
    "weight": 5
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:drivers/adc_afe",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:lib/logstore",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:lib/ph_cal",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/power_mgr",
+   "a": "code:fw:apps/pl1/src/power_mgr.c",
    "b": "code:fw:drivers/charger",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/power_mgr",
+   "a": "code:fw:apps/pl1/src/power_mgr.c",
    "b": "code:fw:drivers/isense",
    "kind": "call",
    "status": "ok",
@@ -9295,7 +9295,7 @@
     "grp:main:probe-buffer",
     "grp:main:rt1",
     "grp:main:u5",
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
    "group": null
   },
@@ -9799,7 +9799,7 @@
    },
    "groups": [
     "grp:main:mcu-core",
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
    "group": null
   },
@@ -9816,7 +9816,7 @@
    "ground": false,
    "groups": [
     "grp:main:probe-buffer",
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
    "group": null
   },
@@ -9832,9 +9832,9 @@
    "rail": false,
    "ground": false,
    "groups": [
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
-   "group": "grp:main:u8"
+   "group": "grp:main:gain-filter"
   },
   "main:PH_GAIN_OUT": {
    "board": "main",
@@ -9848,9 +9848,9 @@
    "rail": false,
    "ground": false,
    "groups": [
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
-   "group": "grp:main:u8"
+   "group": "grp:main:gain-filter"
   },
   "main:PH_GUARD": {
    "board": "main",
@@ -10322,7 +10322,7 @@
     "grp:main:mcu-core",
     "grp:main:probe-buffer",
     "grp:main:u5",
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
    "group": null
   },
@@ -10343,7 +10343,7 @@
     "grp:main:probe-buffer",
     "grp:main:rt1",
     "grp:main:u5",
-    "grp:main:u8"
+    "grp:main:gain-filter"
    ],
    "group": null
   },
@@ -10606,7 +10606,7 @@
      "dir": "out",
      "prov": "engineer-confirmed",
      "to": [
-      "grp:main:u8"
+      "grp:main:gain-filter"
      ],
      "x": 292.9,
      "y": 149.2,
@@ -10640,8 +10640,13 @@
    }
   },
   {
-   "id": "grp:main:u8",
-   "aliases": [],
+   "id": "grp:main:gain-filter",
+   "aliases": [
+    "grp:main:u8"
+   ],
+   "fields": {
+    "id": "engineer-declared"
+   },
    "board": "main",
    "revision": null,
    "name": "Gain and anti-alias filter",
@@ -10674,7 +10679,7 @@
     "parts": 8,
     "test_points": 1
    },
-   "confirm_cmd": "embarch-atlas declare-group main u8 --confirm",
+   "confirm_cmd": "embarch-atlas declare-group main gain-filter --confirm",
    "anchors": [
     "hw:main:U8"
    ],
@@ -10891,7 +10896,7 @@
      "to": [
       "grp:main:probe-buffer",
       "grp:main:rt1",
-      "grp:main:u8"
+      "grp:main:gain-filter"
      ],
      "x": 219.4,
      "y": 112.7,
@@ -11992,7 +11997,7 @@
      "dir": "in",
      "prov": "engineer-confirmed",
      "to": [
-      "grp:main:u8"
+      "grp:main:gain-filter"
      ],
      "x": 0.0,
      "y": 181.1,
@@ -12994,7 +12999,7 @@
    "instance": null,
    "home": {
     "feature": "feat:debug",
-    "prov": "deterministic",
+    "prov": "engineer-confirmed",
     "basis": null
    },
    "serves": [],
@@ -13167,7 +13172,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ph_logger",
+     "id": "code:fw:apps/pl1/src/ph_logger.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -13235,7 +13240,7 @@
      "cite": null
     },
     {
-     "id": "grp:main:u8",
+     "id": "grp:main:gain-filter",
      "prov": "llm-unverified",
      "basis": null,
      "cite": null
@@ -13340,7 +13345,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/power_mgr",
+     "id": "code:fw:apps/pl1/src/power_mgr.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -13444,7 +13449,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ble_svc",
+     "id": "code:fw:apps/pl1/src/ble_svc.c",
      "prov": "llm-unverified",
      "basis": null,
      "cite": null
@@ -14073,7 +14078,7 @@
     "h": 274.3
    },
    {
-    "id": "grp:main:u8",
+    "id": "grp:main:gain-filter",
     "kind": "group",
     "parent": "feat:ph-measurement",
     "board": "main",
@@ -14376,42 +14381,42 @@
      "y": 205.8
     },
     "hw:main:U8": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 95.9,
      "y": 78.3
     },
     "hw:main:R3": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 217.8,
      "y": 68.1
     },
     "hw:main:R4": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 285.8,
      "y": 68.1
     },
     "hw:main:C5": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 40.0,
      "y": 149.4
     },
     "hw:main:R5": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 133.2,
      "y": 149.4
     },
     "hw:main:C3": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 250.0,
      "y": 149.4
     },
     "hw:main:C4": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 32.1,
      "y": 228.9
     },
     "hw:main:TP2": {
-     "in": "grp:main:u8",
+     "in": "grp:main:gain-filter",
      "x": 126.1,
      "y": 205.8
     },
@@ -15034,7 +15039,7 @@
      "grp:main:j5",
      "grp:main:rt1",
      "grp:main:u5",
-     "grp:main:u8",
+     "grp:main:gain-filter",
      "hw:main:R10"
     ],
     "count": 11,
@@ -16838,7 +16843,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -17443,7 +17448,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -17513,7 +17518,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -20467,7 +20472,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -20626,7 +20631,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -20696,7 +20701,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -21247,7 +21252,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -22263,7 +22268,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -22504,7 +22509,7 @@
     "empty": true
    }
   ],
-  "grp:main:u8": [
+  "grp:main:gain-filter": [
    {
     "rung": "group",
     "text": "Gain and anti-alias filter",
@@ -22517,7 +22522,7 @@
      "p": 3,
      "sec": "pH front end"
     },
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -23463,7 +23468,7 @@
     "prov": "llm-unverified",
     "basis": null,
     "cite": null,
-    "target": "grp:main:u8",
+    "target": "grp:main:gain-filter",
     "empty": false
    },
    {
@@ -23483,7 +23488,7 @@
     "prov": "engineer-confirmed",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/ph_logger",
+    "target": "code:fw:apps/pl1/src/ph_logger.c",
     "empty": false
    },
    {
@@ -23633,7 +23638,7 @@
     "prov": "engineer-confirmed",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/power_mgr",
+    "target": "code:fw:apps/pl1/src/power_mgr.c",
     "empty": false
    },
    {
@@ -23723,7 +23728,7 @@
     "prov": "llm-unverified",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/ble_svc",
+    "target": "code:fw:apps/pl1/src/ble_svc.c",
     "empty": false
    },
    {

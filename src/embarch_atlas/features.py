@@ -5,12 +5,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import groupfile, roles
-from .common import read_json, write_json
+from . import addresses, groupfile, roles
+from .common import read_json, read_owned_json, write_json
 
 SCHEMA = 1
 TOP_MIN, TOP_MAX = 5, 12
 LINK_KINDS = ("modules", "dt", "requirements", "externals")
+KINDS = ("product", "commons")
+DERIVED_KINDS = ("modules", "dt")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -22,7 +24,7 @@ def load(ad: Path) -> dict | None:
     p = path(ad)
     if not p.is_file():
         return None
-    doc = read_json(p)
+    doc = read_owned_json(p)
     doc.setdefault("features", [])
     return doc
 
@@ -184,71 +186,163 @@ def _node_files(dt: dict, node_path: str | None) -> list[str]:
     return sorted(set(files))
 
 
+BASE_KINDS = ("pin", "dt", "driver", "caller", "user", "ref", "bind")
+
+
 def chain_targets(links: list[dict]) -> set[str]:
-    return {l["to"] for l in links if l["to"].startswith(("dt:", "code:"))}
+    return {l["to"] for l in links if l["to"].startswith(("dt:", "code:")) and l["kind"] in BASE_KINDS}
 
 
-def assign(groups_by_board: dict[str, dict], fdoc: dict | None, chains: dict[str, list[dict]]) -> dict[str, Any]:
+def _engineer_home(g: dict) -> dict | None:
+    h = g.get("home")
+    return h if h and h["prov"] != "deterministic" else None
+
+
+def assign(groups_by_board: dict[str, dict], fdoc: dict | None, chains: dict[str, list[dict]]) -> tuple[dict, dict[str, Any]]:
     report = {"homed": [], "serves": [], "unassigned": []}
+    derived: dict[str, dict] = {"homes": {}, "serves": {}}
     declared: dict[str, set[str]] = collections.defaultdict(set)
     for f in (fdoc or {}).get("features") or []:
         for k in ("modules", "dt"):
             for l in f.get(k) or []:
-                if l["prov"] != "deterministic" and not l.get("missing"):
+                if l["prov"] != "deterministic" and not l.get("missing") and not l.get("unresolved"):
                     declared[l["id"]].add(f["id"])
-    for board, doc in groups_by_board.items():
+    for board, doc in sorted(groups_by_board.items()):
         for g in doc["groups"]:
-            if g.get("home") and g["home"]["prov"] == "deterministic":
-                g["home"] = None
-            g["serves"] = [s for s in g.get("serves") or [] if s["prov"] != "deterministic"]
             hits: dict[str, list[str]] = collections.defaultdict(list)
-            for t in sorted(chain_targets(chains.get(g["id"], []))):
+            for t in sorted(chain_targets(chain_of(chains, g))):
                 for feat in declared.get(t, ()):
                     hits[feat].append(t)
-            if g.get("home") is None and len(hits) == 1:
+            home = _engineer_home(g)
+            engineer_serves = {s["feature"] for s in g.get("serves") or [] if s["prov"] != "deterministic"}
+            if home is None and len(hits) == 1:
                 feat, via = next(iter(hits.items()))
-                g["home"] = {"feature": feat, "prov": "deterministic", "basis": f"its chain reaches {', '.join(via[:3])}"}
+                home = {"feature": feat, "prov": "deterministic", "basis": f"its chain reaches {', '.join(via[:3])}"}
+                derived["homes"][g["id"]] = home
                 report["homed"].append(g["id"])
-            home = (g.get("home") or {}).get("feature")
+            serves = []
             for feat, via in sorted(hits.items()):
-                if feat != home and all(s["feature"] != feat for s in g["serves"]) and (g.get("home") or len(hits) > 1):
-                    g["serves"].append({"feature": feat, "prov": "deterministic", "basis": f"its chain reaches {', '.join(via[:3])}"})
-                    report["serves"].append(g["id"])
-            if not g.get("home") and not g["serves"]:
+                if feat != (home or {}).get("feature") and feat not in engineer_serves and (home or len(hits) > 1):
+                    serves.append({"feature": feat, "prov": "deterministic", "basis": f"its chain reaches {', '.join(via[:3])}"})
+            if serves:
+                derived["serves"][g["id"]] = serves
+                report["serves"].append(g["id"])
+            if not home and not serves and not engineer_serves:
                 report["unassigned"].append(g["id"])
-    return report
+    return derived, report
+
+
+def chain_of(chains: dict[str, list[dict]], g: dict) -> list[dict]:
+    for i in [g["id"]] + list(g.get("aliases") or []):
+        if i in chains:
+            return chains[i]
+    return []
 
 
 def derive_links(fdoc: dict | None, groups_by_board: dict[str, dict], chains: dict[str, list[dict]],
-                 known: set[str] | None = None) -> None:
+                 derived_homes: dict[str, dict] | None = None) -> dict[str, dict[str, list[dict]]]:
+    out: dict[str, dict[str, list[dict]]] = {}
     if not fdoc:
-        return
-    homes: dict[str, list[str]] = collections.defaultdict(list)
+        return out
+    homes: dict[str, list[dict]] = collections.defaultdict(list)
     for doc in groups_by_board.values():
         for g in doc["groups"]:
-            if g.get("home"):
-                homes[g["home"]["feature"]].append(g["id"])
+            h = _engineer_home(g) or (derived_homes or {}).get(g["id"])
+            if h:
+                homes[h["feature"]].append(g)
     for f in fdoc["features"]:
+        mine: dict[str, list[dict]] = {}
         for k in ("modules", "dt"):
-            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic"]
-            have = {l["id"] for l in f[k]}
+            have = {l["id"] for l in f.get(k) or [] if l["prov"] != "deterministic"}
             want: dict[str, str] = {}
-            for g in sorted(homes.get(f["id"], [])):
-                for l in chains.get(g, []):
+            for g in sorted(homes.get(f["id"], []), key=lambda g: g["id"]):
+                for l in chain_of(chains, g):
                     t = l["to"]
+                    if l["kind"] not in BASE_KINDS:
+                        continue
                     if (k == "dt" and t.startswith("dt:")) or (k == "modules" and t.startswith("code:")):
-                        want.setdefault(t, f"chain of {g}: {l['basis']}")
-            for t, why in sorted(want.items()):
-                if t not in have:
-                    f[k].append({"id": t, "prov": "deterministic", "basis": why, "cite": None})
-        if known is not None:
-            for k in LINK_KINDS:
-                for l in f.get(k) or []:
-                    if l["prov"] != "deterministic":
-                        if l["id"] in known:
-                            l.pop("missing", None)
-                        elif l["id"].startswith(("dt:", "code:")):
-                            l["missing"] = True
+                        want.setdefault(t, f"chain of {g['id']}: {l['basis']}")
+            links = [{"id": t, "prov": "deterministic", "basis": why, "cite": None} for t, why in sorted(want.items()) if t not in have]
+            if links:
+                mine[k] = links
+        if mine:
+            out[f["id"]] = mine
+    return out
+
+
+def refresh_missing(fdoc: dict | None, known: set[str] | None, requirements: set[str] | None = None) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    if not fdoc:
+        return out
+    for f in fdoc["features"]:
+        gone = []
+        for k in LINK_KINDS:
+            for l in f.get(k) or []:
+                if l["prov"] == "deterministic" and k in DERIVED_KINDS:
+                    continue
+                l.pop("missing", None)
+                if not addresses.well_formed(l["id"]):
+                    l["unresolved"] = True
+                    continue
+                l.pop("unresolved", None)
+                if k in ("modules", "dt") and known is not None:
+                    pool = known
+                elif k == "requirements" and requirements is not None:
+                    pool = requirements
+                else:
+                    continue
+                if l["id"] not in pool:
+                    gone.append(l["id"])
+                    l["missing"] = True
+        if gone:
+            out[f["id"]] = sorted(set(gone))
+    return out
+
+
+def overlay(groups_by_board: dict[str, dict], fdoc: dict | None, chain: dict | None) -> None:
+    if not chain or chain.get("present") is False:
+        return
+    homes, serves = chain.get("homes") or {}, chain.get("serves") or {}
+    for doc in groups_by_board.values():
+        for g in doc["groups"]:
+            if not _engineer_home(g):
+                g["home"] = None
+                for i in [g["id"]] + list(g.get("aliases") or []):
+                    if i in homes:
+                        g["home"] = dict(homes[i])
+                        break
+            g["serves"] = [x for x in g.get("serves") or [] if x["prov"] != "deterministic"]
+            have = {x["feature"] for x in g["serves"]} | {(g.get("home") or {}).get("feature")}
+            for i in [g["id"]] + list(g.get("aliases") or []):
+                for x in serves.get(i) or []:
+                    if x["feature"] not in have:
+                        g["serves"].append(dict(x))
+                        have.add(x["feature"])
+    if not fdoc:
+        return
+    links, missing = chain.get("links") or {}, chain.get("missing") or {}
+    for f in fdoc["features"]:
+        gone = set(missing.get(f["id"]) or [])
+        for k in LINK_KINDS:
+            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic" or k not in DERIVED_KINDS]
+            for l in f[k]:
+                if l["id"] in gone:
+                    l["missing"] = True
+            have = {l["id"] for l in f[k]}
+            f[k] += [dict(l) for l in (links.get(f["id"]) or {}).get(k) or [] if l["id"] not in have]
+
+
+def strip(groups_by_board: dict[str, dict], fdoc: dict | None) -> None:
+    for doc in groups_by_board.values():
+        for g in doc["groups"]:
+            if g.get("home") and g["home"]["prov"] == "deterministic":
+                g["home"] = None
+            g["serves"] = [x for x in g.get("serves") or [] if x["prov"] != "deterministic"]
+    for f in (fdoc or {}).get("features") or []:
+        for k in LINK_KINDS:
+            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic" or k not in DERIVED_KINDS]
+            for l in f[k]:
+                l.pop("missing", None)
 
 
 def confirm(f: dict, groups_by_board: dict[str, dict], date: str | None = None) -> None:
@@ -267,6 +361,7 @@ def confirm(f: dict, groups_by_board: dict[str, dict], date: str | None = None) 
                     s["prov"] = "engineer-confirmed"
     if f["prov"] not in groupfile.ENGINEER_PROV:
         f["prov"] = "engineer-confirmed"
+    f.pop("fields", None)
     f["confirmed"] = date
     f["status"] = "confirmed"
 
@@ -275,8 +370,8 @@ def new_feature(slug: str, name: str, kind: str = "product", parent: str | None 
                 purpose: str | None = None, cites: list | None = None, date: str | None = None) -> dict:
     if not SLUG_RE.match(slug):
         raise ValueError(f"{slug!r} is not a slug ([a-z0-9][a-z0-9-]*)")
-    if kind not in ("product", "commons"):
-        raise ValueError("kind is product or commons")
+    if kind not in KINDS:
+        raise ValueError(f"kind is product or commons (got {kind!r})")
     date = date or groupfile.today()
     engineer = prov in groupfile.ENGINEER_PROV
     return {"id": fid(slug), "aliases": [], "name": name, "purpose": purpose, "kind": kind,
@@ -287,18 +382,22 @@ def new_feature(slug: str, name: str, kind: str = "product", parent: str | None 
 
 
 def link(f: dict, kind: str, target: str, prov: str = "engineer-declared", basis: str | None = None,
-         cite: dict | None = None) -> None:
-    if kind not in LINK_KINDS:
-        raise ValueError(f"link kind is one of {', '.join(LINK_KINDS)}")
-    prefix = {"modules": "code:", "dt": "dt:", "requirements": "req:", "externals": "ext:"}[kind]
-    if not target.startswith(prefix):
-        target = prefix + target
+         cite: dict | None = None, requirements: set[str] | None = None) -> str:
+    target = addresses.link_target(kind, target)
+    if kind == "requirements" and requirements is not None and target not in requirements:
+        raise ValueError(f"{target}: no requirement record of this atlas has that id")
     f[kind] = [l for l in f.get(kind) or [] if l["id"] != target]
     f[kind].append({"id": target, "prov": prov, "basis": basis, "cite": cite})
+    return target
 
 
 def unlink(f: dict, kind: str, target: str) -> None:
+    if kind not in LINK_KINDS:
+        raise ValueError(f"link kind is one of {', '.join(LINK_KINDS)} (got {kind!r})")
+    before = len(f.get(kind) or [])
     f[kind] = [l for l in f.get(kind) or [] if l["id"] != target and l["id"].split(":", 1)[-1] != target]
+    if len(f[kind]) == before:
+        raise ValueError(f"{f['id']} has no {kind} link {target!r}")
 
 
 def apply_draft(f: dict, name: str | None, purpose: str | None, cites: list[dict], date: str | None = None) -> bool:
@@ -317,8 +416,12 @@ def apply_draft(f: dict, name: str | None, purpose: str | None, cites: list[dict
     return True
 
 
-def confirm_cmd(f: dict) -> str | None:
-    if f["prov"] in groupfile.DRAFT_PROV or any(l["prov"] in groupfile.DRAFT_PROV for k in LINK_KINDS for l in f.get(k) or []):
+def confirm_cmd(f: dict, groups_by_board: dict[str, dict] | None = None) -> str | None:
+    homes = [g for d in (groups_by_board or {}).values() for g in d["groups"]
+             if (g.get("home") and g["home"]["feature"] == f["id"] and g["home"]["prov"] in groupfile.DRAFT_PROV)
+             or any(x["feature"] == f["id"] and x["prov"] in groupfile.DRAFT_PROV for x in g.get("serves") or [])]
+    if f["prov"] in groupfile.DRAFT_PROV or f.get("fields") or homes \
+            or any(l["prov"] in groupfile.DRAFT_PROV and not l.get("missing") for k in LINK_KINDS for l in f.get(k) or []):
         return f"embarch-atlas declare-feature {f['id'][5:]} --confirm"
     return None
 
@@ -327,17 +430,28 @@ def chain_path(atlas: Path) -> Path:
     return Path(atlas) / "chain.json"
 
 
-def write_chains(atlas: Path, stamp_id: str, chains: dict[str, list[dict]], modules: list[dict], dt_labels: list[str]) -> Path:
+def write_chains(atlas: Path, stamp_id: str, chains: dict[str, list[dict]], modules: list[dict], dt_labels: list[str],
+                 derived: dict | None = None) -> Path:
     p = chain_path(atlas)
-    write_json(p, {"atlas": stamp_id, "groups": {k: chains[k] for k in sorted(chains, key=roles._natural)},
-                   "modules": modules, "dt": dt_labels})
+    derived = derived or {}
+    doc = {"atlas": stamp_id, "groups": {k: chains[k] for k in sorted(chains, key=roles._natural)},
+           "modules": modules, "dt": dt_labels}
+    for key in ("homes", "serves", "links", "missing"):
+        doc[key] = {k: derived.get(key, {})[k] for k in sorted(derived.get(key, {}))}
+    for key in ("supplies", "peripherals"):
+        doc[key] = list(derived.get(key) or [])
+    write_json(p, doc)
     return p
+
+
+EMPTY_CHAIN = {"groups": {}, "modules": [], "dt": [], "homes": {}, "serves": {}, "links": {}, "missing": {}, "supplies": [],
+               "peripherals": []}
 
 
 def read_chains(atlas: Path | None) -> dict:
     if not atlas or not chain_path(atlas).is_file():
-        return {"groups": {}, "modules": [], "dt": []}
+        return {**EMPTY_CHAIN, "present": False}
     try:
-        return read_json(chain_path(atlas))
+        return {**EMPTY_CHAIN, **read_json(chain_path(atlas)), "present": True}
     except (OSError, ValueError):
-        return {"groups": {}, "modules": [], "dt": []}
+        return {**EMPTY_CHAIN, "present": False}

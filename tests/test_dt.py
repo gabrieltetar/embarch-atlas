@@ -225,13 +225,21 @@ def test_svd_and_family(tmp_path):
     svd = tmp_path / "x.svd"
     svd.write_text("""<device><peripherals>
       <peripheral><name>I2C1</name><groupName>I2C</groupName><baseAddress>0x40005400</baseAddress>
-        <addressBlock><offset>0</offset><size>0x400</size></addressBlock></peripheral>
+        <addressBlock><offset>0</offset><size>0x400</size></addressBlock>
+        <registers><register><name>CR1</name><addressOffset>0x0</addressOffset></register>
+          <register><name>CR2</name><addressOffset>0x4</addressOffset></register>
+          <cluster><name>CH[%s]</name><addressOffset>0x20</addressOffset><dim>2</dim><dimIncrement>0x8</dimIncrement>
+            <register><name>CFG</name><addressOffset>0x0</addressOffset></register>
+            <register><name>VAL</name><addressOffset>0x4</addressOffset></register></cluster>
+          <register><name>LAST</name><addressOffset>0x30</addressOffset></register></registers></peripheral>
       <peripheral derivedFrom="I2C1"><name>I2C2</name><baseAddress>0x40005800</baseAddress></peripheral>
       <peripheral><name>SYSCFG</name><baseAddress>0x40010000</baseAddress>
         <addressBlock><offset>0</offset><size>0x30</size></addressBlock></peripheral>
     </peripherals></device>""")
     ps = {p["name"]: p for p in dt.svd_peripherals(svd)}
     assert ps["I2C2"]["size"] == 0x400 and ps["I2C2"]["group"] == "I2C"
+    assert ps["I2C1"]["regs"] == [0x0, 0x4, 0x20, 0x24, 0x28, 0x2c, 0x30] and ps["I2C2"]["regs"] == ps["I2C1"]["regs"]
+    assert ps["SYSCFG"]["regs"] == []
     assert dt.family("I2C2") == "I2C" and dt.family("GPIOB") == "GPIO" and dt.family("USART10") == "USART"
 
 

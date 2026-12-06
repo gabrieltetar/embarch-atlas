@@ -1,0 +1,979 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embarch.dev/schemas/atlas/flow.schema.json",
+  "title": "embarch-atlas flow.json: what the firmware image holds about entry points, calls, data and reach",
+  "type": "object",
+  "required": [
+    "schema",
+    "atlas",
+    "elf_sha256",
+    "stats",
+    "apis",
+    "devices",
+    "entries",
+    "threads",
+    "machines",
+    "objects",
+    "ifc",
+    "calls",
+    "flows",
+    "rates",
+    "reach",
+    "activities",
+    "findings",
+    "absent_claims"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "fnref": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^code:"
+        },
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ]
+    },
+    "maybe_fnref": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/fnref"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "loc": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "root",
+            "path",
+            "line"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "root": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "line": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "dt": {
+      "type": "string",
+      "pattern": "^(dt|dev):"
+    },
+    "prov": {
+      "enum": [
+        "deterministic",
+        "llm-unverified",
+        "engineer-confirmed",
+        "engineer-declared"
+      ]
+    },
+    "reach_class": {
+      "enum": [
+        "product",
+        "bench-only",
+        "init-only",
+        "unreached"
+      ]
+    },
+    "entry_kind": {
+      "enum": [
+        "thread",
+        "isr",
+        "work",
+        "timer",
+        "callback",
+        "state",
+        "shell",
+        "init"
+      ]
+    }
+  },
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "atlas": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "elf_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "stats": {
+      "type": "object",
+      "required": [
+        "inline_records",
+        "api_wrapper_records",
+        "api_calls",
+        "api_exact",
+        "api_class",
+        "devices",
+        "functions",
+        "cus"
+      ],
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "apis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "class",
+          "slots",
+          "devices"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^api:"
+          },
+          "type": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "offset"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "dt",
+                "device",
+                "driver",
+                "impl"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "dt": {
+                  "$ref": "#/$defs/dt"
+                },
+                "device": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "driver": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "impl": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/fnref"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "dt",
+          "name",
+          "driver",
+          "api"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "dt": {
+            "$ref": "#/$defs/dt"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "fn",
+          "module",
+          "static",
+          "created_in",
+          "detail",
+          "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^ent:"
+          },
+          "kind": {
+            "$ref": "#/$defs/entry_kind"
+          },
+          "fn": {
+            "type": "string"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static": {
+            "type": "boolean"
+          },
+          "created_in": {
+            "$ref": "#/$defs/maybe_fnref"
+          },
+          "detail": {
+            "type": "object"
+          },
+          "at": {
+            "$ref": "#/$defs/loc"
+          }
+        }
+      }
+    },
+    "threads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "entry",
+          "prio",
+          "stack_sym",
+          "stack_bytes",
+          "static",
+          "created_in"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^thr:"
+          },
+          "name": {
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/$defs/maybe_fnref"
+          },
+          "prio": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prio_basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stack_sym": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stack_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "static": {
+            "type": "boolean"
+          },
+          "created_in": {
+            "$ref": "#/$defs/maybe_fnref"
+          },
+          "object": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workq": {
+            "type": "boolean"
+          },
+          "at": {
+            "$ref": "#/$defs/loc"
+          }
+        }
+      }
+    },
+    "machines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "module",
+          "modules",
+          "states",
+          "transitions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sm:"
+          },
+          "name": {
+            "type": "string"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "entry",
+                "run",
+                "exit",
+                "starts",
+                "reaches_out"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^st:"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "entry": {
+                  "$ref": "#/$defs/maybe_fnref"
+                },
+                "run": {
+                  "$ref": "#/$defs/maybe_fnref"
+                },
+                "exit": {
+                  "$ref": "#/$defs/maybe_fnref"
+                },
+                "extra": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/fnref"
+                  }
+                },
+                "reaches_out": {
+                  "type": "boolean"
+                },
+                "starts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "activity",
+                      "role",
+                      "prov",
+                      "rule",
+                      "basis"
+                    ],
+                    "properties": {
+                      "activity": {
+                        "type": "string",
+                        "pattern": "^act:"
+                      },
+                      "role": {
+                        "type": "string"
+                      },
+                      "prov": {
+                        "$ref": "#/$defs/prov"
+                      },
+                      "rule": {
+                        "enum": [
+                          "reach",
+                          "verb"
+                        ]
+                      },
+                      "verb": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "from",
+                "to",
+                "basis"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "symbol",
+          "module",
+          "writers",
+          "readers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^obj:(msgq|sem|queue|fifo|lifo|event|pipe|mutex|work|timer|chan|mbox|condvar):"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "writers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/fnref"
+            }
+          },
+          "readers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/fnref"
+            }
+          }
+        }
+      }
+    },
+    "ifc": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "handlers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^ifc:"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "handlers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/fnref"
+            }
+          }
+        }
+      }
+    },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "api",
+          "slot",
+          "via",
+          "scope",
+          "targets",
+          "sites",
+          "basis"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/fnref"
+          },
+          "api": {
+            "type": "string",
+            "pattern": "^api:"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "via": {
+            "const": "api"
+          },
+          "scope": {
+            "enum": [
+              "exact",
+              "class"
+            ]
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "dt",
+                "to"
+              ],
+              "properties": {
+                "dt": {
+                  "$ref": "#/$defs/dt"
+                },
+                "to": {
+                  "$ref": "#/$defs/maybe_fnref"
+                }
+              }
+            }
+          },
+          "sites": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "basis": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "object",
+          "from",
+          "to",
+          "kind",
+          "basis"
+        ],
+        "properties": {
+          "object": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "$ref": "#/$defs/fnref"
+          },
+          "to": {
+            "$ref": "#/$defs/fnref"
+          },
+          "kind": {
+            "enum": [
+              "msg",
+              "callback",
+              "event"
+            ]
+          },
+          "basis": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "rates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "on",
+          "value",
+          "unit",
+          "loc",
+          "applies_to"
+        ],
+        "properties": {
+          "on": {
+            "type": "string",
+            "pattern": "^(dt|cfg):"
+          },
+          "prop": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "loc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "reach": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "class",
+          "by",
+          "layer",
+          "unresolved_indirect"
+        ],
+        "properties": {
+          "class": {
+            "$ref": "#/$defs/reach_class"
+          },
+          "by": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "pattern": "^ent:"
+            }
+          },
+          "layer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unresolved_indirect": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "activities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "entries",
+          "fns",
+          "module",
+          "feature",
+          "trigger",
+          "thread",
+          "steps",
+          "sinks",
+          "rate",
+          "states",
+          "touches",
+          "reach",
+          "calls_out",
+          "sentence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^act:[a-z0-9][a-z0-9-]*$"
+          },
+          "kind": {
+            "$ref": "#/$defs/entry_kind"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^ent:"
+            }
+          },
+          "fns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/fnref"
+            }
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "feature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^feat:"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "thread": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^thr:"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "module",
+                "fn",
+                "via"
+              ],
+              "properties": {
+                "via": {
+                  "enum": [
+                    "entry",
+                    "call",
+                    "api",
+                    "msg"
+                  ]
+                }
+              }
+            }
+          },
+          "sinks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rate": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^st:"
+            }
+          },
+          "touches": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^feat:"
+            }
+          },
+          "reach": {
+            "$ref": "#/$defs/reach_class"
+          },
+          "calls_out": {
+            "type": "boolean"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "class",
+          "key",
+          "summary",
+          "evidence",
+          "gap"
+        ],
+        "properties": {
+          "class": {
+            "enum": [
+              "driver-bench-only",
+              "state-starts-nothing",
+              "handler-calls-nothing",
+              "driver-unreached",
+              "api-ambiguous",
+              "object-no-reader",
+              "object-no-writer"
+            ]
+          },
+          "gap": {
+            "enum": [
+              "G13",
+              "G14",
+              "G15",
+              "G16",
+              null
+            ]
+          }
+        }
+      }
+    },
+    "absent_claims": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^act:"
+      },
+      "description": "activity claims in features.json whose activity this build does not have"
+    },
+    "clocks": {
+      "type": "array",
+      "description": "every direct call from a module's function to a clock read (kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's clock) and every counter API read: where a sample can be stamped",
+      "items": {
+        "type": "object",
+        "required": ["module", "fn", "reads", "clock", "what", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "module": {"type": "string", "pattern": "^code:"},
+          "fn": {"type": "string"},
+          "reads": {"type": "string"},
+          "clock": {"type": "string"},
+          "what": {"type": "string"},
+          "at": {"type": ["object", "null"]}
+        }
+      }
+    },
+    "peripherals": {
+      "type": "array",
+      "description": "per register block dt.json's mmio names: the functions that touch it (by address or through its driver data), their modules, and the entry points whose walk reaches one of them, grouped by entry module, kind and class",
+      "items": {
+        "type": "object",
+        "required": ["periph", "fns", "modules", "entries"],
+        "additionalProperties": false,
+        "properties": {
+          "periph": {"type": "string", "minLength": 1},
+          "fns": {"type": "integer", "minimum": 0},
+          "modules": {"type": "array", "items": {"type": "string", "pattern": "^code:"}},
+          "computed": {"type": "integer", "minimum": 0, "description": "functions found only at a computed address (a literal base plus or minus an offset)"},
+          "with": {"type": "array", "items": {"type": "string"}, "description": "the other register blocks a function touching this one also touches"},
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["module", "kind", "class", "n", "activities"],
+              "additionalProperties": false,
+              "properties": {
+                "module": {"type": ["string", "null"]},
+                "kind": {"type": "string"},
+                "class": {"enum": ["product", "bench", "init"]},
+                "n": {"type": "integer", "minimum": 1},
+                "activities": {"type": "array", "items": {"type": "string", "pattern": "^act:"}}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

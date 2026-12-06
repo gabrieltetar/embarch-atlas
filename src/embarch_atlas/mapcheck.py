@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import collections
+import itertools
 from pathlib import Path
 
 from . import features, groupfile, roles
-from .common import read_json, read_jsonl
+from .common import OwnedFileError, read_json, read_jsonl
 
 CHECKS = {
     "part-not-grouped": ("every part is in a circuit group", "boards/*/groups.json, netlist.json"),
@@ -13,7 +14,13 @@ CHECKS = {
     "feature-no-circuit": ("a feature with a requirement has a circuit", "features.json, boards/*/groups.json"),
     "requirement-no-feature": ("a firmware-relevant requirement belongs to a feature", "requirement records, features.json"),
     "link-crosses-features": ("a signal net stays inside one product feature", "boards/*/groups.json, features.json, netlist.json"),
+    "periph-no-purpose": ("an MCU peripheral enabled in the devicetree serves a feature", "chain.json, dt.json, flow.json, boards/bindings.json"),
+    "periph-change-decided": ("a devicetree change the engineer decided is in the build", "chain.json, boards/bindings.json dt_change"),
 }
+CHECKS["timebase-split"] = ("branches that meet at an outside sink stamp their samples from one clock",
+                            "story.json, features.json, chain.json, flow.json")
+CHECKS["timebase-shared"] = ("branches that meet at an outside sink: their common clock", "story.json, features.json, chain.json, flow.json")
+SEVERITY = {"periph-no-purpose": "warning", "timebase-split": "warning"}
 SETTLE = {
     "part-not-grouped": "`declare-group <board> <group> --move <ref>`, or leave it: a part no rule placed is not placed by guessing",
     "group-unassigned": "`declare-group <board> <group> --home <feature>`, or the feature draft in a session",
@@ -21,18 +28,58 @@ SETTLE = {
     "feature-no-circuit": "a group's home, or the requirement belongs to another feature",
     "requirement-no-feature": "`declare-feature <feature> --link requirements=req:<rid>`",
     "link-crosses-features": "expected where two features talk; otherwise one of the two groups sits in the wrong feature",
+    "periph-no-purpose": "link its devicetree node to the feature that uses it, declare why it stays on (`boards/bindings.json` `dt_intent`), "
+                         "or disable it in the devicetree; `story ask` puts it to the engineer",
+    "periph-change-decided": "apply the overlay line in the firmware's devicetree; the next build closes it",
+    "timebase-split": "stamp every branch's samples from one clock (the kernel uptime, one counter), or tell the sink how to align "
+                      "them; a code-level reading: the atlas measures no alignment at run time",
+    "timebase-shared": "a code-level reading: the atlas measures no alignment at run time",
 }
 
 
 def _finding(cls: str, key: str, summary: str, evidence: list[str]) -> dict:
     return {"class": cls, "key": key, "summary": summary, "evidence": evidence, "check": CHECKS[cls][0],
-            "severity": "info", "settle": SETTLE[cls]}
+            "severity": SEVERITY.get(cls, "info"), "settle": SETTLE[cls]}
 
 
-def run(ad: Path) -> dict:
+def periph_evidence(p: dict) -> list[str]:
+    ev = [f"enabled at {p.get('enabled_at') or 'an unknown place in the devicetree'}"]
+    ev.append("its registers are touched by code" if p.get("touched") else "no code touches its registers")
+    if p.get("bench"):
+        ev.append(f"used only by shell commands or by code no entry point reaches: {', '.join(p['bench'])}")
+    ev.append("searched: feature devicetree nodes and their references, drivers, pins, register access, interrupts, activities")
+    return ev
+
+
+def periph_purpose(chain: dict, out: dict, ran: collections.Counter, passed: collections.Counter) -> None:
+    for p in chain.get("peripherals") or []:
+        if not p.get("enabled"):
+            continue
+        ran["periph-no-purpose"] += 1
+        if p.get("change"):
+            ran["periph-change-decided"] += 1
+            name = p["label"] or p["id"][7:]
+            out["findings"].append(_finding("periph-change-decided", p["id"],
+                                            f"{p['id']} ({name}): the engineer decided status {p['change']['status']}, and this build still enables it",
+                                            [p["change"].get("overlay") or "", p["change"].get("basis") or ""] + periph_evidence(p)[:1]))
+        if not p.get("warn"):
+            passed["periph-no-purpose"] += 1
+            continue
+        name = p["label"] or p["id"][7:]
+        out["findings"].append(_finding("periph-no-purpose", p["id"], f"{p['id']} ({name}) is enabled in the devicetree and serves no feature",
+                                        periph_evidence(p)))
+
+
+def run(ad: Path, atlas: Path | None = None) -> dict:
     out = {"checks": [], "findings": [], "not_run": [], "folded": {}}
     labels = sorted(p.parent.name for p in Path(ad).glob("boards/*/netlist.json"))
-    docs = {lab: groupfile.load(ad, lab) for lab in labels}
+    try:
+        docs = {lab: groupfile.load(ad, lab) for lab in labels}
+        fdoc = features.load(ad)
+        features.overlay(docs, fdoc, features.read_chains(atlas))
+    except OwnedFileError as e:
+        out["not_run"] += [{"check": c[0], "why": str(e)} for c in CHECKS.values()]
+        return out
     nls = {}
     for lab in labels:
         try:
@@ -41,6 +88,13 @@ def run(ad: Path) -> dict:
             nls[lab] = {}
     ran = collections.Counter()
     passed = collections.Counter()
+    chain = features.read_chains(atlas)
+    if chain["present"]:
+        periph_purpose(chain, out, ran, passed)
+    else:
+        for cls in ("periph-no-purpose", "periph-change-decided"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
+    timebase(ad, atlas, docs, fdoc, chain, out, ran, passed)
     if not any(d["groups"] for d in docs.values()):
         out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
     else:
@@ -58,7 +112,6 @@ def run(ad: Path) -> dict:
                 out["findings"].append(_finding("part-not-grouped", f"{lab}:{ref}",
                                                 f"{lab}:{ref} ({c.get('mpn') or c.get('value') or 'no part number'}) is in no circuit group",
                                                 [f"schematic {lab}:{ref} on {', '.join(nets[:4])}"]))
-    fdoc = features.load(ad)
     groups = [(lab, g) for lab, d in docs.items() for g in d["groups"]]
     if not fdoc or not fdoc.get("features"):
         why = "no features yet (`features worklist` drafts them in a session, `declare-feature --new` declares one)"
@@ -137,6 +190,74 @@ def run(ad: Path) -> dict:
                                             f"net:{lab}:{net} joins features {', '.join(sorted(feats))}",
                                             [f"{f}: {', '.join(sorted(gs))}" for f, gs in sorted(feats.items())]))
     return _close(out, ran, passed)
+
+
+def branch_stage(c: dict) -> str | None:
+    return next((s["at"] for s in c["stages"][1:] if not s["at"].startswith("ext:")), None)
+
+
+def branch_feature(at: str | None, docs: dict[str, dict]) -> str | None:
+    if not at:
+        return None
+    if at.startswith("feat:"):
+        return at
+    for d in docs.values():
+        for g in d["groups"]:
+            if g["id"] == at or at in (g.get("aliases") or []):
+                return (g.get("home") or {}).get("feature")
+    return None
+
+
+def timebase(ad: Path, atlas: Path | None, docs: dict[str, dict], fdoc: dict | None, chain: dict, out: dict,
+             ran: collections.Counter, passed: collections.Counter) -> None:
+    from . import flow, story as storymod
+    try:
+        doc = storymod.load(ad)
+    except OwnedFileError as e:
+        for cls in ("timebase-split", "timebase-shared"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": str(e)})
+        return
+    fans = storymod.fanins(doc)
+    fl = flow.read(atlas)
+    if not fans or fl is None:
+        why = "no two primary chains meet at an outside sink" if not fans else "no flow.json (the build's ELF is not read)"
+        for cls in ("timebase-split", "timebase-shared"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": why})
+        return
+    feats = {f["id"]: f for f in (fdoc or {}).get("features") or []}
+    derived = chain.get("links") or {}
+    chains = {c["id"]: c for c in doc.get("chains") or []}
+    for fan in fans:
+        ran["timebase-split"] += 1
+        branches = []
+        for cid in fan["chains"]:
+            at = branch_stage(chains[cid])
+            fid = branch_feature(at, docs)
+            mods = {l["id"] for l in (feats.get(fid) or {}).get("modules") or []} | \
+                {l["id"] for l in (derived.get(fid) or {}).get("modules") or []}
+            reads = [r for r in fl.get("clocks") or [] if r["module"] in mods]
+            branches.append((cid, at, fid, reads))
+        clocks = [sorted({r["clock"] for r in reads}) for _c, _a, _f, reads in branches]
+        rows = []
+        for cid, at, fid, reads in branches:
+            row = [] if reads else [f"{cid} via {fid or at}: no clock read in its modules, so no stamp the atlas can see"]
+            for r in reads[:4]:
+                where = r.get("at") or {}
+                spot = f" ({where.get('path')}, function from line {where.get('line')})" if where.get("path") else ""
+                row.append(f"[read] {cid} via {fid}: {r['fn']}{spot} calls {r['reads']}: {r['what']} ({r['clock']})")
+            rows.append(row)
+        evidence = [line for turn in itertools.zip_longest(*rows) for line in turn if line]
+        shared = all(len(c) == 1 for c in clocks) and len({c[0] for c in clocks}) == 1
+        names = " and ".join(f"{cid}: {', '.join(c) or 'no stamp'}" for (cid, *_rest), c in zip(branches, clocks))
+        if shared:
+            passed["timebase-split"] += 1
+            ran["timebase-shared"] += 1
+            out["findings"].append(_finding("timebase-shared", f"timebase:{fan['sink']}",
+                                            f"the branches that meet at {fan['sink']} stamp their samples from one clock, {clocks[0][0]} ({names}; "
+                                            "a code-level reading, not a measured alignment)", evidence))
+        else:
+            out["findings"].append(_finding("timebase-split", f"timebase:{fan['sink']}",
+                                            f"the branches that meet at {fan['sink']} are not stamped from one clock: {names}", evidence))
 
 
 def _close(out: dict, ran: collections.Counter, passed: collections.Counter) -> dict:

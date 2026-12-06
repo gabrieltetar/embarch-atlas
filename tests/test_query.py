@@ -227,7 +227,7 @@ def test_mcp_server_lists_every_tool_and_answers(atlas_dir):
     assert sorted(t.name for t in tools) == sorted(query.TOOLS)
     live_tools = asyncio.run(build_server(atlas_dir, live=True).list_tools())
     assert sorted(t.name for t in live_tools) == sorted([*query.TOOLS, "reg_read", "reg_read_clear", "reg_read_bank", "shell", "shell_run", "live_stacks", "core_state", "write_back"])
-    writes = {"shell_run", "reg_read_clear", "reg_read_bank", "write_back"}
+    writes = {"shell_run", "reg_read_clear", "reg_read_bank", "write_back", "story_answer"}
     for t in live_tools:
         hint = bool(t.annotations and t.annotations.read_only_hint)
         assert hint == (t.name not in writes), t.name
@@ -499,4 +499,6 @@ def test_net_find_is_a_read_only_mcp_tool_and_a_q_verb(atlas_dir):
 
     tools = {t.name: t for t in asyncio.run(build_server(atlas_dir, live=False).list_tools())}
     assert "net_find" in tools and tools["net_find"].annotations.read_only_hint
-    assert len(query.TOOLS) == 27
+    assert len(query.TOOLS) == 35
+    assert all(tools[n].annotations.read_only_hint for n in ("activity", "threads", "flow", "near", "product", "chain", "story_questions"))
+    assert not tools["story_answer"].annotations.read_only_hint

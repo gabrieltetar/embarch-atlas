@@ -24,6 +24,7 @@ from embarch_atlas.mismatch import dt_intent
 
 BUDGET = 5000          # real (Claude) tokens
 FACTOR = 1.4           # Claude tokens per o200k token (median measured)
+SHRINK = ((20, False), (10, False), (0, False), (0, True))
 
 
 def est_tokens(text: str) -> int:
@@ -58,7 +59,8 @@ def missing_boards_of(J, stamp: dict) -> list[str]:
     return sorted(set(stamp.get("schematic_boards") or []) - set(J.boards))
 
 
-def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_parts: int | None = None) -> str:
+def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_parts: int | None = None,
+           compact: bool = False) -> str:
     aid = stamp["id"]
     rel = f"atlases/{aid}"
     nb = no_build(stamp)
@@ -150,18 +152,20 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     pending = [r for r in rows if not r["docs"] and r["supplied"]]
     without = [r for r in rows if not r["docs"] and not r["supplied"]]
     from embarch_atlas.mapq import map_table
-    L += map_table(ad)
+    L += map_table(ad, atlas)
+    from embarch_atlas.flowq import map_section
+    L += map_section(ad, atlas, compact=compact)
     L += ["## Parts on the boards with documents", ""]
     if with_doc:
+        if compact:
+            L += ["A card marked `card` is `docs/<doc>/card.md`.", ""]
         L += ["| part (MPN) | refs | doc | card |", "|---|---|---|---|"]
         for r in with_doc:
             refs = ", ".join(r["refs"][:6]) + (f" +{len(r['refs']) - 6}" if len(r["refs"]) > 6 else "")
-            for d in r["docs"]:
-                card = f"docs/{d}/card.md" if (ad / "docs" / d / "card.md").is_file() else "(no card yet)"
-                L.append(f"| {r['mpn']} | {refs} | `{d}` | {card} |")
-            for d in r["support"]:
-                card = f"docs/{d}/card.md" if (ad / "docs" / d / "card.md").is_file() else "(no card yet)"
-                L.append(f"| {r['mpn']} | {refs} | `{d}` (supporting) | {card} |")
+            for d, tag in [(d, "") for d in r["docs"]] + [(d, " (supporting)") for d in r["support"]]:
+                has = (ad / "docs" / d / "card.md").is_file()
+                card = ("card" if compact else f"docs/{d}/card.md") if has else "(no card yet)"
+                L.append(f"| {r['mpn']} | {refs} | `{d}`{tag} | {card} |")
     else:
         L.append("None translated yet (`/atlas-translate-docs`).")
     L.append("")
@@ -271,8 +275,8 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict) -> dict
     text = render(ad, atlas, J, stamp, pins, report)
     tok = est_tokens(text)
     if tok > BUDGET:
-        for n in (20, 10, 0):
-            text = render(ad, atlas, J, stamp, pins, report, max_parts=n)
+        for n, compact in SHRINK:
+            text = render(ad, atlas, J, stamp, pins, report, max_parts=n, compact=compact)
             tok = est_tokens(text)
             if tok <= BUDGET:
                 break

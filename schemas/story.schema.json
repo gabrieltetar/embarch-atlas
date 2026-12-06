@@ -1,0 +1,782 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/story.schema.json",
+ "title": "story.json: the product story, the head of the design plane",
+ "description": "Per product, engineer-owned, at the atlas root beside features.json. Claims and the engineer's answers only: per-build facts (hops, unused, open questions) are in atlases/<id>/organize.json. Written only by story ingest, story answer, story confirm and declare-story; a join never opens it for writing.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": 1
+  },
+  "product": {
+   "type": "string",
+   "minLength": 1
+  },
+  "purpose": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "minLength": 1
+      },
+      "status": {
+       "enum": [
+        "proposed",
+        "confirmed",
+        "confirmed-source-changed"
+       ]
+      },
+      "prov": {
+       "enum": [
+        "deterministic",
+        "llm-unverified",
+        "engineer-confirmed",
+        "engineer-declared"
+       ]
+      },
+      "drafted": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      "confirmed": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      "origin": {
+       "enum": [
+        "llm-unverified",
+        "engineer-declared",
+        "deterministic"
+       ]
+      },
+      "cites": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/cite"
+       }
+      },
+      "basis": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "text",
+      "status",
+      "prov",
+      "cites"
+     ],
+     "additionalProperties": false,
+     "allOf": [
+      {
+       "if": {
+        "properties": {
+         "prov": {
+          "enum": [
+           "deterministic",
+           "llm-unverified"
+          ]
+         }
+        }
+       },
+       "then": {
+        "properties": {
+         "status": {
+          "const": "proposed"
+         }
+        }
+       },
+       "else": {
+        "properties": {
+         "status": {
+          "enum": [
+           "confirmed",
+           "confirmed-source-changed"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "inputs": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/external"
+   }
+  },
+  "outputs": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/external"
+   }
+  },
+  "chains": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/chain"
+   }
+  },
+  "tiers": {
+   "type": "object",
+   "propertyNames": {
+    "pattern": "^feat:[a-z0-9][a-z0-9-]*$"
+   },
+   "additionalProperties": {
+    "$ref": "#/$defs/tier"
+   }
+  },
+  "answers": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/answer"
+   }
+  },
+  "history": {
+   "type": "array",
+   "description": "document sections the engineer declared history (Q8): requirement links drafted from them are kept, marked historic, and out of the coverage checks",
+   "items": {
+    "type": "object",
+    "properties": {
+     "doc": {
+      "type": "string"
+     },
+     "p": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "sec": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "answer": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "doc"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "source": {
+   "type": "object",
+   "description": "only what the story cites (RT-29)",
+   "properties": {
+    "docs": {
+     "type": "object",
+     "additionalProperties": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "features": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^feat:"
+     }
+    },
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^grp:"
+     }
+    }
+   },
+   "required": [
+    "docs",
+    "features",
+    "groups"
+   ],
+   "additionalProperties": false
+  }
+ },
+ "required": [
+  "schema",
+  "product",
+  "purpose",
+  "outputs",
+  "chains",
+  "tiers",
+  "answers",
+  "source"
+ ],
+ "additionalProperties": false,
+ "$defs": {
+  "cite": {
+   "type": "object",
+   "properties": {
+    "t": {
+     "const": "doc"
+    },
+    "doc": {
+     "type": "string",
+     "minLength": 1
+    },
+    "p": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 1
+    },
+    "sec": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "q": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "key": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "the cited document's content key when the cite was written (D10)"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "t",
+    "doc",
+    "p",
+    "key"
+   ]
+  },
+  "external": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^ext:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "what": {
+     "type": "string"
+    },
+    "role": {
+     "enum": [
+      "source",
+      "sink"
+     ],
+     "description": "source: the measured site a chain starts at; sink: where the result is consumed or combined"
+    },
+    "combines": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "a sink: what the chains that meet there are combined into"
+    },
+    "basis": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "confirmed": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "to": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "prov": {
+     "enum": [
+      "deterministic",
+      "llm-unverified",
+      "engineer-confirmed",
+      "engineer-declared"
+     ]
+    },
+    "cites": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cite"
+     }
+    }
+   },
+   "required": [
+    "id",
+    "what",
+    "prov",
+    "cites"
+   ],
+   "additionalProperties": false
+  },
+  "stage": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "type": "string",
+     "pattern": "^(feat:[a-z0-9][a-z0-9-]*|grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|periph:[A-Za-z0-9_]+|dt:[A-Za-z_/][A-Za-z0-9_,./@+-]*|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
+    },
+    "label": {
+     "type": "string",
+     "minLength": 1
+    },
+    "medium": {
+     "type": "object",
+     "description": "how the measured quantity reaches this stage from an outside source: the physical hop's kind",
+     "properties": {
+      "kind": {
+       "enum": [
+        "optical",
+        "pneumatic",
+        "thermal",
+        "mechanical",
+        "electrical-contact"
+       ]
+      },
+      "prov": {
+       "enum": [
+        "deterministic",
+        "llm-unverified",
+        "engineer-confirmed",
+        "engineer-declared"
+       ]
+      },
+      "basis": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "prov"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "at",
+    "label"
+   ],
+   "additionalProperties": false
+  },
+  "chain": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^chain:[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1
+    },
+    "kind": {
+     "enum": [
+      "signal",
+      "power",
+      "control"
+     ]
+    },
+    "primacy": {
+     "enum": [
+      "primary",
+      "support"
+     ]
+    },
+    "status": {
+     "enum": [
+      "proposed",
+      "confirmed",
+      "confirmed-source-changed"
+     ]
+    },
+    "prov": {
+     "enum": [
+      "deterministic",
+      "llm-unverified",
+      "engineer-confirmed",
+      "engineer-declared"
+     ]
+    },
+    "drafted": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "confirmed": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "origin": {
+     "enum": [
+      "llm-unverified",
+      "engineer-declared",
+      "deterministic"
+     ]
+    },
+    "cites": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cite"
+     }
+    },
+    "stages": {
+     "type": "array",
+     "minItems": 2,
+     "items": {
+      "$ref": "#/$defs/stage"
+     }
+    },
+    "pivot": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "the at of the stage the chain crosses the MCU at; null: the stage that is an MCU peripheral, the MCU's group or its feature; none: gap G9"
+    },
+    "made_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "the label of the stage after which the result only travels (RT-2); null on a primary chain: gap G10"
+    },
+    "loop": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "kind",
+    "primacy",
+    "status",
+    "prov",
+    "cites",
+    "stages",
+    "pivot",
+    "made_at"
+   ],
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified"
+        ]
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "status": {
+        "const": "proposed"
+       }
+      }
+     },
+     "else": {
+      "properties": {
+       "status": {
+        "enum": [
+         "confirmed",
+         "confirmed-source-changed"
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  "tier": {
+   "type": "object",
+   "properties": {
+    "tier": {
+     "enum": [
+      "dormant",
+      "service",
+      "core",
+      "transport",
+      "interface",
+      "auxiliary",
+      "power",
+      "platform"
+     ]
+    },
+    "decided_by": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 8
+    },
+    "also": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "dormant",
+       "service",
+       "core",
+       "transport",
+       "interface",
+       "auxiliary",
+       "power",
+       "platform"
+      ]
+     }
+    },
+    "rejects": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "tier": {
+        "enum": [
+         "dormant",
+         "service",
+         "core",
+         "transport",
+         "interface",
+         "auxiliary",
+         "power",
+         "platform"
+        ]
+       },
+       "cite": {
+        "$ref": "#/$defs/cite"
+       }
+      },
+      "required": [
+       "tier",
+       "cite"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "status": {
+     "enum": [
+      "proposed",
+      "confirmed",
+      "confirmed-source-changed"
+     ]
+    },
+    "prov": {
+     "enum": [
+      "deterministic",
+      "llm-unverified",
+      "engineer-confirmed",
+      "engineer-declared"
+     ]
+    },
+    "drafted": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "confirmed": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "origin": {
+     "enum": [
+      "llm-unverified",
+      "engineer-declared",
+      "deterministic"
+     ]
+    },
+    "cites": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cite"
+     }
+    },
+    "basis": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "tier",
+    "decided_by",
+    "also",
+    "status",
+    "prov",
+    "cites"
+   ],
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified"
+        ]
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "status": {
+        "const": "proposed"
+       }
+      }
+     },
+     "else": {
+      "properties": {
+       "status": {
+        "enum": [
+         "confirmed",
+         "confirmed-source-changed"
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  "answer": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string",
+     "pattern": "^q:"
+    },
+    "gap": {
+     "type": "string",
+     "pattern": "^G([1-9]|1[0-2]|17)$"
+    },
+    "choice": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 1
+    },
+    "text": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "recommended": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "took_recommended": {
+     "type": "boolean"
+    },
+    "prov": {
+     "enum": [
+      "engineer-confirmed",
+      "engineer-declared"
+     ]
+    },
+    "origin": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "date": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "applied": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "intent": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "revisit": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "dont_know": {
+     "type": "boolean"
+    },
+    "basis": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "who answered and where, when the engineer's words were relayed (story answer --basis); such an answer is engineer-declared"
+    },
+    "undo": {
+     "type": [
+      "object",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "question",
+    "gap",
+    "choice",
+    "text",
+    "prov",
+    "date",
+    "applied"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

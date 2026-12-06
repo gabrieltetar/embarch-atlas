@@ -217,18 +217,20 @@ def part_class(ref: str, comp: dict, bom: dict | None) -> str:
     return kind
 
 
-def load_view(ad: Path, J: Join, label: str) -> BoardView:
+def load_view(ad: Path, J: Join, label: str, log=print) -> BoardView:
     bd = Path(ad) / "boards" / label
     bom, geo = {}, {}
     try:
         if (bd / "bom.json").is_file():
             bom = {r.get("ref"): r for r in read_json(bd / "bom.json")}
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError) as e:
+        log(f"roles {label}: bom.json not read ({e}); roles go without values and descriptions")
         bom = {}
     try:
         if (bd / "geometry.json").is_file():
             geo = read_json(bd / "geometry.json")
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        log(f"roles {label}: geometry.json not read ({e}); roles go without page distances")
         geo = {}
     return BoardView(J, label, bom, geo)
 

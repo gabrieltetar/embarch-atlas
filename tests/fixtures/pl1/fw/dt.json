@@ -1,0 +1,30 @@
+{
+ "atlas": "pl1@a1b2c3d4e5f6",
+ "nodes": {
+  "/soc/flash-controller@58004000": {"labels": ["flash_ctrl"], "compats": ["st,stm32-flash-controller"], "okay": true, "status": "okay", "ordinal": 5, "parent": "/soc", "props": {}, "refs": []},
+  "/soc/adc@50040000": {"labels": ["adc1"], "compats": ["st,stm32-adc"], "okay": true, "status": "okay", "ordinal": 7, "parent": "/soc", "props": {"vref-mv": {"loc": "zephyr:dts/arm/st/wb/stm32wb.dtsi:301", "val": 3300}}, "refs": []},
+  "/soc/spi@40013000": {"labels": ["spi1"], "compats": ["st,stm32-spi"], "okay": true, "status": "okay", "ordinal": 9, "parent": "/soc", "props": {}, "refs": []},
+  "/ph_afe": {"labels": ["ph_afe"], "compats": ["pl1,adc-afe"], "okay": true, "status": "okay", "ordinal": 12, "parent": "/", "props": {"sample-period-ms": {"loc": "fw:boards/pl1/pl1.dts:41", "val": 10000}, "adc-channel": {"loc": "fw:boards/pl1/pl1.dts:42", "val": 5}}, "refs": [{"prop": "io-channels", "node": "/soc/adc@50040000"}]},
+  "/isense": {"labels": ["isense"], "compats": ["pl1,isense"], "okay": true, "status": "okay", "ordinal": 13, "parent": "/", "props": {"shunt-resistor-micro-ohms": {"loc": "fw:boards/pl1/pl1.dts:48", "val": 20000}}, "refs": [{"prop": "io-channels", "node": "/soc/adc@50040000"}]},
+  "/charger": {"labels": ["charger"], "compats": ["pl1,charger"], "okay": true, "status": "okay", "ordinal": 14, "parent": "/", "props": {}, "refs": []},
+  "/stat_led": {"labels": ["stat_led"], "compats": ["pl1,led-status"], "okay": true, "status": "okay", "ordinal": 15, "parent": "/", "props": {"blink-period-ms": {"loc": "fw:boards/pl1/pl1.dts:60", "val": 500}}, "refs": []},
+  "/soc/spi@40013000/flash@0": {"labels": ["logflash"], "compats": ["jedec,spi-nor"], "okay": true, "status": "okay", "ordinal": 16, "parent": "/soc/spi@40013000", "props": {}, "refs": []}
+ },
+ "drivers": {
+  "pl1_adc_afe": ["fw:drivers/adc_afe/adc_afe.c"],
+  "pl1_isense": ["fw:drivers/isense/isense.c"],
+  "pl1_charger": ["fw:drivers/charger/charger.c"],
+  "pl1_led_status": ["fw:drivers/led_status/led_status.c"],
+  "st_stm32_adc": ["zephyr:drivers/adc/adc_stm32.c"],
+  "st_stm32_flash_controller": ["zephyr:drivers/flash/flash_stm32.c"],
+  "jedec_spi_nor": ["zephyr:drivers/flash/spi_nor.c"]
+ },
+ "drivers_not_built": {},
+ "uses": [],
+ "mmio": {
+  "ADC1": {"code": ["adc_stm32_read", "adc_stm32_isr"], "data": []},
+  "FLASH": {"code": ["flash_stm32_write", "flash_stm32_erase"], "data": []},
+  "I2C2": {"code": ["charger_status_get", "charger_current_set"], "data": []},
+  "TIM6": {"code": [], "data": []}
+ }
+}

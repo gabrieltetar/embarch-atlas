@@ -1242,7 +1242,7 @@ def missing_boards(stamp: dict, boards: dict[str, Board]) -> list[str]:
 
 def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None = None,
         mcu_part: str | None = None, mcu_ref: str | None = None, log=print,
-        straps_path: Path | None = None, bindings_path: Path | None = None) -> dict:
+        straps_path: Path | None = None, bindings_path: Path | None = None, base: str | None = None) -> dict:
     from embarch_atlas import dt as dtmod, graph, mapdata, mapgen, mismatch
     stamp = read_json(atlas / "atlas.json")
     nb = no_build(stamp)
@@ -1280,6 +1280,11 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     write_text(atlas / "pin_slice.txt", render_slice(stamp, rows))
     snapshot_inputs(atlas, root, boards, J.docs, sysj, ad, missing_boards(stamp, J.boards))
     code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
+    from embarch_atlas import flow
+    try:
+        flow.run(ad, atlas, stamp, J.dt, log=log)
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        log(f"join: flow.json not written: {e}")
     if J.boards:
         mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     report = mismatch.run(J, stamp, pins, no_build=bool(nb))
@@ -1289,7 +1294,7 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     except Exception as e:                        # noqa: BLE001  (no RM, or a half-built one: the line says "not selected")
         log(f"join: reference-manual worklist not written: {e}")
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
-    g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code)
+    g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code, base=base)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")
@@ -1360,7 +1365,7 @@ def cmd_join(args) -> int:
     atlas = resolve_atlas(ad, args.atlas)
     run(ad, atlas, Path(args.boards_dir).resolve() if args.boards_dir else None, args.svd, args.mcu, args.mcu_ref,
         straps_path=Path(args.straps) if args.straps else None,
-        bindings_path=Path(args.bindings) if args.bindings else None)
+        bindings_path=Path(args.bindings) if args.bindings else None, base=getattr(args, "base", None))
     return 0
 
 
@@ -1373,6 +1378,7 @@ def register(sub, groups) -> None:
     p.add_argument("--mcu-ref", help="MCU refdes, board-qualified (B:U1)")
     p.add_argument("--straps", help="engineer strap table (default: <boards>/straps.jsonl)")
     p.add_argument("--bindings", help="engineer binding table (default: <boards>/bindings.json)")
+    p.add_argument("--base", help="atlas id to write changes.json against (default: the previous atlas by build date)")
     p.add_argument("--fw", help=argparse_suppress())
     p.set_defaults(func=cmd_join)
 

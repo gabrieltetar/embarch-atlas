@@ -102,6 +102,29 @@ when the engineer asks for names or features, never on a timer or in a hook. You
 4. `embarch-atlas join <atlas>` again, so the checks, `MAP.md` and `graph.json` show the result. A rebuild never
    overwrites what an LLM drafted or the engineer confirmed; a group whose members moved says `confirmed-members-changed`.
 
+## Step 6c: the product story and the question round (on demand)
+
+The story says what the product is for, so the map can put the core at the centre. It runs after the features exist, and
+only when the engineer asks; once confirmed, it is in every later groups and features worklist (`story` key), so drafts
+are written toward the core.
+
+1. **Draft the story**: `embarch-atlas story worklist`, read `story-worklist.md` (the eight tier tests in order, every
+   top-level feature with its groups, peripherals and rule hints, the requirements, the stages the atlas can resolve).
+   Write one purpose sentence, what enters and leaves, each chain from the physical world to an output (stages in order,
+   `made_at`: the stage after which the result only travels, and the pivot where it crosses the MCU), and a tier per
+   top-level feature by walking the tests in order. Every claim needs a cite you opened; a claim you cannot cite stays out
+   and becomes a question. Never draft `dormant`, and give a `rejects` cite when you go past a rule hint.
+   `embarch-atlas story ingest <file>`; read its `refused` and `gaps` lines.
+2. **Ask the round**: `embarch-atlas story ask` prints at most seven questions, ranked, each with its options and the
+   recommendation first. Put them to the engineer through the session's question prompt, four at a time, the options as
+   given, "I don't know yet" always offered. **You relay a question; you never answer one**, not even from what you read in
+   the code: write that reading into the story as a cited draft instead.
+3. **Record the answers exactly as the engineer gave them**: `embarch-atlas story answer Q1=2 Q3="a sentence"`. A split
+   option prints commands and applies nothing: show them to the engineer. `story answer --undo <question id>` takes an
+   answer back. `embarch-atlas story confirm` confirms the remaining drafts when the engineer says so, never on their behalf.
+4. `embarch-atlas join <atlas>`: the floor is laid around the MCU's origin once a feature is core, and the next round
+   asks only what is still open.
+
 ## Step 7: what the engineer sees
 
 `checks.md` first: how many checks ran and passed, per class. Then the candidates,

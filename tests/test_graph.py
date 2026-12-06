@@ -280,11 +280,14 @@ def test_export_problems_and_checks(tmp_path):
     n_check = sum(1 for c in report["candidates"] if c["severity"] == "check")
     assert g["counts"]["mismatches"] == n_check
     for p in g["problems"]:
-        assert p["id"][0] in "MU" and p["nodes"] and all(r["src"] for r in p["rows"])
+        assert p["id"][0] in "MUW" and p["nodes"] and all(r["src"] for r in p["rows"])
     assert {c["check"] for c in g["checks"]} == {c["check"] for c in report["checks"]}
-    flagged = {i for p in g["problems"] for i in p["nodes"]}
+    flagged = {i for p in g["problems"] if p["sev"] != "warn" for i in p["nodes"]}
     by = {n["id"]: n for n in g["nodes"]}
     assert all(by[i]["status"] in ("mis", "unv") for i in flagged)
+    warned = [p for p in g["problems"] if p["sev"] == "warn"]
+    assert all(p["id"][0] == "W" and p["cls"] == "periph-no-purpose" for p in warned)
+    assert all(by[i]["kind"] == "periph" and by[i]["status"] != "ok" for p in warned for i in p["nodes"])
 
 
 def test_export_clusters_cover_and_satellites_follow(tmp_path):

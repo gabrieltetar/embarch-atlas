@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import common, corestate, live as live_mod, measured, query
+from . import query as query_mod
 
 INSTRUCTIONS = (
     "Hardware atlas of this firmware project: schematics, datasheets, the MCU reference "
@@ -269,6 +270,63 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         that points at the hardware with it, so the engineer can open the place."""
         return query.map_link(view(), entities, note, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def near(query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
+             changed: bool = False, offset: int = 0) -> str:
+        """The cheap first call: an entity's neighbours as pointers (address, short label, mark: ? drafted, ! a problem)
+        along up and down (containment), above and below (devicetree, driver, module, requirement), next and prev (the
+        flow), beside, with its tier, feature, chain stage and grid cell. `move` lists one move whole; `to` the shortest
+        path to another entity; `matrix` the features against the planes; `changed` what changed since the base atlas, by
+        tier, core first; `query` `product` or `origin` starts there."""
+        return query_mod.near(view(), query, move, to, matrix, changed, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def product(offset: int = 0) -> str:
+        """What the product is for: purpose (tagged and cited), inputs and outputs, each chain as a line of stages with its
+        breaks, every top-level feature's tier, the count of open story questions."""
+        return query_mod.product(view(), offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def chain(name: str | None = None, offset: int = 0) -> str:
+        """A product-story chain stage by stage: what each stage is in this atlas, its feature, and the hop from the stage
+        before (net, MCU pin, caller, connector) or the break where the atlas found none."""
+        return query_mod.chain(view(), name, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def story_questions(offset: int = 0) -> str:
+        """The product story's open questions for this round (at most seven, ranked), each with its fact, evidence and
+        numbered options, the recommendation first. Relay a question to your engineer; never answer one yourself."""
+        return query.story_questions(view(), offset)
+
+    @server.tool(annotations=WRITE)
+    def story_answer(answers: list[str] | None = None, undo: str | None = None, offset: int = 0) -> str:
+        """Record the engineer's answers to story questions, exactly as the engineer gave them: `Q1=2` (an option number)
+        or `Q3=a sentence`, or `undo` a question id to restore the files as they were before its answer. Only for answers the
+        engineer gave you: an LLM agent relays questions and never answers them."""
+        return query.story_answer(view(), answers, undo, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def activity(name: str | None = None, offset: int = 0) -> str:
+        """What the firmware does, read by rule from the build's ELF: one activity (act:<slug>, its slug, its claimed name, or
+        a feature for all of its activities) with its trigger, thread, declared period, reach class (product, bench-only,
+        init-only, unreached), its steps through driver APIs (with the device and the basis) and queues, the states that
+        start it, its feature and requirements. No name: every activity under its feature. What the image allows, never
+        what runs: say "declares", not "runs every"."""
+        return query.activity(view(), name, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def threads(offset: int = 0) -> str:
+        """The firmware's runtime: threads by priority with stack, entry, declared period and home feature, the state
+        machines and the states that start nothing, and the queues and buses between modules."""
+        return query.threads(view(), offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def flow(a: str, to: str | None = None, offset: int = 0) -> str:
+        """The flow graph around one activity, module (code:fw:...), kernel object (obj:msgq:...), thread or devicetree
+        node: API callers and targets, writers and readers, reach. With `to`: the shortest path between the two, or the
+        break when the image joins them by nothing (a fact, not a gap in the atlas)."""
+        return query.flow(view(), a, to, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:
@@ -389,7 +447,13 @@ def server_for(args):
         project.status(adir)    # current.json and the MAP's stale line are right for the session this starts
     except Exception:           # noqa: BLE001  (a status failure must not keep the lookups from serving)
         pass
-    return build_server(adir, args.atlas, live=False if getattr(args, "no_live", False) else None)
+    server = build_server(adir, args.atlas, live=False if getattr(args, "no_live", False) else None)
+    names = {t.name for t in server._tool_manager.list_tools()}
+    for name in getattr(args, "without", None) or []:
+        if name not in names:
+            raise SystemExit(f"mcp: no tool named {name!r} to leave out")
+        server.remove_tool(name)
+    return server
 
 
 def _cmd_mcp(args) -> int:
@@ -402,4 +466,6 @@ def register(sub, groups) -> None:
     p.add_argument("--atlas", help="atlas id (default: the one matching HEAD, else the newest)")
     p.add_argument("--no-live", action="store_true",
                    help="list no live tool and never ask embarch-core, even when it would answer (an eval, a sandbox)")
+    p.add_argument("--without", action="append", metavar="TOOL",
+                   help="leave this lookup out of the server (repeatable): an eval arm measuring what a lookup adds")
     p.set_defaults(func=_cmd_mcp)

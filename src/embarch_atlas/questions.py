@@ -1,0 +1,462 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from . import story as storymod
+from .organize import CONNECTOR_REF, ROUND_CAP, Facts
+
+RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8", "G17")
+FIRMWARE_ROOT = "fw:"
+DONT_KNOW = "I don't know yet"
+POINT = "It exists, I will point to it"
+SIZE_FIRST = ("G2", "G12")
+EARLIER_BUILD = re.compile(r"\bdescrib\w*\b[^.;]{0,60}?\b(earlier|previous|prior|older|existing|first|initial|legacy|superseded|"
+                           r"another|other|poc|proof of concept|prototype)\b", re.I)
+
+
+def key_of(gap: str, about: list[str], facts: object) -> str:
+    return hashlib.sha256(json.dumps([gap, sorted(about), facts], sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def slug_of(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s or "feature"
+
+
+def option(n: int, text: str, applies: list[str] | None = None, recommended: bool = False, why: str | None = None,
+           prints: list[str] | None = None, revisit: str | None = None) -> dict:
+    return {"n": n, "text": text, "recommended": recommended, "why": why, "applies": list(applies or []),
+            "prints": list(prints or []), "revisit": revisit}
+
+
+def finish(options: list[dict]) -> list[dict]:
+    out = [dict(o, n=k + 1) for k, o in enumerate(options)]
+    out.append(option(len(out) + 1, DONT_KNOW))
+    return out
+
+
+def question(gap: str, qid: str, about: list[str], ask: str, fact: str, evidence: list[dict], options: list[dict],
+             changes: list[str], facts: object, size: int = 0, free_text: bool = False) -> dict:
+    return {"id": qid, "gap": gap, "key": key_of(gap, about, facts), "rank": 0, "about": about, "ask": ask, "fact": fact,
+            "evidence": evidence, "changes": changes, "options": finish(options), "free_text": free_text,
+            "state": "open", "in_round": False, "_size": size}
+
+
+def feature_size(F: Facts, fid: str) -> int:
+    return sum(len(F.groups[g][1]["members"]) for g in F.feature_groups(fid))
+
+
+def g1(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
+    if doc and doc.get("purpose"):
+        return []
+    reqs = len(_requirements(ad))
+    return [question("G1", "q:purpose", ["product"], "In one sentence, what is this product for?",
+                     f"No purpose is cited yet; the atlas holds {reqs} requirement records.",
+                     [{"search": "requirement records and the PRD pages", "found": reqs}], [], ["the purpose line", "the core"],
+                     {"requirements": reqs}, free_text=True)]
+
+
+def g10_g9(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+    out = []
+    views = {c["id"]: c for c in org.get("chains") or []}
+    for c in (doc or {}).get("chains") or []:
+        labels = [s["label"] for s in c["stages"]]
+        if c.get("primacy") == "primary" and not c.get("made_at"):
+            opts = [option(0, f"After \"{l}\"", [f"made_at {c['id']}={l}"]) for l in labels[1:-1]]
+            out.append(question("G10", f"q:made-at:{c['id']}", [c["id"]], f"Chain {c['name']}: after which stage does the result only travel?",
+                                f"{c['name']} names no made_at, so the core test cannot be asked.",
+                                [{"chain": c["id"], "stages": labels}], opts, ["the core", "where each core tile sits"], {"stages": labels}))
+        v = views.get(c["id"]) or {}
+        if c.get("primacy") == "primary" and not v.get("pivot"):
+            opts = [option(0, f"\"{s['label']}\" ({s['at']})", [f"pivot {c['id']}={s['at']}"]) for s in c["stages"][1:-1]]
+            out.append(question("G9", f"q:pivot:{c['id']}", [c["id"]], f"Chain {c['name']}: which stage is where it crosses the MCU?",
+                                f"No stage of {c['name']} is an MCU peripheral, the MCU's group or its feature, and none is named as the pivot.",
+                                [{"search": "the chain's stages against the MCU's peripherals, group and feature"}], opts,
+                                ["which side of the origin its tiles take"], {"stages": [s["at"] for s in c["stages"]]}))
+    return out
+
+
+def g2(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+    out = []
+    tiers = (doc or {}).get("tiers") or {}
+    for fid, t in (org.get("tiers") or {}).items():
+        if fid in tiers and tiers[fid].get("cites") or fid in tiers and tiers[fid].get("prov") in storymod.ENGINEER:
+            continue
+        f = F.feats.get(fid) or {}
+        hints = t.get("hints") or []
+        firsts = [h["tier"] for h in hints]
+        opts = []
+        for k, tier in enumerate(dict.fromkeys(firsts + [x for x in ("core", "transport", "interface", "power", "platform", "service")
+                                                      if x not in firsts])):
+            rule = next((h["rule"] for h in hints if h["tier"] == tier), None)
+            opts.append(option(0, f"{tier}: {storymod.VOCAB_TIERS[storymod.TIER_ORDER[tier] - 1]['test'].lower()}",
+                               [f"tier {fid}={tier}"], recommended=k == 0 and bool(rule), why=rule))
+        out.append(question("G2", f"q:tier:{fid}", [fid], f"{f.get('name', fid)}: which tier is it?",
+                            f"{f.get('name', fid)} has no cited tier" + (f"; the rules hint {', '.join(firsts)}." if firsts else "."),
+                            [{"hints": hints}], opts[:4], ["the zone its tile sits in"], {"feature": fid}, feature_size(F, fid)))
+    return out
+
+
+def g12(F: Facts) -> list[dict]:
+    out = []
+    shared = sorted(p["id"] for p in F.periphs.values() if p.get("scope") in ("shared", "none"))
+    for f in F.fdoc["features"]:
+        if f.get("parent"):
+            continue
+        fam = [f["id"]] + [x["id"] for x in F.fdoc["features"] if x.get("parent") == f["id"]]
+        reached = any(any(x["id"] in fam for x in p.get("features") or []) for p in F.periphs.values())
+        if F.feature_groups(f["id"]) or reached:
+            continue
+        opts = [option(0, f"{pid} carries it", [f"link {f['id']} dt={_node_label(F, pid)}"]) for pid in shared[:2] if _node_label(F, pid)]
+        opts.append(option(0, POINT))
+        out.append(question("G12", f"q:hardware:{f['id']}", [f["id"]],
+                            f"The atlas found no hardware for {f['name']} in the devicetree and the build's peripherals. Which peripheral or part carries it?",
+                            f"{f['name']} has no circuit group, no sub-feature with one, and reaches no MCU peripheral.",
+                            [{"search": "its groups, its devicetree links and every peripheral in use"}], opts,
+                            ["a block inside its tile instead of a card"], {"feature": f["id"]}, 0))
+    return out
+
+
+def _node_label(F: Facts, pid: str) -> str | None:
+    node = (F.periphs.get(pid) or {}).get("node")
+    return next((f"dt:{lab}" for lab, p in F.label_path.items() if p == node), None) if node else None
+
+
+def g11(F: Facts, origin: dict | None) -> list[dict]:
+    if not origin or origin["rung"] == 1 or "two parts" not in origin["reason"] and origin["rung"] != 2:
+        return []
+    if origin["rung"] == 2:
+        prints = [f"embarch-atlas declare-feature mcu-platform --new --name \"MCU platform\" --kind commons",
+                  f"embarch-atlas declare-group {origin['entity'].split(':')[1]} {origin['entity'].rsplit(':', 1)[1]} --home mcu-platform",
+                  "embarch-atlas declare-story --tier feat:mcu-platform=platform"]
+        opts = [option(0, "Give the MCU's own circuits a platform feature (prints the commands)", [], True,
+                       "the origin is then a tile of its own", prints=prints),
+                option(0, "Keep the MCU in its core feature: an origin card stands at the origin", ["note origin-card"])]
+    else:
+        opts = [option(0, "Name the MCU in atlas.toml [mcu] part", [], True, prints=["edit atlas.toml: [mcu] part = \"<part number>\""])]
+    return [question("G11", "q:origin", [origin["entity"]], "Where does the map's origin go?", origin["reason"],
+                     [{"rung": origin["rung"]}], opts, ["the origin of every position on the map"], {"rung": origin["rung"], "reason": origin["reason"]})]
+
+
+def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
+    out = []
+    history = {(h["doc"], h.get("p")) for h in (doc or {}).get("history") or []}
+    product_docs = {r["doc"] for r in _requirements(ad)} | _product_docs(ad)
+    stale: dict[tuple, list[dict]] = {}
+    for r in _records(ad, "quirk"):
+        if r.get("class") not in ("provenance", "doc-artefact") or r.get("doc") not in product_docs:
+            continue
+        if not EARLIER_BUILD.search(str(r.get("text") or "")):
+            continue
+        d, pages = r.get("doc"), _pages(r.get("p"))
+        if pages and all((d, p) in history for p in pages):
+            continue
+        stale.setdefault((d, tuple(pages)), []).append(r)
+    for (d, pages), recs in sorted(stale.items(), key=lambda x: (str(x[0][0]), x[0][1])):
+        p = pages[0] if pages else None
+        text = " ".join(str(r.get("text")).rstrip(".") + "." for r in recs)
+        span = f"p.{p}" if len(pages) < 2 else f"p.{pages[0]}-{pages[-1]}"
+        out.append(question("G3", f"q:stale:{d}:{p}", [f"{d}:{x}" for x in pages] or [d], f"{d} {span}: {text} Treat that section as history?",
+                            text, [{"doc": d, "p": x} for x in pages],
+                            [option(0, "Yes: it describes an earlier design", [f"history {d}:{x}" for x in pages] or [f"history {d}"], True,
+                                    "a quirk record says so"),
+                             option(0, "No: it holds for this product today", ["note holds"])],
+                            ["requirement links drafted from it", "the coverage checks"],
+                            {"doc": d, "p": p, "text": text if len(recs) > 1 else recs[0].get("text"), "key": storymod.doc_key(ad, d)}))
+    req_feat = {}
+    for f in F.fdoc["features"]:
+        for l in f.get("requirements") or []:
+            req_feat.setdefault(l["id"], set()).add(F.top.get(f["id"], f["id"]))
+    tiers = (doc or {}).get("tiers") or {}
+    for r in _records(ad, "conflict"):
+        rids = [str(x).rsplit(":", 1)[-1].rsplit(".", 1)[-1] for x in r.get("refs") or []]
+        feats = {f for rid in rids for f in req_feat.get(f"req:{rid}", ())}
+        if not any(tiers.get(f, {}).get("tier") in ("core", "transport") for f in feats):
+            continue
+        out.append(question("G4", f"q:conflict:{r.get('id')}", [f"req:{x}" for x in rids], f"{r.get('doc')}: {r.get('text')}. Which holds today?",
+                            str(r.get("text")), [{"doc": r.get("doc"), "p": _page(r.get("p")), "refs": r.get("refs")}],
+                            [option(0, f"The statement on p.{_page(r.get('p'))}", ["note first"], revisit="the conflict record"),
+                             option(0, "The other statement", ["note second"], revisit="the conflict record")],
+                            ["the chains and tiers drafted from those pages"], {"text": r.get("text"), "key": storymod.doc_key(ad, str(r.get("doc")))}))
+    return out
+
+
+def g5(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+    out = []
+    for c in org.get("chains") or []:
+        for k in range(1, len(c["stages"])):
+            a, b = c["stages"][k - 1], c["stages"][k]
+            if b["hop"] is not None or b["missing"] or a["missing"]:
+                continue
+            out.append(question("G5", f"q:hop:{c['id']}:{b['label']}", [a["at"], b["at"]],
+                                f"Nothing in the atlas links {a['at']} to {b['at']}. Does the result pass from \"{a['label']}\" to \"{b['label']}\"?",
+                                f"The atlas found no shared net, no MCU pin, no devicetree link and no call in the call graph between {a['at']} and {b['at']}.",
+                                [{"search": "nets, mated connectors, MCU pins, devicetree uses, the call graph"}],
+                                [option(0, POINT, ["note exists"], True, "a link outside the atlas (a queue, a callback) is common",
+                                        revisit="a call or net between the two"),
+                                 option(0, f"No: drop the stage \"{b['label']}\" (prints the command)", [],
+                                        prints=[f"edit story.json: remove stage {b['at']} from {c['id']}"])],
+                                ["the break in the chain ribbon"], {"chain": c["id"], "from": a["at"], "to": b["at"]}))
+    return out
+
+
+def g7(F: Facts, doc: dict | None) -> list[dict]:
+    out = []
+    for fid, t in ((doc or {}).get("tiers") or {}).items():
+        for also in t.get("also") or []:
+            if storymod.TIER_ORDER.get(also, 0) <= storymod.TIER_ORDER.get(t["tier"], 0):
+                continue
+            out.append(question("G7", f"q:double:{fid}:{also}", [fid], f"{fid} passes two tier tests, {t['tier']} and {also}. Split it?",
+                                f"The draft tiers it {t['tier']} and records {also} as also.", [{"tier": t["tier"], "also": also}],
+                                [option(0, f"Keep one feature, tier {t['tier']}", ["note keep"], True),
+                                 option(0, f"Split the {also} part into a feature of its own (prints the commands)", [],
+                                        prints=[f"embarch-atlas declare-feature {fid[5:]}-{also} --new --parent none",
+                                                f"embarch-atlas declare-story --tier feat:{fid[5:]}-{also}={also}"])],
+                                ["one tile, or two"], {"tier": t["tier"], "also": also}))
+    return out
+
+
+def g6(F: Facts) -> list[dict]:
+    out = []
+    for gid, (board, g) in sorted(F.groups.items()):
+        if g.get("home") or g.get("serves") or not F.feats:
+            continue
+        links = F.group_chain(gid)
+        pins = sorted({l["to"][4:] for l in links if l["kind"] == "pin"})
+        nets = sorted(p["net"] for p in g.get("ports") or [] if p.get("dir") != "power")
+        if not pins and not any(l["kind"] in ("dt", "driver") for l in links):
+            continue
+        roles = F.roles.get(board) or {}
+        kinds = {((m.get("role") or roles.get(m["ref"]) or {}).get("kind")) for m in g["members"]}
+        anchors = g.get("anchors") or []
+        used = any(l["kind"] in ("dt", "bind") for l in links)
+        connector = any(CONNECTOR_REF.match(a) for a in anchors)
+        net_key = nets[0] if nets else (pins[0] if pins else gid.rsplit(":", 1)[1])
+        base = slug_of(re.split(r"_", nets[0])[0] if connector and nets else (nets[0] if nets else net_key))
+        slug = f"{base}-connector" if connector else base
+        name = g.get("name") or gid
+        opts = []
+        if "indicator" in kinds or "button" in kinds:
+            opts.append(option(0, f"A person sees or operates it: a new feature \"{slug}\", tier interface",
+                               [f"new {slug}", f"home {gid}={slug}", f"tier feat:{slug}=interface"], True, "its role is a button or an indicator"))
+        if not used:
+            opts.append(option(0, f"The product does not use it: a new feature \"{slug}\", tier dormant",
+                               [f"new {slug}", f"home {gid}={slug}", f"tier feat:{slug}=dormant"], not opts,
+                               "no devicetree use reaches its pins"))
+        opts.append(option(0, "Bring-up or factory only: a new feature, tier service",
+                           [f"new {slug}", f"home {gid}={slug}", f"tier feat:{slug}=service"]))
+        if not used:
+            opts.append(option(0, POINT, ["note exists"], revisit="a devicetree use of its pins"))
+        absence = "no devicetree use reaches its pins" if not used else "no feature lists what its chain reaches"
+        pin_text = f", MCU pin {', '.join(pins[:3])}" if pins else ""
+        out.append(question("G6", f"q:orphan:net:{board}:{net_key}", [gid],
+                            f"{name} hangs on {', '.join(nets[:3]) or 'no signal net'}{pin_text}. What is it for?",
+                            f"The atlas found {absence} in the devicetree and the call graph, and no feature takes it.",
+                            [{"search": "devicetree uses of its MCU pins, the features' links"}, {"pins": pins}], opts[:4],
+                            ["where it is drawn", "its tier"], {"members": sorted(m["ref"] for m in g["members"]), "nets": nets}))
+    for s in F.chain.get("supplies") or []:
+        if s.get("source"):
+            continue
+        out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], f"{s['net'][4:]} has no proven source. Which part makes it?",
+                            "No pin on it is a supply output by a datasheet record or by its name, and power_feeds does not name it.",
+                            [{"search": "datasheet pin records, pin names, boards/system.json power_feeds"}],
+                            [option(0, "A connector feeds it (prints the power_feeds entry to add)", [],
+                                    prints=[f"boards/system.json power_feeds: {{\"net\": \"{s['net'].split(':', 2)[2]}\", \"from\": \"<connector>\"}}"])],
+                            ["the enables edges it carries"], {"net": s["net"], "consumers": s.get("consumers")}))
+    return out
+
+
+def g8(F: Facts, doc: dict | None) -> list[dict]:
+    out = []
+    for e in (doc or {}).get("outputs") or []:
+        if e.get("to") or e.get("role") == "sink":
+            continue
+        out.append(question("G8", f"q:receiver:{e['id']}", [e["id"]], f"Who receives {e.get('what') or e['id']}?",
+                            f"{e['id']} names no receiver.", [{"output": e["id"]}],
+                            [option(0, "A phone app", ["note phone app"]), option(0, "A PC tool", ["note PC tool"]),
+                             option(0, "A gateway", ["note gateway"])], ["the last chip of the chain"], {"output": e["id"]}))
+    return out
+
+
+def _periph_name(p: dict) -> str:
+    return p.get("label") or p["id"][7:]
+
+
+def g17(F: Facts) -> list[dict]:
+    from .mapcheck import periph_evidence
+    warned = [p for _pid, p in sorted(F.periphs.items()) if p.get("warn")]
+    own = [p for p in warned if str(p.get("enabled_at") or "").startswith(FIRMWARE_ROOT)]
+    vendor = [p for p in warned if p not in own]
+    out = []
+    for p in own:
+        name = _periph_name(p)
+        out.append(question("G17", f"q:periph:{p['id'][7:]}", [p["id"]],
+                            f"{name} ({p['id'][7:]}) is enabled in the devicetree and serves no feature the atlas can trace. Is it needed?",
+                            "; ".join(periph_evidence(p)) + ".", [{"search": periph_evidence(p)[-1][10:]}],
+                            [option(0, "Yes, a feature uses it: link its node to that feature (prints the command)", [],
+                                    True, "the firmware's own devicetree turns it on, so someone meant it",
+                                    prints=[f"embarch-atlas declare-feature <feature> --link dt=dt:{name}"]),
+                             option(0, "Yes, with no feature of its own: record why it stays on", [f"intent {name}=needed with no feature of its own"]),
+                             option(0, "No: disable it in the devicetree (records the decision, prints the overlay line)", [f"change {name}=disabled"],
+                                    prints=[f"&{name} {{ status = \"disabled\"; }};"])],
+                            ["its warning mark on the map", "the periph-no-purpose finding"], {"periph": p["id"]}))
+    if vendor:
+        names = [_periph_name(p) for p in vendor]
+        out.append(question("G17", "q:periph:vendor-defaults", [p["id"] for p in vendor],
+                            f"{len(vendor)} peripherals are enabled by the vendor's devicetree and serve no feature the atlas can trace: "
+                            f"{', '.join(names)}. Are they needed?",
+                            "Each is turned on outside the firmware's own devicetree; "
+                            + ("none" if not any(p.get("touched") for p in vendor) else "only " + ", ".join(
+                                _periph_name(p) for p in vendor if p.get("touched")))
+                            + " has registers touched by code. Searched: feature devicetree nodes and their references, drivers, pins, "
+                              "register access, interrupts, activities.",
+                            [{"enabled_at": {_periph_name(p): p.get("enabled_at") for p in vendor}}],
+                            [option(0, "Yes, the SoC or its toolchain needs them: record that they stay on",
+                                    [f"intent {n}=a vendor default the SoC needs" for n in names], True,
+                                    "turning off a vendor default needs the vendor's word"),
+                             option(0, "Some are not needed: disable those in the devicetree (prints the overlay lines)", [],
+                                    prints=[f"&{n} {{ status = \"disabled\"; }};" for n in names])],
+                            ["their warning marks on the map", "the periph-no-purpose findings"], {"periphs": [p["id"] for p in vendor]}))
+    return out
+
+
+def detect(F: Facts, doc: dict | None, org: dict, origin: dict | None, ad: Path) -> list[dict]:
+    qs = g1(F, doc, ad) + g10_g9(F, doc, org) + g2(F, doc, org) + g12(F) + g11(F, origin) + g3_g4(F, doc, ad) + g5(F, doc, org) \
+        + g7(F, doc) + g6(F) + g8(F, doc) + g17(F)
+    return rank(qs, doc)
+
+
+def rank(qs: list[dict], doc: dict | None) -> list[dict]:
+    answers = (doc or {}).get("answers") or {}
+    by_q = {a.get("question"): k for k, a in answers.items()}
+    order = {g: k for k, g in enumerate(RANK)}
+    qs.sort(key=lambda q: (order[q["gap"]], -q["_size"] if q["gap"] in SIZE_FIRST else 0, q["id"]))
+    shown = 0
+    for k, q in enumerate(qs):
+        q["rank"] = k + 1
+        a = answers.get(q["key"])
+        if a:
+            q["state"] = "dont-know" if a.get("dont_know") else "answered"
+        elif q["id"] in by_q:
+            q["state"] = "reopened"
+        if q["state"] in ("open", "reopened") and shown < ROUND_CAP:
+            q["in_round"] = True
+            shown += 1
+        del q["_size"]
+    return qs
+
+
+def checks(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+    out = []
+    idle = set(org.get("unused") or [])
+    for fid, t in ((doc or {}).get("tiers") or {}).items():
+        if fid not in F.feats:
+            continue
+        if t.get("tier") == "dormant" and fid not in idle:
+            out.append({"class": "dormant-in-use", "key": f"dormant-in-use:{fid}", "about": [fid],
+                        "summary": f"{fid} is dormant by the story, and this build's devicetree uses its pins"})
+    for fid in sorted(idle):
+        if fid.startswith("feat:") and ((doc or {}).get("tiers") or {}).get(fid, {}).get("tier") not in ("dormant",):
+            out.append({"class": "unused-not-dormant", "key": f"unused-not-dormant:{fid}", "about": [fid],
+                        "summary": f"no devicetree use reaches {fid} in this build, and the story does not call it dormant"})
+    return out
+
+
+def _product_docs(ad: Path) -> set[str]:
+    from .common import read_json
+    out = set()
+    for meta in Path(ad).glob("docs/*/doc.json"):
+        try:
+            if str(read_json(meta).get("kind") or "").lower() in ("prd", "design", "spec"):
+                out.add(meta.parent.name)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _pages(p) -> list[int]:
+    return sorted({x for x in (p if isinstance(p, list) else [p]) if isinstance(x, int)})
+
+
+def _page(p) -> int | None:
+    if isinstance(p, list):
+        p = p[0] if p else None
+    return p if isinstance(p, int) else None
+
+
+def _records(ad: Path, kind: str) -> list[dict]:
+    from .common import read_jsonl
+    out = []
+    for f in sorted(Path(ad).glob(f"docs/*/records/{kind}.jsonl")):
+        try:
+            out += [dict(r, doc=r.get("doc") or f.parent.parent.name) for r in read_jsonl(f) if r.get("kind") == kind]
+        except ValueError:
+            continue
+    return out
+
+
+def _requirements(ad: Path) -> list[dict]:
+    return _records(ad, "requirement")
+
+
+MPN_TOKEN = re.compile(r"\b([A-Z]{2,}[A-Z0-9-]*\d[A-Z0-9-]*)\b")
+REFDES = re.compile(r"\b([A-Z]{1,3}\d{1,4})\b")
+
+
+def coverage(F: Facts, doc: dict | None, org: dict, ad: Path) -> list[dict]:
+    out = []
+    claims = {c["id"]: c for c in (doc or {}).get("chains") or []}
+    for c in org.get("chains") or []:
+        primary = (claims.get(c["id"]) or {}).get("primacy") == "primary"
+        for k, s in enumerate(c["stages"]):
+            if k and s["hop"] is None and not s["missing"] and not c["stages"][k - 1]["missing"]:
+                out.append(_check("chain-broken-hop", f"{c['id']}:{s['label']}", [c["stages"][k - 1]["at"], s["at"]],
+                                  f"{c['id']}: no hop from \"{c['stages'][k - 1]['label']}\" to \"{s['label']}\" in this build"))
+            if primary and not s["at"].startswith("ext:") and not s["home"] and not s["at"].startswith("periph:"):
+                out.append(_check("core-stage-no-circuit", f"{c['id']}:{s['label']}", [s["at"]],
+                                  f"{c['id']}: stage \"{s['label']}\" ({s['at']}) lands in no feature"))
+    for s in F.chain.get("supplies") or []:
+        if not s.get("source"):
+            out.append(_check("supply-no-source", s["net"], [s["net"]], f"{s['net'][4:]}: no part is proven to drive this supply"))
+    for p in F.periphs.values():
+        if p.get("warn"):
+            out.append(_check("periph-no-purpose", p["id"], [p["id"]], f"{p['id']} is enabled in the devicetree and serves no feature"))
+        elif p.get("scope") == "none":
+            out.append(_check("periph-no-feature", p["id"], [p["id"]], f"{p['id']} is in use and no feature reaches it"))
+    on_board = {m["ref"] for _gid, (_b, g) in F.groups.items() for m in g["members"]}
+    mpns = set()
+    for b in F.docs:
+        try:
+            from .common import read_json
+            nl = read_json(Path(ad) / "boards" / b / "netlist.json")
+        except (OSError, ValueError):
+            continue
+        on_board |= set(nl.get("components") or {})
+        mpns |= {str(c.get("mpn") or "").upper() for c in (nl.get("components") or {}).values()}
+    purpose = (doc or {}).get("purpose") or {}
+    if purpose.get("prov") in storymod.ENGINEER:
+        gone = sorted({r for r in REFDES.findall(purpose.get("text") or "") if r not in on_board})
+        if gone:
+            out.append(_check("purpose-names-missing-part", "purpose", ["product"],
+                              f"the confirmed purpose names {', '.join(gone)}, which no board holds"))
+    for r in _requirements(ad):
+        for tok in MPN_TOKEN.findall(str(r.get("text") or "")):
+            if len(tok) >= 5 and not any(tok in m for m in mpns if m):
+                out.append(_check("doc-part-not-on-board", f"{r.get('rid')}:{tok}", [f"req:{r.get('rid')}"],
+                                  f"requirement {r.get('rid')} names {tok}, which no board holds"))
+    for gid, (_b, g) in sorted(F.groups.items()):
+        links = F.group_chain(gid)
+        if any(l["kind"] == "pin" for l in links) and not any(l["kind"] == "driver" for l in links):
+            out.append(_check("group-no-driver", gid, [gid], f"{gid} reaches MCU pins and no driver binds what it reaches"))
+    for fid, gone in (F.chain.get("missing") or {}).items():
+        for i in gone:
+            if i.startswith("req:"):
+                out.append(_check("requirement-link-missing", f"{fid}:{i}", [fid], f"{fid} links {i}, which no requirement record holds"))
+    return out
+
+
+def _check(cls: str, key: str, about: list[str], summary: str) -> dict:
+    return {"class": cls, "key": f"{cls}:{key}", "summary": summary, "about": about}

@@ -1,0 +1,499 @@
+from __future__ import annotations
+
+import collections
+import re
+from pathlib import Path
+
+from . import roles
+from .common import read_json
+from .join import ohms, split_key
+from .nettrace import members
+from .prov import weakest
+
+SERIES_MAX_OHMS = 100.0
+OUT_NAME = re.compile(r"^(V?OUT\d*|VO|OUTPUT|VREG|REGOUT|LDO_?OUT|BUCK_?OUT|BOOST_?OUT|VREF_?OUT)$", re.I)
+SUPPLY_TYPES = ("supply", "power", "pwr")
+PIN_KINDS = ("part", "cap", "series", "connector", "mcu", "testpoint")
+AMPLIFIER_PIN = re.compile(r"^([+-]?IN[+-]?|IN[PN]|V?IN[PN]|NONINV|INV)$", re.I)
+GPIO_PORT = re.compile(r"^P([A-Z])\d+$")
+GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
+GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
+CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
+SOC_LAYER = ("zephyr:soc/",)
+IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
+SECURE_SUFFIX = re.compile(r"_(S|NS)$")
+REACH_CLASSES = ("product", "init")
+BENCH_SHOWN = 4
+
+
+def signal_named(net: str) -> bool:
+    return any(roles.SIGNAL_TOKEN.match(t) for t in re.split(r"[_\-./\s]+", net) if t)
+
+
+def power_feeds(ad: Path) -> list[dict]:
+    p = Path(ad) / "boards" / "system.json"
+    try:
+        return list((read_json(p).get("power_feeds") or [])) if p.is_file() else []
+    except (OSError, ValueError):
+        return []
+
+
+def _amplifier(J, board: str, ref: str) -> bool:
+    B = J.boards[board]
+    return any(AMPLIFIER_PIN.match(str(J.part_pin_name(board, p) or B.pin_name.get(p) or "")) and
+               str(J.part_pin_name(board, p) or B.pin_name.get(p) or "").upper() not in ("IN", "VIN")
+               for p in B.pins(ref))
+
+
+def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
+    out = []
+    if signal_named(net):
+        return out
+    for it in members(J, board, net):
+        if it["kind"] != "part":
+            continue
+        rec = it.get("rec") or {}
+        other_package = str(rec.get("type") or "").lower() == "ground" and not J.is_ground(net)
+        names = ([] if other_package else [str(it.get("pin_name") or "")]) + [str(J.boards[board].pin_name.get(it["key"]) or "")]
+        out_name = next((n for n in names if OUT_NAME.match(n)), None)
+        if not other_package and rec.get("flow") == "source" and (str(rec.get("type") or "").lower() in SUPPLY_TYPES or J.is_rail(board, net)):
+            out.append((it["key"], f"{it['key']} sources it by its datasheet pin record"))
+        elif out_name and not _amplifier(J, board, it["ref"]):
+            out.append((it["key"], f"{it['key']} pin {out_name} drives it" + (
+                " (the schematic's pin name: its datasheet pin record, a ground on a supply net, is for another package)"
+                if other_package else "")))
+    return out
+
+
+def _takes_power(J, board: str, net: str) -> bool:
+    for it in members(J, board, net):
+        if it["kind"] != "part":
+            continue
+        rec = it.get("rec") or {}
+        if rec.get("flow") == "sink" and str(rec.get("type") or "").lower() in SUPPLY_TYPES:
+            return True
+        if not rec and IN_NAME.match(str(J.boards[board].pin_name.get(it["key"]) or "")):
+            return True
+    return False
+
+
+def _connector_groups(docs: dict[str, dict]) -> dict[tuple[str, str], list[str]]:
+    out: dict[tuple[str, str], list[str]] = collections.defaultdict(list)
+    for board, doc in docs.items():
+        for g in doc["groups"]:
+            refs = list(g.get("anchors") or []) + [m["ref"] for m in g["members"] if not m.get("missing")]
+            if not any(CONNECTOR.match(r) for r in refs):
+                continue
+            for p in g.get("ports") or []:
+                if p.get("dir") == "power" and g["id"] not in out[(board, p["net"])]:
+                    out[(board, p["net"])].append(g["id"])
+    return out
+
+
+def _owner(docs: dict[str, dict]) -> dict[tuple[str, str], tuple[dict, dict]]:
+    out = {}
+    for board, doc in docs.items():
+        for g in doc["groups"]:
+            for m in g["members"]:
+                if not m.get("missing"):
+                    out[(board, m["ref"])] = (g, m)
+    return out
+
+
+def _top(fdoc: dict | None) -> dict[str, str]:
+    feats = {f["id"]: f for f in (fdoc or {}).get("features") or []}
+    out = {}
+    for fid, f in feats.items():
+        top, seen = f, {fid}
+        while top.get("parent") in feats and top["parent"] not in seen:
+            seen.add(top["parent"])
+            top = feats[top["parent"]]
+        out[fid] = top["id"]
+    return out
+
+
+def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) -> list[dict]:
+    owner = _owner(docs)
+    top = _top(fdoc)
+    feeds = {(f.get("board") or "", f["net"]): f for f in power_feeds(ad or J.ad) if f.get("net")}
+    candidates: dict[tuple[str, str], dict] = {}
+    ports: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
+    for board, doc in docs.items():
+        for g in doc["groups"]:
+            for p in g.get("ports") or []:
+                if p.get("dir") == "power":
+                    ports[(board, p["net"])].add(g["id"])
+    inlets = _connector_groups(docs)
+    for board in sorted(J.boards):
+        B = J.boards[board]
+        for net in sorted(B.nets):
+            if J.is_ground(net):
+                continue
+            src = _source_pins(J, board, net)
+            feed = feeds.get((board, net)) or feeds.get(("", net))
+            inlet = inlets.get((board, net)) or []
+            if src:
+                candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": feed}
+            elif feed:
+                candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
+            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net):
+                candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
+            elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
+                candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
+    reached: dict[tuple[str, str], tuple[str, str]] = {}
+    out = []
+    for (board, net), cand in sorted(candidates.items(), key=lambda kv: (not kv[1]["pins"], not kv[1]["feed"], not kv[1].get("inlet"), kv[0])):
+        if (board, net) in reached:
+            continue
+        nets, behind_dnf, crossed = _walk(J, board, net, candidates)
+        for k in nets:
+            reached.setdefault(k, (board, net))
+        source = None
+        if cand["pins"]:
+            key = cand["pins"][0][0]
+            g = owner.get((board, split_key(key)[0]))
+            source = g[0]["id"] if g else None
+        elif cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:"):
+            source = cand["feed"]["from"]
+        elif cand.get("inlet"):
+            source = cand["inlet"]
+        consumers, unknown, provs = {}, [], [cand["proof"]] if cand["proof"] else []
+        for (b, n) in nets:
+            for it in members(J, b, n):
+                if it["kind"] not in PIN_KINDS or (b, it["ref"]) in crossed or it["kind"] == "mate":
+                    continue
+                if cand["pins"] and it["key"] in {k for k, _w in cand["pins"]}:
+                    continue
+                hit = owner.get((b, it["ref"]))
+                if hit is None:
+                    unknown.append(f"{b}:{it['ref']} is in no group")
+                    continue
+                g, m = hit
+                if g["id"] == source:
+                    continue
+                consumers.setdefault(g["id"], (g, m))
+        feats = set()
+        for gid, (g, m) in sorted(consumers.items()):
+            provs.append(m["prov"])
+            home = g.get("home")
+            if not home or home["feature"] not in top:
+                unknown.append(f"{gid} has no feature")
+                continue
+            provs.append(home["prov"])
+            feats.add(top[home["feature"]])
+        unknown += [f"behind {r}, not fitted" for r in behind_dnf]
+        if len(feats) >= 2:
+            scope = "shared"
+        elif unknown or not feats:
+            scope = "unknown"
+        else:
+            scope = "dedicated"
+        to = next(iter(feats)) if scope == "dedicated" else None
+        agree = ""
+        if cand["pins"] and cand["feed"]:
+            said = cand["feed"].get("from")
+            agree = (f"; power_feeds declares the same, {said}" if said in (source, split_key(cand["pins"][0][0])[0])
+                     else f"; power_feeds declares {said} instead")
+        why = cand["pins"][0][1] + agree if cand["pins"] else (
+            f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
+                f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
+                if cand.get("inlet") else "no pin of this net is known to drive it"))
+        basis = f"{why}; {len(consumers)} consumer groups in {len(feats)} top-level features" + (
+            f"; unknown: {', '.join(sorted(set(unknown))[:3])}" if unknown and scope != "shared" else "")
+        out.append({"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
+                    "source_pin": cand["pins"][0][0] if cand["pins"] else None, "consumers": sorted(consumers),
+                    "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis})
+    return out
+
+
+def _walk(J, board: str, net: str, candidates: dict) -> tuple[list[tuple[str, str]], list[str], set[tuple[str, str]]]:
+    seen, todo, dnf, crossed = [], [(board, net)], [], set()
+    while todo:
+        b, n = todo.pop(0)
+        if (b, n) in seen:
+            continue
+        seen.append((b, n))
+        for it in members(J, b, n):
+            if it["kind"] == "mate" and it.get("to_net"):
+                ob = it["to"][0]
+                if (ob, it["to_net"]) not in seen and not J.is_ground(it["to_net"]):
+                    todo.append((ob, it["to_net"]))
+            elif it["kind"] == "series" and it.get("to_net") and not it["to_ground"]:
+                small = not it["ref"].startswith("R") or (ohms(it.get("value")) or 1e9) <= SERIES_MAX_OHMS
+                nxt = (b, it["to_net"])
+                if not small or nxt in seen:
+                    continue
+                if candidates.get(nxt, {}).get("pins") and nxt != (board, net):
+                    continue
+                if it.get("dni"):
+                    dnf.append(f"{b}:{it['ref']}")
+                    continue
+                crossed.add((b, it["ref"]))
+                todo.append(nxt)
+    return seen, dnf, crossed
+
+
+def enables(supplies: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = collections.defaultdict(list)
+    for s in supplies:
+        if s["source"]:
+            out[s["source"]].append({"to": s["to"], "net": s["net"], "scope": s["scope"], "prov": s["prov"], "basis": s["basis"]})
+    return dict(out)
+
+
+def bare(name: str) -> str:
+    return SECURE_SUFFIX.sub("", GLOBAL_PREFIX.sub("", name))
+
+
+def periph_of_pin(port: str, func: str | None, names: set[str]) -> str | None:
+    by_bare = {bare(n): n for n in sorted(names)}
+    if func:
+        head = func.split("_", 1)[0].upper()
+        if head in names or head in by_bare:
+            return head if head in names else by_bare[head]
+    m = GPIO_PORT.match(port) or GPIO_PORT_NUM.match(port)
+    if m and not func:
+        for cand in (f"GPIO{m[1]}", f"GPIO_P{m[1]}", f"P{m[1]}"):
+            if cand in names or cand in by_bare:
+                return cand if cand in names else by_bare[cand]
+    return None
+
+
+def _periph_at(node_periph: dict[str, str], path: str | None) -> str | None:
+    while path and path != "/":
+        if path in node_periph:
+            return node_periph[path]
+        path = path.rsplit("/", 1)[0]
+    return None
+
+
+def _mcu_home(J, docs: dict[str, dict], derived_homes: dict[str, dict]) -> dict | None:
+    mcu = getattr(J, "mcu", None)
+    if not mcu:
+        return None
+    for g in (docs.get(mcu[0]) or {}).get("groups") or []:
+        if any(m["ref"] == mcu[1] for m in g["members"]):
+            home = g.get("home") if g.get("home") and g["home"]["prov"] != "deterministic" else None
+            return home or derived_homes.get(g["id"])
+    return None
+
+
+def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: dict | None, chains: dict[str, list[dict]],
+                derived_homes: dict[str, dict], derived_links: dict[str, dict], fl: dict | None = None) -> list[dict]:
+    from .dt import CORE_BLOCKS
+    from .features import _node_files, chain_of, module_for_file
+    from .graph import driver_names
+    from .mismatch import dt_intent
+    dt = J.dt or {}
+    nodes = dt.get("nodes") or {}
+    names = driver_names(dt)
+    label_path = {lab: p for p, n in nodes.items() for lab in n.get("labels") or []}
+    in_use = {name: p for name, p in ((J.in_use or {}).get("peripherals") or {}).items()
+              if p.get("instantiated") or p.get("touched_by_code") or p.get("dt_okay")}
+    top = _top(fdoc)
+    uses = {r["port"]: r.get("dt") or [] for r in pins.get("pins") or [] if r.get("port")}
+    reach: dict[str, dict[str, tuple[str, str]]] = collections.defaultdict(dict)
+
+    def hit(periph: str, feat: str, via: str, prov: str) -> None:
+        f = top.get(feat)
+        if not f:
+            return
+        was = reach[periph].get(f)
+        if was is None or (weakest(was[1], prov) == was[1] and was[1] != prov):
+            reach[periph][f] = (via, prov)
+
+    driver_of = {}
+    for name, p in in_use.items():
+        node = p.get("node")
+        if node:
+            mods = {module_for_file(f, names) for f in _node_files(dt, node)}
+            driver_of[name] = {m for m in mods if m}
+    for f in (fdoc or {}).get("features") or []:
+        links = {k: [l for l in f.get(k) or [] if not l.get("missing") and not l.get("unresolved")] +
+                 (derived_links.get(f["id"]) or {}).get(k, []) for k in ("dt", "modules")}
+        for l in links["dt"]:
+            path = label_path.get(l["id"][3:]) or (l["id"][3:] if l["id"][3:] in nodes else None)
+            if not path:
+                continue
+            for name, p in in_use.items():
+                node = p.get("node")
+                if node and (path == node or path.startswith(node + "/")):
+                    hit(name, f["id"], l["id"], l["prov"])
+        for l in links["modules"]:
+            for name, mods in driver_of.items():
+                if l["id"] in mods:
+                    hit(name, f["id"], l["id"], l["prov"])
+    node_periph = {p["node"]: n for n, p in sorted(in_use.items()) if p.get("node")}
+    for board, doc in docs.items():
+        for g in doc["groups"]:
+            home = (g.get("home") if g.get("home") and g["home"]["prov"] != "deterministic" else None) or derived_homes.get(g["id"])
+            if not home:
+                continue
+            for l in chain_of(chains, g):
+                if l["kind"] != "pin":
+                    continue
+                port = l["to"][4:]
+                for u in uses.get(port, []):
+                    pinctrl = u.get("kind") == "pinctrl"
+                    name = periph_of_pin(port, u.get("func") if pinctrl else None, set(in_use))
+                    if not name and pinctrl:
+                        name = _periph_at(node_periph, u.get("owner") or u.get("node"))
+                    if name:
+                        hit(name, home["feature"], l["to"], home["prov"])
+    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit)
+    home = _mcu_home(J, docs, derived_homes)
+    if home:
+        for name in in_use:
+            if bare(name) in {n for n, _b, _s in CORE_BLOCKS}:
+                hit(name, home["feature"], "cpu-core", home["prov"])
+    _reached(fl, {n for n in in_use if not reach.get(n)}, mod_feat, hit)
+    _consumed(dt, {n for n in in_use if not reach.get(n)}, in_use, nodes, mod_feat, home, names, hit)
+    left = {n for n in in_use if not reach.get(n)}
+    known = {n: dict(f) for n, f in reach.items() if f}
+    for r in (fl or {}).get("peripherals") or []:
+        if r["periph"] in left:
+            for q in r.get("with") or []:
+                for f, (_via, pv) in sorted((known.get(q) or {}).items()):
+                    hit(r["periph"], f, f"with:{q}", pv)
+    direct = {name: dict(feats) for name, feats in reach.items()}
+    for q, feats in sorted(direct.items()):
+        for r in (nodes.get(in_use[q].get("node") or "") or {}).get("refs") or []:
+            p = _periph_at(node_periph, r.get("node"))
+            if p and p != q:
+                for f, (_via, pv) in sorted(feats.items()):
+                    hit(p, f, f"dt-ref:{_label(nodes, in_use[q]['node'])}.{r.get('prop')}", pv)
+    bench = _bench(fl, nodes, in_use)
+    touched = {r["periph"] for r in (fl or {}).get("peripherals") or [] if r["fns"]}
+    out = []
+    for name in sorted(in_use):
+        feats = reach.get(name, {})
+        scope = "dedicated" if len(feats) == 1 else ("shared" if feats else "none")
+        p = in_use[name]
+        node = nodes.get(p.get("node") or "") or {}
+        enabled = bool(p.get("dt_okay"))
+        intent = dt_intent(J, p.get("node"), _label(nodes, p.get("node")), name) or None if enabled else None
+        change = _dt_change(J, p.get("node"), _label(nodes, p.get("node")), name) if enabled else None
+        out.append({"id": f"periph:{name}", "node": p.get("node"), "scope": scope,
+                    "features": [{"id": f, "via": v, "prov": pv} for f, (v, pv) in sorted(feats.items())],
+                    "prov": weakest(*(pv for _v, pv in feats.values())) or "deterministic",
+                    "label": _label(nodes, p.get("node")), "enabled": enabled,
+                    "enabled_at": ((node.get("props") or {}).get("status") or {}).get("loc") if enabled else None,
+                    "touched": bool(p.get("touched_by_code")) or name in touched, "bench": bench.get(name, []),
+                    "intent": intent, "change": change, "warn": scope == "none" and enabled and not intent and not change})
+    return out
+
+
+def _dt_change(J, *keys: str | None) -> dict | None:
+    decided = (getattr(J, "bindings", None) or {}).get("dt_change") or {}
+    for k in keys:
+        v = decided.get(k) if k else None
+        if isinstance(v, dict) and v.get("status"):
+            return {"status": str(v["status"]), "overlay": v.get("overlay"), "basis": v.get("basis")}
+    return None
+
+
+def _label(nodes: dict, path: str | None) -> str | None:
+    if not path:
+        return None
+    return ((nodes.get(path) or {}).get("labels") or [None])[0]
+
+
+def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, nodes: dict, label_path: dict,
+           in_use: dict, node_periph: dict[str, str], hit) -> dict[str, list[tuple[str, str]]]:
+    mod_feat: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+    for f in (fdoc or {}).get("features") or []:
+        dts = [l for l in f.get("dt") or [] if not l.get("missing") and not l.get("unresolved")] + \
+            (derived_links.get(f["id"]) or {}).get("dt", [])
+        mods = [l for l in f.get("modules") or [] if not l.get("missing") and not l.get("unresolved")] + \
+            (derived_links.get(f["id"]) or {}).get("modules", [])
+        for l in mods:
+            mod_feat[l["id"]].append((f["id"], l["prov"]))
+        for l in dts:
+            path = label_path.get(l["id"][3:]) or (l["id"][3:] if l["id"][3:] in nodes else None)
+            if not path:
+                continue
+            for npath, n in sorted(nodes.items()):
+                if npath != path and not npath.startswith(path + "/"):
+                    continue
+                for r in n.get("refs") or []:
+                    first = _periph_at(node_periph, r.get("node"))
+                    via = f"dt-ref:{_label(nodes, npath) or npath}.{r.get('prop')}"
+                    if first:
+                        hit(first, f["id"], via, l["prov"])
+                    for r2 in (nodes.get(r.get("node") or "") or {}).get("refs") or []:
+                        second = _periph_at(node_periph, r2.get("node"))
+                        if second and second != first:
+                            hit(second, f["id"], f"{via}>{_label(nodes, r.get('node')) or r.get('node')}.{r2.get('prop')}", l["prov"])
+    if not fl:
+        return mod_feat
+    for r in fl.get("peripherals") or []:
+        if r["periph"] in in_use:
+            for m in r.get("modules") or []:
+                for f, pv in mod_feat.get(m, ()):
+                    hit(r["periph"], f, m, pv)
+    callers = _device_callers(fl)
+    for name, p in sorted(in_use.items()):
+        for m, scope in callers.get(f"dt:{_label(nodes, p.get('node'))}", []):
+            if scope == "exact":
+                for f, pv in mod_feat.get(m, ()):
+                    hit(name, f, f"api:{m}", pv)
+    isr = {(e.get("detail") or {}).get("irq"): e for e in fl.get("entries") or [] if e["kind"] == "isr" and e.get("module")}
+    for name, p in sorted(in_use.items()):
+        for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or []:
+            e = isr.get((q or {}).get("irq"))
+            for f, pv in (mod_feat.get(e["module"], ()) if e else ()):
+                hit(name, f, f"isr:{e['fn']}", pv)
+    return mod_feat
+
+
+def _device_callers(fl: dict | None) -> dict[str, list[tuple[str, str]]]:
+    out: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+    for c in (fl or {}).get("calls") or []:
+        for t in c.get("targets") or []:
+            if t.get("dt") and (c["from"][0], c["scope"]) not in out[t["dt"]]:
+                out[t["dt"]].append((c["from"][0], c["scope"]))
+    return out
+
+
+def _bench(fl: dict | None, nodes: dict, in_use: dict) -> dict[str, list[str]]:
+    reach = (fl or {}).get("reach") or {}
+    callers = _device_callers(fl)
+    out: dict[str, list[str]] = {}
+    for r in (fl or {}).get("peripherals") or []:
+        out[r["periph"]] = sorted({e["module"] for e in r["entries"] if e["class"] == "bench" and e["module"]})
+    for name, p in in_use.items():
+        mods = [m for m, _s in callers.get(f"dt:{_label(nodes, p.get('node'))}", []) if (reach.get(m) or {}).get("class") in ("bench-only", "unreached")]
+        out[name] = sorted(set(out.get(name, [])) | set(mods))[:BENCH_SHOWN]
+    return out
+
+
+def _consumed(dt: dict, left: set[str], in_use: dict, nodes: dict, mod_feat: dict[str, list[tuple[str, str]]],
+              home: dict | None, names: dict[str, str], hit) -> None:
+    from .features import module_for_file
+    consumers = dt.get("consumers") or {}
+    for name in sorted(left):
+        node = in_use[name].get("node")
+        if not node:
+            continue
+        for npath, n in sorted(nodes.items()):
+            if npath != node and not npath.startswith(node + "/"):
+                continue
+            for lab in n.get("labels") or []:
+                for f in consumers.get(lab) or []:
+                    mod = module_for_file(f, names)
+                    owners = mod_feat.get(mod, []) if mod else []
+                    if not owners and home and str(f).startswith(SOC_LAYER):
+                        owners = [(home["feature"], home["prov"])]
+                    for feat, pv in owners:
+                        hit(name, feat, f"consumer:{f}", pv)
+
+
+def _reached(fl: dict | None, left: set[str], mod_feat: dict[str, list[tuple[str, str]]], hit) -> None:
+    for r in (fl or {}).get("peripherals") or []:
+        if r["periph"] not in left:
+            continue
+        for e in r.get("entries") or []:
+            if e["class"] not in REACH_CLASSES or not e.get("module"):
+                continue
+            for f, pv in mod_feat.get(e["module"], ()):
+                hit(r["periph"], f, e["activities"][0] if e.get("activities") else f"{e['kind']}:{e['module']}", pv)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import jsonschema
@@ -9,8 +8,7 @@ import pytest
 
 from embarch_atlas import circuits, cli, groupfile, mapcli, roles
 
-sys.path.insert(0, str(Path(__file__).parent))
-from pl1_board import BOARD, copy_pl1, pl1_view  # noqa: E402
+from pl1_board import BOARD, copy_pl1, pl1_view
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 DATE = "2026-12-05"
@@ -84,7 +82,6 @@ def test_held_parts_never_move_and_a_rule_group_keeps_its_home(ad):
     doc, _ = rule_pass(ad)
     u4 = groupfile.find(doc, "u4")
     groupfile.move(doc, u4, ["C34"])
-    groupfile._own(u4, DATE)
     groupfile.set_home(groupfile.find(doc, "u6"), "log-storage", prov="deterministic")
     groupfile.save(ad, BOARD, doc)
     doc2, _ = rule_pass(ad)
@@ -116,6 +113,9 @@ def test_declare_group_verbs(ad, capsys):
     doc, _ = rule_pass(ad)
     groupfile.save(ad, BOARD, doc)
     assert run_cli(ad, "declare-group", BOARD, "u3", "--split", "U8", "R3", "R4", "R5", "C3", "--into", "gain-stage") == 0
+    assert run_cli(ad, "declare-group", BOARD, "u3", "--home", "ph-measurement") == 2
+    assert run_cli(ad, "declare-feature", "ph-measurement", "--new", "--name", "pH measurement") == 0
+    assert run_cli(ad, "declare-feature", "ble-link", "--new", "--name", "BLE link") == 0
     assert run_cli(ad, "declare-group", BOARD, "u3", "--rename", "probe-buffer", "--name", "Probe input buffer",
                    "--home", "ph-measurement", "--confirm") == 0
     assert run_cli(ad, "declare-group", BOARD, "y1", "--serves", "ble-link") == 0

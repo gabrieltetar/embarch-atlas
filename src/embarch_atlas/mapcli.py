@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import common, features, groupfile, roles
+from . import addresses, common, features, groupfile, roles
 from .common import read_json, write_json, write_text
 
 MENTIONS_PER_GROUP = 6
@@ -48,7 +48,8 @@ def load_join_for(ad: Path, atlas: Path | None):
     try:
         from .build import load_toml
         cfg = load_toml(ad).get("mcu") or {}
-    except Exception:
+    except Exception as e:
+        print(f"atlas.toml not read ({e}); the MCU is not known, so it is not treated as a hub", file=sys.stderr)
         cfg = {}
     return Join(ad, ad, boards, {"uses": [], "nodes": {}}, {}, Docs(ad), [], {}, [], cfg.get("part"), cfg.get("ref"))
 
@@ -56,6 +57,27 @@ def load_join_for(ad: Path, atlas: Path | None):
 def board_docs(ad: Path) -> dict[str, dict]:
     labels = sorted(p.parent.name for p in (Path(ad) / "boards").glob("*/netlist.json"))
     return {lab: groupfile.load(ad, lab) for lab in labels}
+
+
+def requirement_ids(ad: Path) -> set[str]:
+    from .mapq import requirement_records
+    return {f"req:{r['rid']}" for r in requirement_records(ad) if r.get("rid")}
+
+
+def _feature_ref(ad: Path, ref: str) -> str:
+    fdoc = features.load(ad)
+    f = features.find(fdoc, ref)
+    if f is None:
+        known = ", ".join(x["id"] for x in (fdoc or {}).get("features", [])[:12])
+        raise ValueError(f"no feature {ref!r} in features.json (known: {known or 'none'}; `declare-feature {ref} --new` declares it)")
+    return f["id"]
+
+
+def _link_spec(spec: str) -> tuple[str, str]:
+    kind, eq, target = spec.partition("=")
+    if not eq or not kind or not target:
+        raise ValueError(f"a link is KIND=ID, e.g. modules=code:fw:app/x (got {spec!r})")
+    return kind, target
 
 
 def _parse_cite(s: str) -> dict:
@@ -75,9 +97,9 @@ def cmd_declare_group(args) -> int:
             raise ValueError(f"board {args.board!r} has no netlist.json")
         g = groupfile.find(doc, args.group)
         V = None
-        if args.move or args.split or args.new:
+        if args.move or args.split or args.new or args.confirm:
             J = load_join_for(ad, _atlas(ad, getattr(args, "atlas", None)))
-            V = roles.load_view(ad, J, args.board)
+            V = roles.load_view(ad, J, args.board, log=lambda *a: None)
         if g is None and args.new:
             g = {"id": groupfile.gid(args.board, args.group), "aliases": [], "name": args.name or args.group.replace("-", " "),
                  "purpose": args.purpose, "status": "confirmed", "prov": "engineer-declared", "origin": "engineer-declared",
@@ -91,6 +113,11 @@ def cmd_declare_group(args) -> int:
             raise ValueError(f"no group {args.group!r} on board {args.board} (known: {known or 'none'}; --new declares one)")
         edited = False
         out: list[str] = []
+        if args.drop:
+            freed = groupfile.drop(doc, g)
+            groupfile.save(ad, args.board, doc)
+            print(f"{g['id']} dropped; its id stays reserved" + (f"; {', '.join(freed)} go back to the rules" if freed else ""))
+            return 0
         if args.merge:
             out.append("merged " + ", ".join(groupfile.merge_into(doc, g, args.merge)))
             edited = True
@@ -105,30 +132,34 @@ def cmd_declare_group(args) -> int:
             edited = True
         if args.rename:
             out.append(f"renamed to {groupfile.rename(doc, g, args.rename)}")
+            groupfile.hold_field(g, "id")
             edited = True
         if args.name:
             g["name"] = args.name
+            groupfile.hold_field(g, "name")
             edited = True
         if args.purpose is not None:
             g["purpose"] = args.purpose
+            groupfile.hold_field(g, "purpose")
             edited = True
         if args.cite:
             g["cites"] = list(g.get("cites") or []) + [_parse_cite(c) for c in args.cite]
+            groupfile.hold_field(g, "cites")
             edited = True
         if args.home:
-            groupfile.set_home(g, args.home)
+            groupfile.set_home(g, None if args.home == "none" else _feature_ref(ad, args.home))
             edited = True
         if args.serves:
-            groupfile.add_serves(g, args.serves)
+            groupfile.add_serves(g, [_feature_ref(ad, f) for f in args.serves])
             edited = True
         if args.drop_serves:
             groupfile.drop_serves(g, args.drop_serves)
             edited = True
         if args.confirm:
-            groupfile.confirm(g)
+            features.overlay({args.board: doc}, None, features.read_chains(_atlas(ad, getattr(args, "atlas", None))))
+            groupfile.confirm(g, V=V, R=roles_doc(ad, args.board))
+            features.strip({args.board: doc}, None)
             out.append("confirmed")
-        elif edited:
-            groupfile._own(g)
         if not (edited or args.confirm or args.new):
             raise ValueError("nothing to do: give --confirm or an edit")
         groupfile.save(ad, args.board, doc)
@@ -147,6 +178,8 @@ def cmd_declare_feature(args) -> int:
         if args.product:
             fdoc["product"] = args.product
         f = features.find(fdoc, args.feature)
+        if f is not None and args.new:
+            raise ValueError(f"{f['id']} already exists; --new declares a feature that does not")
         if f is None:
             if not args.new:
                 known = ", ".join(x["id"] for x in fdoc["features"][:15])
@@ -165,6 +198,7 @@ def cmd_declare_feature(args) -> int:
             if old not in f["aliases"]:
                 f["aliases"].append(old)
             f["id"] = new
+            groupfile.hold_field(f, "id")
             for x in fdoc["features"]:
                 if x.get("parent") == old:
                     x["parent"] = new
@@ -178,31 +212,37 @@ def cmd_declare_feature(args) -> int:
             edited = True
         if args.name and not args.new:
             f["name"] = args.name
+            groupfile.hold_field(f, "name")
             edited = True
         if args.purpose is not None and not args.new:
             f["purpose"] = args.purpose
+            groupfile.hold_field(f, "purpose")
             edited = True
         if args.kind and not args.new:
             f["kind"] = args.kind
+            groupfile.hold_field(f, "kind")
             edited = True
         if args.parent and not args.new:
-            f["parent"] = None if args.parent == "none" else features.fid(args.parent)
+            f["parent"] = None if args.parent == "none" else _feature_ref(ad, args.parent)
+            groupfile.hold_field(f, "parent")
             edited = True
         if args.cite:
             f["cites"] = list(f.get("cites") or []) + [_parse_cite(c) for c in args.cite]
+            groupfile.hold_field(f, "cites")
             edited = True
+        reqs = requirement_ids(ad) if any(_link_spec(x)[0] == "requirements" for x in args.link or []) else None
         for spec in args.link or []:
-            kind, _, target = spec.partition("=")
-            features.link(f, kind, target)
+            kind, target = _link_spec(spec)
+            features.link(f, kind, target, requirements=reqs)
             edited = True
         for spec in args.unlink or []:
-            kind, _, target = spec.partition("=")
+            kind, target = _link_spec(spec)
             features.unlink(f, kind, target)
             edited = True
         if args.confirm:
+            features.overlay(docs, fdoc, features.read_chains(_atlas(ad, None)))
             features.confirm(f, docs)
-        elif edited and f["prov"] not in groupfile.ENGINEER_PROV:
-            f["prov"], f["status"], f["confirmed"] = "engineer-confirmed", "confirmed", groupfile.today()
+            features.strip(docs, fdoc)
         if not (edited or args.confirm):
             raise ValueError("nothing to do: give --confirm or an edit")
         features.save(ad, fdoc)
@@ -313,12 +353,33 @@ def _card_head(ad: Path, docs: list[str]) -> list[dict]:
     return out
 
 
+def story_brief(ad: Path) -> dict | None:
+    from . import story as storymod
+    try:
+        doc = storymod.load(ad)
+    except common.OwnedFileError:
+        return None
+    if not doc:
+        return None
+
+    def held(c):
+        return bool(c) and c.get("prov") in groupfile.ENGINEER_PROV
+    purpose = doc.get("purpose")
+    return {"purpose": purpose["text"] if held(purpose) else None,
+            "chains": [{"id": c["id"], "name": c["name"], "stages": [s["label"] + " (" + s["at"] + ")" for s in c["stages"]],
+                        "made_at": c.get("made_at")} for c in doc.get("chains") or [] if held(c)],
+            "tiers": {f: t["tier"] for f, t in (doc.get("tiers") or {}).items() if held(t)},
+            "note": "the engineer-confirmed product story: write names and purposes toward the core it names"}
+
+
 def groups_worklist(ad: Path, atlas: Path | None, board: str | None = None, everything: bool = False) -> dict:
     J = load_join_for(ad, atlas)
     texts = _texts(ad)
     chains = features.read_chains(atlas)
+    docs = board_docs(ad)
+    features.overlay(docs, None, chains)
     out_groups = []
-    for lab, doc in board_docs(ad).items():
+    for lab, doc in docs.items():
         if board and lab != board:
             continue
         V = roles.load_view(ad, J, lab)
@@ -354,7 +415,8 @@ def groups_worklist(ad: Path, atlas: Path | None, board: str | None = None, ever
                      "sentence of purpose, each with at least one cite (a schematic page `sch:<board>` and page, or a "
                      "datasheet page). Leave out a group you cannot name from the evidence. Merges, splits and moves are the "
                      "engineer's, by `declare-group`; say them in the session, not in the answer."),
-            "answer": GROUP_ANSWER, "ingest": "embarch-atlas groups ingest <answer.json>", "groups": out_groups}
+            "answer": GROUP_ANSWER, "ingest": "embarch-atlas groups ingest <answer.json>", "groups": out_groups,
+            "story": story_brief(ad)}
 
 
 def roles_doc(ad: Path, lab: str) -> dict:
@@ -369,8 +431,10 @@ def features_worklist(ad: Path, atlas: Path | None) -> dict:
     texts = _texts(ad)
     chains = features.read_chains(atlas)
     fdoc = features.load(ad)
+    docs = board_docs(ad)
+    features.overlay(docs, fdoc, chains)
     groups = []
-    for lab, doc in board_docs(ad).items():
+    for lab, doc in docs.items():
         for g in doc["groups"]:
             targets = sorted(features.chain_targets(chains.get("groups", {}).get(g["id"], [])))
             groups.append({"id": g["id"], "name": g["name"], "purpose": g.get("purpose"), "prov": g["prov"],
@@ -393,7 +457,7 @@ def features_worklist(ad: Path, atlas: Path | None) -> dict:
                      "cite to the design text or requirement it comes from, the modules, devicetree nodes and requirements that "
                      "belong to it. Then give each group a home feature and the features it also serves; a group you cannot "
                      "place stays out of `homes` and is drawn as unassigned."),
-            "answer": FEATURE_ANSWER, "ingest": "embarch-atlas features ingest <answer.json>",
+            "answer": FEATURE_ANSWER, "ingest": "embarch-atlas features ingest <answer.json>", "story": story_brief(ad),
             "existing": (fdoc or {}).get("features") or [], "requirements": [t for t in texts if t["src"] == "requirement"],
             "headings": headings, "modules": chains.get("modules") or [], "dt": chains.get("dt") or [], "groups": groups,
             "warnings": features.warnings(fdoc)}
@@ -452,10 +516,23 @@ def _good_cites(raw: Any) -> list[dict]:
     return out
 
 
+def _entries(answer: Any, key: str, rep: dict) -> list[dict]:
+    if not isinstance(answer, dict) or not isinstance(answer.get(key, []), list):
+        rep["refused"].append(f"the answer is a JSON object with a {key!r} list; nothing was read")
+        return []
+    out = []
+    for e in answer.get(key) or []:
+        if isinstance(e, dict):
+            out.append(e)
+        else:
+            rep["refused"].append(f"{str(e)[:40]!r}: an entry is a JSON object")
+    return out
+
+
 def ingest_groups(ad: Path, answer: dict) -> dict[str, list[str]]:
     rep: dict[str, list[str]] = {"applied": [], "kept": [], "refused": []}
     docs = board_docs(ad)
-    for e in answer.get("groups") or []:
+    for e in _entries(answer, "groups", rep):
         gid = str(e.get("id") or "")
         board = gid.split(":")[1] if gid.count(":") == 2 else None
         doc = docs.get(board or "")
@@ -481,9 +558,14 @@ def ingest_groups(ad: Path, answer: dict) -> dict[str, list[str]]:
 
 def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
     rep: dict[str, list[str]] = {"applied": [], "kept": [], "refused": [], "homes": []}
+    entries = _entries(answer, "features", rep)
+    homes = _entries(answer, "homes", rep) if isinstance(answer, dict) else []
+    if not isinstance(answer, dict):
+        return rep
     fdoc = features.load(ad) or features.empty(answer.get("product") or _product_name(ad))
     docs = board_docs(ad)
-    for e in answer.get("features") or []:
+    reqs = requirement_ids(ad)
+    for e in entries:
         slug = str(e.get("id") or "").removeprefix("feat:")
         cites = _good_cites(e.get("cites"))
         if not features.SLUG_RE.match(slug) or not e.get("name"):
@@ -491,6 +573,22 @@ def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
             continue
         if not cites:
             rep["refused"].append(f"{slug}: no cite")
+            continue
+        if e.get("kind") not in (None, *features.KINDS):
+            rep["refused"].append(f"{slug}: kind is product or commons (got {e.get('kind')!r})")
+            continue
+        bad = []
+        for kind in features.LINK_KINDS:
+            for t in e.get(kind) or []:
+                try:
+                    tid = addresses.link_target(kind, str(t))
+                except ValueError as err:
+                    bad.append(str(err))
+                    continue
+                if kind == "requirements" and tid not in reqs:
+                    bad.append(f"{tid}: no requirement record of this atlas has that id")
+        if bad:
+            rep["refused"].append(f"{slug}: " + "; ".join(bad[:3]))
             continue
         f = features.find(fdoc, slug)
         if f is None:
@@ -513,7 +611,7 @@ def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
                 if tid in have and have[tid]["prov"] in groupfile.ENGINEER_PROV:
                     continue
                 features.link(f, kind, tid, prov="llm-unverified", basis="drafted by an LLM")
-    for h in answer.get("homes") or []:
+    for h in homes:
         gid = str(h.get("group") or "")
         board = gid.split(":")[1] if gid.count(":") == 2 else None
         g = groupfile.find(docs.get(board or ""), gid) if docs.get(board or "") else None
@@ -559,6 +657,7 @@ def register(sub, groups) -> None:
     d.add_argument("group", help="a group id (grp:<board>:<slug>), its slug, or an alias")
     d.add_argument("--confirm", action="store_true", help="make the group and its proposed members and ports engineer-confirmed")
     d.add_argument("--new", action="store_true", help="declare a new group with this slug")
+    d.add_argument("--drop", action="store_true", help="remove the group (an emptied one, typically); its id is never reused")
     d.add_argument("--name")
     d.add_argument("--purpose")
     d.add_argument("--rename", metavar="SLUG", help="a new slug; the old id stays as an alias")

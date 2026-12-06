@@ -614,12 +614,19 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
     for k, v in mv["folded"].items():
         R.folded[k] += v
     from embarch_atlas import mapcheck
-    mc = mapcheck.run(J.ad)
+    mc = mapcheck.run(J.ad, getattr(J, "atlas", None))
     for c in mc["checks"]:
         R.check(c["check"], c["sources"], c["ran"], c["passed"])
     for f in mc["findings"]:
         R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
     R.not_run += mc["not_run"]
+    from embarch_atlas import features as _features, flow as _flow
+    fr = _flow.report(getattr(J, "atlas", None), _features.load(J.ad))
+    for c in fr["checks"]:
+        R.check(c["check"], c["sources"], c["ran"], c["passed"])
+    for f in fr["findings"]:
+        R.cand(f["class"], f["key"], f["summary"], f["evidence"], f["check"], f["severity"], f["settle"])
+    R.not_run += fr["not_run"]
     if dt_known:
         # ---- register constants in the driver sources vs the datasheet register map
         from embarch_atlas import codecheck
@@ -802,7 +809,7 @@ def render(rep: dict, stamp: dict) -> str:
     rank = {c: i for i, c in enumerate(ORDER)}
     for cls in sorted(by, key=lambda x: rank.get(x, len(ORDER))):
         items = by[cls]
-        L.append(f"### {cls} ({len(items)})")
+        L.append(f"### {cls} ({len(items)}" + (", warning)" if items[0].get("severity") == "warning" else ")"))
         L.append("")
         if items[0].get("settle"):
             L.append(f"Settled by: {items[0]['settle']}.")

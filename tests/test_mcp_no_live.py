@@ -54,3 +54,12 @@ def test_the_flag_parses_on_the_mcp_verb(tmp_path, core_answers, monkeypatch):
     monkeypatch.setattr(mcp_server, "_cmd_mcp", lambda args: seen.append(args) or 0)
     assert cli.main(["--atlas-dir", str(_atlas(tmp_path)), "mcp", "--no-live"]) == 0
     assert seen[0].no_live is True and core_answers == []
+
+
+def test_without_leaves_named_lookups_out_and_refuses_an_unknown_one(tmp_path, core_answers):
+    args = argparse.Namespace(atlas_dir=str(_atlas(tmp_path)), atlas=None, no_live=True, without=["near", "chain"])
+    names = _names(mcp_server.server_for(args))
+    assert "near" not in names and "chain" not in names and "product" in names and "pin_trace" in names
+    args.without = ["no_such_lookup"]
+    with pytest.raises(SystemExit, match="no_such_lookup"):
+        mcp_server.server_for(args)

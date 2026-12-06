@@ -51,6 +51,13 @@
    "items": {
     "$ref": "#/$defs/group"
    }
+  },
+  "dropped": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"
+   }
   }
  },
  "additionalProperties": false,
@@ -138,6 +145,12 @@
        ]
       },
       "q": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "key": {
        "type": [
         "string",
         "null"
@@ -371,6 +384,9 @@
               "type": "null"
              }
             ]
+           },
+           "from_rules": {
+            "type": "boolean"
            }
           },
           "additionalProperties": false,
@@ -394,6 +410,61 @@
           }
          }
         ]
+       },
+       "fp": {
+        "type": "object",
+        "properties": {
+         "mpn": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "value": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "dni": {
+          "type": "boolean"
+         },
+         "pins": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "mpn",
+         "value",
+         "dni",
+         "pins"
+        ],
+        "additionalProperties": false
+       },
+       "changed": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "field": {
+           "enum": [
+            "mpn",
+            "value",
+            "dni",
+            "pins",
+            "role"
+           ]
+          },
+          "was": {},
+          "now": {}
+         },
+         "required": [
+          "field",
+          "was",
+          "now"
+         ],
+         "additionalProperties": false
+        }
        }
       },
       "additionalProperties": false,
@@ -498,6 +569,25 @@
       "required": [
        "feature",
        "prov"
+      ]
+     }
+    },
+    "fields": {
+     "type": "object",
+     "propertyNames": {
+      "enum": [
+       "id",
+       "name",
+       "purpose",
+       "cites",
+       "kind",
+       "parent"
+      ]
+     },
+     "additionalProperties": {
+      "enum": [
+       "engineer-confirmed",
+       "engineer-declared"
       ]
      }
     }

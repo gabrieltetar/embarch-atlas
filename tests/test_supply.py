@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+from embarch_atlas import features, groupfile, supply
+from embarch_atlas.common import read_json, write_json
+
+import pl1_fw
+from test_confirmation import edit_netlist, run
+from test_floorplan import BOARD, schema_errors
+
+EXPECTED = {
+    "net:main:VREF_RAW": {"source": "grp:main:u5", "source_pin": "U5-2", "covers": "net:main:VREF_2V5", "scope": "dedicated",
+                          "to": "feat:ph-measurement", "prov": "llm-unverified"},
+    "net:main:VDD_3V3": {"source": "grp:main:ldo-3v3", "source_pin": "U7-5", "covers": "net:main:VDD_ANA", "scope": "shared",
+                         "to": None, "prov": "llm-unverified"},
+    "net:main:VBAT": {"source": "grp:main:battery", "source_pin": None, "covers": "net:main:VBAT", "scope": None, "to": None, "prov": None},
+}
+
+
+def chain_of(atlas: Path) -> dict:
+    return read_json(atlas / "chain.json")
+
+
+def supplies(atlas: Path) -> dict[str, dict]:
+    return {s["net"]: s for s in chain_of(atlas)["supplies"]}
+
+
+def hold_u5(ad: Path) -> None:
+    path = ad / "boards" / BOARD / "groups.json"
+    doc = read_json(path)
+    next(g for g in doc["groups"] if g["id"] == "grp:main:u5")["fields"] = {"name": "engineer-declared"}
+    write_json(path, doc)
+
+
+def test_the_supply_tree_matches_the_hand_written_table(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    hold_u5(ad)
+    pl1_fw.map_step(ad, atlas)
+    got = supplies(atlas)
+    for net, want in EXPECTED.items():
+        s = got[net]
+        assert s["source"] == want["source"] and (s["source_pin"] or "").split(":")[-1] == (want["source_pin"] or ""), net
+        assert want["covers"] in s["nets"], net
+        if want["scope"]:
+            assert (s["scope"], s["to"], s["prov"]) == (want["scope"], want["to"], want["prov"]), net
+    assert "U5-2 pin OUT drives it" in got["net:main:VREF_RAW"]["basis"]
+    assert not any(s["net"] in ("net:main:STAT_LED", "net:main:CHG_STAT_N", "net:main:PH_BUF", "net:main:ICHG_SENSE") for s in got.values())
+
+
+def view(ad: Path, atlas: Path) -> tuple[dict, dict]:
+    docs = {BOARD: groupfile.load(ad, BOARD)}
+    fdoc = features.load(ad)
+    features.overlay(docs, fdoc, features.read_chains(atlas))
+    return docs, fdoc
+
+
+def vref(J, docs, fdoc) -> dict:
+    return next(s for s in supply.tree(J, docs, fdoc) if s["net"] == "net:main:VREF_RAW")
+
+
+def test_an_ungrouped_consumer_makes_a_dedicated_supply_unknown_and_confirmed_homes_lift_the_prov(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    hold_u5(ad)
+    pl1_fw.map_step(ad, atlas)
+    J, _stamp, _pins, _code = pl1_fw.load(ad, atlas, "A")
+    docs, fdoc = view(ad, atlas)
+    assert vref(J, docs, fdoc)["scope"] == "dedicated"
+    loose = copy.deepcopy(docs)
+    rt1 = next(g for g in loose[BOARD]["groups"] if g["id"] == "grp:main:rt1")
+    rt1["members"] = [m for m in rt1["members"] if m["ref"] != "RT1"]
+    s = vref(J, loose, fdoc)
+    assert s["scope"] == "unknown" and "RT1 is in no group" in s["basis"]
+    firm = copy.deepcopy(docs)
+    for g in firm[BOARD]["groups"]:
+        if g.get("home"):
+            g["home"]["prov"] = "engineer-confirmed"
+        for m in g["members"]:
+            m["prov"] = "engineer-confirmed"
+    assert vref(J, firm, fdoc)["prov"] == "deterministic"
+
+
+def test_a_signal_named_net_is_never_a_supply_even_as_two_power_ports(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_fw.map_step(ad, atlas)
+    J, _stamp, _pins, _code = pl1_fw.load(ad, atlas, "A")
+    docs, fdoc = view(ad, atlas)
+    for gid in ("grp:main:charger", "grp:main:mcu-core"):
+        next(g for g in docs[BOARD]["groups"] if g["id"] == gid)["ports"].append({"net": "CHG_STAT_N", "dir": "power", "prov": "deterministic"})
+    assert supply.signal_named("CHG_STAT_N") and supply.signal_named("LDO_EN") and not supply.signal_named("VDD_3V3")
+    assert not any(s["net"] == "net:main:CHG_STAT_N" for s in supply.tree(J, docs, fdoc))
+
+
+def add_boost(nl):
+    c = copy.deepcopy(nl["components"]["U7"])
+    c["parts"], c["mpn"] = ["U30"], "TPS61023"
+    c["pins"] = {"1": {"name": "VIN", "net": "VBAT"}, "2": {"name": "SW", "net": "BOOST_SW"}, "3": {"name": "GND", "net": "GND"},
+                 "4": {"name": "VOUT", "net": "VBOOST"}, "5": {"name": "FB", "net": "BOOST_FB"}}
+    nl["components"]["U30"] = c
+    for net, pins in (("BOOST_SW", ["U30-2"]), ("VBOOST", ["U30-4"]), ("BOOST_FB", ["U30-5"])):
+        nl["nets"][net] = {"pins": pins, "sheets": ["Power"], "labels": 0, "ports": 0}
+    nl["nets"]["VBAT"]["pins"].append("U30-1")
+
+
+def test_a_boost_is_the_source_of_its_output_and_not_of_its_input(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    edit_netlist(ad, add_boost)
+    pl1_fw.map_step(ad, atlas)
+    got = supplies(atlas)
+    assert got["net:main:VBOOST"]["source"] == "grp:main:u30"
+    assert got["net:main:VBAT"]["source"] == "grp:main:battery"
+
+
+def test_a_regulator_output_whose_datasheet_record_is_for_another_package_still_proves_the_source(monkeypatch):
+    class Board:
+        pin_name = {"U9-1": "VOUT"}
+
+    class Join:
+        boards = {"main": Board()}
+
+        def is_ground(self, net):
+            return net == "GND"
+
+        def is_rail(self, board, net):
+            return True
+
+    pins = {"1V8": [{"kind": "part", "key": "U9-1", "ref": "U9", "pin_name": "GND", "rec": {"type": "ground", "flow": None, "name": "GND"}}],
+            "GND": [{"kind": "part", "key": "U9-3", "ref": "U9", "pin_name": "GND", "rec": {"type": "ground", "flow": None, "name": "GND"}}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    monkeypatch.setattr(supply, "_amplifier", lambda J, board, ref: False)
+    got = supply._source_pins(Join(), "main", "1V8")
+    assert [k for k, _w in got] == ["U9-1"] and "pin VOUT drives it" in got[0][1] and "another package" in got[0][1]
+    assert supply._source_pins(Join(), "main", "GND") == []
+
+
+def test_a_lone_connector_group_with_a_power_port_brings_the_supply_and_two_prove_nothing(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_fw.map_step(ad, atlas)
+    vbat = supplies(atlas)["net:main:VBAT"]
+    assert vbat["source"] == "grp:main:battery" and vbat["source_pin"] is None
+    assert "brings it onto the board through its connector" in vbat["basis"]
+    path = ad / "boards" / BOARD / "groups.json"
+    doc = read_json(path)
+    probe = next(g for g in doc["groups"] if any(a.startswith("J") for a in g.get("anchors") or []) and g["id"] != "grp:main:battery")
+    probe["ports"] = list(probe.get("ports") or []) + [{"net": "VBAT", "dir": "power", "prov": "engineer-declared"}]
+    probe.setdefault("fields", {})["ports"] = "engineer-declared"
+    write_json(path, doc)
+    pl1_fw.map_step(ad, atlas)
+    assert supplies(atlas)["net:main:VBAT"]["source"] is None
+
+
+def test_peripherals_are_dedicated_or_shared_per_build(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    hold_u5(ad)
+    pl1_fw.map_step(ad, atlas)
+    per = {p["id"]: p for p in chain_of(atlas)["peripherals"]}
+    assert per["periph:RADIO"]["scope"] == "dedicated" and per["periph:RADIO"]["features"][0]["id"] == "feat:ble-link"
+    assert per["periph:SPI1"]["scope"] == "dedicated" and per["periph:SPI1"]["features"][0]["id"] == "feat:log-storage"
+    assert per["periph:ADC1"]["scope"] == "shared"
+    assert {f["id"] for f in per["periph:ADC1"]["features"]} >= {"feat:ph-measurement", "feat:charging"}
+    assert per["periph:IWDG"]["scope"] == "none" and per["periph:RCC"]["scope"] == "none"
+    g = pl1_fw.build(ad, atlas)
+    assert not schema_errors(g)
+    ble = next(f for f in g["features"] if f["id"] == "feat:ble-link")
+    assert ble["peripherals"][0]["id"] == "periph:RADIO" and ble["peripherals"][0]["scope"] == "dedicated"
+    u5 = next(x for x in g["groups"] if x["id"] == "grp:main:u5")
+    assert u5["enables"] and u5["enables"][0]["to"] == "feat:ph-measurement" and u5["enables"][0]["scope"] == "dedicated"
+
+
+def test_rule_derived_homes_and_links_never_reach_the_root_files_and_a_b_a_leaves_them_as_they_were(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_story = Path(__file__).parent / "fixtures" / "pl1" / "story.json"
+    (ad / "story.json").write_bytes(pl1_story.read_bytes())
+    pl1_fw.map_step(ad, atlas, "A")
+    before = pl1_fw.root_bytes(ad)
+    assert all(not g.get("home") or g["home"]["prov"] != "deterministic" for g in read_json(ad / "boards" / BOARD / "groups.json")["groups"])
+    assert all((l["prov"] != "deterministic" or k not in features.DERIVED_KINDS) and "missing" not in l
+               for f in read_json(ad / "features.json")["features"] for k in features.LINK_KINDS for l in f[k])
+    chain_a = (atlas / "chain.json").read_bytes()
+    pl1_fw.map_step(ad, atlas, "B")
+    assert (atlas / "chain.json").read_bytes() != chain_a
+    assert pl1_fw.root_bytes(ad) == before
+    pl1_fw.map_step(ad, atlas, "A")
+    assert pl1_fw.root_bytes(ad) == before and (atlas / "chain.json").read_bytes() == chain_a
+
+
+def _nets(comps: dict) -> dict:
+    nets: dict = {}
+    for ref, c in comps.items():
+        for num, p in c["pins"].items():
+            if p["net"]:
+                nets.setdefault(p["net"], {"pins": [], "sheets": ["S1"], "labels": 0, "ports": 0})["pins"].append(f"{ref}-{num}")
+    for n in nets.values():
+        n["pins"].sort()
+    return nets
+
+
+def test_a_rail_made_on_one_board_and_used_on_another_is_followed(tmp_path):
+    from test_features import rebuild
+    from test_join import make_project, run_join
+    ad, atlas = make_project(tmp_path)
+    run_join(ad, atlas)
+    m = read_json(ad / "boards" / "M" / "netlist.json")
+    m["components"]["J1"]["pins"]["4"]["net"] = "VS"
+    m["components"]["U9"] = {**copy.deepcopy(m["components"]["U2"]), "mpn": "LDO-SOT23", "parts": ["U9"],
+                             "pins": {"1": {"name": "VIN", "net": "3V3"}, "2": {"name": "GND", "net": "GND"}, "3": {"name": "VOUT", "net": "VS"}}}
+    m["nets"] = _nets(m["components"])
+    write_json(ad / "boards" / "M" / "netlist.json", m)
+    s = read_json(ad / "boards" / "S" / "netlist.json")
+    s["components"]["J1"]["pins"]["3"]["net"] = "VS"
+    s["components"]["U1"]["pins"]["C1"]["net"] = "VS"
+    s["components"]["C1"]["pins"]["1"]["net"] = "VS"
+    s["nets"] = _nets(s["components"])
+    write_json(ad / "boards" / "S" / "netlist.json", s)
+    rebuild(ad, atlas)
+    assert run(ad, "declare-feature", "sensing", "--new", "--name", "Sensing") == 0
+    assert run(ad, "declare-group", "S", "u1", "--home", "sensing") == 0
+    rebuild(ad, atlas)
+    vs = next(x for x in chain_of(atlas)["supplies"] if x["net"] == "net:M:VS")
+    assert vs["source"] == "grp:M:u9" and "net:S:VS" in vs["nets"] and "grp:S:u1" in vs["consumers"]
+    assert vs["scope"] == "dedicated" and vs["to"] == "feat:sensing"
+    assert not any(c.startswith("grp:M:j1") for c in vs["consumers"])
+
+
+def test_a_connector_proves_only_a_net_some_part_takes_power_from(monkeypatch):
+    class Board:
+        pin_name = {"U7-4": "VREF", "U3-1": "VIN", "U5-3": "VDD"}
+
+    class Join:
+        boards = {"main": Board()}
+
+    pins = {"VREF": [{"kind": "part", "key": "U7-4", "rec": {"flow": None, "type": "analog", "name": "VREF"}}],
+            "IN_BY_NAME": [{"kind": "part", "key": "U3-1", "rec": None}],
+            "IN_BY_RECORD": [{"kind": "part", "key": "U5-3", "rec": {"flow": "sink", "type": "supply", "name": "VDD"}}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    assert not supply._takes_power(Join(), "main", "VREF")
+    assert supply._takes_power(Join(), "main", "IN_BY_NAME") and supply._takes_power(Join(), "main", "IN_BY_RECORD")
+
+
+def test_a_declared_feed_names_its_group_as_the_source_and_a_proven_one_says_whether_it_agrees(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    write_json(ad / "boards" / "system.json", {"power_feeds": [
+        {"net": "VBAT", "from": "grp:main:battery", "prov": "engineer-declared"},
+        {"net": "VDD_3V3", "from": "grp:main:ldo-3v3", "prov": "engineer-declared"},
+        {"net": "VREF_RAW", "from": "grp:main:charger", "prov": "engineer-declared"}]})
+    pl1_fw.map_step(ad, atlas)
+    got = supplies(atlas)
+    assert got["net:main:VBAT"]["source"] == "grp:main:battery" and "by power_feeds" in got["net:main:VBAT"]["basis"]
+    assert got["net:main:VDD_3V3"]["source"] == "grp:main:ldo-3v3"
+    assert "power_feeds declares the same, grp:main:ldo-3v3" in got["net:main:VDD_3V3"]["basis"]
+    assert got["net:main:VREF_RAW"]["source"] == "grp:main:u5"
+    assert "power_feeds declares grp:main:charger instead" in got["net:main:VREF_RAW"]["basis"]

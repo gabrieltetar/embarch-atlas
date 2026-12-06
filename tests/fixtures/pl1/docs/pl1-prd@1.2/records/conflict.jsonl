@@ -1,0 +1,1 @@
+{"kind": "conflict", "id": "pl1-prd.conflict.send-mode", "doc": "pl1-prd@1.2", "p": 4, "refs": ["pl1-prd@1.2:PL-003", "pl1-prd@1.2:PL-004"], "text": "p.4 says readings are sent live; p.11 says the log is fetched on request"}

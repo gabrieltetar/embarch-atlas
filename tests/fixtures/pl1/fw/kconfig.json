@@ -1,0 +1,12 @@
+{
+ "app": "fw:apps/pl1",
+ "fragments": ["fw:apps/pl1/prj.conf"],
+ "symbols": {
+  "MAIN_THREAD_PRIORITY": {"at": ["zephyr:kernel/Kconfig:62"], "t": "int", "v": "0"},
+  "SYSTEM_WORKQUEUE_PRIORITY": {"at": ["zephyr:kernel/Kconfig:402"], "t": "int", "v": "-1"},
+  "SHELL_THREAD_PRIORITY": {"at": ["zephyr:subsys/shell/Kconfig:44"], "t": "int", "v": "14"},
+  "POWER_MGR_PERIOD_MS": {"at": ["fw:apps/pl1/Kconfig:3"], "t": "int", "v": "1000"},
+  "BT_CONN_TX_TIMEOUT_MS": {"at": ["zephyr:subsys/bluetooth/host/Kconfig:120"], "t": "int", "v": "100"}
+ },
+ "zephyr": "zephyr"
+}

@@ -486,6 +486,11 @@ def classify(stream: met.Stream, m: dict, extracted: ans.Extracted, escapes: lis
         return INVALID, "mcp-missing", f"the atlas MCP server is {servers.get(arms_mod.SERVER) or 'absent'}"
     if not arm.atlas and any(t.startswith("mcp__") for t in m.get("init_tools") or []):
         return INVALID, "harness", "arm A was offered MCP tools"
+    offered = set(m.get("init_tools") or [])
+    present, absent = arms_mod.expected_tools(arm)
+    lacking, extra = [t for t in present if t not in offered], [t for t in absent if t in offered]
+    if lacking or extra:
+        return INVALID, "harness", f"arm {arm.name} was offered the wrong lookups: lacking {lacking}, extra {extra}"
     if extracted.cause:
         return INVALID, extracted.cause, extracted.detail
     return VALID, None, extracted.detail

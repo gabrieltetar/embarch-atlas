@@ -1,0 +1,6 @@
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-001", "rid": "PL-001", "text": "Log pH every 10 s", "fw_relevant": true, "p": 5, "doc": "pl1-prd@1.2"}
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-002", "rid": "PL-002", "text": "Charge from USB at up to 500 mA", "fw_relevant": true, "p": 5, "doc": "pl1-prd@1.2"}
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-003", "rid": "PL-003", "text": "Send readings to the phone app over BLE", "fw_relevant": true, "p": 5, "doc": "pl1-prd@1.2"}
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-004", "rid": "PL-004", "text": "Keep 30 days of readings", "fw_relevant": true, "p": 5, "doc": "pl1-prd@1.2"}
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-006", "rid": "PL-006", "text": "Compensate pH for temperature from 5 to 45 °C", "fw_relevant": true, "p": 5, "doc": "pl1-prd@1.2"}
+{"kind": "requirement", "id": "pl1-prd@1.2:PL-009", "rid": "PL-009", "text": "Show the last reading on the SSD1306 OLED display", "fw_relevant": true, "p": 9, "doc": "pl1-prd@1.2"}

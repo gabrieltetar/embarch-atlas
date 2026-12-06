@@ -62,18 +62,22 @@ def test_arm_c_refuses_to_run_until_its_tool_exists(env, tmp_path):
     assert r.run() == 2
     assert calls(tmp_path) == [] and not (results / "runs.jsonl").exists()
     text = "\n".join(logs)
-    assert "no near.json" in text and "has no `near` tool" in text and "does not mention `near`" in text
+    assert "no near.json" in text and "arm A" not in text and "arm B" not in text
 
 
 def test_arm_c_is_ready_once_the_table_the_tool_and_the_skill_exist(env, tmp_path, monkeypatch):
     t, g, results = env
     (t["atlas"] / "atlases" / t["atlas_id"] / "near.json").write_text("{}")
-    skill = tmp_path / "SKILL.md"
-    skill.write_text("Use `near` to move to a neighbour.\n")
-    monkeypatch.setattr(arms, "server_tools", lambda src: (["near", "pin_trace"], None))
     r = make(t, g, results, arms=["A", "B", "C"])
-    r.cfg.sources["C"].skill = skill
-    assert [p for p in r.problems() if "arm C" in p] == []
+    assert r.problems() == []
+    b = json.loads(r.argv(r.context("B"), "sonnet", t["atlas"])[r.argv(r.context("B"), "sonnet", t["atlas"]).index("--mcp-config") + 1])
+    args = b["mcpServers"]["embarch-atlas"]["args"]
+    assert args[-6:] == ["--without", "near", "--without", "product", "--without", "chain"]
+    c = json.loads(r.argv(r.context("C"), "sonnet", t["atlas"])[r.argv(r.context("C"), "sonnet", t["atlas"]).index("--mcp-config") + 1])
+    assert "--without" not in c["mcpServers"]["embarch-atlas"]["args"]
+    monkeypatch.setattr(arms, "TOOLS_CACHE", {})
+    monkeypatch.setattr(arms, "_list_tools", lambda src: (["pin_trace"], None))
+    assert any("has no `near` tool" in p for p in make(t, g, results, arms=["C"]).problems())
 
 
 def test_a_flag_missing_from_help_refuses_the_run(env, tmp_path, monkeypatch):
@@ -176,6 +180,9 @@ def test_classify_names_each_cause():
         (s([init(), result("x")]), ok, [], False, B, ("invalid", "mcp-missing")),
         (s([init(tools=["Read", "mcp__embarch-atlas__why"]), result("x")]), ok, [], False, Aarm, ("invalid", "harness")),
         (s([init(), result("prose")]), none, [], False, Aarm, ("invalid", "no-answer")),
+        (s([init(servers=["embarch-atlas"], tools=["Read", "mcp__embarch-atlas__near"]), result("x")]), ok, [], False, B, ("invalid", "harness")),
+        (s([init(servers=["embarch-atlas"], tools=["Read", "mcp__embarch-atlas__near"]), result("x")]), ok, [], False, arms.ARMS["C"], ("invalid", "harness")),
+        (s([init(servers=["embarch-atlas"], tools=["Read"] + [f"mcp__embarch-atlas__{t}" for t in ("near", "product", "chain")]), result("x")]), ok, [], False, arms.ARMS["C"], ("valid", None)),
         (s([init(), result("", api_error_status=429, is_error=True)]), none, [], False, Aarm, ("rate-limited", "rate-limit")),
     ]
     for stream, ex, esc, to, arm, want in cases:

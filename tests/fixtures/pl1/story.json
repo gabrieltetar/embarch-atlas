@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "product": "PL-1 pocket pH logger",
+ "purpose": {
+  "text": "Logs the pH of a solution every 10 s and hands the log to a phone app.",
+  "status": "proposed",
+  "prov": "llm-unverified",
+  "origin": "llm-unverified",
+  "drafted": "2026-12-06",
+  "confirmed": null,
+  "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 2, "key": "5e0c2f6a91d8"}]
+ },
+ "inputs": [
+  {"id": "ext:ph-probe", "what": "the probe voltage of the solution", "to": null, "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 3, "key": "5e0c2f6a91d8"}]}
+ ],
+ "outputs": [
+  {"id": "ext:phone-app", "what": "the pH log", "to": "a phone app", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 5, "key": "5e0c2f6a91d8"}]}
+ ],
+ "chains": [
+  {
+   "id": "chain:ph",
+   "name": "pH reading",
+   "kind": "signal",
+   "primacy": "primary",
+   "status": "proposed",
+   "prov": "llm-unverified",
+   "origin": "llm-unverified",
+   "drafted": "2026-12-06",
+   "confirmed": null,
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 3, "key": "5e0c2f6a91d8"}],
+   "stages": [
+    {"at": "ext:ph-probe", "label": "probe voltage"},
+    {"at": "grp:main:probe-buffer", "label": "buffer"},
+    {"at": "grp:main:gain-filter", "label": "gain and filter"},
+    {"at": "periph:ADC1", "label": "convert"},
+    {"at": "feat:log-storage", "label": "store"},
+    {"at": "feat:ble-link", "label": "send"},
+    {"at": "ext:phone-app", "label": "phone app"}
+   ],
+   "pivot": "periph:ADC1",
+   "made_at": "store",
+   "loop": false
+  }
+ ],
+ "tiers": {
+  "feat:ph-measurement": {"tier": "core", "decided_by": 3, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 2, "key": "5e0c2f6a91d8"}], "basis": "stages buffer to convert of the primary chain"},
+  "feat:log-storage": {"tier": "core", "decided_by": 3, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 3, "key": "5e0c2f6a91d8"}], "basis": "stage store, where the result is made"},
+  "feat:ble-link": {"tier": "transport", "decided_by": 4, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 5, "key": "5e0c2f6a91d8"}], "basis": "after made_at: it only carries the log to the phone app"},
+  "feat:charging": {"tier": "power", "decided_by": 7, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "rejects": [{"tier": "interface", "cite": {"t": "doc", "doc": "sch:main", "p": 4, "key": "ad84019184da"}}],
+   "cites": [{"t": "doc", "doc": "pl1-prd@1.2", "p": 5, "key": "5e0c2f6a91d8"}], "basis": "the charge LED reports the charger's own state; energy for the board passes through it"},
+  "feat:power-tree": {"tier": "power", "decided_by": 7, "also": [], "status": "confirmed", "prov": "engineer-declared",
+   "cites": [], "basis": "answer q:tier:feat:power-tree, 2026-12-06"},
+  "feat:mcu-core": {"tier": "platform", "decided_by": 8, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "sch:main", "p": 2, "key": "ad84019184da"}], "basis": null},
+  "feat:debug": {"tier": "service", "decided_by": 2, "also": [], "status": "proposed", "prov": "llm-unverified",
+   "cites": [{"t": "doc", "doc": "sch:main", "p": 7, "key": "ad84019184da"}], "basis": null}
+ },
+ "answers": {},
+ "history": [],
+ "source": {
+  "docs": {"pl1-prd@1.2": "5e0c2f6a91d8", "sch:main": "ad84019184da"},
+  "features": ["feat:ble-link", "feat:charging", "feat:debug", "feat:log-storage", "feat:mcu-core", "feat:ph-measurement", "feat:power-tree"],
+  "groups": ["grp:main:gain-filter", "grp:main:probe-buffer"]
+ }
+}
