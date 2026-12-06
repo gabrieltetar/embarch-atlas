@@ -35,6 +35,7 @@ MODULES = [
     "build",
     "join",
     "graph",
+    "activity",
     "codecheck",
     "secondlook",
     "diff",

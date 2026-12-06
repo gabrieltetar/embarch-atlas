@@ -1122,6 +1122,9 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
            "flows": flows, "rates": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rates],
            "reach": dict(sorted(reach.items())),
            "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts]}
+    built = {a["id"] for a in out["activities"]}
+    out["absent_claims"] = sorted(c["id"] for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []
+                                  if c["id"] not in built)
     out["findings"] = findings(out)
     log(f"flow: {len(entries)} entry points, {len(thr)} threads, {len(sms)} state machines, {len(objs)} kernel objects, "
         f"{len(calls)} API calls ({stats['api_exact']} exact), {len(acts)} activities")

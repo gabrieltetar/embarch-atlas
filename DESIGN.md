@@ -2167,6 +2167,32 @@ the last two); they are per-atlas facts and are never written into an engineer-o
 | `activity-no-requirement` | | an activity with no requirement claim and a feature with none |
 | `feature-no-activity` | | a feature (with its sub-features) that has a requirement and no activity in this build |
 
+**Activities** (`activity.py`). An activity is one entry point of a module in the firmware's own tree, or a few the
+rules merge: the functions of one state, every command under one shell root. Device init entries are mechanics, not
+activities. Its rule-drafted id is `act:<slug>`: the thread's name for a thread, `<machine>-<state>` for a state,
+`shell-<root>`, else the entry function. Its steps are a depth-first walk in call order, at module grain (at most
+six, then `+n`): the entry, each API call with its devices, each call into another module, each put or get on a
+queue, semaphore, event or bus that crosses modules or lacks a side, each work submission and timer start; Zephyr
+subsystems are a step and are not entered. It also carries its home feature (the feature linking the entry's
+module), its thread (the thread's own; the system work queue for work submitted to it; the thread that runs the
+state machine's module for a state; the shell's for a command; the publisher's for a bus listener), its sinks, the
+states that start it, the features it touches, its reach (its roots' class, or its starters'), what its entry waits
+on and, when every writer of what it waits on is bench-only, `gated: bench-only`. The rules write a mechanical
+sentence from these, `<trigger>: <steps>; declares <period>`, so the plane reads before any LLM step.
+
+**Names are product claims, presence is per atlas** (amendment, RT-1). `features.json` holds, per feature,
+`activities[]`: `{id, name, purpose, requirements[], cites[], status, prov, origin, drafted, confirmed}`, with the
+schema's status and provenance pairing. Nothing about a build is stored there: `flow.json` lists `absent_claims`, the
+claims whose activity this build does not have, and the lookups say "not in this build". `activity worklist` writes
+`activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule sentence,
+steps, thread, period, states, code location, its feature's purpose and requirement records, and the task and answer
+shape. `activity ingest <answer.json>` takes a name or purpose with at least one cite (a code location or a document
+page) as `llm-unverified`, stored on the activity's feature (or the answer's `feature`); it refuses an id this build
+does not have, and an activity no feature links unless `feature` is given; an engineer's claim is left as it is.
+`declare-activity <act>` names (`--name`, `--purpose`), links (`--req`, `--unreq`), moves (`--feature`) or confirms
+(`--confirm`, its proposed requirement links included) a claim; an edit makes a draft `engineer-confirmed`, a new
+claim is `engineer-declared`. The rule pass never touches the claims, so a confirmed name survives every rebuild.
+
 `dormant-has-driver` waits for the organizer's tiers and is listed under "Not run". The questions G12 to G15 raise in
 the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, after the organizer's
 round exists.
