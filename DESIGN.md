@@ -2315,6 +2315,47 @@ feature (a sub-feature inherits), `features[].stage` and `groups[].stage` from t
 requirement link whose record sits in a section `history[]` names is `historic: true` in `graph.json`, drawn struck through
 and left out of the coverage checks.
 
+### The question round (`questions.py`)
+
+A drafted claim needs a cite; where the documents fail, the organizer asks the engineer instead of guessing. The detectors
+run on every `join` and `graph` and write `organize.json` `questions[]`; nothing is asked twice.
+
+| Gap | Fires when |
+|---|---|
+| G1 | the story has no purpose (the only free-text question) |
+| G10 | a primary chain names no `made_at` |
+| G2 | a top-level feature has no cited tier (options: the rule hints first, the earliest recommended) |
+| G12 | a top-level feature has no group, no sub-feature with one and reaches no peripheral |
+| G11 | the origin sits in a core feature (rung 2), or two parts match the MCU |
+| G9 | a primary chain crosses no MCU stage and names no pivot |
+| G3 | a `quirk` record of class `provenance` or `doc-artefact` says a section describes another build |
+| G4 | a `conflict` record touches a requirement of a core or transport feature |
+| G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
+| G7 | a drafted tier records a later test in `also` |
+| G6 | a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source |
+| G8 | an output names no receiver |
+
+- **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the
+  devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
+  with its reason; "I don't know yet" last, always. A question id is built from the feature, the chain or the net, never
+  from a designator (`q:orphan:net:main:STAT_LED`).
+- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, G7, G6, G8; at most seven are
+  `in_round`, the rest wait for the next round. A round never blocks the map.
+- **Answer keys (RT-20).** A question's `key` hashes its gap, what it is about and the document and board facts it read
+  (cited text and document keys, members and nets), never a firmware fact: an answered G5 stays answered when a build
+  without the hop comes back. `story.json` `answers{}` is keyed by it. A question whose gap no longer fires disappears; one
+  whose key changed after an answer is `reopened`; "obsolete" and "reopened" are views, never written states.
+- **Answering.** `story ask` prints the round; `story answer Q1=2 Q3="a sentence"` (or question ids) records it, and MCP
+  `story_questions` and `story_answer` do the same for an LLM agent that relays its engineer's answers (it never answers
+  one itself). A taken recommendation is `engineer-confirmed` with `origin: organizer`; another option or typed text is
+  `engineer-declared`; each entry keeps `recommended`, `took_recommended`, `applied[]` and, for an option worded around a
+  fact to watch, `revisit`. An option may create a feature, set a group's home, a tier, `made_at`, a pivot, a feature link
+  or a history section. **A split option prints its commands and applies nothing** (RT-19), and the answer stores the
+  intent. `story answer --undo <question id>` puts `story.json`, `features.json` and every `groups.json` back to their
+  bytes before that answer (`story-undo.json` keeps them).
+- **Checks** (`organize.json` `checks[]`, per build): `dormant-in-use` when the story calls a feature dormant and this
+  build's devicetree reaches its pins, `unused-not-dormant` the other way round.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

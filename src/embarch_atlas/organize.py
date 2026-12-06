@@ -345,9 +345,32 @@ def build(F: Facts, story: dict | None, atlas_id: str, key: str | None) -> dict:
             continue
         t = ((story or {}).get("tiers") or {}).get(f["id"])
         tiers[f["id"]] = {"tier": t["tier"] if t else None, "hints": hints(F, f["id"]), "unused": f["id"] in idle_f}
-    return {"schema": SCHEMA, "atlas": atlas_id, "story_key": key, "chains": views, "tiers": dict(sorted(tiers.items())),
-            "unused": sorted(idle + idle_f), "checks": [], "questions": [],
-            "round": {"cap": ROUND_CAP, "open": 0, "shown": 0}, "core": sorted(core_set(F, story, views))}
+    from . import questions
+    core = core_set(F, story, views)
+    doc = {"schema": SCHEMA, "atlas": atlas_id, "story_key": key, "chains": views, "tiers": dict(sorted(tiers.items())),
+           "unused": sorted(idle + idle_f), "checks": [], "questions": [],
+           "round": {"cap": ROUND_CAP, "open": 0, "shown": 0}, "core": sorted(core)}
+    doc["questions"] = questions.detect(F, story, doc, origin_hint(F, core), F.ad)
+    doc["checks"] = questions.checks(F, story, doc)
+    open_q = [q for q in doc["questions"] if q["state"] in ("open", "reopened")]
+    doc["round"] = {"cap": ROUND_CAP, "open": len(open_q), "shown": sum(1 for q in open_q if q["in_round"])}
+    return doc
+
+
+def origin_hint(F: Facts, core: set[str]) -> dict | None:
+    if not F.mcu:
+        return None
+    board, ref = F.mcu.split(":", 1)
+    gid = next((g for g, (b, x) in F.groups.items() if b == board and any(m["ref"] == ref for m in x["members"])), None)
+    if not gid:
+        return {"rung": 3, "entity": f"hw:{F.mcu}", "reason": "no circuit group holds the MCU yet"}
+    home = F.groups[gid][1].get("home")
+    top = F.top.get(home["feature"]) if home else None
+    if not top:
+        return {"rung": 3, "entity": f"hw:{F.mcu}", "reason": "the MCU's group has no feature yet"}
+    if top in core:
+        return {"rung": 2, "entity": gid, "reason": f"the MCU's group is homed in {top}, a core feature"}
+    return {"rung": 1, "entity": gid, "reason": f"the MCU's group is homed in {top}"}
 
 
 def claim_status(ad: Path, claim: dict | None) -> str | None:
@@ -387,7 +410,7 @@ def facts_from_graph(ad: Path, docs: dict, fdoc: dict | None, chain: dict, pins:
         elif e["kind"] == "call":
             calls.add((e["a"], e["b"]))
     nodes["_periph_drivers"] = drivers
-    mcu = (pins.get("mcu") or {}).get("key")
+    mcu = (pins.get("mcu") or {}).get("key") or next((n["id"][3:] for n in graph.get("nodes") or [] if n.get("mcu")), None)
     roles_by_board = {}
     for b in docs:
         p = rolesmod.roles_path(ad, b)

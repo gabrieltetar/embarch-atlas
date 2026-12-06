@@ -269,6 +269,19 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         that points at the hardware with it, so the engineer can open the place."""
         return query.map_link(view(), entities, note, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def story_questions(offset: int = 0) -> str:
+        """The product story's open questions for this round (at most seven, ranked), each with its fact, evidence and
+        numbered options, the recommendation first. Relay a question to your engineer; never answer one yourself."""
+        return query.story_questions(view(), offset)
+
+    @server.tool(annotations=WRITE)
+    def story_answer(answers: list[str] | None = None, undo: str | None = None, offset: int = 0) -> str:
+        """Record the engineer's answers to story questions, exactly as the engineer gave them: `Q1=2` (an option number)
+        or `Q3=a sentence`, or `undo` a question id to restore the files as they were before its answer. Only for answers the
+        engineer gave you: an LLM agent relays questions and never answers them."""
+        return query.story_answer(view(), answers, undo, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:

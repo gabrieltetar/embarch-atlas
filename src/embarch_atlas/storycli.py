@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -222,6 +223,7 @@ def register(sub, groups) -> None:
     p = g.add_parser("confirm", help="confirm every drafted claim of the story (purpose, chains, tiers, inputs, outputs)")
     p.add_argument("--atlas")
     p.set_defaults(func=cmd_confirm)
+    register_round(g)
     d = sub.add_parser("declare-story", help="write story claims as the engineer: purpose, tiers, made_at, pivot, history")
     d.add_argument("--product")
     d.add_argument("--purpose")
@@ -232,3 +234,176 @@ def register(sub, groups) -> None:
     d.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
     d.add_argument("--atlas")
     d.set_defaults(func=cmd_declare)
+
+
+UNDO = "story-undo.json"
+
+
+def _round(ad: Path, atlas: Path | None) -> list[dict]:
+    org = refresh(ad, atlas) or organize.read(atlas) or {}
+    return [q for q in org.get("questions") or [] if q["in_round"]]
+
+
+def render_round(qs: list[dict], total_open: int) -> str:
+    L = []
+    for k, q in enumerate(qs):
+        L.append(f"Q{k + 1} of {len(qs)} · {q['gap']} · {q['id']}" + (f"   [changes: {', '.join(q.get('changes') or [])}]" if q.get("changes") else ""))
+        L.append(f" {q['ask']}")
+        if q.get("fact"):
+            L.append(f"   {q['fact']}")
+        for o in q["options"]:
+            L.append(f"   {o['n']}  {o['text']}" + (f"   (recommended: {o['why']})" if o["recommended"] and o.get("why") else
+                                                    ("   (recommended)" if o["recommended"] else "")))
+        L.append("")
+    more = total_open - len(qs)
+    L.append(("answer with `embarch-atlas story answer Q1=<n> Q2=\"a sentence\"`" if qs else "no open question")
+             + (f"; {more} more wait for the next round" if more > 0 else ""))
+    return "\n".join(L) + "\n"
+
+
+def cmd_ask(args) -> int:
+    ad = _ad(args)
+    atlas = _atlas(ad, getattr(args, "atlas", None))
+    try:
+        org = refresh(ad, atlas) or organize.read(atlas)
+    except OwnedFileError as e:
+        print(f"story ask: {e}", file=sys.stderr)
+        return 2
+    if org is None:
+        print("story ask: no built atlas yet (`join` writes organize.json)", file=sys.stderr)
+        return 2
+    qs = [q for q in org["questions"] if q["in_round"]]
+    print(render_round(qs, org["round"]["open"]), end="")
+    return 0
+
+
+def _files(ad: Path) -> list[Path]:
+    return [storymod.path(ad), features.path(ad)] + sorted(Path(ad).glob("boards/*/groups.json"))
+
+
+def _snapshot(ad: Path) -> dict[str, str | None]:
+    return {str(p.relative_to(ad)): (p.read_text() if p.is_file() else None) for p in _files(ad)}
+
+
+def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date: str) -> dict:
+    took = bool(opt and opt["recommended"])
+    prov = "engineer-confirmed" if took else "engineer-declared"
+    basis = f"answer {q['id']}, {date}"
+    fdoc = features.load(ad) or features.empty(doc.get("product") or "product")
+    docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
+    applied, intent = [], None
+    claim = {"prov": prov, "status": "confirmed", "origin": "organizer", "drafted": None, "confirmed": date, "basis": basis}
+    if opt and opt.get("prints"):
+        intent = "; ".join(opt["prints"])
+    for act in (opt or {}).get("applies") or []:
+        verb, _, rest = act.partition(" ")
+        if verb == "new":
+            if not features.find(fdoc, rest):
+                fdoc["features"].append(features.new_feature(rest, rest.replace("-", " ").capitalize(), prov=prov, date=date))
+        elif verb == "home":
+            gid, _, slug = rest.partition("=")
+            for d in docs.values():
+                g = groupfile.find(d, gid)
+                if g:
+                    groupfile.set_home(g, features.fid(slug), prov=prov)
+                    g["home"]["basis"] = basis
+        elif verb == "tier":
+            fid, _, tier = rest.partition("=")
+            doc["tiers"][fid] = {"tier": tier, "decided_by": storymod.TIER_ORDER[tier], "also": [], "rejects": [], **claim, "cites": []}
+        elif verb in ("made_at", "pivot"):
+            cid, _, value = rest.partition("=")
+            for c in doc["chains"]:
+                if c["id"] == cid:
+                    c[verb] = value
+        elif verb == "link":
+            fid, _, spec = rest.partition(" ")
+            kind, _, target = spec.partition("=")
+            f = features.find(fdoc, fid)
+            if f:
+                features.link(f, {"dt": "dt", "modules": "modules"}.get(kind, kind), target, prov=prov, basis=basis)
+        elif verb == "history":
+            d, _, page = rest.rpartition(":")
+            doc["history"].append({"doc": d, "p": int(page) if page.isdigit() else None, "sec": None, "answer": q["id"]})
+        applied.append(act)
+    if q["gap"] == "G1" and text:
+        doc["purpose"] = {"text": text, **claim, "prov": "engineer-declared", "cites": []}
+        applied.append("purpose")
+    features.save(ad, fdoc)
+    for lab, d in docs.items():
+        groupfile.save(ad, lab, d)
+    rec = next((o["n"] for o in q["options"] if o["recommended"]), None)
+    return {"question": q["id"], "gap": q["gap"], "choice": opt["n"] if opt else None, "text": text, "recommended": rec,
+            "took_recommended": took, "prov": prov if not text or opt else "engineer-declared", "origin": "organizer",
+            "date": date, "applied": applied, "intent": intent, "revisit": (opt or {}).get("revisit"),
+            "dont_know": bool(opt and opt["text"] == "I don't know yet")}
+
+
+def answer(ad: Path, atlas: Path | None, specs: list[str], date: str) -> list[str]:
+    org = refresh(ad, atlas) or organize.read(atlas) or {}
+    qs = org.get("questions") or []
+    shown = [q for q in qs if q["in_round"]]
+    doc = storymod.load(ad) or storymod.empty(_product(ad))
+    undo = common.read_json(Path(ad) / UNDO) if (Path(ad) / UNDO).is_file() else {}
+    out = []
+    for spec in specs:
+        ref, _, value = spec.partition("=")
+        q = shown[int(ref[1:]) - 1] if re.fullmatch(r"Q\d+", ref) and int(ref[1:]) <= len(shown) else next((x for x in qs if x["id"] == ref), None)
+        if q is None:
+            raise ValueError(f"{ref}: no such question in this round (`story ask` lists it)")
+        value = value.strip().strip('"')
+        opt = next((o for o in q["options"] if str(o["n"]) == value), None)
+        text = None if opt else value
+        if opt is None and not value:
+            raise ValueError(f"{ref}: give an option number or a sentence")
+        undo[q["id"]] = _snapshot(ad)
+        doc = storymod.load(ad) or doc
+        entry = apply(ad, doc, q, opt, text, date)
+        doc["answers"][q["key"]] = entry
+        storymod.save(ad, doc)
+        out.append(f"{q['id']}: {opt['text'] if opt else repr(text)} [{entry['prov']}]" + (f"\n  prints: {entry['intent']}" if entry["intent"] else ""))
+    write_json(Path(ad) / UNDO, undo)
+    refresh(ad, atlas)
+    return out
+
+
+def undo(ad: Path, atlas: Path | None, qid: str) -> None:
+    p = Path(ad) / UNDO
+    store = common.read_json(p) if p.is_file() else {}
+    if qid not in store:
+        raise ValueError(f"no answer to undo for {qid}")
+    for rel, text in store.pop(qid).items():
+        f = Path(ad) / rel
+        if text is None:
+            if f.is_file():
+                f.unlink()
+        else:
+            f.write_text(text)
+    write_json(p, store)
+    refresh(ad, atlas)
+
+
+def cmd_answer(args) -> int:
+    ad = _ad(args)
+    atlas = _atlas(ad, getattr(args, "atlas", None))
+    try:
+        if args.undo:
+            undo(ad, atlas, args.undo)
+            print(f"{args.undo}: undone; the files are as they were before the answer")
+            return 0
+        lines = answer(ad, atlas, args.answers or [], groupfile.today())
+    except (OSError, ValueError) as e:
+        print(f"story answer: {e}", file=sys.stderr)
+        return 2
+    print("\n".join(lines))
+    return 0
+
+
+def register_round(g) -> None:
+    p = g.add_parser("ask", help="print the open questions of this round (at most seven), each with its options")
+    p.add_argument("--atlas")
+    p.set_defaults(func=cmd_ask)
+    p = g.add_parser("answer", help="record the engineer's answers: Q1=2 Q3=\"a sentence\", or --undo <question id>")
+    p.add_argument("answers", nargs="*")
+    p.add_argument("--undo", metavar="QUESTION")
+    p.add_argument("--atlas")
+    p.set_defaults(func=cmd_answer)

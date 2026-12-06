@@ -1804,6 +1804,8 @@ def register(sub, groups) -> None:
         (["--offset"], {"type": int, "default": 0}))
     add("map_link", map_link, (["entities"], {"nargs": "+", "help": "addresses or names; the first is the focus"}),
         (["--note"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("story_questions", story_questions, (["--offset"], {"type": int, "default": 0}))
+    add("story_answer", story_answer, (["answers"], {"nargs": "*"}), (["--undo"], {}), (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -1891,3 +1893,33 @@ def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offse
 
 
 TOOLS.update({"group": group, "feature": feature, "why": why, "map_link": map_link})
+
+
+BUDGET.update({"story_questions": 3000, "story_answer": 1500})
+
+
+def story_questions(a: Atlas, offset: int = 0) -> str:
+    """The product story's open questions for this round (at most seven, ranked), each with its fact and numbered options,
+    the recommendation first. Relay them to the engineer; never answer one."""
+    from . import storycli
+    org = storycli.refresh(a.dir, a.atlas) or {}
+    qs = [q for q in org.get("questions") or [] if q["in_round"]]
+    body = storycli.render_round(qs, (org.get("round") or {}).get("open", 0))
+    return _cap(_header(f"{a.atlas.name if a.atlas else 'no atlas'} organize.json") + body, "story_questions", offset)
+
+
+def story_answer(a: Atlas, answers: list[str] | None = None, undo: str | None = None, offset: int = 0) -> str:
+    """Record the engineer's answers (`Q1=2`, `Q3=a sentence`), or undo one answer by its question id."""
+    from . import groupfile, storycli
+    try:
+        if undo:
+            storycli.undo(a.dir, a.atlas, undo)
+            body = f"{undo}: undone\n"
+        else:
+            body = "\n".join(storycli.answer(a.dir, a.atlas, answers or [], groupfile.today())) + "\n"
+    except (OSError, ValueError) as e:
+        body = f"story_answer: {e}\n"
+    return _cap(_header("story.json") + body, "story_answer", offset)
+
+
+TOOLS.update({"story_questions": story_questions, "story_answer": story_answer})
