@@ -2216,7 +2216,13 @@ signal word; with no proven driver it is listed with `source: null`. When pins o
 each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. A
 bidirectional switch's power pin (`flow` bidir) drives the bus it sits on too, across mated connectors, so a bus between
 several such switches is a bus with drivers, and one with a single bidirectional driver is a bus end with no proven source;
-`one_way[]` names the drivers whose pins there are one-way outputs. An
+`one_way[]` names the drivers whose pins there are one-way outputs. A net with no source, driver, feed or inlet is then
+traced through parts with no datasheet (`fed_from[]`, each `{net, through, kind}`, deterministic): a two-pin diode whose
+cathode (a pin named K or cathode, else pin 1, the schematic convention the drawing already uses) is on it, from the
+net on its anode (`diode`, an OR-ing or power-path diode); a transistor with two or more pins on it and two or more on one
+other power net that has a feed of its own (`switch`, a pass FET); else a resistor of 1 kOhm or more from a fed rail with
+a resistor to ground on the net (`divider`, with `to_ground` and `ratio`): a sense of that rail, not a supply of its own.
+A traced net is never asked in G6. An
 entry with no source also carries `candidates[]`: the drivers, else up to three groups with a part pin on its nets, those
 whose pin there is named as an input last, so the G6 question can offer them. A `power_feeds` entry whose `from` is a group
 makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says

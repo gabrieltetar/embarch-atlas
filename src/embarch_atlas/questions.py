@@ -286,7 +286,7 @@ def g6(F: Facts) -> list[dict]:
                             [{"search": "devicetree uses of its MCU pins, the features' links"}, {"pins": pins}], opts[:4],
                             ["where it is drawn", "its tier"], {"members": sorted(m["ref"] for m in g["members"]), "nets": nets}))
     for s in F.chain.get("supplies") or []:
-        if s.get("source") or s.get("bus"):
+        if s.get("source") or s.get("bus") or s.get("fed_from"):
             continue
         drivers = s.get("drivers") or []
         opts = []

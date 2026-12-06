@@ -21,6 +21,8 @@ GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
 SOC_LAYER = ("zephyr:soc/",)
 MAYBE_SOURCES = 3
+DIVIDER_MIN_OHMS = 1000.0
+CATHODE_NAME = re.compile(r"^(K|KA|C|CATHODE)$", re.I)
 TRANSISTOR = re.compile(r"^Q\d+", re.I)
 SWITCH_NODE_PASSIVE = re.compile(r"^D\d+", re.I)
 IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
@@ -263,10 +265,12 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             several = f"fed from {source} by power_feeds; {several}"
         if cand["feed"] and cand["feed"].get("from") == "bus":
             several = f"{several}; power_feeds declares it a shared bus" if several else "power_feeds declares it a shared bus"
+        fed = _fed_from(J, board, net, feeds) if source is None and not drivers and not cand["feed"] and not cand.get("inlet") else []
+        fed_text = "; ".join(_fed_text(e) for e in fed)
         why = several or (cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
-                if cand.get("inlet") else "no pin of this net is known to drive it")))
+                if cand.get("inlet") else (fed_text or "no pin of this net is known to drive it"))))
         basis = f"{why}; {len(consumers)} consumer groups in {len(feats)} top-level features" + (
             f"; unknown: {', '.join(sorted(set(unknown))[:3])}" if unknown and scope != "shared" else "")
         rec = {"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
@@ -277,10 +281,83 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             rec["one_way"] = [g for g in drivers if g not in either_way]
         if cand["feed"] and cand["feed"].get("from") == "bus":
             rec["bus"] = cand["feed"].get("prov") or "engineer-declared"
+        if fed:
+            rec["fed_from"] = fed
         if source is None:
             rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
         out.append(rec)
     return out
+
+
+def _cathode(J, board: str, ref: str) -> str | None:
+    B = J.boards[board]
+    keys = B.pins(ref)
+    named = [k for k in keys if CATHODE_NAME.match(str(B.pin_name.get(k) or ""))]
+    if named:
+        return named[0]
+    return next((k for k in keys if k.endswith("-1")), None)
+
+
+def _diode_feeds(J, board: str, net: str) -> list[dict]:
+    B = J.boards[board]
+    out = []
+    for it in members(J, board, net):
+        ref = it["ref"]
+        if not SWITCH_NODE_PASSIVE.match(ref) or len(B.pins(ref)) != 2 or _cathode(J, board, ref) != it["key"]:
+            continue
+        other = next((B.net(k) for k in B.pins(ref) if k != it["key"]), None)
+        if other and not J.is_ground(other) and not signal_named(other) and other != net:
+            out.append({"net": f"net:{board}:{other}", "through": f"{board}:{ref}", "kind": "diode"})
+    return out
+
+
+def _fed_from(J, board: str, net: str, feeds: dict) -> list[dict]:
+    if signal_named(net):
+        return []
+    B = J.boards[board]
+    out = _diode_feeds(J, board, net)
+    for it in members(J, board, net):
+        ref = it["ref"]
+        if not TRANSISTOR.match(ref) or ref in {e["through"].split(":", 1)[1] for e in out}:
+            continue
+        here = [k for k in B.pins(ref) if B.net(k) == net]
+        others = collections.Counter(B.net(k) for k in B.pins(ref) if B.net(k) not in (net, None))
+        power = [n for n, c in others.items() if c >= 2 and not J.is_ground(n) and not signal_named(n)]
+        if len(here) >= 2 and len(power) == 1:
+            up = power[0]
+            if _source_pins(J, board, up) or _diode_feeds(J, board, up) or (board, up) in feeds or ("", up) in feeds:
+                out.append({"net": f"net:{board}:{up}", "through": f"{board}:{ref}", "kind": "switch"})
+    if out:
+        return out
+    for it in members(J, board, net):
+        if it["kind"] != "series" or not it["ref"].startswith("R") or it.get("to_ground") or not it.get("to_net"):
+            continue
+        top = ohms(it.get("value"))
+        up = it["to_net"]
+        if top is None or top < DIVIDER_MIN_OHMS or signal_named(up) or J.is_ground(up):
+            continue
+        lows = [m for m in members(J, board, net) if m["kind"] == "series" and m.get("to_ground") and m["ref"].startswith("R")]
+        if not lows or not (_source_pins(J, board, up) or _diode_feeds(J, board, up) or _fed_from_switch_or_diode(J, board, up, feeds)):
+            continue
+        bottom = ohms(lows[0].get("value"))
+        out.append({"net": f"net:{board}:{up}", "through": f"{board}:{it['ref']}", "kind": "divider",
+                    "to_ground": f"{board}:{lows[0]['ref']}",
+                    "ratio": round(bottom / (top + bottom), 3) if bottom else None})
+    return out
+
+
+def _fed_from_switch_or_diode(J, board: str, net: str, feeds: dict) -> bool:
+    return any(e["kind"] in ("diode", "switch") for e in _fed_from(J, board, net, feeds))
+
+
+def _fed_text(e: dict) -> str:
+    up, part = e["net"].split(":", 2)[2], e["through"].split(":", 1)[1]
+    if e["kind"] == "diode":
+        return f"fed from {up} through the diode {part}"
+    if e["kind"] == "switch":
+        return f"fed from {up} through the transistor switch {part}"
+    ratio = f", ratio {e['ratio']}" if e.get("ratio") else ""
+    return f"{up} divided by {part} and {e['to_ground'].split(':', 1)[1]} to ground{ratio}: a sense of that rail, not a supply of its own"
 
 
 def _maybe_sources(J, nets, owner: dict, crossed: set) -> list[str]:

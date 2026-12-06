@@ -337,3 +337,43 @@ def test_a_shared_bus_answer_is_recorded_and_the_bus_is_not_asked_again(tmp_path
     assert read_json(ad / "boards" / "system.json")["power_feeds"][0]["from"] == "bus"
     F.chain["supplies"] = [dict(bus, bus="engineer-confirmed")]
     assert questions.g6(F) == []
+
+
+def _passive_board(parts: dict[str, dict[str, str]], names: dict[str, str] | None = None):
+    from types import SimpleNamespace
+    from embarch_atlas.join import Board
+    comps = {ref: {"pins": {num: {"net": net, "name": (names or {}).get(f"{ref}-{num}")} for num, net in pins.items()}}
+             for ref, pins in parts.items()}
+    return SimpleNamespace(boards={"main": Board("main", {"components": comps, "nets": {}})}, is_ground=lambda n: n == "GND")
+
+
+def _members_of(J):
+    def members(_J, board, net):
+        B = J.boards[board]
+        out = []
+        for key, n in B.pin_net.items():
+            if n != net:
+                continue
+            ref = key.rsplit("-", 1)[0]
+            two = len(B.pins(ref)) == 2 and ref[0] in "RCL"
+            other = next((B.net(k) for k in B.pins(ref) if k != key), None) if two else None
+            out.append({"key": key, "ref": ref, "kind": "series" if two and ref[0] in "RL" else "part",
+                        "to_net": other, "to_ground": other == "GND", "value": {"R5": "47k", "R6": "100k"}.get(ref),
+                        "pin_name": B.pin_name.get(key), "rec": None})
+        return out
+    return members
+
+
+def test_a_rail_fed_through_a_diode_or_a_pass_switch_and_a_divided_sense_are_traced(monkeypatch):
+    J = _passive_board({"D4": {"1": "BUCK_IN", "2": "SYS_RAIL"}, "D7": {"1": "OR_RAIL", "2": "JACK_VBUS"},
+                        "Q3": {"1": "OR_RAIL", "2": "OR_RAIL", "3": "GATE_N", "4": "BUCK_IN", "7": "BUCK_IN"},
+                        "R5": {"1": "LAMP_FEED", "2": "BUCK_IN"}, "R6": {"1": "GND", "2": "LAMP_FEED"},
+                        "U9": {"1": "SYS_RAIL", "2": "GND"}}, names={"U9-1": "VOUT"})
+    monkeypatch.setattr(supply, "members", _members_of(J))
+    fed = supply._fed_from(J, "main", "BUCK_IN", {})
+    assert {(e["kind"], e["net"], e["through"]) for e in fed} == {("diode", "net:main:SYS_RAIL", "main:D4"),
+                                                                    ("switch", "net:main:OR_RAIL", "main:Q3")}
+    assert supply._fed_from(J, "main", "SYS_RAIL", {}) == []
+    sense = supply._fed_from(J, "main", "LAMP_FEED", {})
+    assert sense == [{"net": "net:main:BUCK_IN", "through": "main:R5", "kind": "divider", "to_ground": "main:R6", "ratio": 0.68}]
+    assert "a sense of that rail, not a supply of its own" in supply._fed_text(sense[0])
