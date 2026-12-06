@@ -20,6 +20,9 @@ GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
 GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
 SOC_LAYER = ("zephyr:soc/",)
+MAYBE_SOURCES = 3
+TRANSISTOR = re.compile(r"^Q\d+", re.I)
+SWITCH_NODE_PASSIVE = re.compile(r"^D\d+", re.I)
 IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
 SECURE_SUFFIX = re.compile(r"_(S|NS)$")
 REACH_CLASSES = ("product", "init")
@@ -63,6 +66,38 @@ def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
                 " (the schematic's pin name: its datasheet pin record, a ground on a supply net, is for another package)"
                 if other_package else "")))
     return out
+
+
+def _switcher_output(J, board: str, net: str) -> list[tuple[str, str]]:
+    if signal_named(net):
+        return []
+    here = {it["ref"] for it in members(J, board, net) if it["kind"] == "part"}
+    out = []
+    for it in members(J, board, net):
+        if it["kind"] != "series" or not it["ref"].startswith("L") or not it.get("to_net") or it.get("to_ground"):
+            continue
+        node = [m for m in members(J, board, it["to_net"]) if m["kind"] == "part" and not SWITCH_NODE_PASSIVE.match(m["ref"])]
+        ics = {m["ref"] for m in node}
+        if len(ics) == 1 and not ics & here:
+            key = node[0]["key"]
+            out.append((key, f"{key} switches it through the power inductor {it['ref']} (a switching regulator's output)"))
+    return out
+
+
+def _connector_on(J, board: str, net: str) -> bool:
+    def has_connector(n: str | None) -> bool:
+        return bool(n) and any(m["kind"] in ("connector", "mate") for m in members(J, board, n))
+
+    if has_connector(net):
+        return True
+    for it in members(J, board, net):
+        if it["kind"] == "series" and it.get("to_net") and not it.get("to_ground") and has_connector(it["to_net"]):
+            return True
+        if it["kind"] == "part" and TRANSISTOR.match(it["ref"]) and J is not None:
+            B = J.boards[board]
+            if len(B.pins(it["ref"])) <= 3 and any(has_connector(B.net(q)) for q in B.pins(it["ref"]) if B.net(q) != net):
+                return True
+    return False
 
 
 def _takes_power(J, board: str, net: str) -> bool:
@@ -129,14 +164,14 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         for net in sorted(B.nets):
             if J.is_ground(net):
                 continue
-            src = _source_pins(J, board, net)
+            src = _source_pins(J, board, net) or _switcher_output(J, board, net)
             feed = feeds.get((board, net)) or feeds.get(("", net))
             inlet = inlets.get((board, net)) or []
             if src:
                 candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": feed}
             elif feed:
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
-            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net):
+            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net) and _connector_on(J, board, net):
                 candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
             elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
@@ -149,10 +184,16 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         for k in nets:
             reached.setdefault(k, (board, net))
         source = None
-        if cand["pins"]:
-            key = cand["pins"][0][0]
+        drivers: list[str] = []
+        for key, _w in cand["pins"]:
             g = owner.get((board, split_key(key)[0]))
-            source = g[0]["id"] if g else None
+            if g and g[0]["id"] not in drivers:
+                drivers.append(g[0]["id"])
+        declared = cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:")
+        if len(drivers) > 1:
+            source = cand["feed"]["from"] if declared else None
+        elif cand["pins"]:
+            source = drivers[0] if drivers else None
         elif cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:"):
             source = cand["feed"]["from"]
         elif cand.get("inlet"):
@@ -194,16 +235,42 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             said = cand["feed"].get("from")
             agree = (f"; power_feeds declares the same, {said}" if said in (source, split_key(cand["pins"][0][0])[0])
                      else f"; power_feeds declares {said} instead")
-        why = cand["pins"][0][1] + agree if cand["pins"] else (
+        several = f"several groups drive it ({', '.join(drivers)}): a bus with no single source" if len(drivers) > 1 else None
+        if several and source:
+            several = f"fed from {source} by power_feeds; {several}"
+        why = several or cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
                 if cand.get("inlet") else "no pin of this net is known to drive it"))
         basis = f"{why}; {len(consumers)} consumer groups in {len(feats)} top-level features" + (
             f"; unknown: {', '.join(sorted(set(unknown))[:3])}" if unknown and scope != "shared" else "")
-        out.append({"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
-                    "source_pin": cand["pins"][0][0] if cand["pins"] else None, "consumers": sorted(consumers),
-                    "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis})
+        rec = {"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
+                    "source_pin": cand["pins"][0][0] if cand["pins"] and len(drivers) <= 1 else None, "consumers": sorted(consumers),
+                    "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis}
+        if len(drivers) > 1:
+            rec["drivers"] = drivers
+        if source is None:
+            rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
+        out.append(rec)
     return out
+
+
+def _maybe_sources(J, nets, owner: dict, crossed: set) -> list[str]:
+    score: collections.Counter = collections.Counter()
+    takes: set[str] = set()
+    for b, n in nets:
+        for it in members(J, b, n):
+            if it["kind"] != "part" or (b, it["ref"]) in crossed or SWITCH_NODE_PASSIVE.match(it["ref"]):
+                continue
+            hit = owner.get((b, it["ref"]))
+            if not hit:
+                continue
+            gid = hit[0]["id"]
+            score[gid] += 1
+            name = str(it.get("pin_name") or J.boards[b].pin_name.get(it["key"]) or "")
+            if IN_NAME.match(name):
+                takes.add(gid)
+    return sorted(score, key=lambda g: (g in takes, -score[g], g))[:MAYBE_SOURCES]
 
 
 def _walk(J, board: str, net: str, candidates: dict) -> tuple[list[tuple[str, str]], list[str], set[tuple[str, str]]]:

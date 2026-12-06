@@ -2204,11 +2204,18 @@ into the root file as `engineer-confirmed`.
 it (a datasheet pin record with `flow` source and a supply `type`, or a pin named `OUT`, `VOUT`, `VREG` and the like on a
 part that is not an amplifier, on a net whose name has no signal word; the schematic's pin name counts too, and alone when
 the datasheet record calls the pin a ground on a net that is not one, a record for another package, as a real two-board
-atlas showed on three regulators), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
-connector has a `power` port on it and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
+atlas showed on three regulators), when a power inductor joins it to a switch node that exactly one IC drives and that IC has
+no pin on the net itself (a buck converter with no translated datasheet sources its output past its inductor; a boost's
+input, which the IC also reaches through its `VIN` pin, and a buck-boost's inductor between two of its own switch nodes
+prove nothing), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
+connector has a `power` port on it, one of its connectors is on the net (directly, past a two-pin series part, or past a
+transistor of three pins or fewer) and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
 `VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its
 protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
-signal word; with no proven driver it is listed with `source: null`. A `power_feeds` entry whose `from` is a group
+signal word; with no proven driver it is listed with `source: null`. When pins of two or more groups drive it (a bus that
+each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. An
+entry with no source also carries `candidates[]`: the drivers, else up to three groups with a part pin on its nets, those
+whose pin there is named as an input last, so the G6 question can offer them. A `power_feeds` entry whose `from` is a group
 makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says
 whether the declared feed agrees ("power_feeds declares the same" or "declares X instead"), so an engineer's statement
 checks the rule instead of hiding it. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
@@ -2398,7 +2405,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G4 | a `conflict` record touches a requirement of a core or transport feature |
 | G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
 | G7 | a drafted tier records a later test in `also` |
-| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source |
+| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers also offers "a shared bus") |
 | G8 | an output names no receiver |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the

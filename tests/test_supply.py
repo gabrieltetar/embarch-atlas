@@ -251,3 +251,62 @@ def test_a_declared_feed_names_its_group_as_the_source_and_a_proven_one_says_whe
     assert "power_feeds declares the same, grp:main:ldo-3v3" in got["net:main:VDD_3V3"]["basis"]
     assert got["net:main:VREF_RAW"]["source"] == "grp:main:u5"
     assert "power_feeds declares grp:main:charger instead" in got["net:main:VREF_RAW"]["basis"]
+
+
+def test_a_buck_with_no_datasheet_sources_the_net_past_its_inductor_and_a_boost_input_is_never_its_output(monkeypatch):
+    def part(key, name=None):
+        return {"kind": "part", "key": key, "ref": key.split("-")[0], "pin_name": name, "rec": None}
+
+    def series(key, ref, to_net, value="10uH"):
+        return {"kind": "series", "key": key, "ref": ref, "to_net": to_net, "to_ground": False, "value": value}
+
+    pins = {"VDD_3V3": [series("L3-2", "L3", "BUCK_SW"), part("U7-4", "VDD")],
+            "BUCK_SW": [part("U4-8", "PH"), {"kind": "part", "key": "D10-1", "ref": "D10", "rec": None}, series("L3-1", "L3", "VDD_3V3")],
+            "LAMP_RAIL": [part("U8-1", "OUT"), part("U9-7", "VIN"), series("L5-1", "L5", "LAMP_SW")],
+            "LAMP_SW": [part("U9-1", "SW"), series("L5-2", "L5", "LAMP_RAIL")],
+            "BB_SW2": [part("U2-9", "SW2"), part("Q4-5"), series("L1-2", "L1", "BB_SW1")],
+            "BB_SW1": [part("U2-8", "SW1"), part("Q3-5"), series("L1-1", "L1", "BB_SW2")]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    got = supply._switcher_output(None, "main", "VDD_3V3")
+    assert [k for k, _w in got] == ["U4-8"] and "power inductor L3" in got[0][1]
+    assert supply._switcher_output(None, "main", "LAMP_RAIL") == []
+    assert supply._switcher_output(None, "main", "LAMP_SW") == []
+    assert supply._switcher_output(None, "main", "BB_SW2") == []
+
+
+def test_a_connector_group_brings_only_a_net_one_of_its_connectors_is_on(monkeypatch):
+    pins = {"PACK_SENSE": [{"kind": "series", "key": "R1-1", "ref": "R1", "to_net": "PACK_P", "to_ground": False, "value": "1"},
+                           {"kind": "part", "key": "U1-5", "ref": "U1", "rec": None}],
+            "PACK_P": [{"kind": "connector", "key": "J6-1", "ref": "J6"}],
+            "DRV_VCC": [{"kind": "part", "key": "U39-5", "ref": "U39", "rec": None}, {"kind": "cap", "key": "C114-2", "ref": "C114"}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    assert supply._connector_on(None, "main", "PACK_SENSE")
+    assert not supply._connector_on(None, "main", "DRV_VCC")
+
+
+def test_a_supply_question_offers_the_groups_that_may_make_it_and_the_answer_writes_the_feed(tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions, storycli
+    groups = {"grp:main:chg": ("main", {"id": "grp:main:chg", "name": "Battery charger", "members": []}),
+              "grp:main:sw1": ("main", {"id": "grp:main:sw1", "name": "Input switch one", "members": []}),
+              "grp:main:sw2": ("main", {"id": "grp:main:sw2", "name": "Input switch two", "members": []})}
+    chain = {"supplies": [{"net": "net:main:VSYS", "source": None, "candidates": ["grp:main:chg"], "consumers": []},
+                          {"net": "net:main:VBUS_SHARED", "source": None, "drivers": ["grp:main:sw1", "grp:main:sw2"],
+                           "candidates": ["grp:main:sw1", "grp:main:sw2"], "consumers": []}]}
+    F = SimpleNamespace(groups=groups, feats={}, chain=chain)
+    qs = {q["id"]: q for q in questions.g6(F)}
+    vsys = qs["q:supply:net:main:VSYS"]
+    assert vsys["options"][0]["text"].startswith("Battery charger (grp:main:chg)")
+    assert vsys["options"][0]["applies"] == ["feed net:main:VSYS=grp:main:chg"] and not vsys["options"][0]["recommended"]
+    bus = qs["q:supply:net:main:VBUS_SHARED"]
+    assert "several sources" in bus["ask"] and "grp:main:sw1, grp:main:sw2" in bus["fact"]
+    assert any("shared bus" in o["text"] for o in bus["options"])
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    write_json(ad / "boards" / "system.json", {"interfaces": [], "power_feeds": [{"net": "VSYS", "from": "grp:main:old"}]})
+    entry = storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, vsys, vsys["options"][0], None, "2026-01-02")
+    feeds = read_json(ad / "boards" / "system.json")["power_feeds"]
+    assert feeds == [{"board": "main", "net": "VSYS", "from": "grp:main:chg", "prov": "engineer-declared",
+                      "basis": "answer q:supply:net:main:VSYS, 2026-01-02"}]
+    assert entry["applied"] == ["feed net:main:VSYS=grp:main:chg"]
+    assert read_json(ad / "boards" / "system.json")["interfaces"] == []

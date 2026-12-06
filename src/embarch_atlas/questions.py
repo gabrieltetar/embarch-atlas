@@ -260,13 +260,26 @@ def g6(F: Facts) -> list[dict]:
     for s in F.chain.get("supplies") or []:
         if s.get("source"):
             continue
-        out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], f"{s['net'][4:]} has no proven source. Which part makes it?",
-                            "No pin on it is a supply output by a datasheet record or by its name, and power_feeds does not name it.",
-                            [{"search": "datasheet pin records, pin names, boards/system.json power_feeds"}],
-                            [option(0, "A connector feeds it (prints the power_feeds entry to add)", [],
-                                    prints=[f"boards/system.json power_feeds: {{\"net\": \"{s['net'].split(':', 2)[2]}\", \"from\": \"<connector>\"}}"])],
-                            ["the enables edges it carries"], {"net": s["net"], "consumers": s.get("consumers")}))
+        drivers = s.get("drivers") or []
+        opts = [option(0, f"{_group_name(F, gid)} ({gid}) makes it", [f"feed {s['net']}={gid}"]) for gid in s.get("candidates") or []]
+        if drivers:
+            opts.append(option(0, "Each of them drives it in turn: a shared bus with no single source", [f"bus {s['net']}"]))
+        opts.append(option(0, "A connector feeds it (prints the power_feeds entry to add)", [],
+                           prints=[f"boards/system.json power_feeds: {{\"net\": \"{s['net'].split(':', 2)[2]}\", \"from\": \"<connector>\"}}"]))
+        fact = (f"{len(drivers)} groups have a supply output on it: {', '.join(drivers)}." if drivers else
+                "No pin on it is a supply output by a datasheet record, by its name or past a power inductor, and power_feeds does not name it.")
+        ask = (f"{s['net'][4:]} has several sources. Which one makes it?" if drivers else
+               f"{s['net'][4:]} has no proven source. Which part makes it?")
+        out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], ask, fact,
+                            [{"search": "datasheet pin records, pin names, power inductors, boards/system.json power_feeds"},
+                             {"candidates": s.get("candidates") or []}],
+                            opts[:4], ["the enables edges it carries"], {"net": s["net"], "consumers": s.get("consumers")}))
     return out
+
+
+def _group_name(F: Facts, gid: str) -> str:
+    hit = F.groups.get(gid)
+    return (hit[1].get("name") if hit else None) or gid
 
 
 def g8(F: Facts, doc: dict | None) -> list[dict]:
