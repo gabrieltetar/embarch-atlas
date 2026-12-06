@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 PL1 = REPO / "tests" / "fixtures" / "pl1"
 BOARD = "main"
 ATLAS_ID = "pl1@a1b2c3d4e5f6"
-MODULES = [("fw", "app/ph_logger", "app"), ("fw", "app/power_mgr", "app"), ("fw", "app/ble_svc", "app"),
+MODULES = [("fw", "apps/pl1/src/ph_logger.c", "app"), ("fw", "apps/pl1/src/power_mgr.c", "app"), ("fw", "apps/pl1/src/ble_svc.c", "app"),
            ("fw", "lib/ph_cal", "mw"), ("fw", "lib/logstore", "mw"), ("fw", "drivers/adc_afe", "drv"),
            ("fw", "drivers/charger", "drv"), ("fw", "drivers/isense", "drv"), ("zephyr", "subsys/bluetooth", "mw"),
            ("zephyr", "drivers/flash/spi_nor", "drv"), ("zephyr", "drivers/regulator", "drv")]

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
-from embarch_atlas import floorplan
+from embarch_atlas import floorplan, flow
 from embarch_atlas.common import read_json, write_json
 
 import pl1_fw
+import pl1_image
 from test_floorplan import BOARD, assert_layout_holds, make_atlas, run_graph, schema_errors
 
 
@@ -198,3 +200,44 @@ def test_elf_paths_are_remapped_by_their_trailing_worktree_part(tmp_path):
     old = f"/elsewhere/embarch/atlas/{tail.as_posix()}"
     code = graph.code_model(ad, atlas, stamp, {"nodes": {}}, nm_text=NM.format(wt=old, zb="/zb"), objdump_text=OBJDUMP)
     assert {"code:fw:lib/led", "code:fw:drivers"} <= set(code["modules"])
+
+
+def chain_kinds(atlas: Path) -> set[str]:
+    return {l["kind"] for links in read_json(atlas / "chain.json")["groups"].values() for l in links}
+
+
+def test_the_flow_links_feed_no_home_link_or_hop_and_two_builds_leave_the_owned_files_alone(tmp_path):
+    plain_ad, plain = pl1_fw.make(tmp_path / "plain")
+    ad, atlas = pl1_fw.make(tmp_path / "flow")
+    shutil.copy(pl1_image.FW / "flow.json", atlas / "flow.json")
+    pl1_fw.build(plain_ad, plain)
+    pl1_fw.build(ad, atlas)
+    first = map_files(ad, atlas)
+    pl1_fw.build(ad, atlas)
+    assert map_files(ad, atlas) == first
+    assert {"api", "entry", "msg"} <= chain_kinds(atlas) and not chain_kinds(plain) & set(flow.CHAIN_KINDS)
+    with_flow, without = read_json(atlas / "chain.json"), read_json(plain / "chain.json")
+    for key in ("homes", "serves", "links", "missing", "supplies", "peripherals"):
+        assert with_flow[key] == without[key], key
+    assert pl1_fw.root_bytes(ad) == pl1_fw.root_bytes(plain_ad)
+
+    def hops(a: Path) -> list:
+        return [(s["at"], s["hop"]) for c in read_json(a / "organize.json")["chains"] for s in c["stages"]]
+    assert hops(atlas) == hops(plain)
+
+
+def test_an_activity_takes_its_feature_from_a_rule_derived_link_and_the_flow_file_is_stable(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_fw.build(ad, atlas)
+    write_json(atlas / "flow.json", pl1_image.flow_of_fixture(read_json(ad / "features.json")))
+    shell = next(a for a in read_json(atlas / "flow.json")["activities"] if a["id"] == "act:shell-charger")
+    assert shell["feature"] is None
+    pl1_fw.map_step(ad, atlas)
+    first = (atlas / "flow.json").read_bytes()
+    pl1_fw.map_step(ad, atlas)
+    assert (atlas / "flow.json").read_bytes() == first
+    derived = {(fid, l["id"]) for fid, kinds in read_json(atlas / "chain.json")["links"].items() for l in kinds.get("modules") or []}
+    declared = {l["id"] for f in read_json(ad / "features.json")["features"] for l in f["modules"]}
+    placed = [a["id"] for a in read_json(atlas / "flow.json")["activities"]
+              if (a["feature"], a["module"]) in derived and a["module"] not in declared]
+    assert "act:shell-charger" in placed

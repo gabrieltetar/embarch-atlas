@@ -1810,6 +1810,11 @@ def register(sub, groups) -> None:
     add("product", product, (["--offset"], {"type": int, "default": 0}))
     add("chain", chain, (["name"], {"nargs": "?"}), (["--offset"], {"type": int, "default": 0}))
     add("story_answer", story_answer, (["answers"], {"nargs": "*"}), (["--undo"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("activity", activity, (["name"], {"nargs": "?", "help": "an activity id, slug, claimed name or a feature (none: every activity)"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("threads", threads, (["--offset"], {"type": int, "default": 0}))
+    add("flow", flow, (["start"], {"help": "an activity, module, kernel object, thread or devicetree node"}),
+        (["--to"], {"help": "find the path from A to this one"}), (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -2022,3 +2027,43 @@ def chain(a: Atlas, name: str | None = None, offset: int = 0) -> str:
 
 
 TOOLS.update({"near": near, "product": product, "chain": chain})
+
+
+BUDGET.update({"activity": 3000, "threads": 2500, "flow": 2500})
+
+
+@_stamped
+def activity(a: Atlas, name: str | None = None, offset: int = 0) -> str:
+    """What the firmware does: one activity (an entry point with the path the image allows) by id, slug or claimed name, its
+    trigger, thread, declared period, reach, steps through driver APIs and queues, the states that start it, its feature and
+    requirements. No name: every activity under its feature, one line each. Drafted names say proposed."""
+    from . import flowq
+    src, body = flowq.activity_answer(a.dir, a.atlas, name)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src, extra=f"name={name!r}" if name else "") + body, "activity", offset)
+
+
+@_stamped
+def threads(a: Atlas, offset: int = 0) -> str:
+    """The runtime: every thread by priority with its stack, entry, declared period and home feature, the state machines
+    and what each state starts, and the queues and buses that cross modules."""
+    from . import flowq
+    src, body = flowq.threads_answer(a.dir, a.atlas)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src) + body, "threads", offset)
+
+
+@_stamped
+def flow(a: Atlas, start: str, to: str | None = None, offset: int = 0) -> str:
+    """The flow around one activity, module, kernel object, thread or devicetree node: what calls it through an API, what it
+    writes and reads, its reach class; with `to`, the shortest path between the two, or the break when none exists."""
+    from . import flowq
+    src, body = flowq.flow_answer(a.dir, a.atlas, start, to)
+    if not src:
+        return f"src: none\n\n{body}\n"
+    return _cap(_header(src, extra=f"start={start!r}" + (f" to={to!r}" if to else "")) + body, "flow", offset)
+
+
+TOOLS.update({"activity": activity, "threads": threads, "flow": flow})

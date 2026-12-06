@@ -1280,6 +1280,11 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     write_text(atlas / "pin_slice.txt", render_slice(stamp, rows))
     snapshot_inputs(atlas, root, boards, J.docs, sysj, ad, missing_boards(stamp, J.boards))
     code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
+    from embarch_atlas import flow
+    try:
+        flow.run(ad, atlas, stamp, J.dt, log=log)
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        log(f"join: flow.json not written: {e}")
     if J.boards:
         mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     report = mismatch.run(J, stamp, pins, no_build=bool(nb))

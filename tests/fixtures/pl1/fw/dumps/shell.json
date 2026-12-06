@@ -1,0 +1,51 @@
+{
+ "commands": {
+  "charger": {
+   "at": "/pl1/fw/drivers/charger/charger_shell.c:26",
+   "handler": null,
+   "help": "Charger commands",
+   "mandatory": 0,
+   "name": "charger",
+   "optional": 0,
+   "subcommands": [
+    {
+     "handler": "cmd_charger_status",
+     "help": "Read the charger status",
+     "mandatory": 1,
+     "name": "status",
+     "optional": 0,
+     "usage": ""
+    },
+    {
+     "handler": "cmd_charger_current",
+     "help": "Set the charge current",
+     "mandatory": 1,
+     "name": "current",
+     "optional": 0,
+     "usage": ""
+    }
+   ],
+   "usage": ""
+  }
+ },
+ "config": {
+  "SHELL": "y"
+ },
+ "devices": [
+  "adc@50040000",
+  "charger",
+  "flash-controller@58004000",
+  "isense",
+  "logflash",
+  "ph_afe",
+  "stat_led"
+ ],
+ "elf": {
+  "mtime": 0,
+  "name": "zephyr.elf",
+  "sha256": "86058a6dd0950642",
+  "size": 0
+ },
+ "schema": 2,
+ "shell": true
+}

@@ -186,8 +186,11 @@ def _node_files(dt: dict, node_path: str | None) -> list[str]:
     return sorted(set(files))
 
 
+BASE_KINDS = ("pin", "dt", "driver", "caller", "user", "ref", "bind")
+
+
 def chain_targets(links: list[dict]) -> set[str]:
-    return {l["to"] for l in links if l["to"].startswith(("dt:", "code:"))}
+    return {l["to"] for l in links if l["to"].startswith(("dt:", "code:")) and l["kind"] in BASE_KINDS}
 
 
 def _engineer_home(g: dict) -> dict | None:
@@ -255,6 +258,8 @@ def derive_links(fdoc: dict | None, groups_by_board: dict[str, dict], chains: di
             for g in sorted(homes.get(f["id"], []), key=lambda g: g["id"]):
                 for l in chain_of(chains, g):
                     t = l["to"]
+                    if l["kind"] not in BASE_KINDS:
+                        continue
                     if (k == "dt" and t.startswith("dt:")) or (k == "modules" and t.startswith("code:")):
                         want.setdefault(t, f"chain of {g['id']}: {l['basis']}")
             links = [{"id": t, "prov": "deterministic", "basis": why, "cite": None} for t, why in sorted(want.items()) if t not in have]

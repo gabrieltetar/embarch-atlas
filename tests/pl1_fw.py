@@ -36,15 +36,15 @@ DRIVERS = {"st_stm32_adc": ["zephyr:drivers/adc/adc_stm32.c"], "pl1_ph_afe": ["f
            "st_stm32wb_rf": ["zephyr:subsys/bluetooth/controller/hci_driver.c"],
            "st_stm32_gpio": ["zephyr:drivers/gpio/gpio_stm32.c"], "st_stm32_i2c_v2": ["zephyr:drivers/i2c/i2c_ll_stm32.c"],
            "st_stm32_rcc": ["zephyr:drivers/clock_control/clock_stm32.c"]}
-APPS = ["code:fw:app/ph_logger", "code:fw:app/power_mgr", "code:fw:app/ble_svc", "code:fw:lib/ph_cal", "code:fw:lib/logstore"]
+APPS = ["code:fw:apps/pl1/src/ph_logger.c", "code:fw:apps/pl1/src/power_mgr.c", "code:fw:apps/pl1/src/ble_svc.c", "code:fw:lib/ph_cal", "code:fw:lib/logstore"]
 DRIVER_MODULES = ["code:fw:drivers/adc_afe", "code:fw:drivers/isense", "code:fw:drivers/charger",
                   "code:zephyr:drivers/adc/adc_stm32", "code:zephyr:drivers/spi/spi_ll_stm32",
                   "code:zephyr:drivers/flash/spi_nor", "code:zephyr:subsys/bluetooth", "code:zephyr:drivers/gpio/gpio_stm32",
                   "code:zephyr:drivers/clock_control/clock_stm32"]
-CALLS_A = [("code:fw:app/ph_logger", "code:fw:lib/ph_cal"), ("code:fw:lib/ph_cal", "code:fw:drivers/adc_afe"),
-           ("code:fw:app/ph_logger", "code:fw:lib/logstore"), ("code:fw:lib/logstore", "code:zephyr:drivers/flash/spi_nor"),
-           ("code:fw:app/power_mgr", "code:fw:drivers/charger"), ("code:fw:app/power_mgr", "code:fw:drivers/isense"),
-           ("code:fw:app/ble_svc", "code:fw:lib/logstore"), ("code:fw:app/ble_svc", "code:zephyr:subsys/bluetooth")]
+CALLS_A = [("code:fw:apps/pl1/src/ph_logger.c", "code:fw:lib/ph_cal"), ("code:fw:lib/ph_cal", "code:fw:drivers/adc_afe"),
+           ("code:fw:apps/pl1/src/ph_logger.c", "code:fw:lib/logstore"), ("code:fw:lib/logstore", "code:zephyr:drivers/flash/spi_nor"),
+           ("code:fw:apps/pl1/src/power_mgr.c", "code:fw:drivers/charger"), ("code:fw:apps/pl1/src/power_mgr.c", "code:fw:drivers/isense"),
+           ("code:fw:apps/pl1/src/ble_svc.c", "code:fw:lib/logstore"), ("code:fw:apps/pl1/src/ble_svc.c", "code:zephyr:subsys/bluetooth")]
 
 PINS_A = [
     ("PA0", "PH_ADC", 9, [("pinctrl", ADC, "adc1", "ADC1_IN5")]),
@@ -68,7 +68,7 @@ STATES = {
     "A": {"pins": PINS_A, "calls": CALLS_A, "i2c": False, "periph": PERIPH_A},
     "B": {"pins": [p if p[0] not in ("PA9", "PA10") else
                    (p[0], p[1], p[2], [("pinctrl", I2C, "i2c1", f"I2C1_{'SCL' if p[0] == 'PA9' else 'SDA'}")]) for p in PINS_A],
-          "calls": [c for c in CALLS_A if c != ("code:fw:app/ble_svc", "code:fw:lib/logstore")], "i2c": True,
+          "calls": [c for c in CALLS_A if c != ("code:fw:apps/pl1/src/ble_svc.c", "code:fw:lib/logstore")], "i2c": True,
           "periph": {**PERIPH_A, "I2C1": I2C}},
     "C": {"pins": [p if not p[1].startswith("LOG_") else (p[0], p[1], p[2], []) for p in PINS_A], "calls": CALLS_A,
           "i2c": False, "periph": PERIPH_A},

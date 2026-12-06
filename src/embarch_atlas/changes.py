@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import features
 from .common import read_json, write_json
 
 SCHEMA = 1
@@ -130,8 +131,8 @@ def compute(atlas: Path, base: Path) -> dict:
         ha = (x.get("home") or {}).get("feature")
         hb = (old.get("home") or {}).get("feature")
         if ha != hb:
-            la = {(l["to"]) for l in (ca.get("groups") or {}).get(gid, []) if l["to"].startswith(("dt:", "code:"))}
-            lb = {(l["to"]) for l in (cb.get("groups") or {}).get(old["id"], []) if l["to"].startswith(("dt:", "code:"))}
+            la = features.chain_targets((ca.get("groups") or {}).get(gid, []))
+            lb = features.chain_targets((cb.get("groups") or {}).get(old["id"], []))
             why, link = None, None
             declared = {l["id"] for f in b.get("features") or [] if f["id"] in (ha, hb) for k in ("modules", "dt")
                         for l in f.get(k) or [] if l.get("prov") != "deterministic"}

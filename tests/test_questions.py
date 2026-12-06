@@ -146,7 +146,7 @@ def test_a_b_a_keeps_an_answered_hop_answered(tmp_path, capsys):
 def test_a_feature_that_links_only_a_module_raises_g12(tmp_path, capsys):
     ad, atlas, _g = hearth(tmp_path)
     assert run(ad, "declare-feature", "fw-update", "--new", "--name", "Firmware update") == 0
-    assert run(ad, "declare-feature", "fw-update", "--link", "modules=code:fw:app/ble_svc") == 0
+    assert run(ad, "declare-feature", "fw-update", "--link", "modules=code:fw:apps/pl1/src/ble_svc.c") == 0
     pl1_fw.build(ad, atlas)
     q = by_id(atlas)["q:hardware:feat:fw-update"]
     assert q["gap"] == "G12" and "found no hardware" in q["ask"] and any(o["text"] == questions.POINT for o in q["options"])

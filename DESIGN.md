@@ -572,11 +572,11 @@ rule a configuration value can break. `join` evaluates every one against the pin
   (`update.rm_todo`) just before it renders the MAP, so `update` and a hand-run `build` + `join`
   both list the chapters in use; a worklist left for another atlas is rewritten, not skipped.
 - **The MCP server** is registered in a project `.mcp.json` with `alwaysLoad: true`
-  (https://code.claude.com/docs/en/mcp.md), so its twenty-seven lookups skip deferred tool search.
+  (https://code.claude.com/docs/en/mcp.md), so its thirty-five lookups skip deferred tool search.
   Claude Code asks the engineer to approve a project server on first use.
 - A tool declares `readOnlyHint` only when it cannot change the board, because a host (plan
   mode, an auto-approval rule, a permission classifier, a worker's allowlist) trusts the hint.
-  The twenty-seven lookups and `live_stacks` carry it. `shell` carries it because it runs only
+  Every lookup but `story_answer` (it writes `story.json`) carries it, and so does `live_stacks`. `shell` carries it because it runs only
   commands that match the `[live] read_only` list (default: `device list`, `kernel thread stacks`,
   `kernel uptime`, `i2c read *`, `i2c read_byte *`; `i2c scan` stays out, it addresses every device
   on the bus) and refuses any other, naming `shell_run`. `reg_read` carries it and refuses
@@ -589,7 +589,7 @@ rule a configuration value can break. `join` evaluates every one against the pin
 
 ## Query surface
 
-`query.py` holds the twenty-seven lookups as plain functions returning markdown: `part_card` (`board="all"`
+`query.py` holds the thirty-five lookups as plain functions returning markdown: `part_card` (`board="all"`
 adds every board's refs and nets, a label one board's; no tool documents an empty string as a value: a model
 writes `"board": }` for it, and the call never reaches the server. **With no atlas** it still answers a board
 MPN: the MPN-to-document join `pins.json` would hold is made from the netlists and `coverage.py`
@@ -723,7 +723,7 @@ answer then shows the file as it is now. Measured on an upstream Zephyr v4.4.0 U
 
 ### `refs`: the lists in one read (`refs.py`)
 
-`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays twenty-seven. Without `--json`, a header line and one count line per list.
+`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays thirty-five. Without `--json`, a header line and one count line per list.
 
 `--json` prints one object: `{"atlas_refs": 1, "atlas_dir", "atlas", "commit", "stale", "sections", "symbols", "nodes"}`.
 
@@ -973,7 +973,7 @@ scoring each declared interface.
 
 ## Live (`live.py`)
 
-The live module reads the running board. It is not part of the twenty-seven lookups: the atlas never
+The live module reads the running board. It is not part of the thirty-five lookups: the atlas never
 touches hardware, so `reg_read` names addresses and decodes the answer, and embarch-core does the
 read (its decision 81) through the `embarch-api mem-read` subcommand, which resolves Core and its
 token the way every suite tool does. Core picks the probe and chip from the role's enrollment,
@@ -1324,14 +1324,14 @@ An atlas id is `<target>@<commit12>`.
 | `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
 | `groups rules`, `groups worklist [--board] [--all]`, `groups ingest <file>` | `mapcli` | the rule pass alone; the LLM naming worklist; its answers as `llm-unverified` names |
 | `features worklist`, `features ingest <file>` | `mapcli` | the LLM feature-draft worklist; its features and group homes as `llm-unverified` |
-| `q <lookup>` | `query` | the twenty-seven lookups (same answers as the MCP tools) |
+| `q <lookup>` | `query` | the thirty-five lookups (same answers as the MCP tools) |
 | `refs [--json] [--atlas-dir D] [--atlas <id>]` | `refs` | every section (each translated document's `toc.json` or `outline.json` entries, with its `kind`, `part` and first physical page), Kconfig symbol (`kconfig.json`: name, prompt, type) and devicetree node (`dt.json`: path, labels, compatibles, status, aliases) the atlas holds, in one read for another tool (the chat linker); the `atlas_refs: 1` document is the shape `embarch-promptu` `docs/contract.md` §15.3 fixes (below) |
 | `live reg-read <PERIPH[.REG] or LABEL[.REG]> [--allow-clear] [--role R]` | `live` | an MCU register or peripheral (SWD), or an external part's register (`i2c read` on the shell), read on the board through embarch-core and decoded |
 | `live core-state [--halt] [--samples N] [--build DIR] [--role R]` | `live` | where the core is: DHCSR and ICSR by field name, PC samples (or with `--halt` PC, LR and the registers) as functions and lines once the flash matches the ELF, else raw with the refusal named |
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the twenty-seven lookups as an MCP server over stdio, and `reg_read` when Core answers |
+| `mcp` | `mcp_server` | the thirty-five lookups as an MCP server over stdio, and `reg_read` when Core answers |
 
 ### When `update` stops
 
@@ -2010,7 +2010,8 @@ second MCU-like part). `tests/test_contract_v3.py` validates them and resolves e
 | File | Scope | Holds | Written by |
 |---|---|---|---|
 | `story.json` (atlas root) | product, engineer-owned | `purpose`, `inputs[]`, `outputs[]`, `chains[]` (stages, `pivot`, `made_at`; no hops), `tiers{}`, `answers{}`, `history[]`, `source` | `story ingest`, `story answer`, `story confirm`, `declare-story` only; a `join` never opens it for writing |
-| `atlases/<id>/chain.json` | one build | the chain links, and the rule-derived (`deterministic`) homes, serves and feature links, the supply edges and the peripheral memberships | `join` |
+| `atlases/<id>/chain.json` | one build | the chain links (the flow's `api`, `entry`, `msg` and `callback` among them), and the rule-derived (`deterministic`) homes, serves and feature links, the supply edges and the peripheral memberships | `join` |
+| `atlases/<id>/flow.json` | one build | what the firmware image holds: entry points, API calls, kernel objects, reach, activities, `absent_claims` ("The flow file") | `join` |
 | `atlases/<id>/organize.json` | one build | each stage's `hop`, each tier hint, what this build leaves `unused[]`, the checks and the questions with their keys | `join`, the story verbs |
 | `atlases/<id>/near.json` | one build | the neighbour table | `graph`, after the layout |
 | `atlases/<id>/changes.json` | one build | what changed since a base atlas, by address | `join` |
@@ -2447,6 +2448,170 @@ proposed links, confirmed groups with a drafted home, serves or port, and confir
 L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is gone (no wire geometry is served). The
 chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
 on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`.
+
+## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
+
+The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the
+driver's API table, so the disassembly shows an indirect call and no target. `flow.json` closes that gap from the
+build's own ELF, by rule, with no source parsing and no LLM: every link it writes is `deterministic` and carries a
+`basis` that names the evidence. Nothing in it says what the firmware does at run time; it says what the image
+holds, and a path the image allows is not a path taken.
+
+**Inputs, all read from the ELF.** `nm -l --defined-only -S` (functions and objects, each placed in a file and so a
+module), `objdump -d` (direct calls with their addresses, literal-pool words, indirect-call counts), `readelf
+--debug-dump=info` (structure layouts, the type of each object by address, and every inlined-call record: the
+wrapper and the function it was inlined into), the allocated sections' bytes (device objects, API tables, init
+entries, thread tables, state objects, bus and GATT tables), and the image's shell commands (`shell.json`, else read
+from the ELF by `shellcmds`). `readelf` is the toolchain's, beside its `objdump`, else the host's (any GNU `readelf`
+reads an ARM ELF). The DWARF parser streams the dump and keeps only types, subprograms, inlined records and
+file-scope or wrapper-local variables: the small client atlas's 94 MB dump parses in about a second.
+
+**The contract and its fixture.** `schemas/flow.schema.json` fixes the file. The fixture is an invented firmware for
+the PL-1 logger, `tests/fixtures/pl1/fw/`: about 25 C files over a minimal stand-in for Zephyr's headers, laid out
+as Zephyr 4.x lays its objects out (`struct device`, `init_entry` in `initlevel`, `_static_thread_data`, `smf_state`
+behind a project wrapper macro, `k_msgq`, `k_sem`, `k_work`, `k_timer`, zbus channels and listeners, a GATT
+service, shell tables, API objects in `<class>_driver_api_area`), with seven threads, the state machine `pl1_sm`
+(five states), two queues, one bus channel, a GATT read handler that calls nothing, a driver reached only from a
+shell command and one reached by nothing. `tests/pl1_image.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
+(`-Os -gdwarf-4`, paths mapped to `/pl1/fw` and `/pl1/zephyr`) and writes the dumps the parsers read
+(`dumps/symbols.txt`, `disasm.txt`, `info.txt.gz`, `rodata.json`, `shell.json`), so the tests need no toolchain; a
+test rebuilds the image and compares its symbols when the SDK is installed. `dt.json` and `kconfig.json` beside it
+give the fixture's devicetree (ordinals matching the image's devices) and settings. `tests/pl1_image.py --flow` rewrites
+the golden `fw/flow.json`, which `tests/test_flow.py` compares with what the code builds.
+
+**Structures are read by their layout, not assumed.** Every offset (a device's `config` and `api`, a thread table's
+`init_entry`, a work item's `handler`, a zbus observer's `callback` inside its anonymous union, a container's embedded
+`smf_state`) comes from the DWARF type of the object at that address, with Zephyr 4.x's layout as the fallback when an
+image has no debug information for it.
+
+**Entry points** (`entries[]`, each `{kind, fn, module, static, created_in, detail, at}`):
+
+| Kind | Found from |
+|---|---|
+| `thread` | the static thread table between `__static_thread_data_list_start` and `_end`; and every function that calls a thread creator (`z_impl_k_thread_create`, `z_setup_new_thread`, `k_work_queue_start`) with the `k_thread` or `k_work_q` objects, stacks and function addresses it holds. A creator holding no thread object names its thread after the stack it holds, or that its callers or its driver's ROM config hold. The entry is the one function it holds, else the one whose name says thread, worker or loop. Priority: the table's, else `CONFIG_<NAME>_THREAD_PRIORITY` (or `_PRIO`) by name, else none |
+| `init` | the `__init_*` objects of `initlevel`, the level from the `__init_<LEVEL>_start` symbols (an empty level takes no entry), the order from their addresses; a device's entry names its devicetree node, and its function falls back to the device's `ops.init` |
+| `state` | every object whose type is `struct smf_state`, an array of it, or a struct (or array) embedding it, as a project's own wrapper macro makes. States of one array, of one container type, or bare states of one module are one machine; its name is the common prefix of their symbols less `state` or `container`, the state's name the rest. A container's other function pointers are extra roles. Transitions: a state function holding another state's address |
+| `shell` | the image's shell commands, each subcommand's handler |
+| `isr` | `_sw_isr_table`, spurious handlers aside |
+| `callback` | GATT attributes' `read` and `write` (services from `bt_gatt_service_static`), zbus listeners (with the channels their observations name), and every other function pointer in an object of an iterable `*_area` section, API tables, state containers and the kinds above aside |
+| `work`, `timer` | the handler or expiry function of a `k_work`, `k_work_delayable` or `k_timer` object; a function calling `k_work_init` or `k_timer_init` with one such object and one function address |
+
+**API closure.** A device is a `__device_dts_ord_<N>` object: its name, config and API pointers, its node by ordinal.
+The API structure's type comes from the DWARF type of the object the API pointer lands in (else its section
+`<class>_driver_api_area`); each function-pointer member is a slot, implemented by the function its word points to,
+and the device's driver is the module most slots land in. A **wrapper** is an inlined function with a local variable
+or parameter typed as a pointer to an API structure, or whose name, `z_impl_` aside, is the API's class then a slot;
+its slot is the one its source body calls through (when a source index is passed), else the one its name ends in.
+Each inlined-call record of a wrapper is a call from the function it was inlined into; a call to a wrapper compiled
+out of line counts the same, and a call from an out-of-line copy of a header function moves to that copy's callers.
+**Which device**, in order: a device address in the caller; a device address inside a small object the caller holds
+(a `gpio_dt_spec`, a constant pointer: its initial bytes); the caller's driver's ROM config holding one device that
+implements the API; a string the caller passes to `device_get_binding` that is a device's name; the only device with
+that API. Otherwise every implementing device is a candidate and the call is `scope: class`. `calls[]` holds one
+record per caller, API and slot, with its sites, targets and basis.
+
+**Kernel objects and flows.** `objects[]` are the objects typed (or placed in the iterable sections of) `k_msgq`,
+`k_sem`, `k_queue`, `k_fifo`, `k_lifo`, `k_event`, `k_pipe`, `k_mutex`, `k_work`, `k_timer`, zbus channels and the
+rest of the kernel's kinds. A function that holds an object's address and calls its kind's put-side primitive writes
+it, the get side reads it (co-occurrence, said in the basis); zbus listeners read the channels they observe, in the
+publisher's thread. `flows[]` pairs writers with readers (`msg`), and records a function holding another module's
+function address as a `callback` registration.
+
+**Reach.** A walk from every entry point over direct calls, API calls (to every candidate of a bounded call),
+function addresses held, zbus publication to listeners, work submission to handlers, timer starts to expiry functions
+and thread creation to the entry. Roots: threads, interrupts, table callbacks and state functions are `product`,
+shell commands `bench`, init entries `init`; work items, timers and registered callbacks have no class of their own
+and take their starter's, and an `init` crossing one of those deferred hops becomes `product` (an init that starts a
+periodic work item hands over to running code). A module's class is `product`, else `bench-only`, else `init-only`,
+else `unreached`. **A driver's own entries other than its shell commands do not count for its own class**: its
+interrupt, its thread and its device init run whether or not anything uses it. `reach{}` also keeps up to four of
+the entries that reached it and the indirect calls in it that no API record explains.
+
+**Periods** are declared values, never measured ones: a devicetree property of an okay node whose name ends in a
+unit (`-hz`, `-ms`, `-us`, `-s`), and a Kconfig symbol defined in the firmware's own tree whose name says period,
+rate, interval or frequency and ends in a unit. A property applies to a thread, work or timer activity that reaches
+the node's device by an exact API call, holds its address, or is that device's driver's own thread; a symbol to the
+modules whose file stem it names. The map prints "declares 10 s", never "runs every 10 s".
+
+**What a state starts** (`machines[].states[].starts[]`): from a state's entry and exit functions (and extra roles),
+walking without entering other states' functions, an activity's entry function it reaches, or a write to an object
+an activity's entry function waits on (`rule: reach`); failing both, an activity of thread, work or timer kind in a
+module whose function it reaches with a verb in its name (`start`, `stop`, `enable`, `suspend` ..., `rule: verb`,
+drawn dotted like any rule draft). `reaches_out` says whether any of its functions reaches a module outside the
+machine's own.
+
+**The file and the chain.** `join` writes `atlases/<id>/flow.json` after the code model and before the rule pass,
+rewritten whole, stamped with the ELF's hash; an atlas with no ELF has none (and a stale one is removed), and the
+code plane says `not-read`. The rule pass then continues each group's chain past its driver, in `chain.json`, with
+four more link kinds: `api` (from a driver to a module that calls it through an API, on a device the chain reached
+or one the driver drives; one more level from that caller if it is a driver itself; a bounded call says "one of N
+candidate devices"), `entry` (from the chain's module an activity's walk reaches, its own module first, to the
+activity, marked when its reach is not `product`), `msg` (from such an activity to an activity whose entry function
+reads an object it writes) and `callback` (a registration out of a chain module). These four never feed homes,
+feature links, the story's hops or the reason `changes.json` gives for a moved home: `features.chain_targets`,
+`derive_links`, the organizer's stage modules and `changes` read only the seven earlier kinds, so a shared ADC that
+reaches two features' code moves no group.
+
+**Not-done findings** run inside the mismatch report at severity `info`, from `flow.json` (and `features.json` for
+the last two); they are per-atlas facts and are never written into an engineer-owned file:
+
+| Class | Gap | Fires for |
+|---|---|---|
+| `driver-bench-only` | G13 | a firmware or Zephyr driver with a device in the image, reached from shell commands only |
+| `state-starts-nothing` | G14 | a state whose functions reach no module outside the machine's own |
+| `handler-calls-nothing` | G15 | a callback activity (a GATT handler, a bus listener) that reaches no other module |
+| `driver-unreached` | G16 | a driver with a device in the image that no entry point outside it reaches |
+| `api-ambiguous` | | an API call with several candidate devices |
+| `object-no-reader`, `object-no-writer` | | a queue, semaphore, event or bus with one side missing |
+| `activity-no-requirement` | | an activity with no requirement claim and a feature with none |
+| `feature-no-activity` | | a feature (with its sub-features) that has a requirement and no activity in this build |
+
+**Activities** (`activity.py`). An activity is one entry point of a module in the firmware's own tree, or a few the
+rules merge: the functions of one state, every command under one shell root. Device init entries are mechanics, not
+activities. Its rule-drafted id is `act:<slug>`: the thread's name for a thread, `<machine>-<state>` for a state,
+`shell-<root>`, else the entry function. Its steps are a depth-first walk in call order, at module grain (at most
+six, then `+n`): the entry, each API call with its devices, each call into another module, each put or get on a
+queue, semaphore, event or bus that crosses modules or lacks a side, each work submission and timer start; Zephyr
+subsystems are a step and are not entered. It also carries its home feature (the feature linking the entry's
+module), its thread (the thread's own; the system work queue for work submitted to it; the thread that runs the
+state machine's module for a state; the shell's for a command; the publisher's for a bus listener), its sinks, the
+states that start it, the features it touches, its reach (its roots' class, or its starters'), what its entry waits
+on and, when every writer of what it waits on is bench-only, `gated: bench-only`. The rules write a mechanical
+sentence from these, `<trigger>: <steps>; declares <period>`, so the plane reads before any LLM step. The home
+feature and the touches read the module links as every reader of the features does: `features.json` with this
+atlas's rule-derived links from `chain.json` overlaid (`flow.feature_view`). `flow.json` is written before the rule
+pass, so the map step places the activities again (`flow.place`) once it has written `chain.json`; two builds of
+the same inputs give the same `flow.json`.
+
+**Names are product claims, presence is per atlas** (amendment, RT-1). `features.json` holds, per feature,
+`activities[]`: `{id, name, purpose, requirements[], cites[], status, prov, origin, drafted, confirmed}`, with the
+schema's status and provenance pairing. Nothing about a build is stored there: `flow.json` lists `absent_claims`, the
+claims whose activity this build does not have, and the lookups say "not in this build". `activity worklist` writes
+`activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule sentence,
+steps, thread, period, states, code location, its feature's purpose and requirement records, and the task and answer
+shape. `activity ingest <answer.json>` takes a name or purpose with at least one cite (a code location or a document
+page) as `llm-unverified`, stored on the activity's feature (or the answer's `feature`); it refuses an id this build
+does not have, and an activity no feature links unless `feature` is given; an engineer's claim is left as it is.
+`declare-activity <act>` names (`--name`, `--purpose`), links (`--req`, `--unreq`), moves (`--feature`) or confirms
+(`--confirm`, its proposed requirement links included) a claim; an edit makes a draft `engineer-confirmed`, a new
+claim is `engineer-declared`. The rule pass never touches the claims, so a confirmed name survives every rebuild.
+
+**Lookups on the flow** (`flowq.py`), each a `q` verb and an MCP tool, reading `flow.json` and `features.json` only;
+a drafted name says "(proposed, `<prov>`)", an unnamed activity says "(rule sentence)", and every period says
+"declares":
+
+| Lookup | Takes | Answers |
+|---|---|---|
+| `activity` | an activity id, slug, claimed name, or a feature | its name and purpose, rule sentence, trigger and thread (priority, stack), declared period with its source, reach and bench gating, steps with each API call's module (bounded calls say so), sinks, the states that start it and by which rule, its feature and touches, its requirements (the claim's, else the feature's), code location, confirm command and map address. With no name: one line per activity under its feature, then the claims this build lacks |
+| `threads` | nothing | the roster by priority: stack, declared period, home feature (else the origin), entry, the activities each runs; each state machine with the states that start nothing; the queues and buses that cross modules |
+| `flow` | an activity, module, kernel object, thread or devicetree node; `--to` a second one | what the image links it to (API callers and targets, writers and readers, the thread that runs it) and its reach; with `--to`, the shortest path over those links, or the break |
+
+`MAP.md` carries "What the firmware does" after the features table: one line per activity under its feature, its
+period and its reach when not `product`, then the not-done counts.
+
+The four gaps continue the question round's numbering (G1 to G12 are the organizer's). `dormant-has-driver` is not
+built yet (it will read the tiers of `story.json`) and is listed under "Not run". The questions G13 to G16 raise in
+the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, not built yet.
 
 ## Not yet built (deliberately)
 

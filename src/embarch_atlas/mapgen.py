@@ -151,6 +151,8 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     without = [r for r in rows if not r["docs"] and not r["supplied"]]
     from embarch_atlas.mapq import map_table
     L += map_table(ad, atlas)
+    from embarch_atlas.flowq import map_section
+    L += map_section(ad, atlas)
     L += ["## Parts on the boards with documents", ""]
     if with_doc:
         L += ["| part (MPN) | refs | doc | card |", "|---|---|---|---|"]

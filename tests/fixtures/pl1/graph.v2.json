@@ -347,7 +347,7 @@
    "cluster": "c0"
   },
   {
-   "id": "code:fw:app/ble_svc",
+   "id": "code:fw:apps/pl1/src/ble_svc.c",
    "layer": "app",
    "kind": "module",
    "label": "app/ble_svc",
@@ -374,7 +374,7 @@
    "cluster": "c2"
   },
   {
-   "id": "code:fw:app/ph_logger",
+   "id": "code:fw:apps/pl1/src/ph_logger.c",
    "layer": "app",
    "kind": "module",
    "label": "app/ph_logger",
@@ -401,7 +401,7 @@
    "cluster": "c0"
   },
   {
-   "id": "code:fw:app/power_mgr",
+   "id": "code:fw:apps/pl1/src/power_mgr.c",
    "layer": "app",
    "kind": "module",
    "label": "app/power_mgr",
@@ -8923,49 +8923,49 @@
    "prov": "by-pin"
   },
   {
-   "a": "code:fw:app/ble_svc",
+   "a": "code:fw:apps/pl1/src/ble_svc.c",
    "b": "code:fw:lib/logstore",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ble_svc",
+   "a": "code:fw:apps/pl1/src/ble_svc.c",
    "b": "code:zephyr:subsys/bluetooth",
    "kind": "call",
    "status": "ok",
    "weight": 5
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:drivers/adc_afe",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:lib/logstore",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/ph_logger",
+   "a": "code:fw:apps/pl1/src/ph_logger.c",
    "b": "code:fw:lib/ph_cal",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/power_mgr",
+   "a": "code:fw:apps/pl1/src/power_mgr.c",
    "b": "code:fw:drivers/charger",
    "kind": "call",
    "status": "ok",
    "weight": 2
   },
   {
-   "a": "code:fw:app/power_mgr",
+   "a": "code:fw:apps/pl1/src/power_mgr.c",
    "b": "code:fw:drivers/isense",
    "kind": "call",
    "status": "ok",
@@ -13172,7 +13172,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ph_logger",
+     "id": "code:fw:apps/pl1/src/ph_logger.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -13345,7 +13345,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/power_mgr",
+     "id": "code:fw:apps/pl1/src/power_mgr.c",
      "prov": "engineer-confirmed",
      "basis": null,
      "cite": null
@@ -13449,7 +13449,7 @@
    ],
    "modules": [
     {
-     "id": "code:fw:app/ble_svc",
+     "id": "code:fw:apps/pl1/src/ble_svc.c",
      "prov": "llm-unverified",
      "basis": null,
      "cite": null
@@ -23488,7 +23488,7 @@
     "prov": "engineer-confirmed",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/ph_logger",
+    "target": "code:fw:apps/pl1/src/ph_logger.c",
     "empty": false
    },
    {
@@ -23638,7 +23638,7 @@
     "prov": "engineer-confirmed",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/power_mgr",
+    "target": "code:fw:apps/pl1/src/power_mgr.c",
     "empty": false
    },
    {
@@ -23728,7 +23728,7 @@
     "prov": "llm-unverified",
     "basis": null,
     "cite": null,
-    "target": "code:fw:app/ble_svc",
+    "target": "code:fw:apps/pl1/src/ble_svc.c",
     "empty": false
    },
    {

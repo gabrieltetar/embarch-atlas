@@ -56,7 +56,7 @@ def add_feature(ad: Path, slug: str, **links: str) -> None:
 
 def test_a_feature_with_no_hardware_is_a_card_and_one_on_shared_peripherals_gets_a_reference(tmp_path, capsys):
     ad, atlas = pl1_fw.make(tmp_path)
-    add_feature(ad, "fw-update", modules="code:fw:app/ble_svc")
+    add_feature(ad, "fw-update", modules="code:fw:apps/pl1/src/ble_svc.c")
     add_feature(ad, "battery-gauge", dt="dt:vbat")
     g = pl1_fw.build(ad, atlas)
     capsys.readouterr()

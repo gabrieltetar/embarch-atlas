@@ -120,7 +120,7 @@ class Facts:
         if at.startswith("periph:"):
             out |= self.periph_modules(at)
         for gid in self.stage_groups(at):
-            out |= {l["to"] for l in self.group_chain(gid) if l["to"].startswith("code:")}
+            out |= {l["to"] for l in self.group_chain(gid) if l["to"].startswith("code:") and l["kind"] in features.BASE_KINDS}
         if at.startswith("dt:"):
             for links in self.links.values():
                 out |= {l["to"] for l in links if l["from"] == at and l["to"].startswith("code:")}

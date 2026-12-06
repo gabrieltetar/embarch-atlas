@@ -305,6 +305,28 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         engineer gave you: an LLM agent relays questions and never answers them."""
         return query.story_answer(view(), answers, undo, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def activity(name: str | None = None, offset: int = 0) -> str:
+        """What the firmware does, read by rule from the build's ELF: one activity (act:<slug>, its slug, its claimed name, or
+        a feature for all of its activities) with its trigger, thread, declared period, reach class (product, bench-only,
+        init-only, unreached), its steps through driver APIs (with the device and the basis) and queues, the states that
+        start it, its feature and requirements. No name: every activity under its feature. What the image allows, never
+        what runs: say "declares", not "runs every"."""
+        return query.activity(view(), name, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def threads(offset: int = 0) -> str:
+        """The firmware's runtime: threads by priority with stack, entry, declared period and home feature, the state
+        machines and the states that start nothing, and the queues and buses between modules."""
+        return query.threads(view(), offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def flow(a: str, to: str | None = None, offset: int = 0) -> str:
+        """The flow graph around one activity, module (code:fw:...), kernel object (obj:msgq:...), thread or devicetree
+        node: API callers and targets, writers and readers, reach. With `to`: the shortest path between the two, or the
+        break when the image joins them by nothing (a fact, not a gap in the atlas)."""
+        return query.flow(view(), a, to, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:

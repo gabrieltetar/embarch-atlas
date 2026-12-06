@@ -67,10 +67,12 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, lo
 
 
 def _run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, log=print, date: str | None = None) -> dict:
+    from . import flow
     fdoc = features.load(ad)
     docs, hubs, stats = rule_pass(ad, J, log, date)
     features.strip(docs, fdoc)
     chains = chains_of(J, pins, code, docs, hubs)
+    flow.extend_chains(chains, flow.read(atlas))
     missing = features.refresh_missing(fdoc, known_ids(J, code), requirement_ids(J))
     derived, rep = features.assign(docs, fdoc, chains)
     derived["links"] = features.derive_links(fdoc, docs, chains, derived["homes"])
@@ -88,6 +90,7 @@ def _run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, code: dict | None, l
                       for k, m in ((code or {}).get("modules") or {}).items()), key=lambda m: m["id"])
     dt_labels = sorted({(n.get("labels") or [p])[0] for p, n in ((J.dt or {}).get("nodes") or {}).items() if n.get("okay", True)})
     features.write_chains(atlas, stamp.get("id", atlas.name), chains, modules, dt_labels, derived)
+    flow.place(atlas, flow.feature_view(ad, atlas))
     log(f"features: {len((fdoc or {}).get('features') or [])} features; {len(rep['homed'])} groups homed by their chain, "
         f"{len(rep['unassigned'])} unassigned; {len(derived['supplies'])} supply nets, "
         f"{sum(1 for x in derived['peripherals'] if x['scope'] != 'none')} peripherals reached by a feature")

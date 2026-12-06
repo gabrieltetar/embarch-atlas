@@ -424,6 +424,12 @@
        "engineer-declared"
       ]
      }
+    },
+    "activities": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/activity_claim"
+     }
     }
    },
    "additionalProperties": false,
@@ -439,6 +445,151 @@
     "modules",
     "dt",
     "requirements"
+   ],
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "prov": {
+        "enum": [
+         "deterministic",
+         "llm-unverified"
+        ]
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "status": {
+        "const": "proposed"
+       },
+       "confirmed": {
+        "type": "null"
+       }
+      }
+     },
+     "else": {
+      "properties": {
+       "status": {
+        "enum": [
+         "confirmed",
+         "confirmed-members-changed"
+        ]
+       },
+       "confirmed": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "activity_claim": {
+   "description": "A product claim about one firmware activity: its name, purpose and requirement links. Whether this build has the activity is a per-atlas fact, computed and never stored here.",
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^act:[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "purpose": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "requirements": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^req:.+$"
+       },
+       "prov": {
+        "$ref": "#/$defs/prov"
+       },
+       "basis": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "cite": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/cite"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "missing": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "prov"
+      ]
+     }
+    },
+    "cites": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cite"
+     }
+    },
+    "status": {
+     "$ref": "#/$defs/status"
+    },
+    "prov": {
+     "$ref": "#/$defs/prov"
+    },
+    "origin": {
+     "$ref": "#/$defs/origin"
+    },
+    "drafted": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "confirmed": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "name",
+    "purpose",
+    "requirements",
+    "status",
+    "prov"
    ],
    "allOf": [
     {
