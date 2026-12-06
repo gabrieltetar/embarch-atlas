@@ -2078,7 +2078,69 @@ shell command and one reached by nothing. `tests/pl1_fw.py` compiles it with the
 (`-Os -gdwarf-4`, paths mapped to `/pl1/fw` and `/pl1/zephyr`) and writes the dumps the parsers read
 (`dumps/symbols.txt`, `disasm.txt`, `info.txt.gz`, `rodata.json`, `shell.json`), so the tests need no toolchain; a
 test rebuilds the image and compares its symbols when the SDK is installed. `dt.json` and `kconfig.json` beside it
-give the fixture's devicetree (ordinals matching the image's devices) and settings.
+give the fixture's devicetree (ordinals matching the image's devices) and settings. `tests/pl1_fw.py --flow` rewrites
+the golden `fw/flow.json`, which `tests/test_flow.py` compares with what the code builds.
+
+**Structures are read by their layout, not assumed.** Every offset (a device's `config` and `api`, a thread table's
+`init_entry`, a work item's `handler`, a zbus observer's `callback` inside its anonymous union, a container's embedded
+`smf_state`) comes from the DWARF type of the object at that address, with Zephyr 4.x's layout as the fallback when an
+image has no debug information for it.
+
+**Entry points** (`entries[]`, each `{kind, fn, module, static, created_in, detail, at}`):
+
+| Kind | Found from |
+|---|---|
+| `thread` | the static thread table between `__static_thread_data_list_start` and `_end`; and every function that calls a thread creator (`z_impl_k_thread_create`, `z_setup_new_thread`, `k_work_queue_start`) with the `k_thread` or `k_work_q` objects, stacks and function addresses it holds. A creator holding no thread object names its thread after the stack it holds, or that its callers or its driver's ROM config hold. The entry is the one function it holds, else the one whose name says thread, worker or loop. Priority: the table's, else `CONFIG_<NAME>_THREAD_PRIORITY` (or `_PRIO`) by name, else none |
+| `init` | the `__init_*` objects of `initlevel`, the level from the `__init_<LEVEL>_start` symbols (an empty level takes no entry), the order from their addresses; a device's entry names its devicetree node, and its function falls back to the device's `ops.init` |
+| `state` | every object whose type is `struct smf_state`, an array of it, or a struct (or array) embedding it, as a project's own wrapper macro makes. States of one array, of one container type, or bare states of one module are one machine; its name is the common prefix of their symbols less `state` or `container`, the state's name the rest. A container's other function pointers are extra roles. Transitions: a state function holding another state's address |
+| `shell` | the image's shell commands, each subcommand's handler |
+| `isr` | `_sw_isr_table`, spurious handlers aside |
+| `callback` | GATT attributes' `read` and `write` (services from `bt_gatt_service_static`), zbus listeners (with the channels their observations name), and every other function pointer in an object of an iterable `*_area` section, API tables, state containers and the kinds above aside |
+| `work`, `timer` | the handler or expiry function of a `k_work`, `k_work_delayable` or `k_timer` object; a function calling `k_work_init` or `k_timer_init` with one such object and one function address |
+
+**API closure.** A device is a `__device_dts_ord_<N>` object: its name, config and API pointers, its node by ordinal.
+The API structure's type comes from the DWARF type of the object the API pointer lands in (else its section
+`<class>_driver_api_area`); each function-pointer member is a slot, implemented by the function its word points to,
+and the device's driver is the module most slots land in. A **wrapper** is an inlined function with a local variable
+or parameter typed as a pointer to an API structure, or whose name, `z_impl_` aside, is the API's class then a slot;
+its slot is the one its source body calls through (when a source index is passed), else the one its name ends in.
+Each inlined-call record of a wrapper is a call from the function it was inlined into; a call to a wrapper compiled
+out of line counts the same, and a call from an out-of-line copy of a header function moves to that copy's callers.
+**Which device**, in order: a device address in the caller; a device address inside a small object the caller holds
+(a `gpio_dt_spec`, a constant pointer: its initial bytes); the caller's driver's ROM config holding one device that
+implements the API; a string the caller passes to `device_get_binding` that is a device's name; the only device with
+that API. Otherwise every implementing device is a candidate and the call is `scope: class`. `calls[]` holds one
+record per caller, API and slot, with its sites, targets and basis.
+
+**Kernel objects and flows.** `objects[]` are the objects typed (or placed in the iterable sections of) `k_msgq`,
+`k_sem`, `k_queue`, `k_fifo`, `k_lifo`, `k_event`, `k_pipe`, `k_mutex`, `k_work`, `k_timer`, zbus channels and the
+rest of the kernel's kinds. A function that holds an object's address and calls its kind's put-side primitive writes
+it, the get side reads it (co-occurrence, said in the basis); zbus listeners read the channels they observe, in the
+publisher's thread. `flows[]` pairs writers with readers (`msg`), and records a function holding another module's
+function address as a `callback` registration.
+
+**Reach.** A walk from every entry point over direct calls, API calls (to every candidate of a bounded call),
+function addresses held, zbus publication to listeners, work submission to handlers, timer starts to expiry functions
+and thread creation to the entry. Roots: threads, interrupts, table callbacks and state functions are `product`,
+shell commands `bench`, init entries `init`; work items, timers and registered callbacks have no class of their own
+and take their starter's, and an `init` crossing one of those deferred hops becomes `product` (an init that starts a
+periodic work item hands over to running code). A module's class is `product`, else `bench-only`, else `init-only`,
+else `unreached`. **A driver's own entries other than its shell commands do not count for its own class**: its
+interrupt, its thread and its device init run whether or not anything uses it. `reach{}` also keeps up to four of
+the entries that reached it and the indirect calls in it that no API record explains.
+
+**Periods** are declared values, never measured ones: a devicetree property of an okay node whose name ends in a
+unit (`-hz`, `-ms`, `-us`, `-s`), and a Kconfig symbol defined in the firmware's own tree whose name says period,
+rate, interval or frequency and ends in a unit. A property applies to a thread, work or timer activity that reaches
+the node's device by an exact API call, holds its address, or is that device's driver's own thread; a symbol to the
+modules whose file stem it names. The map prints "declares 10 s", never "runs every 10 s".
+
+**What a state starts** (`machines[].states[].starts[]`): from a state's entry and exit functions (and extra roles),
+walking without entering other states' functions, an activity's entry function it reaches, or a write to an object
+an activity's entry function waits on (`rule: reach`); failing both, an activity of thread, work or timer kind in a
+module whose function it reaches with a verb in its name (`start`, `stop`, `enable`, `suspend` ..., `rule: verb`,
+drawn dotted like any rule draft). `reaches_out` says whether any of its functions reaches a module outside the
+machine's own.
 
 ## Not yet built (deliberately)
 

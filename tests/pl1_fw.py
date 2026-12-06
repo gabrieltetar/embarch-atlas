@@ -72,7 +72,26 @@ def write_dumps(elf: Path, bin_dir: Path, dest: Path) -> None:
     (dest / "shell.json").write_text(json.dumps(inv, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def flow_of_fixture(features: dict | None = None) -> dict:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from embarch_atlas import flow, graph
+    roots = graph.Roots(Path("/"), {"build": {"fw": ROOTS["fw"], "zephyr_base": ROOTS["zephyr"]}})
+    if features is None:
+        features = json.loads((FW.parent / "features.json").read_text(encoding="utf-8"))
+    return flow.build(flow.Dumps.from_dir(DUMPS), roots, json.loads((FW / "dt.json").read_text(encoding="utf-8")),
+                      json.loads((FW / "kconfig.json").read_text(encoding="utf-8")), features, "pl1@a1b2c3d4e5f6",
+                      log=lambda *a: None)
+
+
+def write_flow() -> None:
+    (FW / "flow.json").write_text(json.dumps(flow_of_fixture(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--flow"]:
+        write_flow()
+        print(f"{FW / 'flow.json'} written")
+        return 0
     bin_dir = toolchain()
     if bin_dir is None:
         print("no arm-zephyr-eabi toolchain found", file=sys.stderr)
@@ -80,7 +99,8 @@ def main() -> int:
     tmp = Path(os.environ.get("PL1_FW_BUILD", "/tmp/pl1-fw-build"))
     elf = build(tmp, bin_dir)
     write_dumps(elf, bin_dir, DUMPS)
-    print(f"{elf}: dumps written to {DUMPS}")
+    write_flow()
+    print(f"{elf}: dumps and flow.json written to {FW}")
     return 0
 
 

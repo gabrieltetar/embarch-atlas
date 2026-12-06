@@ -115,7 +115,7 @@
               "reaches_out": {"type": "boolean"},
               "starts": {"type": "array", "items": {
                 "type": "object", "required": ["activity", "role", "prov", "rule", "basis"],
-                "properties": {"activity": {"type": "string", "pattern": "^act:"}, "role": {"enum": ["entry", "exit", "run"]},
+                "properties": {"activity": {"type": "string", "pattern": "^act:"}, "role": {"type": "string"},
                                "prov": {"$ref": "#/$defs/prov"}, "rule": {"enum": ["reach", "verb"]},
                                "verb": {"type": "string"}, "basis": {"type": "string"}}}}
             }
