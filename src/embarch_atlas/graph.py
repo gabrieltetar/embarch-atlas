@@ -1485,7 +1485,7 @@ def docs_table(ad: Path, J) -> dict:
         f = (B.nl.get("source") or {}).get("file")
         p = (fw / src / f) if f else None
         out[f"sch:{lab}"] = {"title": f"board {lab} schematic", "kind": "schematic", "part": None,
-                             "pages": len(B.nl.get("sheets") or {}) or None, "file": f,
+                             "pages": len(B.nl.get("sheets") or {}) or None, "file": Path(f).name if f else None,
                              "pdf": str(p.resolve()) if p and p.is_file() else None, "card": False,
                              "sheets": {k: v.get("page") for k, v in (B.nl.get("sheets") or {}).items()}}
     return out
@@ -1530,7 +1530,14 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
                    "mismatches": sum(1 for p in res["problems"] if p["sev"] == "mis"),
                    "unverified": sum(1 for p in res["problems"] if p["sev"] == "unv")},
     }
-    remembered = floorplan.extend(out, floorplan.read_inputs(ad, boards, log=log), dt=dt,
+    map_inputs = floorplan.read_inputs(ad, boards, log=log)
+    chain_file = atlas / "chain.json"
+    if chain_file.is_file():
+        try:
+            map_inputs["chains"] = read_json(chain_file).get("groups") or {}
+        except (OSError, ValueError):
+            map_inputs["chains"] = None
+    remembered = floorplan.extend(out, map_inputs, dt=dt,
                                   requirements=J.docs.all_records("requirement"), stamp=stamp, relayout=relayout, log=log)
     write_json(atlas / "graph.json", out)
     write_json(ad / floorplan.LAYOUT_FILE, remembered)

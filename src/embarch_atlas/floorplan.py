@@ -23,6 +23,11 @@ FEATURE_GAP = 46
 FEATURE_MIN_W = 220
 FEATURE_MIN_H = 120
 FEATURE_MIN_SHARE = 0.08
+FIT_VIEW_PX = 800
+HEAD_TEXT_PX = 22
+NAME_TEXT_PX = 84
+FEATURE_HEAD_MAX = 260
+FEATURE_MIN_W_MAX = 720
 STRIP_MIN_W = 220
 FLOOR_ASPECT = 1.6
 FEATURE_ASPECT = 1.3
@@ -51,6 +56,7 @@ LINK_OFFSET = {"rail": -6, "bus": 0, "signal": 6}
 RAIL_AFFINITY = 0.25
 BUS_FEATURES = 3
 READ_BY_RUNGS = 6
+CHAIN_READERS = {"driver": "driver of", "user": "takes the device of", "caller": "calls into"}
 TOP_FEATURES = range(5, 13)
 BUDGET_FEATURES = 12
 BUDGET_BLOCKS = 15
@@ -148,7 +154,7 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
         return sha256_file(path)[:12] if path.is_file() else None
 
     out = {"roles": {}, "groups": {}, "keys": {}, "features": load(ad / "features.json"),
-           "features_key": key(ad / "features.json"), "previous": None}
+           "features_key": key(ad / "features.json"), "previous": None, "chains": None}
     for b in boards:
         d = ad / "boards" / b
         out["roles"][b] = load(d / "roles.json")
@@ -166,7 +172,7 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
 def empty_inputs(boards: list[str]) -> dict:
     return {"roles": {b: None for b in boards}, "groups": {b: None for b in boards},
             "keys": {b: {"groups": None, "roles": None} for b in boards}, "features": None, "features_key": None,
-            "previous": None}
+            "previous": None, "chains": None}
 
 
 def ref_order(ref: str):
@@ -442,6 +448,7 @@ class Plan:
         self.pos: dict[str, dict] = {}
         self.page: dict[str, dict | None] = {}
         self.fresh = True
+        self.head, self.min_w = float(FEATURE_HEAD), float(FEATURE_MIN_W)
 
     def extents(self) -> None:
         from embarch_atlas import graph as G
@@ -931,7 +938,7 @@ class Plan:
             self.lay_feature(c, None, sizes, inner)
             children.append((c, *sizes[c]))
         old = self._previous_id(f)
-        least = (FEATURE_PAD, FEATURE_PAD + FEATURE_HEAD)
+        least = (FEATURE_PAD, FEATURE_PAD + self.head)
         if old and cap is None:
             kept = {}
             for k, _w, _h in children:
@@ -941,7 +948,7 @@ class Plan:
                 if rel:
                     kept[k] = rel
             was = self.prev_fp[old]
-            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - FEATURE_HEAD - 2 * FEATURE_PAD), GROUP_GAP)
+            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - self.head - 2 * FEATURE_PAD), GROUP_GAP)
             w = max([was["w"]] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
             h = max([was["h"]] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
         else:
@@ -950,8 +957,8 @@ class Plan:
             room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * FEATURE_ASPECT))
             spots, cw, ch = shelf_pack(children, room, GROUP_GAP)
             at = {k: (least[0] + x, least[1] + y) for k, (x, y) in spots.items()}
-            w = max(cw, FEATURE_MIN_W) + 2 * FEATURE_PAD
-            h = max(ch + FEATURE_HEAD + 2 * FEATURE_PAD, FEATURE_MIN_H)
+            w = max(cw, self.min_w) + 2 * FEATURE_PAD
+            h = max(ch + self.head + 2 * FEATURE_PAD, FEATURE_MIN_H)
         inner[fid] = at
         sizes[fid] = (grid_up(w), grid_up(h))
 
@@ -1026,7 +1033,7 @@ class Plan:
 
     def _try_floor(self, rows: list[list[str]], width: float, area: dict, base: dict) -> tuple:
         sizes, inner, place = dict(base), {}, {}
-        least_w = max(FEATURE_MIN_W + 2 * FEATURE_PAD, FEATURE_MIN_SHARE * width)
+        least_w = max(self.min_w + 2 * FEATURE_PAD, FEATURE_MIN_SHARE * width)
         for row in rows:
             row_h = sum(area[f] for f in row) / max(width - FEATURE_GAP * (len(row) - 1), 1.0)
             caps = {f: max(least_w, area[f] / row_h) for f in row}
@@ -1059,6 +1066,20 @@ class Plan:
         score = width * height * (1 + FLOOR_ASPECT_WEIGHT * abs(math.log((width / height) / FLOOR_ASPECT))) if rows else 0.0
         return score, width, y, place, sizes, inner
 
+    def size_labels(self, kept: dict, sizes: dict) -> None:
+        if kept:
+            self.head, self.min_w = kept.get("head", FEATURE_HEAD), kept.get("min_w", FEATURE_MIN_W)
+            return
+        ground = sum((w + GROUP_GAP) * (h + GROUP_GAP) for w, h in sizes.values())
+        self.fit_labels(math.sqrt(FLOOR_ASPECT * FLOOR_SLACK * ground))
+
+    def fit_labels(self, floor_w: float) -> bool:
+        units_per_px = floor_w / FIT_VIEW_PX
+        was = (self.head, self.min_w)
+        self.head = grid_up(min(FEATURE_HEAD_MAX, max(FEATURE_HEAD, HEAD_TEXT_PX * units_per_px)))
+        self.min_w = grid_up(min(FEATURE_MIN_W_MAX, max(FEATURE_MIN_W, NAME_TEXT_PX * units_per_px)))
+        return (self.head, self.min_w) != was
+
     def lay_floor(self) -> None:
         prev = self.inp.get("previous") or {}
         usable = isinstance(prev, dict) and prev.get("engine") == LAYOUT_ENGINE and not self.relayout
@@ -1076,29 +1097,35 @@ class Plan:
         inner: dict[str, dict] = {}
         for g in self.groups:
             sizes[g["id"]] = self.lay_group(g)
+        self.size_labels(prev if not self.fresh else {}, sizes)
         tops = [f["id"] for f in self.features if not f["parent"]]
         strips = ["map:unassigned"] + [f"map:not-grouped:{b}" for b in self.boards]
         orphans = [(g["id"], *sizes[g["id"]]) for g in self.groups if not g["home"]]
         place: dict[str, tuple] = {}
 
         if self.fresh:
-            for f in tops:
-                self.lay_feature(f, None, sizes, inner)
-            area = {f: sizes[f][0] * sizes[f][1] for f in tops}
-            total = sum(area.values())
-            target = math.sqrt(FLOOR_ASPECT * total * FLOOR_SLACK) if total else 0.0
-            tries = [self._try_floor(rows, target * k, area, sizes) for rows in self.bands(tops, area) for k in FLOOR_WIDTHS]
-            width, y = 0.0, float(FEATURE_GAP)
-            if tries:
-                _score, width, y, place, sizes, inner = min(tries, key=lambda t: t[0])
+            group_sizes = dict(sizes)
+            for last in (False, True):
+                sizes, inner, place = dict(group_sizes), {}, {}
+                for f in tops:
+                    self.lay_feature(f, None, sizes, inner)
+                area = {f: sizes[f][0] * sizes[f][1] for f in tops}
+                total = sum(area.values())
+                target = math.sqrt(FLOOR_ASPECT * total * FLOOR_SLACK) if total else 0.0
+                tries = [self._try_floor(rows, target * k, area, sizes) for rows in self.bands(tops, area) for k in FLOOR_WIDTHS]
+                width, y = 0.0, float(FEATURE_GAP)
+                if tries:
+                    _score, width, y, place, sizes, inner = min(tries, key=lambda t: t[0])
+                if last or not self.fit_labels(width + 2 * FEATURE_GAP):
+                    break
             strip_cap = width if width else None
             if strip_cap is None:
                 natural = [self._strip_area(b) for b in self.boards]
                 strip_cap = max(STRIP_MIN_W, math.sqrt(FLOOR_ASPECT * STRIP_SLACK * sum(natural)))
             spots, ow, oh = shelf_pack(orphans, strip_cap - 2 * FEATURE_PAD, GROUP_GAP)
-            inner["map:unassigned"] = {k: (FEATURE_PAD + x, FEATURE_PAD + FEATURE_HEAD + yy) for k, (x, yy) in spots.items()}
-            sizes["map:unassigned"] = (grid_up(max(ow, STRIP_MIN_W - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
-                                       grid_up(oh + FEATURE_HEAD + 2 * FEATURE_PAD))
+            inner["map:unassigned"] = {k: (FEATURE_PAD + x, FEATURE_PAD + self.head + yy) for k, (x, yy) in spots.items()}
+            sizes["map:unassigned"] = (grid_up(max(ow, max(STRIP_MIN_W, self.min_w) - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
+                                       grid_up(oh + self.head + 2 * FEATURE_PAD))
             for b in self.boards:
                 sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, strip_cap - 2 * GROUP_PAD)
             spots, _sw, _sh = shelf_pack([(s, *sizes[s]) for s in strips], max(strip_cap, max(sizes[s][0] for s in strips)),
@@ -1114,10 +1141,10 @@ class Plan:
                 rel = self._rel(old, "map:unassigned") if old else None
                 if rel:
                     kept_orphans[k] = rel
-            was = self.prev_fp.get("map:unassigned") or {"w": STRIP_MIN_W, "h": FEATURE_HEAD + 2 * FEATURE_PAD}
-            least = (FEATURE_PAD, FEATURE_PAD + FEATURE_HEAD)
+            was = self.prev_fp.get("map:unassigned") or {"w": STRIP_MIN_W, "h": self.head + 2 * FEATURE_PAD}
+            least = (FEATURE_PAD, FEATURE_PAD + self.head)
             at = keep_and_place(orphans, kept_orphans, least,
-                                (was["w"] - 2 * FEATURE_PAD, was["h"] - FEATURE_HEAD - 2 * FEATURE_PAD), GROUP_GAP)
+                                (was["w"] - 2 * FEATURE_PAD, was["h"] - self.head - 2 * FEATURE_PAD), GROUP_GAP)
             inner["map:unassigned"] = at
             sizes["map:unassigned"] = (grid_up(max([was["w"]] + [at[k][0] + w + FEATURE_PAD for k, w, _h in orphans])),
                                        grid_up(max([was["h"]] + [at[k][1] + h + FEATURE_PAD for k, _w, h in orphans])))
@@ -1344,6 +1371,17 @@ class Plan:
                         out.append(rung("read-by", f"{name} → {use} ({t[4:]}) → {self.nets[p['net'][4:]]['name']}", None,
                                         "deterministic", "ELF, devicetree, netlist" if who else "devicetree, netlist", None, target))
                         read += 1
+            shown = {r["target"] for r in out if r["rung"] == "read-by"}
+            for l in (self.inp.get("chains") or {}).get(gid, []):
+                if l["kind"] not in CHAIN_READERS or l["to"] in shown or read >= READ_BY_RUNGS:
+                    continue
+                shown.add(l["to"])
+                n = self.nodes.get(l["to"])
+                source = l["from"].split(":", 1)[1] if l["from"].startswith("dt:") else l["from"]
+                out.append(rung("read-by", f"{n['label'] if n else l['to'].split(':', 2)[-1]} ({CHAIN_READERS[l['kind']]} {source})",
+                                None, "deterministic", l["basis"], None,
+                                l["to"] if n else (l["from"] if l["from"] in self.entity_by else None)))
+                read += 1
             if not read:
                 out.append(rung("read-by", "no firmware use reaches this group", empty=True))
 
@@ -1416,7 +1454,7 @@ class Plan:
         return out
 
     def memory(self) -> dict:
-        return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h,
+        return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,
                 "footprints": list(self.footprints.values()), "pos": {"sch": self.pos},
                 "groups": {g["id"]: {"layout": g["layout"], "page": g["page"]} for g in self.groups}}
 

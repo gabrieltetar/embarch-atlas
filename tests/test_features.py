@@ -68,6 +68,14 @@ def test_the_chain_climbs_to_a_node_that_names_the_node_it_reached(project):
     assert not any(b in ("dt:far0", "dt:off0") for _a, b in links)
 
 
+def test_the_graph_takes_read_by_rungs_from_the_chain(project):
+    ad, atlas = project
+    g = read_json(atlas / "graph.json")
+    drivers = [l for l in read_json(atlas / "chain.json")["groups"]["grp:M:u3"] if l["kind"] == "driver"]
+    rungs = [r for r in g["why"]["grp:M:u3"] if r["rung"] == "read-by" and not r["empty"]]
+    assert drivers and any(r["basis"] == drivers[0]["basis"] or r["target"] == drivers[0]["to"] for r in rungs)
+
+
 def test_a_declared_module_homes_the_groups_its_chain_reaches(project):
     ad, atlas = project
     fdoc = features.empty("demo")

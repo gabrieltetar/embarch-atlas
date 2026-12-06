@@ -1719,7 +1719,10 @@ its parent exactly, with no rounding to argue about.
   features are in it (by id or alias), nothing that still exists moves inside its parent: a kept
   part keeps its place in its group, a kept group its place in its feature, a kept tile its
   origin on the floor. A new part goes to the free spot nearest its anchor, a new group to the
-  first free room in its feature, a new feature to free floor. A footprint never shrinks. One
+  first free room in its feature, a new feature to free floor. A footprint never shrinks. The strip a tile keeps for its
+  name above its first group, and the least width of a tile, grow with the floor: they are sized so that a name of
+  about 22 px by 84 px fits when the whole floor is fitted into an 800 px view (34 and 220 units at least, 260 and 720
+  at most; the floor is laid once to learn its width, then once more with these), and `map_layout.json` keeps both so a kept layout does not shift. One
   that has to grow pushes what it now overlaps straight down, so order is kept even then.
   Below half, or with `graph --relayout`, the map is laid out afresh.
 - **Honest when a file is absent.** No `groups.json`: every part of that board is in its
@@ -1987,7 +1990,8 @@ Two more links start at the part:
 an I2C identity by address strap, and a devicetree node whose compatible matches an anchor's part number
 (`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
 the MCU's own group has no chain. `chain.json` is per atlas (it depends on the firmware commit), holds every group's links,
-the build's modules and the okay devicetree labels, and is read only by the lookups and the worklists.
+the build's modules and the okay devicetree labels, and is read by the lookups, the worklists and `graph`, which adds each group's driver, device-user and caller links
+to its `read-by` rungs after the ones its ports give.
 
 **Homes from the chain.** A group whose home is empty and whose chain reaches a module or devicetree node that exactly one
 feature lists (by an engineer or an LLM, never by a `deterministic` link) gets that feature as a `deterministic` home;
