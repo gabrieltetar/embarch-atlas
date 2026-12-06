@@ -77,3 +77,13 @@ def test_a_function_that_touches_many_blocks_ties_none_of_them_together():
     fw = SimpleNamespace(by_name={"soc_init": [0x8000200]}, refs_data={}, data_by_name={}, fmod=lambda f: None, module_of_data=lambda a: None)
     rows = flow._peripherals(fw, {"mmio": {}, "blocks": blocks}, [], {}, [], many)
     assert len(rows) == 6 and all(r["fns"] == 1 and r["with"] == [] for r in rows)
+
+
+def test_the_cpu_own_blocks_tie_no_peripheral_to_another():
+    text = ("\n08000300 <adc_irq_on>:\n 8000300:\tldr\tr3, [pc, #8]\t; (800030c <adc_irq_on+0xc>)\n"
+            " 8000302:\tldr\tr1, [pc, #12]\t; (8000310 <adc_irq_on+0x10>)\n 8000304:\tstr\tr2, [r3, #0]\n"
+            " 8000306:\tstr\tr2, [r1, #0]\n 800030c:\t.word\t0x40020000\n 8000310:\t.word\t0xe000e100\n")
+    blocks = [{"name": "ADC", "base": 0x40020000, "size": 0x1000, "regs": [0]}, {"name": "NVIC", "base": 0xE000E100, "size": 0x400, "regs": []}]
+    fw = SimpleNamespace(by_name={"adc_irq_on": [0x8000300]}, refs_data={}, data_by_name={}, fmod=lambda f: None, module_of_data=lambda a: None)
+    by = {r["periph"]: r for r in flow._peripherals(fw, {"mmio": {}, "blocks": blocks}, [], {}, [], text)}
+    assert by["ADC"]["fns"] == 1 and by["NVIC"]["fns"] == 1 and by["ADC"]["with"] == []

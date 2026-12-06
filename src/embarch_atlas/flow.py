@@ -1223,8 +1223,12 @@ def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[
         if sharing.get(name):
             code = {n for n in code if not (n in scanned and name not in scanned[n] and scanned[n].keys() & sharing[name])}
         code_of[name] = code | found.get(name, set())
+    from .dt import CORE_BLOCKS
+    cpu = {n for n, _b, _s in CORE_BLOCKS}
     fn_blocks: dict[str, set[str]] = collections.defaultdict(set)
     for name, code in code_of.items():
+        if name in cpu:
+            continue
         for n in code:
             fn_blocks[n].add(name)
     by_fn: dict[int, set[str]] = collections.defaultdict(set)
