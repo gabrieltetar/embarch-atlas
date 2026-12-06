@@ -14,6 +14,7 @@ from .common import read_json, write_json
 
 SCHEMA = 1
 MAX_BY = 4
+MAX_SHARED_BLOCKS = 4
 MAX_STEPS = 6
 MAX_WALK = 20000
 MAX_HOLDER = 512
@@ -1253,7 +1254,7 @@ def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[
         owners = {fw.module_of_data(a) for n in h.get("data") or [] for a in fw.data_by_name.get(n, [])}
         out.append({"periph": name, "fns": len(fns), "modules": sorted(({fw.fmod(f) for f in fns} | owners) - {None}),
                     "computed": len(found.get(name, set()) - set(h.get("code") or [])),
-                    "with": sorted({b for n in code_of[name] for b in fn_blocks[n]} - {name}),
+                    "with": sorted({b for n in code_of[name] if len(fn_blocks[n]) <= MAX_SHARED_BLOCKS for b in fn_blocks[n]} - {name}),
                     "entries": [{"module": m or None, "kind": k, "class": c, "n": len(ids),
                                  "activities": sorted({a for i in ids for a in act_of.get(i, [])})}
                                 for (m, k, c), ids in sorted(groups.items())]})

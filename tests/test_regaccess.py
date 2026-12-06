@@ -68,3 +68,12 @@ def test_the_flow_file_moves_a_shared_base_access_to_its_block_and_adds_computed
     assert by["REG"]["entries"] == [{"module": "code:fw:apps/main.c", "kind": "init", "class": "init", "n": 1, "activities": []}]
     assert by["LINK_A"]["computed"] == 1 and by["LINK_A"]["with"] == ["LINK_B"] and by["LINK_B"]["with"] == ["LINK_A"]
     assert collections.Counter(r["periph"] for r in by.values())["TIM"] == 1
+
+
+def test_a_function_that_touches_many_blocks_ties_none_of_them_together():
+    many = "\n08000200 <soc_init>:\n 8000200:\tldr\tr3, [pc, #12]\t; (8000210 <soc_init+0x10>)\n" + "".join(
+        f" 80002{k:02x}:\tstr\tr2, [r3, #{k * 4096}]\n" for k in range(2, 8)) + " 8000210:\t.word\t0x40010000\n"
+    blocks = [{"name": f"B{k}", "base": 0x40010000 + k * 0x1000, "size": 0x1000, "regs": [0]} for k in range(2, 8)]
+    fw = SimpleNamespace(by_name={"soc_init": [0x8000200]}, refs_data={}, data_by_name={}, fmod=lambda f: None, module_of_data=lambda a: None)
+    rows = flow._peripherals(fw, {"mmio": {}, "blocks": blocks}, [], {}, [], many)
+    assert len(rows) == 6 and all(r["fns"] == 1 and r["with"] == [] for r in rows)
