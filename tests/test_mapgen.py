@@ -47,6 +47,20 @@ def test_card_path_when_present(tmp_path):
     assert "`sns701@a` | docs/sns701@a/card.md |" in (atlas / "MAP.md").read_text()
 
 
+def test_the_last_rung_of_the_budget_compacts_the_tables(tmp_path, monkeypatch):
+    ad, atlas = make_project(tmp_path)
+    (ad / "docs" / "sns701@a" / "card.md").write_text("# card\n")
+    run_join(ad, atlas)
+    full = (atlas / "MAP.md").read_text()
+    assert mapgen.SHRINK[-1] == (0, True) and not any(c for _, c in mapgen.SHRINK[:-1])
+    monkeypatch.setattr(mapgen, "BUDGET", mapgen.est_tokens(full) - 1)
+    monkeypatch.setattr(mapgen, "SHRINK", mapgen.SHRINK[-1:])
+    run_join(ad, atlas)
+    text = (atlas / "MAP.md").read_text()
+    assert mapgen.est_tokens(text) < mapgen.est_tokens(full)
+    assert "`sns701@a` | card |" in text and "A card marked `card` is `docs/<doc>/card.md`." in text
+
+
 def test_current_follows_head(tmp_path):
     ad, atlas = make_project(tmp_path)
     from embarch_atlas import project

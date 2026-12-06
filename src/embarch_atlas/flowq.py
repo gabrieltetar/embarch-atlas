@@ -238,7 +238,12 @@ def flow_answer(ad: Path, atlas: Path | None, a: str, to: str | None = None) -> 
     return src, "\n".join(L) + "\n"
 
 
-def map_section(ad: Path, atlas: Path | None) -> list[str]:
+def _kinds(acts: list[dict]) -> str:
+    n = collections.Counter((a["mark"], a["kind"], a["reach"] if a["reach"] != "product" else "") for a in acts)
+    return ", ".join(f"{m} {c} {k}" + (f" ({r})" if r else "") for (m, k, r), c in sorted(n.items(), key=lambda x: (x[0][1], x[0][2])))
+
+
+def map_section(ad: Path, atlas: Path | None, compact: bool = False) -> list[str]:
     fl = flow.read(atlas)
     if fl is None:
         return []
@@ -252,7 +257,12 @@ def map_section(ad: Path, atlas: Path | None) -> list[str]:
     for a in fl["activities"]:
         by[a["feature"] or ""].append(a)
     for fid in sorted(by, key=lambda k: (k == "", k)):
-        L.append(f"- **{feats[fid]['name']}** (`{fid}`)" if fid in feats else "- **no feature yet**")
+        head = f"- **{feats[fid]['name']}** (`{fid}`)" if fid in feats else "- **no feature yet**"
+        if compact:
+            rates = sorted({_rate(a["rate"]) for a in by[fid] if a["rate"]})
+            L.append(f"{head}: {_kinds(by[fid])}" + (f"; {', '.join(rates)}" if rates else ""))
+            continue
+        L.append(head)
         for a in by[fid]:
             c = (cl.get(a["id"]) or (None, None))[1]
             bits = ", ".join(x for x in (_rate(a["rate"]), a["reach"] if a["reach"] != "product" else "") if x)

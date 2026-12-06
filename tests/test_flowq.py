@@ -68,5 +68,9 @@ def test_the_lookups_run_from_the_cli_and_the_map_has_a_section(pl1, capsys):
     assert L[0] == "## What the firmware does"
     assert any("`act:ph-sample`" in l for l in L) and any("driver-bench-only 1" in l for l in L)
     assert flowq.map_section(pl1.dir, None) == []
+    short = flowq.map_section(pl1.dir, pl1.atlas, compact=True)
+    assert len(short) < len(L) and not any("`act:ph-sample`" in l for l in short)
+    assert any(l.startswith("- **pH measurement** (`feat:ph-measurement`): ") and "declares 10000 ms" in l for l in short)
+    assert any("driver-bench-only 1" in l for l in short)
     for name in ("activity", "threads", "flow"):
         assert name in query.TOOLS
