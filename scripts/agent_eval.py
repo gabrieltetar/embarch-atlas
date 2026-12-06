@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import golden, judge, runner
+from agenteval import golden, judge, report, runner
 
 
 def cmd_golden(a) -> int:
@@ -57,6 +58,66 @@ def cmd_probe(a) -> int:
     return code
 
 
+def append_judged(path: Path, rid: str, model: str, j: judge.Judgement) -> None:
+    with path.open("a") as f:
+        f.write(json.dumps({"run_id": rid, "model": model, "judgement": j.to_json()}) + "\n")
+
+
+def cmd_grade(a) -> int:
+    r = make_runner(a, judging=True)
+    cfg, gs = r.cfg, r.gs
+    qby = gs.by_id()
+    raw = runner.read_runs(cfg.runs_path)
+    finals = runner.final_records(raw)
+    path = cfg.results / "judged.jsonl"
+    judged = report.load_judged(path)
+    cache = cfg.results / "judge-cache"
+    todo = [rec for rec in finals.values() if rec.get("status") == "valid" and qby.get(rec["qid"], {}).get("type") == "judge"]
+    first = report.first_judgements(raw, judged, cfg.judge_model)
+    made = 0
+    if a.judge:
+        for rec in todo:
+            if rec["run_id"] not in first:
+                j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.judge_model, r.judge_caller, cache)
+                append_judged(path, rec["run_id"], cfg.judge_model, j)
+                made += 1
+        judged = report.load_judged(path)
+        first = report.first_judgements(raw, judged, cfg.judge_model)
+    looked = 0
+    if a.second_look:
+        rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"],
+                 "model_alias": finals[rid]["model_alias"], "judge": j} for rid, j in first.items()]
+        for rid in judge.second_look_ids(rows):
+            if cfg.second_model not in judged.get(rid, {}):
+                rec = finals[rid]
+                j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.second_model, r.judge_caller, cache)
+                append_judged(path, rid, cfg.second_model, j)
+                looked += 1
+        judged = report.load_judged(path)
+    regraded = report.regrade(finals, gs, judged, cfg.judge_model)
+    changed = sum(1 for x in regraded if x["verdict"] != finals[x["run_id"]].get("verdict"))
+    print(f"{len(finals)} final runs; {len(todo)} judge questions, {len(first)} judged by {cfg.judge_model}; "
+          f"{made} judged now, {looked} second looks by {cfg.second_model}; {changed} verdicts differ on regrading")
+    dis = report.second_look(raw, judged, cfg.judge_model, cfg.second_model)
+    if dis is not None:
+        print(f"second-look disagreements: {', '.join(dis) or 'none'}")
+    return 0
+
+
+def cmd_report(a) -> int:
+    cfg = runner.load_config(Path(a.config))
+    gs = golden.load(cfg.golden)
+    raw = runner.read_runs(cfg.runs_path)
+    judged = report.load_judged(cfg.results / "judged.jsonl")
+    text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
+                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model))
+    if a.out:
+        Path(a.out).write_text(text)
+    else:
+        print(text, end="")
+    return 0
+
+
 def add_selection(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", required=True, help="the eval's TOML (local: it names the project and the golden set)")
     p.add_argument("--arms", help="comma-separated arms (default: the config's)")
@@ -81,6 +142,16 @@ def parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("probe", help="start each arm's sandbox with a probe instead of an agent: what it sees, no model call")
     add_selection(pr)
     pr.set_defaults(func=cmd_probe)
+    gr = sub.add_parser("grade", help="regrade the stored answers against the golden set; --judge and --second-look call the judge")
+    gr.add_argument("--config", required=True)
+    gr.add_argument("--judge", action="store_true", help="judge every judge question not judged yet (spends)")
+    gr.add_argument("--second-look", action="store_true", help="judge the sample and the flips again with the second model (spends)")
+    gr.set_defaults(func=cmd_grade)
+    rp = sub.add_parser("report", help="print the tables: the local detail form, or --public for numbers and question ids only")
+    rp.add_argument("--config", required=True)
+    rp.add_argument("--public", action="store_true")
+    rp.add_argument("--out")
+    rp.set_defaults(func=cmd_report)
     return p
 
 
