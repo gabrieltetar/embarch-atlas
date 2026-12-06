@@ -210,7 +210,7 @@ def g7(F: Facts, doc: dict | None) -> list[dict]:
 def g6(F: Facts) -> list[dict]:
     out = []
     for gid, (board, g) in sorted(F.groups.items()):
-        if g.get("home") or g.get("serves"):
+        if g.get("home") or g.get("serves") or not F.feats:
             continue
         links = F.group_chain(gid)
         pins = sorted({l["to"][4:] for l in links if l["kind"] == "pin"})

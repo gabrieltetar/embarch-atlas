@@ -2062,7 +2062,8 @@ class Plan:
             m["home"] = {k: round(v, 1) for k, v in self.home_rect.items()}
             m["core"] = {k: round(v, 1) for k, v in self.core_rect.items()}
         else:
-            home = self._bbox(tops + (["map:origin"] if "map:origin" in self.footprints else [])) or drawer or {"x": 0.0, "y": 0.0, "w": self.w, "h": self.h}
+            home = (self._bbox(tops + (["map:origin"] if "map:origin" in self.footprints else [])) if tops else None) \
+                or self._bbox(strips + (["map:origin"] if "map:origin" in self.footprints else [])) or {"x": 0.0, "y": 0.0, "w": self.w, "h": self.h}
             m["zones"] = [{"id": "untiered", "tier": None, "row": "untiered", **(self._bbox(tops) or {"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}),
                            "anchor": "tl", "tiles": tops, "drafted": 0, "name": "No tier yet"},
                           {"id": "drawer", "tier": None, "row": "drawer", **(drawer or {"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}),
