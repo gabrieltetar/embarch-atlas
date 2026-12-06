@@ -2518,7 +2518,8 @@ tab's `f` key opens still shows the chain. **A fan-in is drawn as lanes** (`map.
 lane per primary chain, starting together at the outside source on the floor's west edge, through each stage's tile (lanes
 18 units apart), into the MCU's origin tile before the shared stage, merged from the first stage every chain passes, to
 the outside-sink tile (footprint kind `outside`, `outside {role, combines, note: "computed outside the product"}`) placed
-past the floor's east edge, level with the merge; `marks[]` name the stage at each point and `breaks[]` the segments
+past the floor's east edge, level with the merge, and sized to the floor (12% of its width, at least 220 by 96 units,
+height 0.45 of width) so its name, note and combines stay readable at the zoom that shows the whole floor; `marks[]` name the stage at each point and `breaks[]` the segments
 ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)

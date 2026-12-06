@@ -62,6 +62,8 @@ PERIPH_W = 120
 LANE_GAP = 18.0
 OUTSIDE_W = 220.0
 OUTSIDE_H = 96.0
+OUTSIDE_SHARE = 0.12
+OUTSIDE_ASPECT = 0.45
 SOURCE_X = 8.0
 BLOCKS_PER_LINE = 4
 PERIPH_H = 56
@@ -2227,8 +2229,10 @@ class Plan:
             starts = [b for b in starts if b]
             src_y = sum(b["y"] + b["h"] / 2 for b in starts) / len(starts) if starts else float(FEATURE_GAP)
             sink_cy = (merge_box["y"] + merge_box["h"] / 2) if merge_box else src_y
+            sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
+            sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
             sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": round(right + 2 * FEATURE_GAP, 1),
-                    "y": round(max(0.0, sink_cy - OUTSIDE_H / 2), 1), "w": OUTSIDE_W, "h": OUTSIDE_H,
+                    "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
                     "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:],
                     "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
             outside.append(sink)
