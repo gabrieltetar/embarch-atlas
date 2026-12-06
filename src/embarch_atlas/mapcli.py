@@ -353,6 +353,25 @@ def _card_head(ad: Path, docs: list[str]) -> list[dict]:
     return out
 
 
+def story_brief(ad: Path) -> dict | None:
+    from . import story as storymod
+    try:
+        doc = storymod.load(ad)
+    except common.OwnedFileError:
+        return None
+    if not doc:
+        return None
+
+    def held(c):
+        return bool(c) and c.get("prov") in groupfile.ENGINEER_PROV
+    purpose = doc.get("purpose")
+    return {"purpose": purpose["text"] if held(purpose) else None,
+            "chains": [{"id": c["id"], "name": c["name"], "stages": [s["label"] + " (" + s["at"] + ")" for s in c["stages"]],
+                        "made_at": c.get("made_at")} for c in doc.get("chains") or [] if held(c)],
+            "tiers": {f: t["tier"] for f, t in (doc.get("tiers") or {}).items() if held(t)},
+            "note": "the engineer-confirmed product story: write names and purposes toward the core it names"}
+
+
 def groups_worklist(ad: Path, atlas: Path | None, board: str | None = None, everything: bool = False) -> dict:
     J = load_join_for(ad, atlas)
     texts = _texts(ad)
@@ -396,7 +415,8 @@ def groups_worklist(ad: Path, atlas: Path | None, board: str | None = None, ever
                      "sentence of purpose, each with at least one cite (a schematic page `sch:<board>` and page, or a "
                      "datasheet page). Leave out a group you cannot name from the evidence. Merges, splits and moves are the "
                      "engineer's, by `declare-group`; say them in the session, not in the answer."),
-            "answer": GROUP_ANSWER, "ingest": "embarch-atlas groups ingest <answer.json>", "groups": out_groups}
+            "answer": GROUP_ANSWER, "ingest": "embarch-atlas groups ingest <answer.json>", "groups": out_groups,
+            "story": story_brief(ad)}
 
 
 def roles_doc(ad: Path, lab: str) -> dict:
@@ -437,7 +457,7 @@ def features_worklist(ad: Path, atlas: Path | None) -> dict:
                      "cite to the design text or requirement it comes from, the modules, devicetree nodes and requirements that "
                      "belong to it. Then give each group a home feature and the features it also serves; a group you cannot "
                      "place stays out of `homes` and is drawn as unassigned."),
-            "answer": FEATURE_ANSWER, "ingest": "embarch-atlas features ingest <answer.json>",
+            "answer": FEATURE_ANSWER, "ingest": "embarch-atlas features ingest <answer.json>", "story": story_brief(ad),
             "existing": (fdoc or {}).get("features") or [], "requirements": [t for t in texts if t["src"] == "requirement"],
             "headings": headings, "modules": chains.get("modules") or [], "dt": chains.get("dt") or [], "groups": groups,
             "warnings": features.warnings(fdoc)}

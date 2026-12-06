@@ -65,6 +65,12 @@ all-or-nothing, so a session may also start one on its own judgement, a trade-of
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
 loads for every hardware question. `install.py` copies them to `~/.claude/skills/`.
 
+`atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
+claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
+and never answers one**, and records the engineer's answers exactly as given (`story answer`, MCP `story_answer`). The
+groups and features worklists carry the engineer-confirmed part of the story (`story`: purpose, chains, tiers), so later
+drafts are written toward the core.
+
 ## On-disk layout (under `<fw>/embarch/atlas/`, git-excluded)
 
 ```
