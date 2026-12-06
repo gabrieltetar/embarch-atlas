@@ -98,11 +98,21 @@
               "declared",
               "contains",
               "periph",
-              "module"
+              "module",
+              "physical"
              ]
             },
             "basis": {
              "type": "string"
+            },
+            "medium": {
+             "enum": [
+              "optical",
+              "pneumatic",
+              "thermal",
+              "mechanical",
+              "electrical-contact"
+             ]
             },
             "via": {
              "type": "array",
@@ -137,6 +147,22 @@
      "made_at",
      "stages"
     ],
+    "additionalProperties": false
+   }
+  },
+  "fanin": {
+   "type": "array",
+   "description": "primary chains that end at one outside sink: where several measured signals are combined",
+   "items": {
+    "type": "object",
+    "properties": {
+     "sink": {"type": "string", "pattern": "^ext:"},
+     "source": {"type": ["string", "null"]},
+     "chains": {"type": "array", "items": {"type": "string", "pattern": "^chain:"}, "minItems": 2},
+     "merge": {"type": ["string", "null"]},
+     "combines": {"type": ["string", "null"]}
+    },
+    "required": ["sink", "source", "chains", "merge", "combines"],
     "additionalProperties": false
    }
   },

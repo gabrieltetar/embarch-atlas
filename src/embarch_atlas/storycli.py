@@ -198,12 +198,41 @@ def cmd_declare(args) -> int:
             if c["prov"] in storymod.DRAFT:
                 c.update(storymod.declared(date, f"{key} declared by the engineer"))
                 c.pop("basis", None)
+        for spec, key, role in [(s, "inputs", "source") for s in getattr(args, "source", None) or []] + \
+                [(s, "outputs", "sink") for s in getattr(args, "sink", None) or []]:
+            eid, _, what = spec.partition("=")
+            if not eid.startswith("ext:") or not what:
+                raise ValueError(f"--{role} is ext:<slug>=<what it is>, not {spec!r}")
+            item = {"id": eid, "what": what, "role": role, "to": None, "prov": "engineer-declared", "cites": cites,
+                    "basis": basis, "confirmed": date}
+            if role == "sink":
+                item["combines"] = getattr(args, "combines", None)
+            doc[key] = [x for x in doc[key] if x["id"] != eid] + [item]
+        for eid in getattr(args, "drop_external", None) or []:
+            held = [x for x in doc["inputs"] + doc["outputs"] if x["id"] == eid and x["prov"] in storymod.ENGINEER]
+            if held:
+                raise ValueError(f"{eid} is the engineer's: --source or --sink rewrites it, --drop-external removes drafts only")
+            if any(s["at"] == eid for c in doc["chains"] for s in c["stages"]):
+                raise ValueError(f"{eid} is a stage of a chain: change the chain first")
+            doc["inputs"] = [x for x in doc["inputs"] if x["id"] != eid]
+            doc["outputs"] = [x for x in doc["outputs"] if x["id"] != eid]
+        for spec in getattr(args, "medium", None) or []:
+            cid, _, rest = spec.partition("=")
+            cid = cid if cid.startswith("chain:") else f"chain:{cid}"
+            where, _, kind = rest.rpartition(":")
+            c = next((x for x in doc["chains"] if x["id"] == cid), None)
+            st = next((s for s in (c or {}).get("stages") or [] if where in (s["at"], s["label"])), None)
+            if st is None or kind not in storymod.MEDIA:
+                raise ValueError(f"--medium is CHAIN=STAGE:KIND with a stage of the chain and one of {', '.join(storymod.MEDIA)}")
+            st["medium"] = {"kind": kind, "prov": "engineer-declared", "basis": basis}
         for spec in args.history or []:
             d, _, page = spec.rpartition(":") if ":" in spec and spec.rsplit(":", 1)[1].isdigit() else (spec, "", "")
             doc["history"] = [h for h in doc["history"] if (h["doc"], h.get("p")) != (d, int(page) if page else None)]
             doc["history"].append({"doc": d, "p": int(page) if page else None, "sec": None, "answer": None})
-        if not (args.product or args.purpose or args.tier or args.made_at or args.pivot or args.history):
-            raise ValueError("nothing to do: give --purpose, --tier, --made-at, --pivot, --history or --product")
+        if not (args.product or args.purpose or args.tier or args.made_at or args.pivot or args.history or getattr(args, "source", None)
+                or getattr(args, "sink", None) or getattr(args, "medium", None) or getattr(args, "drop_external", None)):
+            raise ValueError("nothing to do: give --purpose, --tier, --made-at, --pivot, --history, --source, --sink, --medium, "
+                             "--drop-external or --product")
         storymod.save(ad, doc)
     except (OSError, ValueError) as e:
         print(f"declare-story: {e}", file=sys.stderr)
@@ -235,6 +264,11 @@ def register(sub, groups) -> None:
     d.add_argument("--pivot", nargs="+", metavar="CHAIN=AT")
     d.add_argument("--history", nargs="+", metavar="DOC[:PAGE]", help="a document section that describes an earlier design")
     d.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
+    d.add_argument("--source", nargs="+", metavar="EXT=WHAT", help="an outside source: the measured site a chain starts at")
+    d.add_argument("--sink", nargs="+", metavar="EXT=WHAT", help="an outside sink: where a chain's result is consumed or combined")
+    d.add_argument("--combines", help="with --sink: what the chains meeting there are combined into")
+    d.add_argument("--medium", nargs="+", metavar="CHAIN=STAGE:KIND", help="the physical hop into a stage from an outside source")
+    d.add_argument("--drop-external", nargs="+", dest="drop_external", metavar="EXT", help="remove a drafted input or output")
     d.add_argument("--basis", help="who said it and where, when the engineer's own words are the source (default: declared by the engineer)")
     d.add_argument("--date", help="the day the engineer said it, YYYY-MM-DD (default: today)")
     d.add_argument("--atlas")

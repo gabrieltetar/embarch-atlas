@@ -143,7 +143,7 @@ def test_the_hops_the_atlas_holds_are_found_and_a_missing_one_is_null(tmp_path, 
     h = hops(atlas)
     assert h["gain and filter"] == {"kind": "net", "basis": "PH_BUF", "via": ["grp:main:probe-buffer", "grp:main:gain-filter"]}
     assert h["convert"]["kind"] == "pin" and "PA0" in h["convert"]["basis"] and "ADC1" in h["convert"]["basis"]
-    assert h["buffer"]["kind"] == "connector" and h["store"]["kind"] == "caller"
+    assert h["buffer"]["kind"] == "physical" and "medium" not in h["buffer"] and h["store"]["kind"] == "caller"
     assert h["send"] is None and h["phone app"]["kind"] == "declared"
     pl1_fw.build(ad, atlas, "A")
     assert hops(atlas)["send"]["kind"] == "caller"
@@ -229,4 +229,40 @@ def test_two_inputs_in_parallel_are_two_primary_chains_that_share_their_tail(tmp
     assert not any("feat:ph-temp-comp>grp:main:" in h or "grp:main:gain-filter>feat:ph-temp-comp" in h for h in hops)
     assert {"feat:ph-measurement", "feat:log-storage"} <= set(org["core"])
     assert len(g["map"]["chains"]) == 2
+    capsys.readouterr()
+
+
+def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_are_physical(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def fan_in(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "name": "Sample temperature to the app",
+                     "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, fan_in)
+    said = "the engineer, 2026-01-04"
+    assert run(ad, "declare-story", "--source", "ext:ph-probe=the sample at the probe tip", "--basis", said) == 0
+    assert run(ad, "declare-story", "--sink", "ext:phone-app=the phone app", "--combines", "the compensated pH reading",
+               "--basis", said) == 0
+    assert run(ad, "declare-story", "--medium", "chain:ph=buffer:electrical-contact", "--basis", said) == 0
+    assert run(ad, "declare-story", "--drop-external", "ext:phone-app") == 2
+    assert run(ad, "declare-story", "--medium", "chain:ph=buffer:telepathic") == 2
+    doc = read_json(ad / "story.json")
+    assert contract_errors("story", doc) == []
+    assert storymod.sources(doc)["ext:ph-probe"]["prov"] == "engineer-declared"
+    assert storymod.sinks(doc)["ext:phone-app"]["combines"] == "the compensated pH reading"
+    pl1_fw.build(ad, atlas, "A")
+    org = organize.read(atlas)
+    assert org["fanin"] == [{"sink": "ext:phone-app", "source": "ext:ph-probe", "chains": ["chain:ph", "chain:temp"],
+                             "merge": "periph:ADC1", "combines": "the compensated pH reading"}]
+    first = {c["id"]: c["stages"][1]["hop"] for c in org["chains"]}
+    assert first["chain:ph"]["kind"] == "physical" and first["chain:ph"]["medium"] == "electrical-contact"
+    assert first["chain:temp"]["kind"] == "physical" and first["chain:temp"]["medium"] == "thermal"
+    assert not [q for q in org["questions"] if q["gap"] == "G5" and q["about"][0] == "ext:ph-probe"]
+    assert not [c for c in org["checks"] if c["class"] == "chain-broken-hop" and c["about"][0] == "ext:ph-probe"]
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    kept = next(c for c in read_json(ad / "story.json")["chains"] if c["id"] == "chain:ph")
+    assert kept["stages"][1]["medium"]["prov"] == "engineer-declared"
     capsys.readouterr()

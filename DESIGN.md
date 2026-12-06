@@ -2332,6 +2332,15 @@ only travels. The core test is "a stage of a primary chain at or before `made_at
 meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
 (`organize.json` `core[]` lists the features the test says yes for in this build).
 
+**Outside sources and sinks, and the fan-in.** An external is a `source` (the measured site a chain starts at) or a `sink`
+(where a chain's result is consumed or combined, with `combines`, what it is combined into); the engineer declares them
+(`declare-story --source ext:x=WHAT`, `--sink ext:y=WHAT --combines TEXT`, `--drop-external` for a draft). Primary chains
+that end at one sink are a **fan-in** (`organize.json` `fanin[]`: the sink, the shared source, the chains, `merge`, the
+first inner stage every chain passes, and `combines`). **The hop from an outside source into the first stage is
+`physical`**: never a question, never a broken-hop check, drawn unbroken. Its `medium` (optical, pneumatic, thermal,
+mechanical, electrical-contact) is the one the engineer names (`declare-story --medium CHAIN=STAGE:KIND`, kept through
+later ingests), else thermal when a group of the stage holds a temperature-sense part, else left unnamed.
+
 **Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
 one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
 meet, the shared stages written alike in both. No hop is then asked between the two inputs, each chain gets its row in the

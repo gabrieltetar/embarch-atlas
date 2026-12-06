@@ -14,6 +14,7 @@ SCHEMA = 1
 FILE = "organize.json"
 ROUND_CAP = 7
 CONNECTOR_REF = re.compile(r"^(J|P|CN|X|ANT|AE)\d+", re.I)
+ENGINEER_PROV = storymod.ENGINEER
 DEBUG_NET = re.compile(r"(SWD|SWCLK|SWDIO|SWO|JTAG|TCK|TMS|TDI|TDO|NRST|RESET|BOOT|DEBUG|DBG|PROG)", re.I)
 TRANSPORT_PERIPH = re.compile(r"^(RADIO|BLE|BT|USB\w*|OTG\w*|ETH\w*|WIFI\w*|LORA\w*|CAN\d*|FDCAN\d*)$", re.I)
 INTERFACE_ROLES = ("button", "indicator")
@@ -209,6 +210,23 @@ def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: s
     return None
 
 
+def physical(F: Facts, source: str, stage: dict, resolved: str | None) -> dict:
+    m = stage.get("medium") or {}
+    kind, why = m.get("kind"), ("the engineer names it" if m.get("prov") in ENGINEER_PROV else "drafted") if m.get("kind") else None
+    if not kind:
+        for gid in F.stage_groups(resolved):
+            board, g = F.groups[gid]
+            roles = F.roles.get(board) or {}
+            if any(((mm.get("role") or roles.get(mm["ref"]) or {}).get("kind")) == "temperature-sense" for mm in g["members"]):
+                kind, why = "thermal", f"a temperature-sense part in {gid}"
+                break
+    out = {"kind": "physical", "basis": f"{source} is the outside source; the quantity reaches {stage['at']} "
+                                         + (f"{kind} ({why})" if kind else "by a medium no record names yet")}
+    if kind:
+        out["medium"] = kind
+    return out
+
+
 def pivot_of(F: Facts, chain: dict, resolved: list[str | None]) -> str | None:
     if chain.get("pivot"):
         return chain["pivot"]
@@ -250,8 +268,12 @@ def chains_view(F: Facts, story: dict | None) -> list[dict]:
     for c in story.get("chains") or []:
         resolved = [F.resolve(s["at"], externals) for s in c["stages"]]
         stages = []
+        source = c["stages"][0]["at"] if c["stages"][0]["at"].startswith("ext:") else None
         for k, s in enumerate(c["stages"]):
-            h = hop(F, resolved[k - 1], resolved[k], c["stages"][k - 1]["at"], s["at"], outputs) if k else None
+            if k == 1 and source and not s["at"].startswith("ext:"):
+                h = physical(F, source, s, resolved[k])
+            else:
+                h = hop(F, resolved[k - 1], resolved[k], c["stages"][k - 1]["at"], s["at"], outputs) if k else None
             stages.append({"at": s["at"], "label": s["label"], "resolved": resolved[k], "missing": resolved[k] is None,
                            "home": stage_feature(F, resolved[k]), "hop": h})
         pivot = pivot_of(F, c, resolved)
@@ -347,7 +369,9 @@ def build(F: Facts, story: dict | None, atlas_id: str, key: str | None) -> dict:
         tiers[f["id"]] = {"tier": t["tier"] if t else None, "hints": hints(F, f["id"]), "unused": f["id"] in idle_f}
     from . import questions
     core = core_set(F, story, views)
-    doc = {"schema": SCHEMA, "atlas": atlas_id, "story_key": key, "chains": views, "tiers": dict(sorted(tiers.items())),
+    from .story import fanins
+    doc = {"schema": SCHEMA, "atlas": atlas_id, "story_key": key, "chains": views, "fanin": fanins(story),
+           "tiers": dict(sorted(tiers.items())),
            "unused": sorted(idle + idle_f), "checks": [], "questions": [],
            "round": {"cap": ROUND_CAP, "open": 0, "shown": 0}, "core": sorted(core)}
     doc["questions"] = questions.detect(F, story, doc, origin_hint(F, core), F.ad)

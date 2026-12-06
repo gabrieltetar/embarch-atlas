@@ -284,6 +284,32 @@
     "what": {
      "type": "string"
     },
+    "role": {
+     "enum": [
+      "source",
+      "sink"
+     ],
+     "description": "source: the measured site a chain starts at; sink: where the result is consumed or combined"
+    },
+    "combines": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "a sink: what the chains that meet there are combined into"
+    },
+    "basis": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "confirmed": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
     "to": {
      "type": [
       "string",
@@ -323,6 +349,40 @@
     "label": {
      "type": "string",
      "minLength": 1
+    },
+    "medium": {
+     "type": "object",
+     "description": "how the measured quantity reaches this stage from an outside source: the physical hop's kind",
+     "properties": {
+      "kind": {
+       "enum": [
+        "optical",
+        "pneumatic",
+        "thermal",
+        "mechanical",
+        "electrical-contact"
+       ]
+      },
+      "prov": {
+       "enum": [
+        "deterministic",
+        "llm-unverified",
+        "engineer-confirmed",
+        "engineer-declared"
+       ]
+      },
+      "basis": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "prov"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [

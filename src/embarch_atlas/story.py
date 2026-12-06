@@ -12,6 +12,7 @@ DESIGNATOR_SLUG = re.compile(r"^[a-z]{1,3}\d+[a-z]?(-\d+)?$")
 STAGE_KINDS = ("feat", "grp", "periph", "dt", "ext")
 TIERS = ("dormant", "service", "core", "transport", "interface", "auxiliary", "power", "platform")
 TIER_ORDER = {t: k + 1 for k, t in enumerate(TIERS)}
+MEDIA = ("optical", "pneumatic", "thermal", "mechanical", "electrical-contact")
 
 
 def path(ad: Path) -> Path:
@@ -210,6 +211,7 @@ def ingest(ad: Path, doc: dict, answer: dict, hints: dict[str, list[dict]], know
             rep["refused"].append(f"{cid}: stages this atlas does not hold: {', '.join(unknown[:4])}")
             continue
         rep["warnings"] += [b for b in bad if b]
+        held_media = {s["at"]: s["medium"] for s in (have or {}).get("stages") or [] if (s.get("medium") or {}).get("prov") in ENGINEER}
         labels = [s["label"] for s in stages]
         made_at = c.get("made_at") if c.get("made_at") in labels else None
         if c.get("made_at") and not made_at:
@@ -218,7 +220,7 @@ def ingest(ad: Path, doc: dict, answer: dict, hints: dict[str, list[dict]], know
         doc["chains"] = [x for x in doc["chains"] if x["id"] != cid] + [{
             "id": cid, "name": str(c.get("name") or cid[6:]), "kind": c.get("kind") if c.get("kind") in ("signal", "power", "control") else "signal",
             "primacy": "primary" if c.get("primacy", "primary") == "primary" else "support", **draft, "cites": cites,
-            "stages": [{"at": s["at"], "label": str(s["label"])} for s in stages], "pivot": pivot, "made_at": made_at,
+            "stages": [_stage(s, held_media) for s in stages], "pivot": pivot, "made_at": made_at,
             "loop": bool(c.get("loop"))}]
         rep["applied"].append(cid)
     for fid, t in (answer.get("tiers") or {}).items():
@@ -248,6 +250,43 @@ def ingest(ad: Path, doc: dict, answer: dict, hints: dict[str, list[dict]], know
     if any(c.get("primacy") == "primary" for c in doc["chains"]) and not core_features(doc, homes):
         rep["refused"].append("the story has a primary chain and no core feature: name made_at, or a core tier with a cite")
     return rep
+
+
+def _stage(s: dict, held: dict[str, dict]) -> dict:
+    out = {"at": s["at"], "label": str(s["label"])}
+    m = s.get("medium")
+    kind = m.get("kind") if isinstance(m, dict) else m
+    if s["at"] in held:
+        out["medium"] = held[s["at"]]
+    elif kind in MEDIA:
+        out["medium"] = {"kind": kind, "prov": "llm-unverified", "basis": (m.get("basis") if isinstance(m, dict) else None)}
+    return out
+
+
+def sinks(doc: dict | None) -> dict[str, dict]:
+    return {e["id"]: e for e in (doc or {}).get("outputs") or [] if e.get("role") == "sink"}
+
+
+def sources(doc: dict | None) -> dict[str, dict]:
+    return {e["id"]: e for e in (doc or {}).get("inputs") or [] if e.get("role") == "source"}
+
+
+def fanins(doc: dict | None) -> list[dict]:
+    by: dict[str, list[dict]] = {}
+    for c in (doc or {}).get("chains") or []:
+        if c.get("primacy") == "primary" and len(c["stages"]) > 1 and c["stages"][-1]["at"].startswith("ext:"):
+            by.setdefault(c["stages"][-1]["at"], []).append(c)
+    out = []
+    for sink, chains in sorted(by.items()):
+        if len(chains) < 2:
+            continue
+        firsts = {c["stages"][0]["at"] for c in chains}
+        inner = [[s["at"] for s in c["stages"][1:-1]] for c in chains]
+        merge = next((at for at in inner[0] if all(at in x for x in inner[1:])), None)
+        out.append({"sink": sink, "source": next(iter(firsts)) if len(firsts) == 1 and next(iter(firsts)).startswith("ext:") else None,
+                    "chains": [c["id"] for c in chains], "merge": merge,
+                    "combines": (sinks(doc).get(sink) or {}).get("combines")})
+    return out
 
 
 def confirm(doc: dict, date: str) -> list[str]:
