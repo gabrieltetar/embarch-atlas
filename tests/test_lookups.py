@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -93,6 +94,12 @@ def test_the_organizer_checks_list_what_the_atlas_cannot_close(tmp_path, capsys)
     assert run(ad, "declare-feature", "ph-measurement", "--link", "requirements=req:PL-009") == 0
     fdoc = (ad / "features.json").read_text().replace('"req:PL-009"', '"req:PL-099"')
     (ad / "features.json").write_text(fdoc)
+    path = ad / "boards" / "main" / "groups.json"
+    doc = json.loads(path.read_text())
+    probe = next(g for g in doc["groups"] if any(a.startswith("J") for a in g.get("anchors") or []) and g["id"] != "grp:main:battery")
+    probe["ports"] = list(probe.get("ports") or []) + [{"net": "VBAT", "dir": "power", "prov": "engineer-declared"}]
+    probe.setdefault("fields", {})["ports"] = "engineer-declared"
+    path.write_text(json.dumps(doc))
     pl1_fw.build(ad, atlas, "B")
     classes = {c["class"] for c in organize.read(atlas)["checks"]}
     assert {"chain-broken-hop", "doc-part-not-on-board", "supply-no-source", "periph-no-feature", "purpose-names-missing-part",

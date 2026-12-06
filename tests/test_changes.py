@@ -92,7 +92,7 @@ def test_an_atlas_against_itself_has_no_change_and_one_finding_keeps_one_key(tmp
     assert read_json(a / "changes.json")["entities"] == {}
     ka = {c["key"] for c in organize.read(a)["checks"]}
     kb = {c["key"] for c in organize.read(b)["checks"]}
-    assert "supply-no-source:net:main:VBAT" in ka & kb
+    assert "doc-part-not-on-board:PL-009:SSD1306" in ka & kb
     capsys.readouterr()
 
 

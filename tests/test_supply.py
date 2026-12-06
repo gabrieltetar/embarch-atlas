@@ -15,7 +15,7 @@ EXPECTED = {
                           "to": "feat:ph-measurement", "prov": "llm-unverified"},
     "net:main:VDD_3V3": {"source": "grp:main:ldo-3v3", "source_pin": "U7-5", "covers": "net:main:VDD_ANA", "scope": "shared",
                          "to": None, "prov": "llm-unverified"},
-    "net:main:VBAT": {"source": None, "source_pin": None, "covers": "net:main:VBAT", "scope": None, "to": None, "prov": None},
+    "net:main:VBAT": {"source": "grp:main:battery", "source_pin": None, "covers": "net:main:VBAT", "scope": None, "to": None, "prov": None},
 }
 
 
@@ -109,7 +109,45 @@ def test_a_boost_is_the_source_of_its_output_and_not_of_its_input(tmp_path):
     pl1_fw.map_step(ad, atlas)
     got = supplies(atlas)
     assert got["net:main:VBOOST"]["source"] == "grp:main:u30"
-    assert got["net:main:VBAT"]["source"] is None
+    assert got["net:main:VBAT"]["source"] == "grp:main:battery"
+
+
+def test_a_regulator_output_whose_datasheet_record_is_for_another_package_still_proves_the_source(monkeypatch):
+    class Board:
+        pin_name = {"U9-1": "VOUT"}
+
+    class Join:
+        boards = {"main": Board()}
+
+        def is_ground(self, net):
+            return net == "GND"
+
+        def is_rail(self, board, net):
+            return True
+
+    pins = {"1V8": [{"kind": "part", "key": "U9-1", "ref": "U9", "pin_name": "GND", "rec": {"type": "ground", "flow": None, "name": "GND"}}],
+            "GND": [{"kind": "part", "key": "U9-3", "ref": "U9", "pin_name": "GND", "rec": {"type": "ground", "flow": None, "name": "GND"}}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    monkeypatch.setattr(supply, "_amplifier", lambda J, board, ref: False)
+    got = supply._source_pins(Join(), "main", "1V8")
+    assert [k for k, _w in got] == ["U9-1"] and "pin VOUT drives it" in got[0][1] and "another package" in got[0][1]
+    assert supply._source_pins(Join(), "main", "GND") == []
+
+
+def test_a_lone_connector_group_with_a_power_port_brings_the_supply_and_two_prove_nothing(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_fw.map_step(ad, atlas)
+    vbat = supplies(atlas)["net:main:VBAT"]
+    assert vbat["source"] == "grp:main:battery" and vbat["source_pin"] is None
+    assert "brings it onto the board through its connector" in vbat["basis"]
+    path = ad / "boards" / BOARD / "groups.json"
+    doc = read_json(path)
+    probe = next(g for g in doc["groups"] if any(a.startswith("J") for a in g.get("anchors") or []) and g["id"] != "grp:main:battery")
+    probe["ports"] = list(probe.get("ports") or []) + [{"net": "VBAT", "dir": "power", "prov": "engineer-declared"}]
+    probe.setdefault("fields", {})["ports"] = "engineer-declared"
+    write_json(path, doc)
+    pl1_fw.map_step(ad, atlas)
+    assert supplies(atlas)["net:main:VBAT"]["source"] is None
 
 
 def test_peripherals_are_dedicated_or_shared_per_build(tmp_path):

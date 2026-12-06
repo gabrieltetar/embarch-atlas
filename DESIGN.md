@@ -2196,9 +2196,12 @@ into the root file as `engineer-confirmed`.
 
 **The supply tree** (`supply.py`, per build, `chain.json` `supplies[]`). A net is a supply when a pin is proven to drive
 it (a datasheet pin record with `flow` source and a supply `type`, or a pin named `OUT`, `VOUT`, `VREG` and the like on a
-part that is not an amplifier, on a net whose name has no signal word), when `boards/system.json` `power_feeds` names it,
-or when it is a `power` port of two or more groups and its name has no signal word; with no proven driver it is listed
-with `source: null`. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
+part that is not an amplifier, on a net whose name has no signal word; the schematic's pin name counts too, and alone when
+the datasheet record calls the pin a ground on a net that is not one, a record for another package, as a real two-board
+atlas showed on three regulators), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
+connector has a `power` port on it (the connector brings it onto the board: a USB socket's VBUS, a battery connector behind
+its protection; two such groups prove nothing), or when it is a `power` port of two or more groups and its name has no
+signal word; with no proven driver it is listed with `source: null`. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
 parts (inductors, ferrites, resistors up to 100 Ω, so an RC filter on a reference is followed; `net_trace` stops at 1 Ω)
 into nets with no driver of their own; a part that is not fitted stops it and makes the scope `unknown`. Every group with a
 pin on those nets, other than the source's group, a crossed series part or a mated connector pin, is a consumer. An
