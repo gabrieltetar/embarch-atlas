@@ -382,19 +382,24 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
     return server
 
 
-def _cmd_mcp(args) -> int:
+def server_for(args):
     from . import project
     adir = common.atlas_dir(args.atlas_dir)
     try:
         project.status(adir)    # current.json and the MAP's stale line are right for the session this starts
     except Exception:           # noqa: BLE001  (a status failure must not keep the lookups from serving)
         pass
-    server = build_server(adir, args.atlas)
-    server.run("stdio")
+    return build_server(adir, args.atlas, live=False if getattr(args, "no_live", False) else None)
+
+
+def _cmd_mcp(args) -> int:
+    server_for(args).run("stdio")
     return 0
 
 
 def register(sub, groups) -> None:
     p = sub.add_parser("mcp", help="serve the atlas's twenty-seven lookups as an MCP server over stdio")
     p.add_argument("--atlas", help="atlas id (default: the one matching HEAD, else the newest)")
+    p.add_argument("--no-live", action="store_true",
+                   help="list no live tool and never ask embarch-core, even when it would answer (an eval, a sandbox)")
     p.set_defaults(func=_cmd_mcp)

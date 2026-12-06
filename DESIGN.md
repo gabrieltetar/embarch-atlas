@@ -1317,7 +1317,7 @@ An atlas id is `<target>@<commit12>`.
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the twenty-seven lookups as an MCP server over stdio, and `reg_read` when Core answers |
+| `mcp` | `mcp_server` | the twenty-seven lookups as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench |
 
 ### When `update` stops
 
