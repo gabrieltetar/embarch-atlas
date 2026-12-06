@@ -2160,7 +2160,9 @@ computes the chain, recomputes the `deterministic` homes and links, and writes `
 `join` computes the code model once and hands it to both steps.
 
 **The chain** (D4, deterministic). Per group, from what the join already holds: each signal port → the MCU pins its net
-reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage) → each devicetree use of
+reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage; only the pins with the
+fewest part hops on the way, so a net already on an MCU pin takes no second pin through a pull-up or a feedback resistor
+to another net) → each devicetree use of
 that pin (`pins.json`: a GPIO property or a pinctrl function, keyed by the node's label) → the driver that implements the
 node (the use's driver files, else the node's compatible in `dt.json`, else its parent's) → the modules that call into that
 driver and the modules that take the node's device (`DEVICE_DT_GET`, from the ELF). From each node reached, the chain also climbs to the nodes that name it in a
@@ -2168,7 +2170,9 @@ phandle property (`dt.json` `refs`: a controller node naming its PWM, its supply
 most, and takes their drivers the same way; pinctrl, clock, interrupt-parent and GPIO references are not followed.
 Two more links start at the part:
 an I2C identity by address strap, and a devicetree node whose compatible matches an anchor's part number
-(`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
+(`join.compat_matches`). The second applies only to a part and a node that no I2C identity claims, and only when exactly one
+unclaimed part on the boards matches that compatible: a board with seven monitors of one part number binds each monitor to
+its own node by address, never every monitor to every node. Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
 the MCU's own group has no chain. `chain.json` is per atlas (it depends on the firmware commit), holds every group's links,
 the build's modules and the okay devicetree labels, and is read by the lookups, the worklists and `graph`, which adds each group's driver, device-user and caller links
 to its `read-by` rungs after the ones its ports give.
