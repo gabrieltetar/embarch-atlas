@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embarch.dev/schemas/atlas/golden.schema.json",
+  "title": "One question of a golden set (one JSON Lines row)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "difficulty", "q", "type", "expect", "truth", "cites", "basis", "bench", "leak"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"},
+    "kind": {"enum": ["pin-net", "part-value", "datasheet", "dt-kconfig", "circuit-purpose", "supply", "cross-board", "unknown", "change-impact"]},
+    "difficulty": {"enum": ["easy", "medium", "hard"]},
+    "pilot": {"type": "boolean"},
+    "q": {"type": "string", "minLength": 1},
+    "type": {"enum": ["pin", "net", "number", "string", "bytes", "bool", "choice", "set", "map", "unknown", "none", "judge"]},
+    "expect": {"type": "object"},
+    "truth": {"type": "string", "minLength": 1},
+    "cites": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "basis": {"enum": ["read", "computed", "inferred"]},
+    "bench": {"type": ["string", "null"]},
+    "leak": {"enum": ["none", "repo", "source", "repo-contradicts"]},
+    "lookup": {
+      "type": "object",
+      "required": ["tool"],
+      "properties": {"tool": {"type": "string"}, "args": {"type": "object"}}
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "pin"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/pin"}}}},
+    {"if": {"properties": {"type": {"const": "net"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/net"}}}},
+    {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/number"}}}},
+    {"if": {"properties": {"type": {"const": "string"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/string"}}}},
+    {"if": {"properties": {"type": {"const": "bytes"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/bytes"}}}},
+    {"if": {"properties": {"type": {"const": "bool"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/bool"}}}},
+    {"if": {"properties": {"type": {"const": "choice"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/choice"}}}},
+    {"if": {"properties": {"type": {"const": "set"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/set"}}}},
+    {"if": {"properties": {"type": {"const": "map"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/map"}}}},
+    {"if": {"properties": {"type": {"const": "unknown"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/unknown"}}}},
+    {"if": {"properties": {"type": {"const": "none"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/none"}}}},
+    {"if": {"properties": {"type": {"const": "judge"}}}, "then": {"properties": {"expect": {"$ref": "#/$defs/judge"}}}}
+  ],
+  "$defs": {
+    "strings": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "pin": {"type": "object", "additionalProperties": false, "required": ["pins"], "properties": {"pins": {"$ref": "#/$defs/strings"}}},
+    "net": {"type": "object", "additionalProperties": false, "required": ["nets"], "properties": {"nets": {"$ref": "#/$defs/strings"}}},
+    "number": {
+      "type": "object", "additionalProperties": false, "required": ["value", "unit", "tol_pct"],
+      "properties": {"value": {"type": "number"}, "unit": {"type": "string", "minLength": 1}, "tol_pct": {"type": "number", "minimum": 0}}
+    },
+    "string": {
+      "type": "object", "additionalProperties": false, "required": ["accept"],
+      "properties": {"accept": {"$ref": "#/$defs/strings"}, "reject": {"type": "array", "items": {"type": "string", "minLength": 1}}}
+    },
+    "bytes": {
+      "type": "object", "additionalProperties": false, "required": ["bytes"],
+      "properties": {"bytes": {"type": "array", "minItems": 1, "items": {"type": ["string", "integer"]}}}
+    },
+    "bool": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {"value": {"type": "boolean"}}},
+    "choice": {
+      "type": "object", "additionalProperties": false, "required": ["value", "choices"],
+      "properties": {"value": {"type": "string", "minLength": 1}, "choices": {"type": "array", "minItems": 2, "items": {"type": "string", "minLength": 1}}}
+    },
+    "set": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["exact"], "properties": {"exact": {"$ref": "#/$defs/strings"}}},
+        {
+          "type": "object", "additionalProperties": false, "required": ["require"],
+          "properties": {"require": {"$ref": "#/$defs/strings"}, "forbid": {"type": "array", "items": {"type": "string", "minLength": 1}}}
+        }
+      ]
+    },
+    "map": {
+      "type": "object", "minProperties": 1,
+      "properties": {"tol_pct": {"type": "number", "minimum": 0}},
+      "additionalProperties": {
+        "anyOf": [
+          {"type": ["string", "number", "boolean"]},
+          {"type": "array", "minItems": 1, "items": {"type": ["string", "number"]}}
+        ]
+      }
+    },
+    "unknown": {
+      "type": "object", "additionalProperties": false, "required": ["answer"],
+      "properties": {"answer": {"type": "array", "const": ["unknown"]}}
+    },
+    "none": {
+      "type": "object", "additionalProperties": false, "required": ["answer"],
+      "properties": {"answer": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["none", "unknown"]}, "contains": {"const": "none"}}}
+    },
+    "judge": {
+      "type": "object", "additionalProperties": false, "required": ["must", "must_not"],
+      "properties": {"must": {"$ref": "#/$defs/strings"}, "must_not": {"type": "array", "items": {"type": "string", "minLength": 1}}}
+    }
+  }
+}

@@ -1398,6 +1398,18 @@ Its table of patterns is the whole of what it may run: `config-grep` (`grep` ove
 
 It is not a CLI verb or an MCP tool because it reads private transcripts: a verb ships in the wheel and an agent can call it, and a transcript holds the owner's prompts and a project's names. It lives in `scripts/`, outside the package, and runs from a checkout with the venv's `embarch_atlas`. Tests (`tests/test_replay.py`) use synthetic transcripts and a synthetic atlas dir only. The first run against a real project is owed.
 
+## The agent eval (`scripts/agent_eval.py`, `scripts/agenteval/`)
+
+The replay harness proves a lookup saves calls; the agent eval measures whether an LLM agent **answers hardware questions correctly** with the atlas. The same question goes to a fresh headless session in each **arm**: A, the firmware repo at the atlas's pinned commit plus the documents and the pinned build output; B, A plus the atlas (its folder, the MCP lookups, `MAP.md` and the `atlas-use` skill text); C, B plus the organizer's neighbour table. Each answer is graded against ground truth read from the primary sources, never from the atlas. It lives in `scripts/` for the replay harness's reason: it reads private transcripts and spends money, so it ships in no wheel and no agent can call it. The golden schema and `mcp --no-live` are the only parts that touch the package. Tests use the PL-1 fixture and a stub in place of the CLI, so the suite spends nothing.
+
+### The golden set (`schemas/golden.schema.json`, `agenteval/golden.py`)
+
+One JSON Lines file per atlas, one question per row, read by this harness and by the stretch's deterministic `eval` (which uses the optional `lookup` field; the harness ignores it). Fields: `id`, `kind` (nine: `pin-net`, `part-value`, `datasheet`, `dt-kconfig`, `circuit-purpose`, `supply`, `cross-board`, `unknown`, `change-impact`), `difficulty` (`easy`, `medium`, `hard`), `pilot`, `q`, `type` and `expect` (the grader and its expected value), `truth` (one sentence, for the judge and the reader), `cites` (each naming how it was verified: `[image]`, `[text]`, `[source]`, `[config]`, optionally followed by a comma and words), `basis` (`read`, `computed`, `inferred`), `bench` (null, or the one check at the board that settles it), `leak` (`none`, `repo`, `source`, `repo-contradicts`), `lookup`. No other field is accepted, so a misspelt one is refused.
+
+The loader refuses a set, naming every problem with its line number: a row that fails the schema (an unknown `type`, a `number` without `tol_pct`, an `expect` of the wrong shape for its type), a `string` regex that does not compile, a `choice` value outside its choices, a repeated id, a cite with no verification method. A question of kind `unknown` or of type `unknown` or `none` may cite without one, because its cite names the document whose absence makes the answer so. It warns, without refusing, when fewer than one question in ten is `unknown` or `none` and when no question is a trap (`repo-contradicts`). `agent_eval.py golden <file>` prints the counts by kind, difficulty, grader, leak, bench, basis and pilot, the no-leak subset's size and the sha256 that freezes the set; every run records that sha256. The **no-leak subset** is the questions marked `leak: none`; the **traps** are `repo-contradicts`; a question **the atlas covers**, for the bypass rate, is any whose kind is not `unknown`.
+
+`tests/fixtures/pl1/golden.jsonl` is twelve invented questions on the PL-1 board, every kind and every grader type once at least. A client's golden set stays local, beside that project's atlas, in a folder git already excludes.
+
 ## What an LLM step may and may not do
 
 - May: read page images and the text layer; write records, prose, the card, the
