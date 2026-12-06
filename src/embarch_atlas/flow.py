@@ -1102,7 +1102,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     unresolved = _unresolved(fw, calls)
     for mid, rec in reach.items():
         rec["unresolved_indirect"] = unresolved.get(mid, 0)
-    periphs = _peripherals(fw, dt or {}, entries, walks, acts)
+    periphs = _peripherals(fw, dt or {}, entries, walks, acts, d.disasm)
     resolved = sum(1 for _pc, o in fw.dw.inlines if o in wraps)
     stats = {"inline_records": len(fw.dw.inlines), "api_wrapper_records": resolved,
              "api_calls": len(calls), "api_exact": sum(1 for c in calls if c["scope"] == "exact"),
@@ -1206,8 +1206,26 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
     return out, walks
 
 
-def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[dict]) -> list[dict]:
+def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[dict], disasm: str = "") -> list[dict]:
+    from . import regaccess
     mmio = dt.get("mmio") or {}
+    blocks = dt.get("blocks") or []
+    scanned = regaccess.charge(disasm, blocks) if blocks and disasm else {}
+    found: dict[str, set[str]] = collections.defaultdict(set)
+    for fn, hit in scanned.items():
+        for b in hit:
+            found[b].add(fn)
+    sharing = {b["name"]: {o["name"] for o in blocks if o["base"] == b["base"] and o["name"] != b["name"]} for b in blocks}
+    code_of: dict[str, set[str]] = {}
+    for name in sorted(set(mmio) | set(found)):
+        code = set((mmio.get(name) or {}).get("code") or [])
+        if sharing.get(name):
+            code = {n for n in code if not (n in scanned and name not in scanned[n] and scanned[n].keys() & sharing[name])}
+        code_of[name] = code | found.get(name, set())
+    fn_blocks: dict[str, set[str]] = collections.defaultdict(set)
+    for name, code in code_of.items():
+        for n in code:
+            fn_blocks[n].add(name)
     by_fn: dict[int, set[str]] = collections.defaultdict(set)
     for eid, w in walks.items():
         for f, c in w.items():
@@ -1222,8 +1240,9 @@ def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[
         for eid in a.get("entries") or []:
             act_of[eid].append(a["id"])
     out = []
-    for name, h in sorted(mmio.items()):
-        fns = {a for n in h.get("code") or [] for a in fw.by_name.get(n, [])}
+    for name in sorted(code_of):
+        h = mmio.get(name) or {}
+        fns = {a for n in code_of[name] for a in fw.by_name.get(n, [])}
         fns |= {f for n in h.get("data") or [] for a in fw.data_by_name.get(n, []) for f in refs_to.get(a, ())}
         groups: dict[tuple, set[str]] = collections.defaultdict(set)
         for f in fns:
@@ -1233,6 +1252,8 @@ def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[
                 groups[(e["module"] or "", e["kind"], c)].add(eid)
         owners = {fw.module_of_data(a) for n in h.get("data") or [] for a in fw.data_by_name.get(n, [])}
         out.append({"periph": name, "fns": len(fns), "modules": sorted(({fw.fmod(f) for f in fns} | owners) - {None}),
+                    "computed": len(found.get(name, set()) - set(h.get("code") or [])),
+                    "with": sorted({b for n in code_of[name] for b in fn_blocks[n]} - {name}),
                     "entries": [{"module": m or None, "kind": k, "class": c, "n": len(ids),
                                  "activities": sorted({a for i in ids for a in act_of.get(i, [])})}
                                 for (m, k, c), ids in sorted(groups.items())]})

@@ -938,6 +938,8 @@
           "periph": {"type": "string", "minLength": 1},
           "fns": {"type": "integer", "minimum": 0},
           "modules": {"type": "array", "items": {"type": "string", "pattern": "^code:"}},
+          "computed": {"type": "integer", "minimum": 0, "description": "functions found only at a computed address (a literal base plus or minus an offset)"},
+          "with": {"type": "array", "items": {"type": "string"}, "description": "the other register blocks a function touching this one also touches"},
           "entries": {
             "type": "array",
             "items": {

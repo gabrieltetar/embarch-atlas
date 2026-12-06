@@ -2929,6 +2929,8 @@
    "modules": [
     "code:zephyr:drivers/adc/adc_stm32"
    ],
+   "computed": 0,
+   "with": [],
    "entries": [
     {
      "module": "code:fw:apps/pl1/src/ph_logger.c",
@@ -2963,6 +2965,8 @@
    "modules": [
     "code:zephyr:drivers/flash/flash_stm32"
    ],
+   "computed": 0,
+   "with": [],
    "entries": [
     {
      "module": "code:fw:lib/logstore",
@@ -2981,6 +2985,8 @@
    "modules": [
     "code:fw:drivers/charger"
    ],
+   "computed": 0,
+   "with": [],
    "entries": [
     {
      "module": "code:fw:drivers/charger",
@@ -2997,6 +3003,8 @@
    "periph": "TIM6",
    "fns": 0,
    "modules": [],
+   "computed": 0,
+   "with": [],
    "entries": []
   }
  ],

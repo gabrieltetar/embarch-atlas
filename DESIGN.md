@@ -2235,6 +2235,8 @@ rules above are followed by a trace, in this order, each hit naming its evidence
 | interrupt | the ISR table entry for the peripheral node's interrupt is a function of a module it links | `isr:<function>` |
 | CPU core | the peripheral is a block of the CPU itself (SysTick, NVIC, SCB, MPU): the feature homing the MCU's group | `cpu-core` |
 | reach, for what is still unattributed | an entry point of class product or init whose walk reaches a touching function sits in a module it links (bench entries never attribute) | the activity, else `<kind>:<module>` |
+| a property-only consumer, for what is still unattributed | a source file that names the peripheral's node or a child of it (`dt.json` `consumers`: `DT_PROP` of a child, a label) is in a module it links; a file of Zephyr's SoC layer (`soc/`) belongs to the feature homing the MCU's group | `consumer:<file>` |
+| a shared function, for what is still unattributed | a function touching the peripheral also touches a peripheral already attributed (one routine configuring both ends of a route): it serves that one's features | `with:<peripheral>` |
 | inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
 
 The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
@@ -2588,9 +2590,17 @@ drawn dotted like any rule draft). `reaches_out` says whether any of its functio
 machine's own.
 
 **Who touches each register block** (`peripherals[]`). For every block `dt.json` `mmio` names (the SVD blocks whose
-address a literal pool or a driver data object holds), the functions that touch it (by name, and those that reference its
-data objects), their modules and the modules owning those data objects, and the entry points whose walk reaches one of
-those functions, grouped by entry module, kind and class with the activities among them. The map step's peripheral trace
+address a literal pool or a driver data object holds), and every block a computed address lands in, the functions that
+touch it (by name, and those that reference its data objects), their modules and the modules owning those data objects,
+the entry points whose walk reaches one of those functions, grouped by entry module, kind and class with the activities
+among them, `computed` (functions found only at a computed address) and `with` (the other blocks those functions touch).
+**Computed addresses** (`regaccess.py`): inside one function, in straight-line order, a register loaded from a literal or
+built with `movw`/`movt` is followed through `add`, `sub` and `mov` with immediates to the loads and stores it addresses
+(binary libraries reach a neighbour block at the base of another, minus 0x40000); branches and addresses passed in are not
+followed, so a block it misses is not proven untouched. **A shared base** (two SVD peripherals at one address, the second
+an `alternatePeripheral`) is resolved by offset: an access goes to the block whose register map (`dt.json` `blocks[].regs`,
+the SVD's register and cluster offsets with their arrays) has that offset, and a literal-pool hit on the other is dropped
+for a function whose accesses all resolve elsewhere. The map step's peripheral trace
 ("Peripherals as circuitry") reads it.
 
 **The file and the chain.** `join` writes `atlases/<id>/flow.json` after the code model and before the rule pass,

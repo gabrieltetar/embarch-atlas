@@ -19,6 +19,7 @@ GPIO_PORT = re.compile(r"^P([A-Z])\d+$")
 GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
 GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
+SOC_LAYER = ("zephyr:soc/",)
 IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
 SECURE_SUFFIX = re.compile(r"_(S|NS)$")
 REACH_CLASSES = ("product", "init")
@@ -346,6 +347,14 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
             if bare(name) in {n for n, _b, _s in CORE_BLOCKS}:
                 hit(name, home["feature"], "cpu-core", home["prov"])
     _reached(fl, {n for n in in_use if not reach.get(n)}, mod_feat, hit)
+    _consumed(dt, {n for n in in_use if not reach.get(n)}, in_use, nodes, mod_feat, home, names, hit)
+    left = {n for n in in_use if not reach.get(n)}
+    known = {n: dict(f) for n, f in reach.items() if f}
+    for r in (fl or {}).get("peripherals") or []:
+        if r["periph"] in left:
+            for q in r.get("with") or []:
+                for f, (_via, pv) in sorted((known.get(q) or {}).items()):
+                    hit(r["periph"], f, f"with:{q}", pv)
     direct = {name: dict(feats) for name, feats in reach.items()}
     for q, feats in sorted(direct.items()):
         for r in (nodes.get(in_use[q].get("node") or "") or {}).get("refs") or []:
@@ -456,6 +465,27 @@ def _bench(fl: dict | None, nodes: dict, in_use: dict) -> dict[str, list[str]]:
         mods = [m for m, _s in callers.get(f"dt:{_label(nodes, p.get('node'))}", []) if (reach.get(m) or {}).get("class") in ("bench-only", "unreached")]
         out[name] = sorted(set(out.get(name, [])) | set(mods))[:BENCH_SHOWN]
     return out
+
+
+def _consumed(dt: dict, left: set[str], in_use: dict, nodes: dict, mod_feat: dict[str, list[tuple[str, str]]],
+              home: dict | None, names: dict[str, str], hit) -> None:
+    from .features import module_for_file
+    consumers = dt.get("consumers") or {}
+    for name in sorted(left):
+        node = in_use[name].get("node")
+        if not node:
+            continue
+        for npath, n in sorted(nodes.items()):
+            if npath != node and not npath.startswith(node + "/"):
+                continue
+            for lab in n.get("labels") or []:
+                for f in consumers.get(lab) or []:
+                    mod = module_for_file(f, names)
+                    owners = mod_feat.get(mod, []) if mod else []
+                    if not owners and home and str(f).startswith(SOC_LAYER):
+                        owners = [(home["feature"], home["prov"])]
+                    for feat, pv in owners:
+                        hit(name, feat, f"consumer:{f}", pv)
 
 
 def _reached(fl: dict | None, left: set[str], mod_feat: dict[str, list[tuple[str, str]]], hit) -> None:

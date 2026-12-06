@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import collections
+from types import SimpleNamespace
+
+from embarch_atlas import flow, regaccess
+
+DISASM = """
+08000100 <power_setup>:
+ 8000100:\tldr\tr3, [pc, #8]\t; (800010c <power_setup+0xc>)
+ 8000102:\tmovs\tr2, #1
+ 8000104:\tstr.w\tr2, [r3, #1536]
+ 8000108:\tbx\tlr
+ 800010a:\tnop
+ 800010c:\t.word\t0x40120000
+
+08000110 <radio_route>:
+ 8000110:\tldr\tr3, [pc, #16]\t; (8000124 <radio_route+0x14>)
+ 8000112:\tsub.w\tr1, r3, #262144
+ 8000116:\tmovs\tr2, #1
+ 8000118:\tstr\tr2, [r1, #388]
+ 800011a:\tstr\tr2, [r3, #1284]
+ 800011c:\tbl\t8000100 <power_setup>
+ 8000120:\tstr\tr2, [r3, #4]
+ 8000122:\tbx\tlr
+ 8000124:\t.word\t0x40083000
+
+08000128 <timer_poke>:
+ 8000128:\tmovw\tr0, #8192
+ 800012c:\tmovt\tr0, #16384
+ 8000130:\tldr\tr1, [r0, #16]!
+ 8000132:\tstr\tr1, [r0, #4]
+ 8000134:\tbx\tlr
+"""
+
+BLOCKS = [
+    {"name": "OSC", "base": 0x40120000, "size": 0x1000, "regs": [0x700, 0x704]},
+    {"name": "REG", "base": 0x40120000, "size": 0x1000, "regs": [0x500, 0x600, 0x604]},
+    {"name": "LINK_A", "base": 0x40043000, "size": 0x1000, "regs": [0x184]},
+    {"name": "LINK_B", "base": 0x40083000, "size": 0x1000, "regs": [0x4, 0x504]},
+    {"name": "TIM", "base": 0x40002000, "size": 0x400, "regs": [0x10, 0x14]},
+]
+
+
+def test_a_shared_base_charges_the_block_whose_register_map_has_the_offset():
+    got = regaccess.charge(DISASM, BLOCKS)
+    assert got["power_setup"] == {"REG": [0x40120600]}
+    assert regaccess.blocks_at(0x40120800, BLOCKS) == ["OSC", "REG"]
+
+
+def test_a_base_plus_or_minus_an_offset_lands_in_the_neighbour_block():
+    got = regaccess.charge(DISASM, BLOCKS)
+    assert got["radio_route"] == {"LINK_A": [0x40043184], "LINK_B": [0x40083504]}
+    assert got["timer_poke"] == {"TIM": [0x40002010, 0x40002014]}
+
+
+def test_the_flow_file_moves_a_shared_base_access_to_its_block_and_adds_computed_ones():
+    funcs = {"power_setup": 0x8000100, "radio_route": 0x8000110, "timer_poke": 0x8000128}
+    fw = SimpleNamespace(by_name={k: [v] for k, v in funcs.items()}, refs_data={}, data_by_name={},
+                         fmod=lambda f: "code:fw:drivers/power" if f == funcs["power_setup"] else None,
+                         module_of_data=lambda a: None)
+    dt = {"mmio": {"OSC": {"code": ["power_setup"], "data": []}, "LINK_B": {"code": ["radio_route"], "data": []}}, "blocks": BLOCKS}
+    walks = {"ent:init:boot": {funcs["power_setup"]: "init"}}
+    entries = [{"id": "ent:init:boot", "module": "code:fw:apps/main.c", "kind": "init"}]
+    by = {r["periph"]: r for r in flow._peripherals(fw, dt, entries, walks, [], DISASM)}
+    assert by["OSC"]["fns"] == 0 and by["REG"]["fns"] == 1 and by["REG"]["computed"] == 1
+    assert by["REG"]["modules"] == ["code:fw:drivers/power"]
+    assert by["REG"]["entries"] == [{"module": "code:fw:apps/main.c", "kind": "init", "class": "init", "n": 1, "activities": []}]
+    assert by["LINK_A"]["computed"] == 1 and by["LINK_A"]["with"] == ["LINK_B"] and by["LINK_B"]["with"] == ["LINK_A"]
+    assert collections.Counter(r["periph"] for r in by.values())["TIM"] == 1

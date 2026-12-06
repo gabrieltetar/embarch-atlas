@@ -31,6 +31,7 @@ FLOW = {
         {"periph": "TIM2", "fns": 3, "modules": ["code:zephyr:drivers/counter/counter_stm32"], "entries": [
             {"module": "code:zephyr:drivers/counter/counter_shell", "kind": "shell", "class": "bench", "n": 2, "activities": []}]},
         {"periph": "TIM3", "fns": 0, "modules": [], "entries": []},
+        {"periph": "DMAMUX", "fns": 1, "modules": [], "with": ["DMA1", "TIM3"], "entries": []},
         {"periph": "ADC1", "fns": 1, "modules": [], "entries": [
             {"module": "code:fw:lib/logstore", "kind": "init", "class": "product", "n": 1, "activities": []}]},
     ],
@@ -43,6 +44,7 @@ FLOW = {
     "reach": {"code:zephyr:drivers/counter/counter_shell": {"class": "bench-only", "by": [], "layer": "drv"}},
 }
 TIM5 = "/soc/timers@40000c00"
+PWR = "/soc/power@40007000"
 
 
 def firmware(traced: bool):
@@ -60,6 +62,9 @@ def firmware(traced: bool):
     node(TIM3, "tim3", "st,stm32-timers", loc=SOC_DTSI)
     node(TIM4, "tim4", "st,stm32-timers")
     node(TIM5, "tim5", "st,stm32-timers")
+    node(PWR, "pwr", "st,stm32-pwr")
+    node(PWR + "/vreg@600", "vreg_main", "st,stm32-vreg")
+    dt["consumers"] = {"vreg_main": ["zephyr:soc/st/pl1/soc.c"]}
     node(EXTI, "exti", "st,stm32-exti", loc=SOC_DTSI)
     node(RTC, "rtc", "st,stm32-rtc", irqs=[{"controller": "/soc/nvic", "irq": 41, "priority": 0}])
     nodes["/charger"]["refs"] = [{"prop": "pwms", "node": TIM1}]
@@ -69,7 +74,8 @@ def firmware(traced: bool):
     for name, path in (("TIM1", TIM1), ("TIM2", TIM2), ("TIM3", TIM3), ("TIM4", TIM4), ("TIM5", TIM5), ("EXTI", EXTI), ("RTC", RTC)):
         per[name] = {"node": path, "dt_okay": True, "instantiated": name != "TIM3", "touched_by_code": name not in ("TIM3", "TIM4"),
                      "compatible": nodes[path]["compats"][0]}
-    for name in ("DMA1", "CRC", "SCB"):
+    per["PWR"] = {"node": PWR, "dt_okay": True, "instantiated": False, "touched_by_code": False, "compatible": "st,stm32-pwr"}
+    for name in ("DMA1", "CRC", "SCB", "DMAMUX"):
         per[name] = {"node": "", "dt_okay": False, "instantiated": False, "touched_by_code": True, "compatible": ""}
     return dt, in_use, pins, code
 
@@ -112,6 +118,8 @@ def test_each_trace_rule_attributes_a_peripheral_to_the_feature_that_uses_it(tmp
     assert via(p["periph:RTC"], "feat:charging") == "isr:rtc_isr"
     assert via(p["periph:TIM5"], "feat:charging") == "api:code:fw:apps/pl1/src/power_mgr.c"
     assert p["periph:TIM3"]["bench"] == ["code:zephyr:drivers/counter/counter_shell"]
+    assert via(p["periph:PWR"], "feat:mcu-core") == "consumer:zephyr:soc/st/pl1/soc.c"
+    assert {f["id"]: f["via"] for f in p["periph:DMAMUX"]["features"]} == {"feat:log-storage": "with:DMA1"}
     rcc = {f["id"]: f["via"] for f in p["periph:RCC"]["features"]}
     assert rcc == {f["id"]: "dt-ref:adc1.clocks" for f in p["periph:ADC1"]["features"]} and p["periph:RCC"]["scope"] == "shared"
     gpiob = {f["id"] for f in p["periph:GPIOB"]["features"]}
@@ -181,7 +189,7 @@ def test_the_flow_file_lists_who_touches_each_register_block():
     assert {(e["module"], e["class"]) for e in by["ADC1"]["entries"]} >= {("code:fw:apps/pl1/src/ph_logger.c", "product")}
     assert by["I2C2"]["entries"] == [{"module": "code:fw:drivers/charger", "kind": "shell", "class": "bench", "n": 2,
                                       "activities": ["act:shell-charger"]}]
-    assert by["TIM6"] == {"periph": "TIM6", "fns": 0, "modules": [], "entries": []}
+    assert by["TIM6"] == {"periph": "TIM6", "fns": 0, "modules": [], "computed": 0, "with": [], "entries": []}
 
 
 def test_no_disable_it_turns_the_warning_into_a_decided_change(tmp_path, capsys):
