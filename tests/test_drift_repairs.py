@@ -167,3 +167,34 @@ def test_a_json_typo_in_an_owned_file_stops_the_map_step_and_the_lookups_say_so(
     for answer in (query.group(query.Atlas(ad), "R17"), query.feature(query.Atlas(ad)), query.why(query.Atlas(ad), "R17"),
                    query.map_link(query.Atlas(ad), "hw:main:R17")):
         assert "features.json" in answer and "not valid JSON" in answer
+
+
+def copied_project(tmp_path: Path, worktree: str) -> tuple[Path, Path, dict]:
+    from test_join import make_project
+    ad, atlas = make_project(tmp_path)
+    stamp = read_json(atlas / "atlas.json")
+    stamp["build"]["worktree"] = worktree
+    stamp["build"]["fw"] = None
+    stamp["build"]["zephyr_base"] = "/zb"
+    write_json(atlas / "atlas.json", stamp)
+    return ad, atlas, stamp
+
+
+def test_a_copied_atlas_whose_elf_paths_resolve_nowhere_stops_and_names_the_path(tmp_path):
+    import pytest
+    from embarch_atlas import graph
+    from test_graph import NM, OBJDUMP
+    ad, atlas, stamp = copied_project(tmp_path, str(Path("..") / ".." / "nowhere"))
+    with pytest.raises(SystemExit) as stop:
+        graph.code_model(ad, atlas, stamp, {"nodes": {}}, nm_text=NM.format(wt="/old/place/fw", zb="/zb"), objdump_text=OBJDUMP)
+    assert "/old/place/fw/app/src/main.c" in str(stop.value) and "build.worktree" in str(stop.value)
+
+
+def test_elf_paths_are_remapped_by_their_trailing_worktree_part(tmp_path):
+    from embarch_atlas import graph
+    from test_graph import NM, OBJDUMP
+    tail = Path(".work") / "a1b2c3d4e5f6" / "fw"
+    ad, atlas, stamp = copied_project(tmp_path, str(tail))
+    old = f"/elsewhere/embarch/atlas/{tail.as_posix()}"
+    code = graph.code_model(ad, atlas, stamp, {"nodes": {}}, nm_text=NM.format(wt=old, zb="/zb"), objdump_text=OBJDUMP)
+    assert {"code:fw:lib/led", "code:fw:drivers"} <= set(code["modules"])

@@ -135,13 +135,26 @@ class Roots:
     def __init__(self, ad: Path, stamp: dict):
         b = stamp.get("build") or {}
         self.fw: list[Path] = []
+        self.tails: list[tuple[str, ...]] = []
         if b.get("worktree"):
             wt = Path(b["worktree"])
             self.fw.append((ad / wt).resolve() if not wt.is_absolute() else wt.resolve())
+            tail = tuple(x for x in wt.parts if x not in ("..", ".", "/"))
+            if not wt.is_absolute() and len(tail) >= 2:
+                self.tails.append(tail)
         if b.get("fw"):
             self.fw.append(Path(b["fw"]).resolve())
         self.zephyr = Path(b["zephyr_base"]).resolve() if b.get("zephyr_base") else None
         self.fw_repo = Path(b["fw"]).resolve() if b.get("fw") else (self.fw[0] if self.fw else None)
+
+    def remap(self, path: str) -> str | None:
+        parts = Path(path).parts
+        for tail in self.tails:
+            n = len(tail)
+            for i in range(len(parts) - n, -1, -1):
+                if parts[i:i + n] == tail and len(parts) > i + n:
+                    return Path(*parts[i + n:]).as_posix()
+        return None
 
     def split(self, path: str | None) -> tuple[str, str] | None:
         if not path:
@@ -161,7 +174,27 @@ class Roots:
                 return "zephyr", p.resolve().relative_to(self.zephyr).as_posix()
             except (ValueError, OSError):
                 pass
+        moved = self.remap(path)
+        if moved:
+            return "fw", moved
         return None
+
+
+def _check_paths(syms: list[dict], roots: Roots, stamp: dict) -> None:
+    files = sorted({s["file"] for s in syms if s["type"] in "Tt" and s["file"]})
+    if not files or not roots.fw:
+        return
+    where = [(f, roots.split(f)) for f in files]
+    if any(w and w[0] == "fw" for _f, w in where):
+        return
+    stray = [f for f, w in where if not w]
+    if not stray:
+        return
+    wt = (stamp.get("build") or {}).get("worktree")
+    raise SystemExit(f"code model stopped: the ELF names {len(stray)} source files and none is under the firmware worktree "
+                     f"({', '.join(str(r) for r in roots.fw)}, from build.worktree {wt!r}); the first is {stray[0]}. "
+                     "A copied atlas folder keeps the ELF's old paths: make build.worktree in atlas.json point at the "
+                     "checkout, or keep the .work/<commit>/<repo> part of the path so it can be remapped")
 
 
 def module_of(root: str, rel: str, driver_names: dict[str, str]) -> dict | None:
@@ -235,6 +268,7 @@ def code_model(ad: Path, atlas: Path, stamp: dict, dt: dict, log=print, nm_text:
         objdump_text = subprocess.run([od, "-d", "--no-show-raw-insn", str(elf)], capture_output=True, text=True).stdout
     syms = parse_nm(nm_text)
     fns = parse_objdump(objdump_text)
+    _check_paths(syms, roots, stamp)
 
     modules: dict[str, dict] = {}
     fn_mod: dict[int, str] = {}          # function address -> module

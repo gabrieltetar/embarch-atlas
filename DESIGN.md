@@ -749,6 +749,14 @@ schema 1 already had, plus the map ("The map contract"), which `floorplan.py` ad
   functions sharing a name stay apart; a literal-pool word that points at
   `__device_dts_ord_<N>` is a device use, and one that points at a function is a
   callback registration (a dependency). Kernel, arch and HAL code are not modules.
+  The ELF keeps the absolute paths of the machine and folder it was built in. A path under
+  neither the worktree nor the Zephyr base is **remapped by its trailing part**: when
+  `build.worktree` is relative (`.work/<commit12>/<repo>`), the part of the path after that
+  sequence is taken as the file under the worktree, so a copied atlas folder still finds its
+  modules. When the ELF names source files and still none lands under the worktree, the code
+  model **stops** with a sentence naming the first such path and `build.worktree`, so `join` and
+  `graph` exit non-zero instead of writing an atlas with no firmware module (a plain copy used
+  to lose every module silently).
 - **Edges:** `call`, `device` (labelled with the DT node), `bind` (driver to part,
   from the I2C identity join, else from a node whose gpio pins all reach one part),
   `bus`, `periph`, `gpio` (the property and its flags), `pinctrl` (the function),
