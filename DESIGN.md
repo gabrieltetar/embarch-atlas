@@ -2253,7 +2253,10 @@ rules above are followed by a trace, in this order, each hit naming its evidence
 | inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
 
 The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
-feature. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
+feature. A driver module that serves several instances of a peripheral (one UART driver for three UARTs, one I2C driver
+for two buses) proves nothing about any one of them: its register access, its interrupt and the earlier rule's module
+link attribute an instance only when no other rule did, so a debug UART is not tied to the module link that a
+neighbour-link UART's feature holds through the same driver. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
 `boards/bindings.json` `dt_intent` names it (the reason it stays on): `warn: true` in its record, with `enabled_at` (the
 file and line that set its status), `touched` (code touches its registers), `bench` (shell commands or unreached code that
 use it). One with no feature that is only touched by code stays `none` at info. The warning is the mismatch class

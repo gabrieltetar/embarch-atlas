@@ -208,3 +208,22 @@ def test_no_disable_it_turns_the_warning_into_a_decided_change(tmp_path, capsys)
     assert '&tim2 { status = "disabled"; };' in found["periph-change-decided"]["evidence"]
     assert "q:periph:TIM2" not in {q["id"] for q in organize.read(atlas)["questions"]}
     capsys.readouterr()
+
+
+def test_a_driver_shared_by_several_instances_attributes_an_instance_only_when_nothing_else_does(tmp_path, monkeypatch):
+    from embarch_atlas import features
+    ad, atlas = pl1_fw.make(tmp_path)
+    map_step(ad, atlas)
+    fdoc = features.load(ad)
+    features.link(features.find(fdoc, "log-storage"), "dt", "dt:tim2", prov="engineer-declared")
+    features.save(ad, fdoc)
+    flow = json.loads(json.dumps(FLOW))
+    for r in flow["peripherals"]:
+        if r["periph"] == "TIM2":
+            r["modules"] = ["code:fw:lib/ph_cal"]
+    flow["peripherals"].append({"periph": "TIM4", "fns": 1, "modules": ["code:fw:lib/ph_cal"], "entries": []})
+    monkeypatch.setattr(__import__(__name__), "FLOW", flow)
+    p = map_step(ad, atlas)
+    assert {f["id"] for f in p["periph:TIM2"]["features"]} == {"feat:log-storage"}
+    assert via(p["periph:TIM4"], "feat:ph-measurement") == "code:fw:lib/ph_cal"
+    assert via(p["periph:CRC"], "feat:ph-measurement") == "code:fw:lib/ph_cal"

@@ -375,6 +375,8 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
         if node:
             mods = {module_for_file(f, names) for f in _node_files(dt, node)}
             driver_of[name] = {m for m in mods if m}
+    instances: collections.Counter = collections.Counter(m for mods in driver_of.values() for m in mods)
+    shared_hits: list[tuple[str, str, str, str]] = []
     for f in (fdoc or {}).get("features") or []:
         links = {k: [l for l in f.get(k) or [] if not l.get("missing") and not l.get("unresolved")] +
                  (derived_links.get(f["id"]) or {}).get(k, []) for k in ("dt", "modules")}
@@ -388,7 +390,9 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
                     hit(name, f["id"], l["id"], l["prov"])
         for l in links["modules"]:
             for name, mods in driver_of.items():
-                if l["id"] in mods:
+                if l["id"] in mods and instances[l["id"]] > 1:
+                    shared_hits.append((name, f["id"], l["id"], l["prov"]))
+                elif l["id"] in mods:
                     hit(name, f["id"], l["id"], l["prov"])
     node_periph = {p["node"]: n for n, p in sorted(in_use.items()) if p.get("node")}
     for board, doc in docs.items():
@@ -407,7 +411,16 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
                         name = _periph_at(node_periph, u.get("owner") or u.get("node"))
                     if name:
                         hit(name, home["feature"], l["to"], home["prov"])
-    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit)
+    unreached = {n for n in in_use if not reach.get(n)}
+    for name, feat, via, prov in shared_hits:
+        if name in unreached:
+            hit(name, feat, via, prov)
+    deferred: list[tuple[str, str, str, str]] = []
+    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit, deferred)
+    unreached = {n for n in in_use if not reach.get(n)}
+    for name, feat, via, prov in deferred:
+        if name in unreached:
+            hit(name, feat, via, prov)
     home = _mcu_home(J, docs, derived_homes)
     if home:
         for name in in_use:
@@ -466,7 +479,7 @@ def _label(nodes: dict, path: str | None) -> str | None:
 
 
 def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, nodes: dict, label_path: dict,
-           in_use: dict, node_periph: dict[str, str], hit) -> dict[str, list[tuple[str, str]]]:
+           in_use: dict, node_periph: dict[str, str], hit, deferred: list | None = None) -> dict[str, list[tuple[str, str]]]:
     mod_feat: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
     for f in (fdoc or {}).get("features") or []:
         dts = [l for l in f.get("dt") or [] if not l.get("missing") and not l.get("unresolved")] + \
@@ -493,11 +506,17 @@ def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, n
                             hit(second, f["id"], f"{via}>{_label(nodes, r.get('node')) or r.get('node')}.{r2.get('prop')}", l["prov"])
     if not fl:
         return mod_feat
+    deferred = deferred if deferred is not None else []
+    touches: collections.Counter = collections.Counter(m for r in fl.get("peripherals") or [] if r["periph"] in in_use
+                                                       for m in set(r.get("modules") or []))
     for r in fl.get("peripherals") or []:
         if r["periph"] in in_use:
             for m in r.get("modules") or []:
                 for f, pv in mod_feat.get(m, ()):
-                    hit(r["periph"], f, m, pv)
+                    if touches[m] > 1:
+                        deferred.append((r["periph"], f, m, pv))
+                    else:
+                        hit(r["periph"], f, m, pv)
     callers = _device_callers(fl)
     for name, p in sorted(in_use.items()):
         for m, scope in callers.get(f"dt:{_label(nodes, p.get('node'))}", []):
@@ -505,11 +524,18 @@ def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, n
                 for f, pv in mod_feat.get(m, ()):
                     hit(name, f, f"api:{m}", pv)
     isr = {(e.get("detail") or {}).get("irq"): e for e in fl.get("entries") or [] if e["kind"] == "isr" and e.get("module")}
+    served: collections.Counter = collections.Counter()
+    for name, p in sorted(in_use.items()):
+        mods = {isr[q.get("irq")]["module"] for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or [] if q and isr.get(q.get("irq"))}
+        served.update(mods)
     for name, p in sorted(in_use.items()):
         for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or []:
             e = isr.get((q or {}).get("irq"))
             for f, pv in (mod_feat.get(e["module"], ()) if e else ()):
-                hit(name, f, f"isr:{e['fn']}", pv)
+                if served[e["module"]] > 1 or touches[e["module"]] > 1:
+                    deferred.append((name, f, f"isr:{e['fn']}", pv))
+                else:
+                    hit(name, f, f"isr:{e['fn']}", pv)
     return mod_feat
 
 
