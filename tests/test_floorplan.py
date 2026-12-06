@@ -391,8 +391,9 @@ def test_without_the_map_files_every_part_sits_in_the_not_grouped_strip(tmp_path
     assert_layout_holds(g)
     strip = f"map:not-grouped:{BOARD}"
     assert g["groups"] == [] and g["features"] == [] and g["map"]["links"] == []
-    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", "map:no-home", strip}
-    assert all(f.get("chip") for f in g["map"]["footprints"] if f["id"] != strip)
+    assert {f["id"] for f in g["map"]["footprints"]} == {"map:unassigned", "map:no-home", "map:origin", strip}
+    assert all(f.get("chip") for f in g["map"]["footprints"] if f["id"] not in (strip, "map:origin"))
+    assert g["map"]["origin"]["rung"] == 3 and "no circuit group" in g["map"]["origin"]["reason"]
     parts = [n for n in g["nodes"] if n["kind"] == "part"]
     assert len(parts) == 106 and all(g["map"]["pos"]["sch"][n["id"]]["in"] == strip for n in parts)
     assert all(n["group"] is None and n["role"] is None and n["member_prov"] is None for n in parts)

@@ -1732,6 +1732,36 @@ its parent exactly, with no rounding to argue about.
   holds the MCU's group. A top-level feature with no group that reaches only shared peripherals
   gets a `periph-ref` block (`ref:<feature slug>:<peripheral>`, `of` the real block), the one
   stand-in left. The Hearth floor (below) moves the shared blocks to the origin tile's edges.
+- **The Hearth floor** (`hearth.py`; layout engine 2), once the story makes one feature core and an origin is known.
+  **The origin ladder**: rung 1, the MCU's group is homed in a top-level feature that is not core, whose tile is the
+  origin tile; rung 2, it is homed in a core feature, and an origin card (`map:origin`, kind `origin-card`) stands at the
+  origin, with gap G11; rung 3, no group holds the MCU, its group has no feature, or two parts carry the MCU's part number
+  and `atlas.toml` `[mcu]` names neither, and an origin card says why; rung 4, no MCU known: `map.origin` null and the
+  packed floor. **The origin is the origin tile's top-left corner**, and stability is measured origin-relative
+  (`map_layout.json` `rel`). **Rows**: the axis holds the west core column (one row per chain, tiles laid right to left
+  from the origin, anchored top-right), the origin tile, the east core tiles and the transport tiles (anchored top-left);
+  the north row (`interface`, `auxiliary`, bottom-aligned) sits above it, the south row (`platform`, `power`, `service`,
+  `dormant`, in that fixed order) below it, then the "no tier yet" row and the drawer. A core tile goes west when any of
+  its stages comes before the pivot on a chain, east when all come after; with no pivot it goes west. **Zones** are rounded
+  up to a 100-unit module, which is their slack: a growth inside the slack moves nothing; past it, every zone outward of
+  the grown one is translated by one vector and `map.moved` lists the tiles that moved. The floor is a function of the
+  tiers, the stage order and the tile sizes alone, so tiering the same features in any order ends on the same bytes; a
+  change of tiers or stage order (keyed on each item's first id, so a rename changes nothing) re-lays the floor as
+  `refloor`, and nothing inside a tile moves. Inside a west core tile, kept children keep their distance from the tile's
+  right edge (the keep logic runs mirrored), so a tile that grows grows away from the origin. **Inside a core tile** the
+  groups that are chain stages run left to right in stage order, the rest below; a stage-order change re-lays only the
+  core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin; on the origin tile a shared
+  block faces the zone holding most of its users (ties to the core), and one in use by no feature sits on the south
+  edge. `map.origin.faces[]` puts a face on the origin tile for every block, ordered along each edge by where its tile
+  is, so no two faces cross. `map.home` is the whole organized floor without the drawer, widened on one side when needed
+  so that its centre falls inside `map.core` (the core zone with the origin tile). `map.chains[]` draws each chain's chips
+  on the tiles, groups and blocks its stages resolve to, along the axis when the pivot is the MCU and above the floor,
+  with no chip in the origin tile, when it is not; `breaks[]` are the stages with no hop. `map.panel` gives the purpose,
+  then the tiers in the order core, transport, interface, auxiliary, power, platform, service, dormant (the core in chain
+  order), the untiered tiles and the drawer. `levels[0]` `by_tier` draws a core tile's groups, blocks and ribbon at the
+  first screen and only the tile for every other tier (the core's sub-feature tiles instead of its groups past 12 core
+  groups). Before the first core feature, the packed floor stands and the origin is only reported; the first core lays
+  the Hearth once, as a `refloor`.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
   `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
