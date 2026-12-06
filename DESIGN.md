@@ -2386,6 +2386,35 @@ person and an agent move the same way and the tab computes no neighbour.
 - **Size**: a synthetic 2,000-part board gives a 1.3 MB `near.json` (the budget is 2 MB); two builds of the same inputs give
   the same bytes, and `graph --relayout` leaves the two copies equal.
 
+### The organizer's lookups (`nearq.py`, `query.py`)
+
+- **`near <entity> [move] [--to <entity>] [--matrix]`** (a `q` verb and an MCP tool, the cheap first call). With no move it
+  prints the row: the head (address, label, mark, kind, plane, tier and feature, stage), then `up` and `down` always and
+  every other non-empty move, four pointers each and a count, a `beside` pointer already listed under another move left out,
+  and a `read` line naming the card, the `why` and the map link (the PL-1 group of the 2.5 V reference prints in under 160
+  tokens). A move prints its full list. `near product` and `near origin` start from the root and the origin rows.
+  **`--to`** gives the shortest path as one line, every hop with its move and its mark, within eight hops and only along
+  containment (never past a top-level feature to the product), the planes upward, a requirement down to its features and
+  the chain from stage to stage; anything else is "no path" (the PL-1 shunt has no path to the BLE requirement).
+  **`--matrix`** lists the top-level features against the planes (circuits, binding, code, requirements), a count and the
+  first pointer per cell.
+- **`product`**: the purpose with its status, provenance and cite, inputs and outputs, each chain as one line of stage
+  labels (`▸` a hop found, `⌿` none), the tier of every top-level feature, the open questions. **`chain [name]`**: a chain
+  stage by stage, what each resolves to, its feature, and the hop from the stage before.
+- **`why`** gains three rungs: `enables` (a group's supply edges: "enables pH measurement, and among grouped parts only it",
+  or "supplies X, shared"), `tier` and `product` (the purpose), so the ladder climbs past the feature.
+- **`MAP.md`** opens its map section with "What this product is for" (the purpose, each chain on one line with its breaks,
+  the open questions), then the top-level features as a matrix with counts and no addresses (tier, groups, binding, code,
+  requirements, status), every drafted name, tier and count tagged `proposed` (review M1); twelve features fit well inside
+  the file's cap.
+- **Organizer checks** (`organize.json` `checks[]`, drawn as `flags` in the table): `chain-broken-hop`,
+  `core-stage-no-circuit`, `supply-no-source`, `periph-no-feature`, `purpose-names-missing-part` (a confirmed purpose
+  naming a designator no board holds), `doc-part-not-on-board` (a requirement naming a part number no board holds),
+  `group-no-driver` (review M8: a group that reaches MCU pins and no driver binds), `requirement-link-missing`, beside
+  `dormant-in-use` and `unused-not-dormant`. `graph.json` `problems[].tier` is the highest tier among what a problem marks.
+- `map_link` now checks every kind of address against the atlas (review M7), and the `feature` lookup tags the groups that
+  serve a feature and their serves links (review L1).
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

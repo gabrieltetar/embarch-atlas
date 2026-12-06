@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 
 from embarch_atlas import groupfile, mapcheck, mapcli
 from embarch_atlas.common import read_json
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_join import make_project, run_join  # noqa: E402
+from test_join import make_project, run_join
 
 
 def classes(rep: dict) -> dict[str, list[dict]]:

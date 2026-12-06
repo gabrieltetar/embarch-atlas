@@ -12,6 +12,7 @@ SCHEMA = 1
 TOP_MIN, TOP_MAX = 5, 12
 LINK_KINDS = ("modules", "dt", "requirements", "externals")
 KINDS = ("product", "commons")
+DERIVED_KINDS = ("modules", "dt")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -272,7 +273,7 @@ def refresh_missing(fdoc: dict | None, known: set[str] | None, requirements: set
         gone = []
         for k in LINK_KINDS:
             for l in f.get(k) or []:
-                if l["prov"] == "deterministic":
+                if l["prov"] == "deterministic" and k in DERIVED_KINDS:
                     continue
                 l.pop("missing", None)
                 if not addresses.well_formed(l["id"]):
@@ -318,7 +319,7 @@ def overlay(groups_by_board: dict[str, dict], fdoc: dict | None, chain: dict | N
     for f in fdoc["features"]:
         gone = set(missing.get(f["id"]) or [])
         for k in LINK_KINDS:
-            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic"]
+            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic" or k not in DERIVED_KINDS]
             for l in f[k]:
                 if l["id"] in gone:
                     l["missing"] = True
@@ -334,7 +335,7 @@ def strip(groups_by_board: dict[str, dict], fdoc: dict | None) -> None:
             g["serves"] = [x for x in g.get("serves") or [] if x["prov"] != "deterministic"]
     for f in (fdoc or {}).get("features") or []:
         for k in LINK_KINDS:
-            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic"]
+            f[k] = [l for l in f.get(k) or [] if l["prov"] != "deterministic" or k not in DERIVED_KINDS]
             for l in f[k]:
                 l.pop("missing", None)
 

@@ -137,8 +137,8 @@ def test_rule_derived_homes_and_links_never_reach_the_root_files_and_a_b_a_leave
     pl1_fw.map_step(ad, atlas, "A")
     before = pl1_fw.root_bytes(ad)
     assert all(not g.get("home") or g["home"]["prov"] != "deterministic" for g in read_json(ad / "boards" / BOARD / "groups.json")["groups"])
-    assert all(l["prov"] != "deterministic" and "missing" not in l for f in read_json(ad / "features.json")["features"]
-               for k in features.LINK_KINDS for l in f[k])
+    assert all((l["prov"] != "deterministic" or k not in features.DERIVED_KINDS) and "missing" not in l
+               for f in read_json(ad / "features.json")["features"] for k in features.LINK_KINDS for l in f[k])
     chain_a = (atlas / "chain.json").read_bytes()
     pl1_fw.map_step(ad, atlas, "B")
     assert (atlas / "chain.json").read_bytes() != chain_a

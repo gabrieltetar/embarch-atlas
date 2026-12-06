@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
 from embarch_atlas import mapcli, query
 from embarch_atlas.common import read_json
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_join import make_project, run_join  # noqa: E402
+from test_join import make_project, run_join
 
 
 @pytest.fixture
@@ -76,4 +72,5 @@ def test_map_md_has_the_feature_table(atlas):
     _a, ad, at = atlas
     run_join(ad, at)
     text = (at / "MAP.md").read_text()
-    assert "## Features and circuit groups" in text and "`feat:sensing` Sensing" in text
+    assert "## Features and circuit groups" in text and "| Sensing (proposed) |" in text and "## What this product is for" in text
+    assert "`feat:" not in text.split("## Features and circuit groups")[1].split("## Parts")[0]

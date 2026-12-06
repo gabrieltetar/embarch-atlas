@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import jsonschema
@@ -11,9 +10,8 @@ from embarch_atlas import cli, features, groupfile, mapcli, mapdata
 from embarch_atlas.common import read_json
 from embarch_atlas.join import load_join
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_graph import _code  # noqa: E402
-from test_join import make_project, run_join  # noqa: E402
+from test_graph import _code
+from test_join import make_project, run_join
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 
@@ -161,7 +159,6 @@ def test_groups_rules_runs_with_and_without_an_atlas(project, tmp_path, capsys):
     (atlas / "chain.json").unlink()
     assert cli.main(["--atlas-dir", str(ad), "groups", "rules"]) == 0
     assert (atlas / "chain.json").is_file()
-    sys.path.insert(0, str(Path(__file__).parent))
     from pl1_board import copy_pl1
     bare = copy_pl1(tmp_path / "bare")
     assert cli.main(["--atlas-dir", str(bare), "groups", "rules"]) == 0

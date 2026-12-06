@@ -3030,7 +3030,10 @@
         "needed-by",
         "read-by",
         "implemented-by",
-        "problem"
+        "problem",
+        "enables",
+        "tier",
+        "product"
        ]
       },
       "text": {

@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import common, corestate, live as live_mod, measured, query
+from . import query as query_mod
 
 INSTRUCTIONS = (
     "Hardware atlas of this firmware project: schematics, datasheets, the MCU reference "
@@ -268,6 +269,27 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         checked against this atlas (unknown ones are named and left out), with the focus's why ladder as text. End an answer
         that points at the hardware with it, so the engineer can open the place."""
         return query.map_link(view(), entities, note, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def near(query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
+             offset: int = 0) -> str:
+        """The cheap first call: an entity's neighbours as pointers (address, short label, mark: ? drafted, ! a problem)
+        along up and down (containment), above and below (devicetree, driver, module, requirement), next and prev (the
+        flow), beside, with its tier, feature, chain stage and grid cell. `move` lists one move whole; `to` the shortest
+        path to another entity; `matrix` the features against the planes; `query` `product` or `origin` starts there."""
+        return query_mod.near(view(), query, move, to, matrix, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def product(offset: int = 0) -> str:
+        """What the product is for: purpose (tagged and cited), inputs and outputs, each chain as a line of stages with its
+        breaks, every top-level feature's tier, the count of open story questions."""
+        return query_mod.product(view(), offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def chain(name: str | None = None, offset: int = 0) -> str:
+        """A product-story chain stage by stage: what each stage is in this atlas, its feature, and the hop from the stage
+        before (net, MCU pin, caller, connector) or the break where the atlas found none."""
+        return query_mod.chain(view(), name, offset)
 
     @server.tool(annotations=READ_ONLY)
     def story_questions(offset: int = 0) -> str:

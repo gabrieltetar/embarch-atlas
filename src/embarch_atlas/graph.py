@@ -1587,7 +1587,7 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
     from embarch_atlas import near
     keys = {"layout": remembered.get("key"), "story": org.get("story_key"), "features": map_inputs.get("features_key"),
             "chain": near.key_of(chain.get("groups") or {}), "groups": near.key_of(map_inputs.get("keys") or {})}
-    table = near.build(out, map_inputs["chains"], org, stamp["id"], keys)
+    table = near.build(out, map_inputs["chains"], org, stamp["id"], keys, chain.get("supplies"))
     out["near"] = table["rows"]
     near.write(atlas, table)
     write_json(atlas / "graph.json", out)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import jsonschema
@@ -9,8 +8,7 @@ import pytest
 
 from embarch_atlas import circuits, cli, groupfile, mapcli, roles
 
-sys.path.insert(0, str(Path(__file__).parent))
-from pl1_board import BOARD, copy_pl1, pl1_view  # noqa: E402
+from pl1_board import BOARD, copy_pl1, pl1_view
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 DATE = "2026-12-05"

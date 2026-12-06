@@ -323,3 +323,61 @@ def _records(ad: Path, kind: str) -> list[dict]:
 
 def _requirements(ad: Path) -> list[dict]:
     return _records(ad, "requirement")
+
+
+MPN_TOKEN = re.compile(r"\b([A-Z]{2,}[A-Z0-9-]*\d[A-Z0-9-]*)\b")
+REFDES = re.compile(r"\b([A-Z]{1,3}\d{1,4})\b")
+
+
+def coverage(F: Facts, doc: dict | None, org: dict, ad: Path) -> list[dict]:
+    out = []
+    claims = {c["id"]: c for c in (doc or {}).get("chains") or []}
+    for c in org.get("chains") or []:
+        primary = (claims.get(c["id"]) or {}).get("primacy") == "primary"
+        for k, s in enumerate(c["stages"]):
+            if k and s["hop"] is None and not s["missing"] and not c["stages"][k - 1]["missing"]:
+                out.append(_check("chain-broken-hop", f"{c['id']}:{s['label']}", [c["stages"][k - 1]["at"], s["at"]],
+                                  f"{c['id']}: no hop from \"{c['stages'][k - 1]['label']}\" to \"{s['label']}\" in this build"))
+            if primary and not s["at"].startswith("ext:") and not s["home"] and not s["at"].startswith("periph:"):
+                out.append(_check("core-stage-no-circuit", f"{c['id']}:{s['label']}", [s["at"]],
+                                  f"{c['id']}: stage \"{s['label']}\" ({s['at']}) lands in no feature"))
+    for s in F.chain.get("supplies") or []:
+        if not s.get("source"):
+            out.append(_check("supply-no-source", s["net"], [s["net"]], f"{s['net'][4:]}: no part is proven to drive this supply"))
+    for p in F.periphs.values():
+        if p.get("scope") == "none":
+            out.append(_check("periph-no-feature", p["id"], [p["id"]], f"{p['id']} is in use and no feature reaches it"))
+    on_board = {m["ref"] for _gid, (_b, g) in F.groups.items() for m in g["members"]}
+    mpns = set()
+    for b in F.docs:
+        try:
+            from .common import read_json
+            nl = read_json(Path(ad) / "boards" / b / "netlist.json")
+        except (OSError, ValueError):
+            continue
+        on_board |= set(nl.get("components") or {})
+        mpns |= {str(c.get("mpn") or "").upper() for c in (nl.get("components") or {}).values()}
+    purpose = (doc or {}).get("purpose") or {}
+    if purpose.get("prov") in storymod.ENGINEER:
+        gone = sorted({r for r in REFDES.findall(purpose.get("text") or "") if r not in on_board})
+        if gone:
+            out.append(_check("purpose-names-missing-part", "purpose", ["product"],
+                              f"the confirmed purpose names {', '.join(gone)}, which no board holds"))
+    for r in _requirements(ad):
+        for tok in MPN_TOKEN.findall(str(r.get("text") or "")):
+            if len(tok) >= 5 and not any(tok in m for m in mpns if m):
+                out.append(_check("doc-part-not-on-board", f"{r.get('rid')}:{tok}", [f"req:{r.get('rid')}"],
+                                  f"requirement {r.get('rid')} names {tok}, which no board holds"))
+    for gid, (_b, g) in sorted(F.groups.items()):
+        links = F.group_chain(gid)
+        if any(l["kind"] == "pin" for l in links) and not any(l["kind"] == "driver" for l in links):
+            out.append(_check("group-no-driver", gid, [gid], f"{gid} reaches MCU pins and no driver binds what it reaches"))
+    for fid, gone in (F.chain.get("missing") or {}).items():
+        for i in gone:
+            if i.startswith("req:"):
+                out.append(_check("requirement-link-missing", f"{fid}:{i}", [fid], f"{fid} links {i}, which no requirement record holds"))
+    return out
+
+
+def _check(cls: str, key: str, about: list[str], summary: str) -> dict:
+    return {"class": cls, "key": f"{cls}:{key}", "summary": summary, "about": about}

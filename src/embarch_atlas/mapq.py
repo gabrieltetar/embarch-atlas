@@ -56,6 +56,16 @@ class MapData:
                 self._pins = {}
         return self._pins
 
+    def graph_ids(self) -> set[str]:
+        if getattr(self, "_graph_ids", None) is None:
+            p = self.atlas / "graph.json" if self.atlas else None
+            try:
+                g = read_json(p) if p and p.is_file() else {}
+            except (OSError, ValueError):
+                g = {}
+            self._graph_ids = {n["id"] for n in g.get("nodes") or []} | {t["id"] for t in g.get("trails") or []}
+        return self._graph_ids
+
     def problems(self) -> list[dict]:
         if self._problems is None:
             p = self.atlas / "graph.json" if self.atlas else None
@@ -190,13 +200,16 @@ def exists(M: MapData, addr: str) -> bool:
     if kind == "dt":
         return rest in M.dt_labels()
     if kind == "code":
-        mods = M.modules()
-        return addr in mods if mods else True
+        return addr in M.modules() or addr in M.graph_ids()
     if kind == "prob":
         return any(p.get("id") == rest for p in M.problems())
     if kind == "req":
         return any(r.get("rid") == rest or r.get("id") == rest for r in requirement_records(M.dir))
-    return kind in ("periph", "ext", "trail")
+    if kind == "periph":
+        return addr in M.graph_ids() or any(p["id"] == addr for p in M.chains.get("peripherals") or [])
+    if kind in ("ext", "trail"):
+        return addr in M.graph_ids()
+    return False
 
 
 def requirement_records(ad: Path) -> list[dict]:
@@ -387,7 +400,8 @@ def feature_answer(M: MapData, name: str | None) -> tuple[str | None, str]:
         L.append(f"  {g['id']} {g['name']}{tag(g['prov'])} home{tag(g['home']['prov'])}: "
                  + ", ".join(a for a in g["anchors"]) + (f" — {g['purpose']}" if g.get("purpose") else ""))
     if served:
-        L.append("served by: " + ", ".join(f"{g['id']} {g['name']}" for _lab, g in served))
+        L.append("served by: " + ", ".join(f"{g['id']} {g['name']}{tag(g['prov'])} serves"
+                                             f"{tag(next(s['prov'] for s in g['serves'] if s['feature'] == f['id']))}" for _lab, g in served))
     reqs = {r.get("rid"): r for r in requirement_records(M.dir)}
     for k in features.LINK_KINDS:
         if f.get(k):
@@ -522,11 +536,34 @@ def not_grouped(M: MapData, lab: str) -> list[str]:
     return sorted(r for r in ((M.netlists.get(lab) or {}).get("components") or {}) if r not in held)
 
 
+def purpose_block(ad: Path, atlas: Path | None, story_doc: dict | None) -> list[str]:
+    from . import organize, story as storymod
+    if not story_doc:
+        return ["## What this product is for", "", "No product story yet: `embarch-atlas story worklist`, then `story ingest`.", ""]
+    org = organize.read(atlas) or {}
+    view = storymod.view(ad, story_doc, org) or {}
+    L = ["## What this product is for", ""]
+    p = view.get("purpose")
+    if p:
+        cite = p["cites"][0] if p.get("cites") else None
+        L.append(f"{story_doc.get('product')}: {p['text']} ({p['status']}, {p['prov']}" + (f" · {cite['doc']} p{cite['p']}" if cite else "") + ")")
+    else:
+        L.append(f"{story_doc.get('product')}: no purpose yet (gap G1).")
+    for c in view.get("chains") or []:
+        stages = "".join(("" if not k else (" ▸ " if s.get("hop") else " ⌿ ")) + s["label"] for k, s in enumerate(c["stages"]))
+        L.append(f"Chain {c['name']} ({c['primacy']}, {c['status']}): {stages}   ⌿ = no hop found")
+    q = view.get("questions") or {}
+    L += [f"Open questions: {q.get('open', 0)}" + (f" (`{q['cmd']}`)" if q.get("cmd") else ""), ""]
+    return L
+
+
 def map_table(ad: Path, atlas: Path | None = None) -> list[str]:
+    from . import story as storymod
     try:
         fdoc = features.load(ad)
         docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
         features.overlay(docs, fdoc, features.read_chains(atlas))
+        story_doc = storymod.load(ad)
     except OwnedFileError as e:
         return ["## Features and circuit groups", "", f"Not read: {e}", ""]
     groups = [g for d in docs.values() for g in d["groups"]]
@@ -534,20 +571,32 @@ def map_table(ad: Path, atlas: Path | None = None) -> list[str]:
         return []
     un = [g for g in groups if not g.get("home") and not g.get("serves")]
     drafted = sum(1 for g in groups if g["prov"] in groupfile.DRAFT_PROV)
-    L = ["## Features and circuit groups", ""]
+    L = purpose_block(ad, atlas, story_doc) + ["## Features and circuit groups", ""]
     if not fdoc or not fdoc.get("features"):
         L += [f"No features yet; {len(groups)} circuit groups drafted ({drafted} proposed), all unassigned. "
               "`group <refdes|net|id>` says what a circuit is for; `groups worklist` / `features worklist` start the LLM drafts.", ""]
         return L
-    L += ["| feature | kind | groups (home) | modules | status |", "|---|---|---|---|---|"]
-    for f in sorted(fdoc["features"], key=lambda x: (x.get("parent") or x["id"], x.get("parent") is not None, x["id"])):
-        home = [g for g in groups if (g.get("home") or {}).get("feature") == f["id"]]
-        names = ", ".join(g["name"].split(" · ")[-1][:28] for g in home[:4]) + (f" +{len(home) - 4}" if len(home) > 4 else "")
-        mods = ", ".join(l["id"].split(":", 2)[-1] for l in (f.get("modules") or [])[:3]) + \
-            (f" +{len(f['modules']) - 3}" if len(f.get("modules") or []) > 3 else "")
-        ind = "↳ " if f.get("parent") else ""
+    tiers = ((story_doc or {}).get("tiers") or {})
+    L += ["| feature | tier | groups | binding | code | requirements | status |", "|---|---|---|---|---|---|---|"]
+    tops = [f for f in fdoc["features"] if not f.get("parent")]
+    order = {t: k for k, t in enumerate(("core", "transport", "interface", "auxiliary", "power", "platform", "service", "dormant"))}
+    for f in sorted(tops, key=lambda x: (order.get((tiers.get(x["id"]) or {}).get("tier"), 99), x["id"])):
+        fam = {f["id"]} | {x["id"] for x in fdoc["features"] if x.get("parent") == f["id"]}
+        home = [g for g in groups if (g.get("home") or {}).get("feature") in fam]
+        drafts_g = sum(1 for g in home if g["prov"] in groupfile.DRAFT_PROV or g["home"]["prov"] in groupfile.DRAFT_PROV)
+        links = {k: [l for x in fdoc["features"] if x["id"] in fam for l in x.get(k) or [] if not l.get("missing")]
+                 for k in ("dt", "modules", "requirements")}
+
+        def cell(items, drafts):
+            return f"{len(items)}" + (f" ({drafts} {PROPOSED})" if drafts else "")
+        t = tiers.get(f["id"])
+        tier = (t["tier"] + ("" if t["prov"] in groupfile.ENGINEER_PROV else f" ({PROPOSED})")) if t else "-"
         st = f["status"] if f["prov"] not in groupfile.DRAFT_PROV else f"{PROPOSED} ({f['prov']})"
-        L.append(f"| {ind}`{f['id']}` {f['name']} | {f['kind']} | {names or '-'} | {mods or '-'} | {st} |")
+        name = f["name"] + ("" if f["prov"] in groupfile.ENGINEER_PROV else f" ({PROPOSED})")
+        L.append(f"| {name} | {tier} | {cell(home, drafts_g)} | "
+                 f"{cell(links['dt'], sum(1 for l in links['dt'] if l['prov'] in groupfile.DRAFT_PROV))} | "
+                 f"{cell(links['modules'], sum(1 for l in links['modules'] if l['prov'] in groupfile.DRAFT_PROV))} | "
+                 f"{cell(links['requirements'], sum(1 for l in links['requirements'] if l['prov'] in groupfile.DRAFT_PROV))} | {st} |")
     nh = [g for g in groups if not g.get("home") and g.get("serves")]
     L += ["", f"{len(groups)} circuit groups, {drafted} proposed, {len(un)} used by no feature, {len(nh)} with no home that serve features. "
           "`feature <name>` lists everything to read before changing one; `why <part|net|group>` climbs from a part to its feature.", ""]

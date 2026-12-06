@@ -1,0 +1,7 @@
+grp:main:u5  U5 REF3025 (pH front end) ?   [group · sch · core / pH measurement]
+ up      feat:ph-measurement pH measurement ?
+ down    hw:main:C6 CC0402-1u ? · hw:main:C7 CC0402-10u ? · hw:main:FB2 BLM15-600R ? · hw:main:R6 RC0402-10R ? · +3
+ next    grp:main:gain-filter Gain and anti-alias ? · grp:main:probe-buffer Probe input buffer ? · grp:main:rt1 Probe temperature divider ?
+ prev    grp:main:ldo-3v3 3.3 V LDO ?
+ beside  feat:ph-temp-comp Temperature compensation ?
+ read    group u5 · why u5 · map #atlas?focus=grp:main:u5

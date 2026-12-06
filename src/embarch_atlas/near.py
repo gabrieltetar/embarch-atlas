@@ -40,7 +40,8 @@ class Table:
             self.order.setdefault((move, b, a), rank)
 
 
-def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | None, atlas_id: str, keys: dict) -> dict:
+def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | None, atlas_id: str, keys: dict,
+          supplies: list[dict] | None = None) -> dict:
     nodes = {n["id"]: n for n in graph["nodes"]}
     groups = {g["id"]: g for g in graph.get("groups") or []}
     feats = {f["id"]: f for f in graph.get("features") or []}
@@ -128,10 +129,11 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
             a, b = stages[k - 1], stages[k]
             if a and b and c["stages"][k].get("hop") and _known(a, label) and _known(b, label):
                 T.link("next", a, b, "llm-unverified", (0, k))
-    for gid, g in groups.items():
-        for e in g.get("enables") or []:
-            for s in _consumers(graph, e["net"], gid):
-                T.link("next", gid, s, e["prov"], (1,))
+    for s in supplies or []:
+        if s.get("source") in groups:
+            for c in s.get("consumers") or []:
+                if c in groups:
+                    T.link("next", s["source"], c, s["prov"], (1,))
         for p in g["ports"]:
             if p["dir"] == "out":
                 for t in p["to"]:
@@ -188,6 +190,11 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
                 if a in label:
                     T.link("flags", a, q["id"], None, (1, q["rank"]))
                     note(q["id"], q["gap"] + " " + q["ask"][:50], "question")
+    for c in (organize or {}).get("checks") or []:
+        for a in c["about"]:
+            if a in label:
+                T.link("flags", a, f"check:{c['key']}", None, (2,))
+                note(f"check:{c['key']}", c["summary"][:60], "check")
     problem_of = {a for a, fl in T.rel["flags"].items() if any(x.startswith("prob:") for x in fl)}
     mark = {a: _mark(state.get(a), a in problem_of) for a in label}
     grid = _grid(graph)

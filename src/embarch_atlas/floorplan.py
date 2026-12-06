@@ -1864,11 +1864,29 @@ class Plan:
                 out.append(rung("needed-by", f"{e['rid']} \"{e['text']}\"", None, l["prov"], l["basis"], e["cite"], e["id"]))
             if not reqs:
                 out.append(rung("needed-by", "no requirement is linked to this feature", empty=True))
+            top = self.top_of.get(fid, fid)
+            tier = self.tier.get(top)
+            if tier:
+                out.append(rung("tier", f"{tier}: {self.feature_by[top]['name']}", None, self.tier_prov.get(top, "deterministic"),
+                                "the product story", None, top))
+            else:
+                out.append(rung("tier", "no tier yet: the product story does not say what this feature is to the product", empty=True))
+            purpose = (self.inp.get("story") or {}).get("purpose")
+            if purpose:
+                out.append(rung("product", purpose["text"], None, purpose["prov"], "the product story",
+                                _plain_cite((purpose.get("cites") or [None])[0]), None))
+            else:
+                out.append(rung("product", "no purpose yet: `embarch-atlas story ask`", empty=True))
 
         def group_rungs(gid, out):
             g = self.group_by[gid]
             out.append(rung("group", g["name"], g["purpose"], g["prov"], "; ".join(g["basis"]) or None,
                             (g["cites"] or [None])[0], gid))
+            for e in g.get("enables") or []:
+                to = self.feature_by.get(e["to"] or "")
+                text = f"enables {to['name']}, and among grouped parts only it ({e['net'][4:]})" if e["scope"] == "dedicated" and to \
+                    else f"supplies {e['net'][4:]}, {e['scope']}"
+                out.append(rung("enables", text, None, e["prov"], e["basis"], None, e["to"] or e["net"]))
             if g["home"]:
                 feature_rungs(g["home"]["feature"], out, g["home"])
             elif g.get("_lost_home"):
@@ -1991,6 +2009,7 @@ class Plan:
         graph["story"] = storymod.view(self.ad, doc, org) if self.ad else None
         graph.setdefault("changes", None)
         graph.setdefault("near", {})
+        self._organizer_problems(graph, org)
         tiers = (doc or {}).get("tiers") or {}
         idle = set(org.get("unused") or [])
         stages: dict[str, list[dict]] = collections.defaultdict(list)
@@ -2161,6 +2180,23 @@ class Plan:
                                     if t == "core" else {"draw": ["feature-outline", "feature-link"], "label": ["feature-name", "feature-roll"]})
                                 for t in TIERS}
         return levels
+
+    def _organizer_problems(self, graph: dict, org: dict) -> None:
+        from embarch_atlas.story import PANEL_ORDER
+        rank = {t: k for k, t in enumerate(PANEL_ORDER)}
+        for p in graph["problems"]:
+            tiers = []
+            for a in p.get("marks", p.get("nodes", [])):
+                feat = None
+                if a in self.feature_by:
+                    feat = a
+                elif a in self.group_by or self.group_of.get(a):
+                    g = self.group_by.get(a) or self.group_by[self.group_of[a]]
+                    feat = g["home"]["feature"] if g["home"] and not g["home"].get("missing") else None
+                top = self.top_of.get(feat) if feat else None
+                if top and self.tier.get(top):
+                    tiers.append(self.tier[top])
+            p["tier"] = min(tiers, key=lambda t: rank.get(t, 99)) if tiers else None
 
     def _bbox(self, ids: list[str]) -> dict | None:
         boxes = [self.footprints[i] for i in ids if i in self.footprints]
