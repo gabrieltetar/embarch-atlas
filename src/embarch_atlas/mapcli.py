@@ -113,6 +113,11 @@ def cmd_declare_group(args) -> int:
             raise ValueError(f"no group {args.group!r} on board {args.board} (known: {known or 'none'}; --new declares one)")
         edited = False
         out: list[str] = []
+        if args.drop:
+            freed = groupfile.drop(doc, g)
+            groupfile.save(ad, args.board, doc)
+            print(f"{g['id']} dropped; its id stays reserved" + (f"; {', '.join(freed)} go back to the rules" if freed else ""))
+            return 0
         if args.merge:
             out.append("merged " + ", ".join(groupfile.merge_into(doc, g, args.merge)))
             edited = True
@@ -624,6 +629,7 @@ def register(sub, groups) -> None:
     d.add_argument("group", help="a group id (grp:<board>:<slug>), its slug, or an alias")
     d.add_argument("--confirm", action="store_true", help="make the group and its proposed members and ports engineer-confirmed")
     d.add_argument("--new", action="store_true", help="declare a new group with this slug")
+    d.add_argument("--drop", action="store_true", help="remove the group (an emptied one, typically); its id is never reused")
     d.add_argument("--name")
     d.add_argument("--purpose")
     d.add_argument("--rename", metavar="SLUG", help="a new slug; the old id stays as an alias")

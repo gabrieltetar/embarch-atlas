@@ -121,7 +121,7 @@ def assert_layout_holds(g: dict) -> None:
             assert at["in"] == (n["group"] or f"map:not-grouped:{n['board']}")
             assert (n["x"], n["y"]) == (prints[at["in"]]["x"] + at["x"], prints[at["in"]]["y"] + at["y"])
     for group in g["groups"]:
-        home = group["home"]["feature"] if group["home"] else "map:unassigned"
+        home = group["home"]["feature"] if group["home"] and not group["home"].get("missing") else "map:unassigned"
         assert prints[group["id"]]["parent"] == home
         assert all(0 <= p["x"] <= prints[group["id"]]["w"] and 0 <= p["y"] <= prints[group["id"]]["h"] for p in group["ports"])
 
@@ -295,11 +295,13 @@ def test_one_added_group_does_not_reshuffle_the_board(pl1):
     after = {f["id"]: f for f in second["map"]["footprints"]}
     assert set(after) - set(before) == {gid} and after[gid]["parent"] == "feat:debug"
     for fid, was in before.items():
+        if fid.startswith("map:"):
+            continue
         assert (after[fid]["x"], after[fid]["y"]) == (was["x"], was["y"]), fid
         assert after[fid]["w"] >= was["w"] and after[fid]["h"] >= was["h"]
     moved = {f"hw:{BOARD}:{r}" for r in EXTRA_GROUP_REFS}
     for part, was in first["map"]["pos"]["sch"].items():
-        if part not in moved:
+        if part not in moved and not was["in"].startswith("map:"):
             assert second["map"]["pos"]["sch"][part] == was, part
     assert all(second["map"]["pos"]["sch"][p]["in"] == gid for p in moved)
 
@@ -358,7 +360,7 @@ def test_relayout_starts_from_scratch(pl1):
     kept = run_graph(ad, atlas)
     fresh = run_graph(ad, atlas, relayout=True)
     assert_layout_holds(fresh)
-    assert kept["map"]["footprints"] != fresh["map"]["footprints"]
+    assert fresh["map"]["moved"]["mode"] == "all" and kept["map"]["moved"]["mode"] != "all"
 
 
 def test_the_first_cut_into_features_lays_the_floor_out_again(tmp_path):

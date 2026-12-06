@@ -188,7 +188,7 @@ def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str 
     hold = held(doc)
     old_det = {g["id"]: g for g in doc["groups"] if not is_held(g)}
     kept = [g for g in doc["groups"] if is_held(g)]
-    taken = {g["id"] for g in kept} | {a for g in kept for a in g.get("aliases") or []}
+    taken = {g["id"] for g in kept} | {a for g in kept for a in g.get("aliases") or []} | set(doc.get("dropped") or [])
     present = set(V.parts)
     for g in kept:
         for m in g["members"]:
@@ -324,6 +324,13 @@ def move(doc: dict, g: dict, parts: list[str], V: roles.BoardView | None = None)
             g["anchors"].append(part)
         moved.append(part)
     return moved
+
+
+def drop(doc: dict, g: dict) -> list[str]:
+    doc["groups"].remove(g)
+    gone = [g["id"]] + list(g.get("aliases") or [])
+    doc["dropped"] = sorted(set(doc.get("dropped") or []) | set(gone))
+    return [m["ref"] for m in g["members"] if not m.get("missing")]
 
 
 def rename(doc: dict, g: dict, slug: str) -> str:

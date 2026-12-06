@@ -54,6 +54,10 @@ ROW_NARROWING = (0.5, 0.6, 0.7, 0.8, 0.9)
 SPLIT_EXHAUSTIVE_UPTO = 12
 LINK_BEND_COST = 2 * 46
 KEEP_SHARE = 0.5
+SNAP_SLACK = 1.25
+TOMBSTONE_BUILDS = 5
+STRIP_ASPECT_FREE = 1.6
+STRIP_WIDTH_TRIES = (0.8, 1.0, 1.25, 1.6, 2.0, 2.5, 3.2)
 BANDS_OF_THREE_FROM = 4
 ROW_OF_ONE_UPTO = 4
 LINK_OFFSET = {"rail": -6, "bus": 0, "signal": 6}
@@ -458,6 +462,13 @@ class Plan:
         self.page: dict[str, dict | None] = {}
         self.fresh = True
         self.head, self.min_w = float(FEATURE_HEAD), float(FEATURE_MIN_W)
+        self.snapped: set[str] = set()
+        self.moved_ids: list[str] = []
+        self.floor_mode = "none"
+        self.prev_ext: dict = {}
+        self.tombs: dict[str, dict] = {}
+        self.caps: dict[str, float | None] = {}
+        self.prev_caps: dict[str, float | None] = {}
 
     def net_aliases(self) -> None:
         for board, doc in (self.inp.get("net_aliases") or {}).items():
@@ -566,8 +577,11 @@ class Plan:
                         if m.get("role"):
                             overrides[pid] = m["role"]
                 home = self._feature_link(g.get("home"))
-                if g.get("home") and not home:
+                lost = None
+                if isinstance(g.get("home"), dict) and g["home"].get("feature") and not home:
                     self.log(f"graph: {gid} names a home feature that features.json does not hold; drawn unassigned")
+                    lost = {"feature": g["home"]["feature"], "prov": g["home"].get("prov", "deterministic"),
+                            "basis": g["home"].get("basis"), "missing": True}
                 serves = [s for s in (self._feature_link(l) for l in g.get("serves", [])) if s and (not home or s["feature"] != home["feature"])]
                 item = {"id": gid, "aliases": list(g.get("aliases", [])), "board": board, "revision": file.get("revision"),
                         "name": g.get("name") or gid, "purpose": g.get("purpose"), **self._state(g),
@@ -575,6 +589,8 @@ class Plan:
                         "members": members, "ports": [], "internal_nets": [], "template": g.get("template"),
                         "instance": g.get("instance"), "home": home, "serves": serves, "layout": "packed", "page": None}
                 item["_ports"] = [p for p in g.get("ports", []) if isinstance(p, dict) and f"{board}:{p.get('net')}" in self.nets]
+                item["_lost_home"] = lost
+                item["empty"] = not present
                 self.groups.append(item)
                 self.group_by[gid] = item
                 self.present[gid] = present
@@ -908,7 +924,10 @@ class Plan:
         for i in sorted((i for i in ids if i not in kept), key=lambda i: ref_order(self.parts[i]["ref"])):
             n = self.parts[i]
             near = next((c for c in ((n.get("role") or {}).get("of"), n.get("of")) if c in at), None)
-            if near:
+            tomb = self.tombs.get(i)
+            if tomb and tomb.get("in") == container:
+                want[i] = (tomb["x"], tomb["y"])
+            elif near:
                 want[i] = (at[near][0], at[near][1] + self.ext[near][3] - self.ext[i][1] + PART_GAP)
             else:
                 want[i] = (least[0] - self.ext[i][0], bottom - self.ext[i][1])
@@ -917,9 +936,22 @@ class Plan:
             taken.append((spot[0] + self.ext[i][0] - PART_GAP, spot[1] + self.ext[i][1] - PART_GAP,
                           spot[0] + self.ext[i][2] + PART_GAP, spot[1] + self.ext[i][3] + PART_GAP))
         old = self.prev_fp.get(container) or {}
-        w = max([old.get("w", 0.0), GROUP_MIN_W] + [x + self.ext[i][2] + GROUP_PAD for i, (x, y) in at.items()])
-        h = max([old.get("h", 0.0), GROUP_HEAD + 2 * GROUP_PAD] + [y + self.ext[i][3] + GROUP_PAD for i, (x, y) in at.items()])
-        return at, grid_up(w), grid_up(h)
+        w, h = self._content(at)
+        return at, grid_up(max(w, old.get("w", 0.0))), grid_up(max(h, old.get("h", 0.0)))
+
+    def _content(self, at: dict) -> tuple[float, float]:
+        w = max([GROUP_MIN_W] + [x + self.ext[i][2] + GROUP_PAD for i, (x, y) in at.items()])
+        h = max([GROUP_HEAD + 2 * GROUP_PAD] + [y + self.ext[i][3] + GROUP_PAD for i, (x, y) in at.items()])
+        return grid_up(w), grid_up(h)
+
+    def _oversized(self, old_id: str | None, w: float, h: float) -> bool:
+        was = self.prev_fp.get(old_id or "") or {}
+        return bool(was) and not was.get("pinned") and was["w"] * was["h"] > SNAP_SLACK * w * h
+
+    def _repacked(self, item_id: str) -> None:
+        self.snapped.add(item_id)
+        if item_id not in self.moved_ids:
+            self.moved_ids.append(item_id)
 
     def lay_group(self, g: dict) -> tuple[float, float]:
         gid = g["id"]
@@ -930,7 +962,10 @@ class Plan:
         if kept and memo:
             at, w, h = self._grow(old_id, ids, kept)
             g["layout"], g["page"] = memo.get("layout", "packed"), memo.get("page")
-        else:
+            if self._oversized(old_id, *self._content(at)):
+                kept = {}
+                self._repacked(gid)
+        if not (kept and memo):
             paged = self._paged(ids)
             if paged:
                 at, g["page"] = paged
@@ -947,16 +982,10 @@ class Plan:
         sid = f"map:not-grouped:{board}"
         ids = sorted((i for i, n in self.parts.items() if n["board"] == board and i not in self.group_of),
                      key=lambda i: (self.parts[i].get("sheet") or "", ref_order(self.parts[i]["ref"])))
-        kept = self._kept_parts(sid, ids) if not self.fresh else {}
-        if kept:
-            at, w, h = self._grow(sid, ids, kept)
-        else:
-            heads = sorted((i for i in ids if self.parts[i]["sym_kind"] in ANCHOR_KINDS),
-                           key=lambda i: (not self.parts[i].get("mcu"), self.parts[i].get("sheet") or "", ref_order(self.parts[i]["ref"])))
-            at, _w, _h = self._packed(ids, heads, STRIP_ASPECT, cap, ordered=True)
-            at, w, h = self._frame(at, GROUP_PAD, GROUP_HEAD, STRIP_MIN_W)
-            was = self.prev_fp.get(sid) or {}
-            w, h = max(w, was.get("w", 0.0)), max(h, was.get("h", 0.0))
+        heads = sorted((i for i in ids if self.parts[i]["sym_kind"] in ANCHOR_KINDS),
+                       key=lambda i: (not self.parts[i].get("mcu"), self.parts[i].get("sheet") or "", ref_order(self.parts[i]["ref"])))
+        at, _w, _h = self._packed(ids, heads, STRIP_ASPECT, cap, ordered=True)
+        at, w, h = self._frame(at, GROUP_PAD, GROUP_HEAD, STRIP_MIN_W)
         for i, (x, y) in at.items():
             self.pos[i] = {"in": sid, "x": x, "y": y}
         return w, h
@@ -980,7 +1009,8 @@ class Plan:
             children.append((c, *sizes[c]))
         old = self._previous_id(f)
         least = (FEATURE_PAD, FEATURE_PAD + self.head)
-        if old and cap is None:
+        repack = cap is None and old and any(k in self.snapped for k, _w, _h in children)
+        if old and cap is None and not repack:
             kept = {}
             for k, _w, _h in children:
                 item = self.group_by.get(k) or self.feature_by[k]
@@ -990,12 +1020,20 @@ class Plan:
                     kept[k] = rel
             was = self.prev_fp[old]
             at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - self.head - 2 * FEATURE_PAD), GROUP_GAP)
-            w = max([was["w"]] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
-            h = max([was["h"]] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
-        else:
+            content_w = max([self.min_w + 2 * FEATURE_PAD] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
+            content_h = max([FEATURE_MIN_H] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
+            repack = self._oversized(old, grid_up(content_w), grid_up(content_h))
+            w, h = max(was["w"], content_w), max(was["h"], content_h)
+        if repack:
+            self._repacked(fid)
+        if old and cap is None and not repack:
+            self.caps[fid] = self.prev_caps.get(old)
+        if not (old and cap is None) or repack:
+            cap = cap or (self.prev_caps.get(old) if old else None)
             area = sum((cw + GROUP_GAP) * (ch + GROUP_GAP) for _k, cw, ch in children)
             widest = max((cw for _k, cw, _h in children), default=0.0)
             room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * FEATURE_ASPECT))
+            self.caps[fid] = grid_up(room + 2 * FEATURE_PAD)
             spots, cw, ch = shelf_pack(children, room, GROUP_GAP)
             at = {k: (least[0] + x, least[1] + y) for k, (x, y) in spots.items()}
             w = max(cw, self.min_w) + 2 * FEATURE_PAD
@@ -1093,15 +1131,11 @@ class Plan:
         width = max([sum(sizes[f][0] for f in row) + FEATURE_GAP * (len(row) - 1) for row in rows] + [0.0])
         y = float(FEATURE_GAP)
         for row in rows:
-            row_w = sum(sizes[f][0] for f in row)
-            spare = width - (row_w + FEATURE_GAP * (len(row) - 1))
             row_h = max(sizes[f][1] for f in row)
             x = float(FEATURE_GAP)
             for f in row:
-                w = grid_up(sizes[f][0] + spare * sizes[f][0] / row_w)
-                sizes[f] = (w, row_h)
                 place[f] = (grid(x), y)
-                x += w + FEATURE_GAP
+                x += sizes[f][0] + FEATURE_GAP
             y += row_h + FEATURE_GAP
         height = y - FEATURE_GAP
         score = width * height * (1 + FLOOR_ASPECT_WEIGHT * abs(math.log((width / height) / FLOOR_ASPECT))) if rows else 0.0
@@ -1128,12 +1162,15 @@ class Plan:
         self.prev_pos = (prev.get("pos") or {}).get("sch", {}) if usable else {}
         self.prev_ext = (prev.get("ext") or {}) if usable else {}
         self.prev_groups = prev.get("groups", {}) if usable else {}
+        self.tombs = dict(prev.get("tombstones") or {}) if usable else {}
+        self.prev_caps = dict(prev.get("caps") or {}) if usable else {}
         items = self.groups + self.features
         known = sum(1 for it in items if any(i in self.prev_fp for i in [it["id"]] + it.get("aliases", [])))
         first_cut = bool(self.features) and not any(f.get("kind") == "feature" for f in self.prev_fp.values())
         self.fresh = first_cut or not (usable and items and known >= KEEP_SHARE * len(items))
         if self.fresh:
-            self.prev_fp, self.prev_pos, self.prev_groups, self.prev_ext = {}, {}, {}, {}
+            self.prev_fp, self.prev_pos, self.prev_groups, self.prev_ext, self.tombs, self.prev_caps = {}, {}, {}, {}, {}, {}
+            self.floor_mode = "all"
 
         sizes: dict[str, tuple] = {}
         inner: dict[str, dict] = {}
@@ -1141,8 +1178,6 @@ class Plan:
             sizes[g["id"]] = self.lay_group(g)
         self.size_labels(prev if not self.fresh else {}, sizes)
         tops = [f["id"] for f in self.features if not f["parent"]]
-        strips = ["map:unassigned"] + [f"map:not-grouped:{b}" for b in self.boards]
-        orphans = [(g["id"], *sizes[g["id"]]) for g in self.groups if not g["home"]]
         place: dict[str, tuple] = {}
 
         if self.fresh:
@@ -1155,51 +1190,90 @@ class Plan:
                 total = sum(area.values())
                 target = math.sqrt(FLOOR_ASPECT * total * FLOOR_SLACK) if total else 0.0
                 tries = [self._try_floor(rows, target * k, area, sizes) for rows in self.bands(tops, area) for k in FLOOR_WIDTHS]
-                width, y = 0.0, float(FEATURE_GAP)
+                width = 0.0
                 if tries:
-                    _score, width, y, place, sizes, inner = min(tries, key=lambda t: t[0])
+                    _score, width, _y, place, sizes, inner = min(tries, key=lambda t: t[0])
                 if last or not self.fit_labels(width + 2 * FEATURE_GAP):
                     break
-            strip_cap = width if width else None
-            if strip_cap is None:
-                natural = [self._strip_area(b) for b in self.boards]
-                strip_cap = max(STRIP_MIN_W, math.sqrt(FLOOR_ASPECT * STRIP_SLACK * sum(natural)))
-            spots, ow, oh = shelf_pack(orphans, strip_cap - 2 * FEATURE_PAD, GROUP_GAP)
-            inner["map:unassigned"] = {k: (FEATURE_PAD + x, FEATURE_PAD + self.head + yy) for k, (x, yy) in spots.items()}
-            sizes["map:unassigned"] = (grid_up(max(ow, max(STRIP_MIN_W, self.min_w) - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
-                                       grid_up(oh + self.head + 2 * FEATURE_PAD))
-            for b in self.boards:
-                sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, strip_cap - 2 * GROUP_PAD)
-            spots, _sw, _sh = shelf_pack([(s, *sizes[s]) for s in strips], max(strip_cap, max(sizes[s][0] for s in strips)),
-                                         FEATURE_GAP, by_height=False)
-            for s in strips:
-                place[s] = (FEATURE_GAP + spots[s][0], y + spots[s][1])
         else:
             for f in tops:
                 self.lay_feature(f, None, sizes, inner)
-            kept_orphans = {}
-            for k, _w, _h in orphans:
-                old = self._previous_id(self.group_by[k])
-                rel = self._rel(old, "map:unassigned") if old else None
-                if rel:
-                    kept_orphans[k] = rel
-            was = self.prev_fp.get("map:unassigned") or {"w": STRIP_MIN_W, "h": self.head + 2 * FEATURE_PAD}
-            least = (FEATURE_PAD, FEATURE_PAD + self.head)
-            at = keep_and_place(orphans, kept_orphans, least,
-                                (was["w"] - 2 * FEATURE_PAD, was["h"] - self.head - 2 * FEATURE_PAD), GROUP_GAP)
-            inner["map:unassigned"] = at
-            sizes["map:unassigned"] = (grid_up(max([was["w"]] + [at[k][0] + w + FEATURE_PAD for k, w, _h in orphans])),
-                                       grid_up(max([was["h"]] + [at[k][1] + h + FEATURE_PAD for k, _w, h in orphans])))
-            for b in self.boards:
-                sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, None)
-            children = [(k, *sizes[k]) for k in tops + strips]
             kept = {}
-            for k in tops + strips:
-                old = self._previous_id(self.feature_by[k]) if k in self.feature_by else (k if k in self.prev_fp else None)
+            for k in tops:
+                old = self._previous_id(self.feature_by[k])
                 if old and self.prev_fp[old].get("parent") is None:
                     kept[k] = (self.prev_fp[old]["x"], self.prev_fp[old]["y"])
-            room = (prev.get("w", 0.0) - 2 * FEATURE_GAP, prev.get("h", 0.0) - 2 * FEATURE_GAP)
-            place = keep_and_place(children, kept, (float(FEATURE_GAP), float(FEATURE_GAP)), room, FEATURE_GAP)
+            if any(k in self.snapped for k in tops):
+                place = self._arrange(tops, sizes)
+                self.floor_mode = "floor"
+            else:
+                room = (prev.get("w", 0.0) - 2 * FEATURE_GAP, prev.get("h", 0.0) - 2 * FEATURE_GAP)
+                place = keep_and_place([(k, *sizes[k]) for k in tops], kept, (float(FEATURE_GAP), float(FEATURE_GAP)),
+                                       room, FEATURE_GAP)
+                if self.moved_ids:
+                    self.floor_mode = "inside"
+        self._lay_strips(tops, sizes, inner, place)
+        self._emit(tops, sizes, inner, place)
+        self._bury()
+
+    def _arrange(self, tops: list[str], sizes: dict) -> dict[str, tuple]:
+        area = {f: sizes[f][0] * sizes[f][1] for f in tops}
+        best = None
+        for rows in self.bands(tops, area) or [[tops]]:
+            y = float(FEATURE_GAP)
+            spots, width = {}, 0.0
+            for row in rows:
+                x = float(FEATURE_GAP)
+                for f in row:
+                    spots[f] = (grid(x), y)
+                    x += sizes[f][0] + FEATURE_GAP
+                width = max(width, x)
+                y += max(sizes[f][1] for f in row) + FEATURE_GAP
+            score = width * y * (1 + FLOOR_ASPECT_WEIGHT * abs(math.log(max(width, 1.0) / max(y, 1.0) / FLOOR_ASPECT)))
+            if best is None or score < best[0]:
+                best = (score, spots)
+        return best[1] if best else {}
+
+    def _lay_strips(self, tops: list[str], sizes: dict, inner: dict, place: dict) -> None:
+        strips = ["map:unassigned"] + [f"map:not-grouped:{b}" for b in self.boards]
+        orphans = [(g["id"], *sizes[g["id"]]) for g in self.groups if not g["home"]]
+        right = max((place[k][0] + sizes[k][0] for k in tops), default=0.0)
+        bottom = max((place[k][1] + sizes[k][1] for k in tops), default=0.0)
+        width = right - FEATURE_GAP if tops else 0.0
+        if not width:
+            width = self._free_strip_width(orphans)
+        spots, ow, oh = shelf_pack(orphans, max(width - 2 * FEATURE_PAD, max((w for _k, w, _h in orphans), default=0.0)), GROUP_GAP)
+        inner["map:unassigned"] = {k: (FEATURE_PAD + x, FEATURE_PAD + self.head + yy) for k, (x, yy) in spots.items()}
+        sizes["map:unassigned"] = (grid_up(max(ow, max(STRIP_MIN_W, self.min_w) - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
+                                   grid_up(oh + self.head + 2 * FEATURE_PAD))
+        for b in self.boards:
+            sizes[f"map:not-grouped:{b}"] = self.lay_strip(b, width - 2 * GROUP_PAD)
+        spots, _sw, _sh = shelf_pack([(k, *sizes[k]) for k in strips], max(width, max(sizes[k][0] for k in strips)),
+                                     FEATURE_GAP, by_height=False)
+        top = bottom + FEATURE_GAP if tops else float(FEATURE_GAP)
+        for k in strips:
+            place[k] = (FEATURE_GAP + spots[k][0], top + spots[k][1])
+
+    def _free_strip_width(self, orphans: list[tuple]) -> float:
+        content = sum((w + GROUP_GAP) * (h + GROUP_GAP) for _k, w, h in orphans) + sum(self._strip_area(b) for b in self.boards)
+        base = math.sqrt(STRIP_ASPECT_FREE * max(content, 1.0))
+        best = None
+        for k in STRIP_WIDTH_TRIES:
+            width = max(STRIP_MIN_W, base * k)
+            if orphans:
+                _spots, w, h = shelf_pack(orphans, max(width - 2 * FEATURE_PAD, max(w for _k, w, _h in orphans)), GROUP_GAP)
+                h += self.head
+            else:
+                saved = dict(self.pos)
+                w, h = self.lay_strip(self.boards[0], width - 2 * GROUP_PAD) if self.boards else (width, width)
+                self.pos = saved
+            off = abs(math.log(max(w, 1.0) / max(h, 1.0) / STRIP_ASPECT_FREE))
+            if best is None or off < best[0]:
+                best = (off, width)
+        return best[1]
+
+    def _emit(self, tops: list[str], sizes: dict, inner: dict, place: dict) -> None:
+        strips = ["map:unassigned"] + [f"map:not-grouped:{b}" for b in self.boards]
 
         def emit(fid: str, x: float, y: float, parent: str | None) -> None:
             kind = "feature" if fid in self.feature_by else ("unassigned" if fid == "map:unassigned" else "not-grouped")
@@ -1221,6 +1295,19 @@ class Plan:
             box = self.footprints[at["in"]]
             n = self.parts[i]
             n["x"], n["y"] = round(box["x"] + at["x"], 1), round(box["y"] + at["y"], 1)
+
+    def _bury(self) -> None:
+        tombs = {}
+        for i, t in self.tombs.items():
+            if i not in self.pos and i not in self.footprints and t.get("age", 0) + 1 < TOMBSTONE_BUILDS:
+                tombs[i] = {**t, "age": t.get("age", 0) + 1}
+        for i, at in self.prev_pos.items():
+            if i not in self.pos:
+                tombs[i] = {"in": at["in"], "x": at["x"], "y": at["y"], "age": 0}
+        for i, f in self.prev_fp.items():
+            if f.get("kind") == "group" and i not in self.footprints and not any(i in g["aliases"] for g in self.groups):
+                tombs[i] = {"in": f.get("parent"), "x": f["x"], "y": f["y"], "w": f["w"], "h": f["h"], "age": 0}
+        self.tombs = dict(sorted(tombs.items()))
 
     def _strip_area(self, board: str) -> float:
         ids = [i for i, n in self.parts.items() if n["board"] == board and i not in self.group_of]
@@ -1397,6 +1484,10 @@ class Plan:
                             (g["cites"] or [None])[0], gid))
             if g["home"]:
                 feature_rungs(g["home"]["feature"], out, g["home"])
+            elif g.get("_lost_home"):
+                out.append(rung("feature", f"its home {g['_lost_home']['feature']} is not in features.json", empty=True))
+            elif g["serves"]:
+                out.append(rung("feature", f"no home: it serves {len(g['serves'])} features, below", empty=True))
             else:
                 out.append(rung("feature", "unassigned: no feature has taken this group", empty=True))
             for s in g["serves"]:
@@ -1475,6 +1566,7 @@ class Plan:
         loose = sorted(i for i in self.parts if i not in self.group_of)
         orphans = [g["id"] for g in self.groups if not g["home"]]
         changed = [g["id"] for g in self.groups if g["status"] == "confirmed-members-changed"]
+        lost = [g["id"] for g in self.groups if g.get("_lost_home")]
         reasons = []
         if loose:
             reasons.append(f"{len(loose)} parts not grouped")
@@ -1482,6 +1574,8 @@ class Plan:
             reasons.append(f"{len(orphans)} groups unassigned")
         if changed:
             reasons.append(f"{len(changed)} confirmed groups whose members changed")
+        if lost:
+            reasons.append(f"{len(lost)} groups whose home feature is not in features.json")
         have_groups = any(self.inp["groups"].get(b) for b in self.boards)
         if not have_groups and not self.inp.get("features"):
             feat = ("not-read", [], "no groups.json and no features.json yet")
@@ -1500,9 +1594,16 @@ class Plan:
                         "drawn": p["stage"] == 1, "key": keys[p["id"]], "state": state, "moved": moved, "reason": reason})
         return out
 
+    def moved(self) -> dict:
+        reason = {"none": None, "all": "laid out afresh" + (" (graph --relayout)" if self.relayout else ""),
+                  "inside": "containers whose kept footprint was more than 25 % larger than their content were re-packed",
+                  "floor": "a top-level tile was re-packed, so the floor was re-arranged; nothing inside an unlisted tile moved"}
+        return {"mode": self.floor_mode, "ids": list(self.moved_ids), "reason": reason[self.floor_mode]}
+
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,
-                "footprints": list(self.footprints.values()), "pos": {"sch": self.pos},
+                "footprints": list(self.footprints.values()), "pos": {"sch": self.pos}, "tombstones": self.tombs,
+                "caps": {k: v for k, v in sorted(self.caps.items()) if v},
                 "ext": {i: list(self.ext[i]) for i in sorted(self.pos)}, "fw_slots": self.fw_slots(),
                 "groups": {g["id"]: {"layout": g["layout"], "page": g["page"]} for g in self.groups}}
 
@@ -1564,8 +1665,12 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     graph["planes"] = plan.planes(stamp)
     graph["map"] = {"w": plan.w, "h": plan.h, "footprints": list(plan.footprints.values()),
                     "pos": {"sch": plan.pos, "feat": {}}, "levels": LEVELS, "lenses": lenses, "links": links,
-                    "warnings": plan.warnings}
+                    "warnings": plan.warnings, "moved": plan.moved()}
     graph["why"] = plan.why()
+    for g in plan.groups:
+        if g.get("_lost_home") and not g["home"]:
+            g["home"] = g["_lost_home"]
+        g.pop("_lost_home", None)
     graph["trails"] = []
     graph["layout"]["scene_w"] = max(graph["layout"].get("scene_w", 0.0), plan.w)
     graph["layout"]["depth"]["hw"] = plan.h

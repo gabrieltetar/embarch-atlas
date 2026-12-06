@@ -1712,11 +1712,13 @@ its parent exactly, with no rounding to argue about.
   above and below, split so the two areas are as equal as they can be. Commons are ordered
   centre-out by how many nets they share with the rest, and a product feature sits over the
   commons it shares most nets with. Each arrangement is tried at three widths and the one with
-  the smallest area, weighted by its distance from 1.6:1, is kept. Tiles of a band share its
-  height: a shorter tile is first narrowed until it is as tall as the band allows, then all are
-  widened to fill the width; no tile is narrower than 8 % of the floor. The
-  unassigned strip and one not-grouped strip per board follow below, and are always present,
-  empty or not.
+  the smallest area, weighted by its distance from 1.6:1, is kept. A shorter tile of a band is
+  first narrowed until it is as tall as the band allows (no tile is narrower than 8 % of the floor);
+  **a tile is never stretched**: it keeps the size its content gives it, tiles are top-aligned, and
+  what is left of a band is floor, not tile. The unassigned strip and one not-grouped strip per
+  board follow below, **re-flowed on every build** at the floor's width (no engineer places them,
+  so they shrink as they empty); with no feature, at the width that brings the strip closest to
+  1.6:1, so a board with only groups is not one tall column.
 - **Ports** sit on the group's edge: `in` and `power` left, `out` right, the rest at the bottom,
   ordered along the edge by where the net's first pin is inside the group.
 - **Links** are bundled per pair of top-level features and kind. A net the firmware drives runs
@@ -1731,12 +1733,26 @@ its parent exactly, with no rounding to argue about.
   part keeps its place in its group, a kept group its place in its feature, a kept tile its
   origin on the floor. `map_layout.json` `ext` keeps each part's extent: a part whose extent changed is
   placed after every unchanged part, so **a part that grows moves itself, never its neighbours**. A new part goes to the free spot nearest its anchor, a new group to the
-  first free room in its feature, a new feature to free floor. A footprint never shrinks. The strip a tile keeps for its
+  first free room in its feature, a new feature to free floor. **A footprint can shrink**: a kept group or feature
+  whose footprint is more than 25 % larger in area than its content is re-packed once (a group afresh, a feature at the
+  width it was first laid at, kept in `map_layout.json` `caps`), and the container of a re-packed item is re-packed in
+  turn; when a top-level tile is re-packed, the floor is re-arranged with every tile's inside kept. `map.moved` says
+  which happened (`mode` `none`, `inside`, `floor` or `all`, the re-packed `ids`, a `reason`). A footprint whose kept
+  record carries `pinned: true` (nothing writes it yet; it is reserved for a place an engineer set) is never re-packed.
+  **A removed part or group leaves a tombstone** in `map_layout.json` `tombstones` (its container and place) for 5
+  builds; a part that comes back into the same container in that time returns to its place. The strip a tile keeps for its
   name above its first group, and the least width of a tile, grow with the floor: they are sized so that a name of
   about 22 px by 84 px fits when the whole floor is fitted into an 800 px view (34 and 220 units at least, 260 and 720
   at most; the floor is laid once to learn its width, then once more with these), and `map_layout.json` keeps both so a kept layout does not shift. One
   that has to grow pushes what it now overlaps straight down, so order is kept even then.
   Below half, or with `graph --relayout`, the map is laid out afresh.
+- **An emptied group** (no member left on the board) is kept with `empty: true` in `graph.json`, has no `confirm_cmd`,
+  and refuses `--confirm`; `declare-group <board> <group> --drop` removes it and records its id (and aliases) in the
+  file's `dropped[]`, so no rule draft takes that id again.
+- **A home whose feature is gone** (`features.json` no longer holds it) is drawn in the unassigned strip, and
+  `graph.json` keeps it as `home {feature, prov, basis, missing: true}`; the why rung says "its home feat:x is not in
+  features.json" and `planes.feat.reason` counts such groups. A group with no home that serves features says so on its
+  rung instead of "no feature has taken this group".
 - **Honest when a file is absent.** No `groups.json`: every part of that board is in its
   not-grouped strip. No `features.json`: every group is in the unassigned strip. No `roles.json`:
   `role` is `null`. The map still draws, and the features plane says `not-read`.

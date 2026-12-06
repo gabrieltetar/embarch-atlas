@@ -803,6 +803,9 @@
            "string",
            "null"
           ]
+         },
+         "missing": {
+          "type": "boolean"
          }
         },
         "additionalProperties": false,
@@ -910,6 +913,9 @@
         "engineer-declared"
        ]
       }
+     },
+     "empty": {
+      "type": "boolean"
      }
     },
     "additionalProperties": false,
@@ -2050,6 +2056,37 @@
        "code",
        "text"
       ]
+     }
+    },
+    "moved": {
+     "type": "object",
+     "required": [
+      "mode",
+      "ids",
+      "reason"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "mode": {
+       "enum": [
+        "none",
+        "inside",
+        "floor",
+        "all"
+       ]
+      },
+      "ids": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
      }
     }
    },
