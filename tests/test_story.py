@@ -4,6 +4,8 @@ import copy
 import json
 from pathlib import Path
 
+import jsonschema
+
 from embarch_atlas import organize, story as storymod
 from embarch_atlas.common import read_json, write_json
 
@@ -283,6 +285,10 @@ def test_a_power_chain_hops_only_along_a_supply_and_never_through_a_shared_bus_w
         port_nets=lambda gids: {"m:I2C_SDA": gids[0]} if gids else {})
     h = organize.hop(F, "feat:ports", "feat:charger", "feat:ports", "feat:charger", set(), "power")
     assert h["kind"] == "supply" and h["via"] == ["grp:m:psw", "grp:m:sel"] and "BUS" in h["basis"]
+    hop_schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "organize.schema.json").read_text())
+    for key in ("properties", "chains", "items", "properties", "stages", "items", "properties", "hop"):
+        hop_schema = hop_schema[key]
+    jsonschema.Draft202012Validator({"anyOf": hop_schema["anyOf"]} if "anyOf" in hop_schema else hop_schema).validate(h)
     assert organize.hop(F, "feat:charger", "feat:ports", "feat:charger", "feat:ports", set(), "power") is None
     assert organize.hop(F, "feat:pack", "feat:ports", "feat:pack", "feat:ports", set(), "power") is None
     assert organize.hop(F, "feat:link", "feat:charger", "feat:link", "feat:charger", set(), "power")["kind"] == "supply"
