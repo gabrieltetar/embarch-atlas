@@ -377,3 +377,18 @@ def test_a_rail_fed_through_a_diode_or_a_pass_switch_and_a_divided_sense_are_tra
     sense = supply._fed_from(J, "main", "LAMP_FEED", {})
     assert sense == [{"net": "net:main:BUCK_IN", "through": "main:R5", "kind": "divider", "to_ground": "main:R6", "ratio": 0.68}]
     assert "a sense of that rail, not a supply of its own" in supply._fed_text(sense[0])
+
+
+def test_a_rail_made_through_a_gate_driven_fet_has_its_driver_as_the_source_and_a_converter_input_does_not(monkeypatch):
+    J = _passive_board({"U2": {"24": "HD2", "22": "SYS_RAIL", "23": "SW_OUT"},
+                        "Q2": {"1": "SW_OUT", "2": "SW_OUT", "4": "HD2", "5": "SYS_RAIL", "6": "SYS_RAIL"},
+                        "U30": {"3": "SYS_RAIL", "8": "DR1", "2": "SW_IN"},
+                        "Q10": {"1": "SW_IN", "4": "DR1", "5": "SYS_RAIL", "6": "SYS_RAIL"}},
+                       names={"U2-24": "HDRV2", "U2-22": "VSYS", "U2-23": "SW2", "U30-3": "VIN", "U30-8": "DR1H", "U30-2": "SW1"})
+    monkeypatch.setattr(supply, "members", _members_of(J))
+    got = supply._gate_driven(J, "main", "SYS_RAIL")
+    assert [k for k, _w in got] == ["U2-24"] and "drives Q2 onto it" in got[0][1]
+    J2 = _passive_board({"U30": {"3": "SYS_RAIL", "8": "DR1"}, "Q10": {"1": "SW_IN", "4": "DR1", "5": "SYS_RAIL", "6": "SYS_RAIL"}},
+                        names={"U30-3": "VIN", "U30-8": "DR1H"})
+    monkeypatch.setattr(supply, "members", _members_of(J2))
+    assert supply._gate_driven(J2, "main", "SYS_RAIL") == []

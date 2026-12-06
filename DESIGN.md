@@ -2207,7 +2207,11 @@ the datasheet record calls the pin a ground on a net that is not one, a record f
 atlas showed on three regulators), when a power inductor joins it to a switch node that exactly one IC drives and that IC has
 no pin on the net itself (a buck converter with no translated datasheet sources its output past its inductor; a boost's
 input, which the IC also reaches through its `VIN` pin, and a buck-boost's inductor between two of its own switch nodes
-prove nothing), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
+prove nothing), when it is a `power` port of two or more groups and a transistor with two or more pins on it is driven by an
+IC's gate-drive pin (a record whose description says gate driver, else a name such as `HIDRV`, `BATDRV`, `DR1H`) while that
+IC takes no power from the net (no supply-sink record, no input name; a charger's `VSYS` is a sense pin): a charger's
+output-side FET and its battery FET make the system rail, while a converter's input FET, whose IC has `VIN` there, does
+not; when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
 connector has a `power` port on it, one of its connectors is on the net (directly, past a two-pin series part, or past a
 transistor of three pins or fewer) and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
 `VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its

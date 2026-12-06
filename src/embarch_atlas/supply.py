@@ -21,6 +21,8 @@ GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
 SOC_LAYER = ("zephyr:soc/",)
 MAYBE_SOURCES = 3
+GATE_DRIVE_DESC = re.compile(r"gate driv", re.I)
+GATE_DRIVE_NAME = re.compile(r"^(HI?DRV|LO?DRV|BATDRV|GDRV|GATE|DR\d*[HL])\w*", re.I)
 DIVIDER_MIN_OHMS = 1000.0
 CATHODE_NAME = re.compile(r"^(K|KA|C|CATHODE)$", re.I)
 TRANSISTOR = re.compile(r"^Q\d+", re.I)
@@ -67,6 +69,41 @@ def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
             out.append((it["key"], f"{it['key']} pin {out_name} drives it" + (
                 " (the schematic's pin name: its datasheet pin record, a ground on a supply net, is for another package)"
                 if other_package else "")))
+    return out
+
+
+def _gate_driver(it: dict, name: str) -> bool:
+    desc = str((it.get("rec") or {}).get("desc") or "")
+    return bool(GATE_DRIVE_DESC.search(desc) or GATE_DRIVE_NAME.match(name))
+
+
+def _gate_driven(J, board: str, net: str) -> list[tuple[str, str]]:
+    if signal_named(net):
+        return []
+    B = J.boards[board]
+    here = members(J, board, net)
+    takers = set()
+    for it in here:
+        rec = it.get("rec") or {}
+        name = str(it.get("pin_name") or B.pin_name.get(it["key"]) or "")
+        if it["kind"] == "part" and (rec.get("flow") == "sink" or (not rec and IN_NAME.match(name) and name.upper() != "VSYS")):
+            takers.add(it["ref"])
+    out, seen = [], set()
+    for it in here:
+        ref = it["ref"]
+        if it["kind"] != "part" or not TRANSISTOR.match(ref) or ref in seen:
+            continue
+        seen.add(ref)
+        if sum(1 for k in B.pins(ref) if B.net(k) == net) < 2:
+            continue
+        for k in B.pins(ref):
+            gate_net = B.net(k)
+            if not gate_net or gate_net == net or J.is_ground(gate_net) or sum(1 for q in B.pins(ref) if B.net(q) == gate_net) != 1:
+                continue
+            for d in members(J, board, gate_net):
+                dname = str(d.get("pin_name") or B.pin_name.get(d["key"]) or "")
+                if d["kind"] == "part" and not TRANSISTOR.match(d["ref"]) and d["ref"] not in takers and _gate_driver(d, dname):
+                    out.append((d["key"], f"{d['key']} {dname} drives {ref} onto it (a gate driver, and its IC takes no power from it)"))
     return out
 
 
@@ -178,6 +215,8 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             if J.is_ground(net):
                 continue
             src = _source_pins(J, board, net) or _switcher_output(J, board, net)
+            if not src and len(ports.get((board, net), ())) >= 2:
+                src = _gate_driven(J, board, net)
             feed = feeds.get((board, net)) or feeds.get(("", net))
             inlet = inlets.get((board, net)) or []
             if src:
