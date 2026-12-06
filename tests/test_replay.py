@@ -151,3 +151,11 @@ def test_end_to_end_through_the_real_lookup_on_a_synthetic_atlas(tmp_path, trans
     rows = R.replay(calls, atlas, b1, pinned=True)
     assert all(r.ok and r.after.calls == 1 and r.after.chars > 0 for r in rows), rows
     assert not (atlas / "cache").exists()
+
+
+def test_use_report_counts_by_hand_reads_with_the_eval_classifier(transcripts):
+    rep = R.use_report(R.tool_calls(R.transcript_files([str(transcripts)])))
+    assert "| by hand: config | 5 |" in rep and "| by hand: pdf | 0 |" in rep
+    assert "| atlas lookups | 0 |" in rep and "| bypass rate | 100% |" in rep
+    for word in ("GPIO", "SHELL", "STACK", "zephyr", str(transcripts)):
+        assert word not in rep
