@@ -203,3 +203,33 @@ def test_a_net_on_an_mcu_pin_takes_no_second_pin_through_a_resistor():
                              if l["kind"] == "pin"}
     assert pin_links("LAMP_EN") == {"pin:PC0"}
     assert pin_links("FAR") == {"pin:PA1"}
+
+
+def test_a_feature_driven_by_another_app_and_a_variant_reach_the_graph(project, capsys):
+    ad, atlas = project
+    rebuild(ad, atlas)
+    answer = {"features": [
+        {"id": "screen", "name": "Status screen", "kind": "product", "cites": [{"t": "doc", "doc": "prd@A", "p": 3}],
+         "elsewhere": [{"target": "apps/bench_test", "board": "devkit_x1", "commit": "0123456789ab", "what": "the panel driver and its node",
+                        "cites": [{"t": "code", "root": "fw", "path": "apps/bench_test/boards/devkit_x1.overlay", "line": 12}],
+                        "basis": "found by reading the repository"},
+                       {"target": "apps/no_cite"}]},
+        {"id": "radio", "name": "Radio", "kind": "product", "cites": [{"t": "doc", "doc": "prd@A", "p": 4}]}]}
+    p = ad / "answer.json"
+    p.write_text(json.dumps(answer))
+    cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)])
+    assert "elsewhere needs a target and a code cite" in capsys.readouterr().out
+    assert cli.main(["--atlas-dir", str(ad), "declare-feature", "radio", "--variant", "fitted on the long-range build only",
+                     "--basis", "the engineer, in review", "--date", "2026-01-05"]) == 0
+    fdoc = features.load(ad)
+    validate(fdoc, "features")
+    screen = features.find(fdoc, "screen")
+    assert [(e["target"], e["board"], e["prov"]) for e in screen["elsewhere"]] == [("apps/bench_test", "devkit_x1", "llm-unverified")]
+    assert features.find(fdoc, "radio")["variant"] == {"text": "fitted on the long-range build only", "prov": "engineer-declared",
+                                                      "basis": "the engineer, in review", "confirmed": "2026-01-05"}
+    run_join(ad, atlas)
+    g = read_json(atlas / "graph.json")
+    validate(g, "graph")
+    gf = {f["id"]: f for f in g["features"]}
+    assert gf["feat:screen"]["elsewhere"][0]["target"] == "apps/bench_test"
+    assert gf["feat:radio"]["variant"]["text"] == "fitted on the long-range build only"

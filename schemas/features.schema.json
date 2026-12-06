@@ -364,6 +364,39 @@
       ]
      }
     },
+    "variant": {
+     "description": "the feature is fitted on some builds only (a module variant with parts not fitted on another); an engineer's statement",
+     "anyOf": [
+      {"type": "null"},
+      {"type": "object",
+       "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "prov": {"$ref": "#/$defs/prov"},
+        "basis": {"type": ["string", "null"]},
+        "confirmed": {"type": ["string", "null"]}
+       },
+       "additionalProperties": false,
+       "required": ["text", "prov"]}
+     ]
+    },
+    "elsewhere": {
+     "description": "another firmware target of the same repository that drives the feature when this build does not: the app directory, its board, the commit read, and the code that shows it",
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "target": {"type": "string", "minLength": 1},
+       "board": {"type": ["string", "null"]},
+       "commit": {"type": ["string", "null"]},
+       "what": {"type": ["string", "null"]},
+       "cites": {"type": "array", "items": {"$ref": "#/$defs/cite"}, "minItems": 1},
+       "prov": {"$ref": "#/$defs/prov"},
+       "basis": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false,
+      "required": ["target", "cites", "prov"]
+     }
+    },
     "externals": {
      "type": "array",
      "items": {

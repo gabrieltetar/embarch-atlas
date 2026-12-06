@@ -391,6 +391,11 @@ def feature_answer(M: MapData, name: str | None) -> tuple[str | None, str]:
         L.append("sub-features: " + ", ".join(kids))
     if f.get("purpose"):
         L.append(f"purpose: {f['purpose']}{tag(f['prov']) if f['prov'] in groupfile.DRAFT_PROV else ''}")
+    if f.get("variant"):
+        L.append(f"variant: {f['variant']['text']}{tag(f['variant']['prov'])}")
+    for e in f.get("elsewhere") or []:
+        L.append(f"driven by {e['target']}" + (f" ({e['board']})" if e.get("board") else "") + ", not this build"
+                 + (f": {e['what']}" if e.get("what") else "") + tag(e["prov"]))
     if f.get("cites"):
         L.append("cites: " + "; ".join(_cite(c) for c in f["cites"]))
     home = [(lab, g) for lab, g in M.groups() if (g.get("home") or {}).get("feature") == f["id"]]

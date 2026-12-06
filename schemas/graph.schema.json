@@ -1589,6 +1589,21 @@
      "unused": {
       "type": "boolean"
      },
+     "variant": {
+      "anyOf": [
+       {"type": "null"},
+       {"type": "object", "properties": {"text": {"type": "string"}, "prov": {"type": "string"},
+         "basis": {"type": ["string", "null"]}, "confirmed": {"type": ["string", "null"]}},
+        "additionalProperties": false, "required": ["text", "prov"]}
+      ]
+     },
+     "elsewhere": {
+      "type": "array",
+      "items": {"type": "object", "properties": {"target": {"type": "string"}, "board": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"]}, "what": {"type": ["string", "null"]}, "cites": {"type": "array"},
+        "prov": {"type": "string"}, "basis": {"type": ["string", "null"]}},
+       "additionalProperties": false, "required": ["target", "cites", "prov"]}
+     },
      "peripherals": {
       "type": "array",
       "items": {

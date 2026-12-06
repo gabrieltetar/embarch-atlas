@@ -1842,7 +1842,7 @@ The formats the map is built from, fixed before the code that fills them: `schem
 |---|---|---|
 | `boards/<label>/roles.json` | derived, rewritten whole | One role per small part: `{kind, of, net, text, prov, basis, cite}`. `prov` is always `deterministic`. `source` names the netlist hash and rules version it came from |
 | `boards/<label>/groups.json` | engineer, beside `pin_names.json` | `{schema, board, revision, merged, groups[]}`. A group: `id`, `aliases`, `name`, `purpose`, state (below), `basis[]`, `cites[]`, `anchors[]`, `members[{ref, prov, basis, missing, role}]`, `ports[{net, dir, prov}]`, `template`, `instance`, `home {feature, prov, basis}` or `null`, `serves[]` |
-| `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}` |
+| `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}`; `variant` (`{text, prov, basis, confirmed}`, the engineer's word that the feature is fitted on some builds only, `declare-feature --variant TEXT --basis --date`) and `elsewhere[]` (`{target, board, commit, what, cites[] (code), prov, basis}`: another firmware target of the same repository that drives the feature when this build does not, drafted in `features ingest` with a code cite) |
 | `atlases/<id>/graph.json` | derived | Schema 2: every schema-1 field, plus the map |
 | `map_layout.json` (atlas root) | derived, kept | The last build's `map.footprints` and `map.pos`, and each group's `layout` and `page`. Only `graph` reads it |
 
@@ -2403,7 +2403,10 @@ aliases), `missing`, and `home` (its top-level feature); each chain its `pivot` 
 group or its feature), `loop`, and the side of the pivot each feature's stages fall on (`side`, for the floor).
 
 **Unused** (per build, a tag, never a tier): a group whose signal ports reach MCU pins and no devicetree use reaches; a
-feature whose groups are all such and whose own module and devicetree links are all missing.
+feature whose groups are all such and whose own module and devicetree links are all missing. A feature whose `elsewhere[]`
+names another target of the repository keeps its tier; the tag then reads "driven by <target>, not this build" (the `feature`
+lookup, the tab's tile), so a build gap is not mistaken for a part nobody uses. A feature's `variant` is drawn as a tag on its
+tile and printed by the lookup; it changes no tier and no check.
 
 **Views, never states.** `graph.json` `story` (contract table) is computed: a confirmed claim whose cited document's key
 changed shows `confirmed-source-changed` while `story.json` keeps `confirmed`; `features[].tier` comes from the top-level

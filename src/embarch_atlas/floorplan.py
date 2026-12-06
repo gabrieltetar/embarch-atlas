@@ -696,7 +696,8 @@ class Plan:
             parent = parent if parent in ids and parent != f["id"] else None
             item = {"id": f["id"], "aliases": list(f.get("aliases", [])), "name": f.get("name") or f["id"],
                     "purpose": f.get("purpose"), "kind": f.get("kind") if f.get("kind") in ("product", "commons") else "product",
-                    "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": []}
+                    "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": [],
+                    "variant": f.get("variant") or None, "elsewhere": list(f.get("elsewhere") or [])}
             for kind in ("modules", "dt", "requirements", "externals"):
                 item[kind] = [{"id": l["id"], "prov": l.get("prov", "deterministic"), "basis": l.get("basis"),
                                "cite": l.get("cite"), "missing": bool(l.get("missing")),
