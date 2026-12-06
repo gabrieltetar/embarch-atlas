@@ -310,3 +310,13 @@ def test_a_supply_question_offers_the_groups_that_may_make_it_and_the_answer_wri
                       "basis": "answer q:supply:net:main:VSYS, 2026-01-02"}]
     assert entry["applied"] == ["feed net:main:VSYS=grp:main:chg"]
     assert read_json(ad / "boards" / "system.json")["interfaces"] == []
+
+
+def test_a_bidirectional_switch_pin_drives_a_bus_and_a_one_way_output_is_marked(monkeypatch):
+    pins = {"BUS": [{"kind": "part", "key": "U9-A1", "ref": "U9", "rec": {"flow": "bidir", "dir": "power", "name": "VSYS"}},
+                    {"kind": "part", "key": "U13-A1", "ref": "U13", "rec": {"flow": "source", "type": "power", "name": "OUT"}},
+                    {"kind": "part", "key": "U2-3", "ref": "U2", "rec": {"flow": "sink", "type": "supply", "name": "VIN"}}],
+            "I2C_SDA": [{"kind": "part", "key": "U9-B3", "ref": "U9", "rec": {"flow": "bidir", "dir": "io", "name": "SDA"}}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    assert [k for k, _w in supply._bidir_pins(None, "main", "BUS")] == ["U9-A1"]
+    assert supply._bidir_pins(None, "main", "I2C_SDA") == []

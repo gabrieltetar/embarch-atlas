@@ -2213,7 +2213,10 @@ transistor of three pins or fewer) and some part takes power from it (a supply-s
 `VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its
 protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
 signal word; with no proven driver it is listed with `source: null`. When pins of two or more groups drive it (a bus that
-each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. An
+each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. A
+bidirectional switch's power pin (`flow` bidir) drives the bus it sits on too, across mated connectors, so a bus between
+several such switches is a bus with drivers, and one with a single bidirectional driver is a bus end with no proven source;
+`one_way[]` names the drivers whose pins there are one-way outputs. An
 entry with no source also carries `candidates[]`: the drivers, else up to three groups with a part pin on its nets, those
 whose pin there is named as an input last, so the G6 question can offer them. A `power_feeds` entry whose `from` is a group
 makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says
@@ -2353,7 +2356,17 @@ that end at one sink are a **fan-in** (`organize.json` `fanin[]`: the sink, the 
 first inner stage every chain passes, and `combines`). **The hop from an outside source into the first stage is
 `physical`**: never a question, never a broken-hop check, drawn unbroken. Its `medium` (optical, pneumatic, thermal,
 mechanical, electrical-contact) is the one the engineer names (`declare-story --medium CHAIN=STAGE:KIND`, kept through
-later ingests), else thermal when a group of the stage holds a temperature-sense part, else left unnamed.
+later ingests), else thermal when a group of the stage holds a temperature-sense part, else, in a chain of kind `power`,
+electrical-contact when a group of the stage has a connector anchor (power enters through a jack or a spring contact), else left
+unnamed.
+
+**Power chains hop along supplies.** In a chain of kind `power` (energy from a charger or a pack to a load, not a signal),
+a shared signal wire proves nothing: two stages on one I2C bus or one alert line do not pass energy. Between two such
+stages the hop is `contains` when one feature holds the other, else `supply` when a group of the first stage is the
+source of a supply net (`chain.json` `supplies[]`), or one of its `drivers`, that a group of the second stage consumes; a
+driver whose pins on the net are all one-way outputs (`one_way[]`, a unidirectional switch's `OUT`) never takes power
+from the bus. Nothing else proves a power hop: with no such supply the hop is null and G5 asks, which on a rail with no
+proven source is the honest answer until the engineer names the source.
 
 **Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
 one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they

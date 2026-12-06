@@ -68,6 +68,17 @@ def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
     return out
 
 
+def _bidir_pins(J, board: str, net: str) -> list[tuple[str, str]]:
+    if signal_named(net):
+        return []
+    out = []
+    for it in members(J, board, net):
+        rec = it.get("rec") or {}
+        if it["kind"] == "part" and rec.get("flow") == "bidir" and str(rec.get("type") or rec.get("dir") or "").lower() in SUPPLY_TYPES:
+            out.append((it["key"], f"{it['key']} switches it in either direction by its datasheet pin record"))
+    return out
+
+
 def _switcher_output(J, board: str, net: str) -> list[tuple[str, str]]:
     if signal_named(net):
         return []
@@ -173,6 +184,8 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
             elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net) and _connector_on(J, board, net):
                 candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
+            elif _bidir_pins(J, board, net):
+                candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
             elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
     reached: dict[tuple[str, str], tuple[str, str]] = {}
@@ -185,12 +198,20 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             reached.setdefault(k, (board, net))
         source = None
         drivers: list[str] = []
-        for key, _w in cand["pins"]:
-            g = owner.get((board, split_key(key)[0]))
+        driving = [(board, key, False) for key, _w in cand["pins"]]
+        for b, n in nets:
+            driving += [(b, key, False) for key, _w in ([] if (b, n) == (board, net) else _source_pins(J, b, n))]
+            driving += [(b, key, True) for key, _w in _bidir_pins(J, b, n)]
+        bidir_only = not cand["pins"]
+        either_way: set[str] = set()
+        for b, key, both in driving:
+            g = owner.get((b, split_key(key)[0]))
             if g and g[0]["id"] not in drivers:
                 drivers.append(g[0]["id"])
+            if g and both:
+                either_way.add(g[0]["id"])
         declared = cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:")
-        if len(drivers) > 1:
+        if len(drivers) > 1 or (drivers and bidir_only and not declared and not cand.get("inlet")):
             source = cand["feed"]["from"] if declared else None
         elif cand["pins"]:
             source = drivers[0] if drivers else None
@@ -235,20 +256,23 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             said = cand["feed"].get("from")
             agree = (f"; power_feeds declares the same, {said}" if said in (source, split_key(cand["pins"][0][0])[0])
                      else f"; power_feeds declares {said} instead")
-        several = f"several groups drive it ({', '.join(drivers)}): a bus with no single source" if len(drivers) > 1 else None
+        several = f"several groups drive it ({', '.join(drivers)}): a bus with no single source" if len(drivers) > 1 else (
+            f"only {drivers[0]}'s bidirectional switch drives it: a bus end with no proven source"
+            if drivers and source is None and bidir_only else None)
         if several and source:
             several = f"fed from {source} by power_feeds; {several}"
-        why = several or cand["pins"][0][1] + agree if cand["pins"] else (
+        why = several or (cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
-                if cand.get("inlet") else "no pin of this net is known to drive it"))
+                if cand.get("inlet") else "no pin of this net is known to drive it")))
         basis = f"{why}; {len(consumers)} consumer groups in {len(feats)} top-level features" + (
             f"; unknown: {', '.join(sorted(set(unknown))[:3])}" if unknown and scope != "shared" else "")
         rec = {"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
                     "source_pin": cand["pins"][0][0] if cand["pins"] and len(drivers) <= 1 else None, "consumers": sorted(consumers),
                     "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis}
-        if len(drivers) > 1:
+        if len(drivers) > 1 or (drivers and source is None):
             rec["drivers"] = drivers
+            rec["one_way"] = [g for g in drivers if g not in either_way]
         if source is None:
             rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
         out.append(rec)

@@ -266,3 +266,33 @@ def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_a
     kept = next(c for c in read_json(ad / "story.json")["chains"] if c["id"] == "chain:ph")
     assert kept["stages"][1]["medium"]["prov"] == "engineer-declared"
     capsys.readouterr()
+
+
+def test_a_power_chain_hops_only_along_a_supply_and_never_through_a_shared_bus_wire():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    groups = {"feat:ports": ["grp:m:psw"], "feat:charger": ["grp:m:sel", "grp:m:chg"], "feat:pack": ["grp:m:gauge"],
+              "feat:link": ["grp:m:lsw"]}
+    F = SimpleNamespace(
+        stage_groups=lambda at: groups.get(at, []), top={"feat:charger": "feat:charger"},
+        chain={"supplies": [
+            {"net": "net:m:BUS", "source": None, "drivers": ["grp:m:psw", "grp:m:sel", "grp:m:lsw"], "one_way": ["grp:m:psw"],
+             "consumers": ["grp:m:psw", "grp:m:sel", "grp:m:lsw"]},
+            {"net": "net:m:CHG_IN", "source": "grp:m:sel", "consumers": ["grp:m:chg"]}]},
+        port_nets=lambda gids: {"m:I2C_SDA": gids[0]} if gids else {})
+    h = organize.hop(F, "feat:ports", "feat:charger", "feat:ports", "feat:charger", set(), "power")
+    assert h["kind"] == "supply" and h["via"] == ["grp:m:psw", "grp:m:sel"] and "BUS" in h["basis"]
+    assert organize.hop(F, "feat:charger", "feat:ports", "feat:charger", "feat:ports", set(), "power") is None
+    assert organize.hop(F, "feat:pack", "feat:ports", "feat:pack", "feat:ports", set(), "power") is None
+    assert organize.hop(F, "feat:link", "feat:charger", "feat:link", "feat:charger", set(), "power")["kind"] == "supply"
+
+
+def test_power_entering_through_a_connector_is_an_electrical_contact_and_a_signal_chain_is_not_told_so():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    F = SimpleNamespace(stage_groups=lambda at: ["grp:m:jack"] if at == "feat:ports" else [],
+                        groups={"grp:m:jack": ("m", {"anchors": ["J3"], "members": [{"ref": "J3"}]})}, roles={})
+    stage = {"at": "feat:ports", "label": "sink"}
+    h = organize.physical(F, "ext:wall", stage, "feat:ports", power=True)
+    assert h["medium"] == "electrical-contact" and "J3" in h["basis"]
+    assert "medium" not in organize.physical(F, "ext:wall", stage, "feat:ports")
