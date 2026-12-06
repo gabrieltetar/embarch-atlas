@@ -153,7 +153,7 @@ def test_an_edit_holds_the_field_it_edits_and_never_confirms_a_draft(tmp_path):
     assert next(s for s in u8["serves"] if s["feature"] == "feat:ble-link")["prov"] == "engineer-declared"
     assert run(ad, "declare-group", BOARD, "u8", "--name", "Gain stage") == 0
     u8 = group(ad, "u8")
-    assert (u8["prov"], u8["status"], u8["fields"]) == ("llm-unverified", "proposed", {"name": "engineer-declared"})
+    assert (u8["prov"], u8["status"], u8["fields"]) == ("llm-unverified", "proposed", {"id": "engineer-declared", "name": "engineer-declared"})
     assert run(ad, "declare-feature", "ble-link", "--link", "modules=code:fw:app/radio") == 0
     ble = feature(ad, "ble-link")
     assert (ble["prov"], ble["status"]) == ("llm-unverified", "proposed")
@@ -161,10 +161,10 @@ def test_an_edit_holds_the_field_it_edits_and_never_confirms_a_draft(tmp_path):
     assert feature(ad, "log-storage")["status"] == "proposed"
     graph = run_graph(ad, atlas)
     assert not schema_errors(graph)
-    gu8 = next(x for x in graph["groups"] if x["id"] == "grp:main:u8")
-    assert gu8["status"] == "proposed" and gu8["fields"] == {"name": "engineer-declared"} and gu8["confirm_cmd"]
+    gu8 = next(x for x in graph["groups"] if x["id"] == "grp:main:gain-filter")
+    assert gu8["status"] == "proposed" and gu8["fields"]["name"] == "engineer-declared" and gu8["confirm_cmd"]
     proposed = next(l for l in graph["map"]["lenses"] if l["id"] == "proposed")["marks"]
-    assert "grp:main:u8" in proposed and "feat:ble-link" in proposed
+    assert "grp:main:gain-filter" in proposed and "feat:ble-link" in proposed
     assert run(ad, "declare-group", BOARD, "u8", "--confirm") == 0
     assert "fields" not in group(ad, "u8")
 
@@ -184,10 +184,10 @@ def test_confirm_commands_are_printed_wherever_a_draft_remains(tmp_path):
 def test_a_drafted_home_is_tagged_on_the_groups_feature_rung(tmp_path):
     ad, atlas = make_atlas(tmp_path)
     graph = run_graph(ad, atlas)
-    rung = next(r for r in graph["why"]["grp:main:u8"] if r["rung"] == "feature")
+    rung = next(r for r in graph["why"]["grp:main:gain-filter"] if r["rung"] == "feature")
     assert rung["target"] == "feat:ph-measurement" and rung["prov"] == "llm-unverified"
     M = mapq.MapData(ad, atlas)
-    _src, text = mapq.why_answer(M, "grp:main:u8")
+    _src, text = mapq.why_answer(M, "grp:main:gain-filter")
     line = next(x for x in text.splitlines() if x.strip().startswith("feature:"))
     assert "proposed" in line and "home llm-unverified" in line
 

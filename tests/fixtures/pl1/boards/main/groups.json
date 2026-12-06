@@ -110,8 +110,13 @@
    "serves": []
   },
   {
-   "id": "grp:main:u8",
-   "aliases": [],
+   "id": "grp:main:gain-filter",
+   "aliases": [
+    "grp:main:u8"
+   ],
+   "fields": {
+    "id": "engineer-declared"
+   },
    "name": "Gain and anti-alias filter",
    "purpose": "Amplifies the buffered probe voltage around the 2.5 V reference and low-pass filters it for the ADC.",
    "status": "proposed",

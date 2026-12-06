@@ -1,0 +1,293 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/near.schema.json",
+ "title": "near.json: the neighbour table, per atlas",
+ "description": "Written by graph after the layout; copied whole into graph.json near. A pointer is [address, label, mark]; mark ? proposed, ! a problem, ~ source changed, Δ changed since the base atlas, empty when confirmed and clean. Lists are full and ordered (chain stage order, then shared nets, then id); the cap of four applies when q near prints.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": 1
+  },
+  "atlas": {
+   "type": "string"
+  },
+  "keys": {
+   "type": "object",
+   "properties": {
+    "layout": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "layout"
+   ],
+   "additionalProperties": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  },
+  "rows": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/row"
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "atlas",
+  "keys",
+  "rows"
+ ],
+ "additionalProperties": false,
+ "$defs": {
+  "pointer": {
+   "type": "array",
+   "prefixItems": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "string"
+    },
+    {
+     "enum": [
+      "",
+      "?",
+      "!",
+      "~",
+      "Δ"
+     ]
+    }
+   ],
+   "minItems": 3,
+   "maxItems": 3
+  },
+  "grid": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "row": {
+       "type": "integer"
+      },
+      "col": {
+       "type": "integer"
+      },
+      "order": {
+       "type": "integer"
+      },
+      "zone": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "row",
+      "col",
+      "order",
+      "zone"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "row": {
+   "type": "object",
+   "properties": {
+    "label": {
+     "type": "string"
+    },
+    "mark": {
+     "enum": [
+      "",
+      "?",
+      "!",
+      "~",
+      "Δ"
+     ]
+    },
+    "kind": {
+     "type": "string"
+    },
+    "at": {
+     "type": "object",
+     "properties": {
+      "tier": {
+       "anyOf": [
+        {
+         "enum": [
+          "dormant",
+          "service",
+          "core",
+          "transport",
+          "interface",
+          "auxiliary",
+          "power",
+          "platform"
+         ]
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "feature": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "group": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "plane": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "stage": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "grid": {
+       "$ref": "#/$defs/grid"
+      }
+     },
+     "required": [
+      "tier",
+      "feature",
+      "group",
+      "plane",
+      "stage",
+      "grid"
+     ],
+     "additionalProperties": false
+    },
+    "up": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "down": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "above": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "below": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "next": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "prev": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "beside": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "flags": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
+    "w": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/pointer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "e": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/pointer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "n": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/pointer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "s": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/pointer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "loop": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "label",
+    "mark",
+    "kind",
+    "at",
+    "up",
+    "down",
+    "above",
+    "below",
+    "next",
+    "prev",
+    "beside",
+    "flags",
+    "w",
+    "e",
+    "n",
+    "s"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

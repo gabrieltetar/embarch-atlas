@@ -1939,6 +1939,67 @@ no longer a thing to draw.
 - **Warnings.** `feature-count` when the top-level features, commons included, number fewer than 5 or more than 12;
   `level-budget` when a level's container holds more than its `budget`; `sub-feature-depth`.
 
+### The organizer's contract: `graph.json` schema 3 and four new files
+
+Fixed before the code that fills them (`schemas/story.schema.json`, `organize.schema.json`, `near.schema.json`,
+`changes.schema.json`; `graph.schema.json` accepts schema 2 and 3 and requires the fields below when `schema` is 3).
+The invented fixture is `tests/fixtures/pl1/story.json` (the product story) and `graph.v3.json` (a hand-made schema-3
+graph), with requirement, conflict and quirk records under `tests/fixtures/pl1/docs/`, and the variants the origin
+ladder needs in `tests/pl1_variants.py` (no groups file, no features file, the MCU's group homed in a core feature, a
+second MCU-like part). `tests/test_contract_v3.py` validates them and resolves every id they name.
+
+**Which file holds what.** A product claim and a build fact never share a file.
+
+| File | Scope | Holds | Written by |
+|---|---|---|---|
+| `story.json` (atlas root) | product, engineer-owned | `purpose`, `inputs[]`, `outputs[]`, `chains[]` (stages, `pivot`, `made_at`; no hops), `tiers{}`, `answers{}`, `history[]`, `source` | `story ingest`, `story answer`, `story confirm`, `declare-story` only; a `join` never opens it for writing |
+| `atlases/<id>/chain.json` | one build | the chain links, and the rule-derived (`deterministic`) homes, serves and feature links, the supply edges and the peripheral memberships | `join` |
+| `atlases/<id>/organize.json` | one build | each stage's `hop`, each tier hint, what this build leaves `unused[]`, the checks and the questions with their keys | `join`, the story verbs |
+| `atlases/<id>/near.json` | one build | the neighbour table | `graph`, after the layout |
+| `atlases/<id>/changes.json` | one build | what changed since a base atlas, by address | `join` |
+| `map_layout.json` | product | the kept layout | `graph`, for the atlas `current.json` names only |
+
+**`story.json`.** Every claim (`purpose`, a chain, a tier, an input or output) has `prov` and `status` paired as for groups
+(`proposed` with `deterministic` or `llm-unverified`; `confirmed` or `confirmed-source-changed` with an engineer class)
+and `cites[]`; **every cite carries `key`, the cited document's content key when the cite was written** (`story.doc_key`:
+the netlist's source hash for `sch:<board>`, else `doc.json` `sha256`, else a hash of `doc.json`). A chain stage is
+`{at, label}`, `at` a feature, a group with a named slug, a peripheral, a devicetree label or an external; a group named
+after a designator (`grp:main:u5`) or a module path is refused by `story.stage_problem`. `made_at` is the label of the
+stage after which the result only travels; `pivot` the `at` of the stage where the chain crosses the MCU (null: the
+stage that is a peripheral, the MCU's group or its feature). `tiers{}` keys are top-level features only; an entry is
+`{tier, decided_by (the test number, 1 to 8), also[], rejects[{tier, cite}], status, prov, cites, basis}`. `answers{}` is
+keyed by the question's answer key.
+
+**Tiers**, asked in this order, the first yes being the tier: `dormant` (1), `service` (2), `core` (3, a stage of a primary
+chain at or before `made_at`), `transport` (4), `interface` (5), `auxiliary` (6), `power` (7), `platform` (8). `vocab.tiers[]`
+serves each one's `name`, `order`, `test`, `row` (`north`, `axis`, `south`), `slot`, `zone` and `emph`; the tab reads it and
+never a tier's name.
+
+**`graph.json` schema 3** adds, beside every schema-2 field:
+
+| Field | Holds |
+|---|---|
+| `story` | `status` (`none`, `proposed`, `confirmed`, `confirmed-source-changed`), `prov`, `key`, `purpose`, `inputs[]`, `outputs[]`, `chains[]` with each stage's `resolved`, `missing` and `hop` from `organize.json`, `questions {open, cmd}`, `organized` (false with `reason` before the first `core`), `confirm_cmd`; or null |
+| `features[].tier` | `{id, prov, status, decided_by, also[], basis, cite, drafted}` or null; a sub-feature carries its parent's |
+| `features[].stage`, `groups[].stage` | `[{chain, index, label}]` where the item is a chain stage |
+| `features[].peripherals[]` | `{id, scope (dedicated, shared), prov, via}` |
+| `features[].unused`, `groups[].unused` | this build's tag: no devicetree use reaches it |
+| `groups[].enables[]` | `{to (a feature, or null when shared), net, scope (dedicated, shared, unknown), prov (the weakest input's), basis}` |
+| `problems[].tier`, `problems[].key` | the highest tier among the entities it marks; a stable key from the check's class and the addresses it marks |
+| `map.origin` | `{x, y (the origin tile's top-left, absolute), entity, tile, rung (1 to 3), reason, faces[{periph, side, x, y, to, block, order}], unused}`, or null (rung 4: no MCU known) |
+| `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
+| `map.home`, `map.core`, `map.drawer` | rectangles: the whole organized floor without the drawer (the first view), the core zone with the origin tile (the second stop of `f`), the drawer row |
+| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}` |
+| `map.panel[]` | ordered sections `{kind (purpose, tier, untiered, drawer), tier, title, text, prov, ids[]}`, the purpose first |
+| `map.moved` | `{mode (none, inside, floor, refloor, all), ids[], reason}` |
+| `map.levels[].planes.<plane>.by_tier` | `{<tier>: {draw[], label[]}}`, overriding the plane's lists for tiles of that tier |
+| `map.footprints[]` | new kinds `periph` (a peripheral block, `of` its address), `periph-ref` (id `ref:<feature slug>:<peripheral>`, a stand-in that selects the real block), `origin-card` (id `map:origin`), `no-home` (id `map:no-home`, the strip of groups with no home that serve features); flags `card` (a tile with no group), `chip` (an empty strip drawn as one line), `ghost` (a removed item at its tombstone), `tier` on top-level tiles. Every coordinate is non-negative |
+| `near` | the rows of `near.json`, copied whole |
+| `changes` | `{base, warnings[], entities{<address>: {kind, was, now, why}}}`, or null |
+
+`organize.json`, `near.json` and `changes.json` are described in their schemas; their builders are in the sections that
+follow ("The product story", "The neighbour table", "Changed since").
+
 ### What the tab may assume
 
 - Every address in the file resolves by the table above, except a group member or a feature link with `missing: true`.

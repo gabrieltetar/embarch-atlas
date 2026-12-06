@@ -149,6 +149,12 @@
         "string",
         "null"
        ]
+      },
+      "key": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "additionalProperties": false,
