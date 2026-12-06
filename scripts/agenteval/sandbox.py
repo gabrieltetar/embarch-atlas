@@ -246,10 +246,10 @@ def script(plan: Plan) -> str:
                      f"upperdir={r / 'upper/atlas'},workdir={r / 'work/atlas'} {_q(p.atlas_mount)}")
     if plan.mask_tmp:
         lines.append(f"mount --bind {_q(r / 'tmp')} /tmp")
-    for d in plan.hide_dirs:
-        lines.append(f"if [ -d {_q(d)} ]; then mount -t tmpfs -o size=1m,mode=755 tmpfs {_q(d)}; fi")
     for f in plan.hide_files:
         lines.append(f"if [ -f {_q(f)} ]; then mount --bind {_q(r / 'empty')} {_q(f)}; fi")
+    for d in plan.hide_dirs:
+        lines.append(f"if [ -d {_q(d)} ]; then mount -t tmpfs -o size=1m,mode=755 tmpfs {_q(d)}; fi")
     lines.append(f'exec unshare --user --map-user={os.getuid()} --map-group={os.getgid()} -- env -C {_q(plan.cwd)} "$@"')
     return "\n".join(lines) + "\n"
 
