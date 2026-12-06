@@ -1,0 +1,366 @@
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+from pathlib import Path
+
+
+SCHEMA = 1
+FILE = "near.json"
+MOVES = ("up", "down", "above", "below", "next", "prev", "beside", "flags")
+PAIRS = (("up", "down"), ("above", "below"), ("next", "prev"))
+BESIDE_NET_CAP = 6
+DRAFT = ("deterministic", "llm-unverified")
+ROW_OF_ZONE = {"interface": -1, "auxiliary": -1, "west-core": 0, "origin": 0, "east-core": 0, "transport": 0, "platform": 1,
+               "power": 1, "service": 1, "dormant": 1, "untiered": 2, "drawer": 3}
+PLANE = {"hw": "sch", "net": "sch", "grp": "sch", "feat": "feat", "periph": "bind", "pin": "bind", "dt": "bind", "code": "code",
+         "req": "prod", "prob": None}
+
+
+def path(atlas: Path) -> Path:
+    return Path(atlas) / FILE
+
+
+class Table:
+    def __init__(self):
+        self.rel: dict[str, dict[str, dict[str, str | None]]] = {m: collections.defaultdict(dict) for m in ("up", "above", "next", "beside", "flags")}
+        self.order: dict[tuple[str, str, str], tuple] = {}
+
+    def link(self, move: str, a: str, b: str, prov: str | None = None, rank: tuple = ()) -> None:
+        if a == b or not a or not b:
+            return
+        have = self.rel[move][a].get(b)
+        if b not in self.rel[move][a] or (prov in DRAFT and have not in DRAFT):
+            self.rel[move][a][b] = prov
+        if move == "beside":
+            self.rel[move][b].setdefault(a, prov)
+        self.order.setdefault((move, a, b), rank)
+        if move == "beside":
+            self.order.setdefault((move, b, a), rank)
+
+
+def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | None, atlas_id: str, keys: dict) -> dict:
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    groups = {g["id"]: g for g in graph.get("groups") or []}
+    feats = {f["id"]: f for f in graph.get("features") or []}
+    entities = {e["id"]: e for e in graph.get("entities") or []}
+    fps = {f["id"]: f for f in (graph.get("map") or {}).get("footprints") or []}
+    origin = (graph.get("map") or {}).get("origin")
+    top = {}
+    for fid, f in feats.items():
+        top[fid] = f["parent"] or fid
+    T = Table()
+    label: dict[str, str] = {}
+    state: dict[str, str | None] = {}
+    kind: dict[str, str] = {}
+
+    def note(a: str, lab: str, k: str, prov: str | None = None) -> None:
+        label.setdefault(a, lab)
+        kind.setdefault(a, k)
+        if prov is not None:
+            state[a] = prov
+
+    note("product", (graph.get("product") or {}).get("name") or "product", "product",
+         ((graph.get("story") or {}).get("prov")))
+    for fid, f in feats.items():
+        note(fid, f["name"], "feature", f["prov"])
+        T.link("up", fid, f["parent"] or "product", f["prov"], (0,))
+    tiers_order = {t["id"]: k for k, t in enumerate((graph.get("vocab") or {}).get("tiers") or [])}
+    panel = [i for p in (graph.get("map") or {}).get("panel") or [] for i in p.get("ids") or [] if i in feats]
+    for k, fid in enumerate(panel):
+        T.order[("up", fid, "product")] = (k,)
+    for gid, g in groups.items():
+        note(gid, g["name"], "group", g["prov"])
+        home = g["home"]
+        if home and not home.get("missing") and home["feature"] in feats:
+            T.link("up", gid, home["feature"], home["prov"])
+        for m in g["members"]:
+            if not m["missing"] and m["id"] in nodes:
+                T.link("up", m["id"], gid, m["prov"])
+    for i, n in nodes.items():
+        if n["kind"] == "part":
+            note(i, n["label"].split(":", 1)[-1] + (f" {n.get('mpn') or n.get('value') or ''}".rstrip()), "part")
+        elif n["kind"] == "periph":
+            note(i, n["label"], "periph")
+        elif n["kind"] == "pin":
+            note(i, n["label"], "pin")
+        elif n["kind"] == "module":
+            note(i, n["label"], "module")
+    for nid, n in (graph.get("nets") or {}).items():
+        if n.get("ground"):
+            continue
+        a = f"net:{nid}"
+        note(a, n["name"], "net")
+        if n.get("group"):
+            T.link("up", a, n["group"], "deterministic")
+    for e in entities.values():
+        note(e["id"], e.get("label") or e["id"], e["kind"])
+    for f in feats.values():
+        for k in ("dt", "modules", "requirements"):
+            for l in f.get(k) or []:
+                if not l.get("missing") and (l["id"] in nodes or l["id"] in entities):
+                    T.link("above", f["id"], l["id"], l["prov"])
+    blocks = {f["of"]: f["parent"] for f in fps.values() if f["kind"] == "periph"}
+    for pid, parent in blocks.items():
+        if pid in nodes and not T.rel["up"][pid] and parent in feats:
+            T.link("up", pid, parent, "deterministic")
+    for gid, links in (chains or {}).items():
+        g = groups.get(gid) or next((x for x in groups.values() if gid in x.get("aliases", [])), None)
+        if not g:
+            continue
+        for l in links:
+            a, b = l["from"], l["to"]
+            if l["kind"] == "pin" and b in nodes:
+                T.link("above", g["id"], b, "deterministic")
+            elif l["kind"] == "dt" and a in nodes and b in entities:
+                T.link("above", a, b, "deterministic")
+            elif l["kind"] == "driver" and a in entities and b in nodes:
+                T.link("above", a, b, "deterministic")
+            elif l["kind"] == "caller" and a in nodes and b in nodes:
+                T.link("above", a, b, "deterministic")
+    for e in graph.get("edges") or []:
+        if e["kind"] == "periph" and e["a"] in nodes and e["b"] in nodes:
+            T.link("above", e["b"], e["a"], "deterministic")
+    for c in (organize or {}).get("chains") or []:
+        stages = [s.get("resolved") for s in c["stages"]]
+        for k in range(1, len(stages)):
+            a, b = stages[k - 1], stages[k]
+            if a and b and c["stages"][k].get("hop") and _known(a, label) and _known(b, label):
+                T.link("next", a, b, "llm-unverified", (0, k))
+    for gid, g in groups.items():
+        for e in g.get("enables") or []:
+            for s in _consumers(graph, e["net"], gid):
+                T.link("next", gid, s, e["prov"], (1,))
+        for p in g["ports"]:
+            if p["dir"] == "out":
+                for t in p["to"]:
+                    if t in groups and t != gid:
+                        far = next((q for q in groups[t]["ports"] if q["net"] == p["net"]), None)
+                        if far and far["dir"] in ("in", "bidir", None):
+                            T.link("next", gid, t, "deterministic", (2,))
+    periph_names = {i[7:].upper(): i for i in nodes if i.startswith("periph:")}
+    for i, n in nodes.items():
+        if n["kind"] != "pin" or not n.get("net"):
+            continue
+        hit = set()
+        for u in n.get("uses") or []:
+            func = u.get("func") if u.get("kind") == "pinctrl" else None
+            head = (func or "").split("_", 1)[0].upper()
+            if head in periph_names:
+                hit.add(periph_names[head])
+        for pid in hit:
+            for gid, g in groups.items():
+                port = next((p for p in g["ports"] if p["net"] == f"net:{n['net']}"), None)
+                if port is None or port["dir"] == "power":
+                    continue
+                if port["dir"] == "out":
+                    T.link("next", gid, pid, "deterministic", (3,))
+                else:
+                    T.link("next", pid, gid, "deterministic", (3,))
+    siblings: dict[str, list[str]] = collections.defaultdict(list)
+    for f in fps.values():
+        if f["kind"] in ("group", "feature") and f["id"] in label:
+            siblings[f["parent"] or "floor"].append(f["id"])
+    for parent, ids in siblings.items():
+        for a in ids:
+            for b in ids:
+                if a < b:
+                    T.link("beside", a, b, "deterministic", (0,))
+    for nid, n in (graph.get("nets") or {}).items():
+        gs = [g for g in n.get("groups") or [] if g in groups]
+        if n.get("ground") or n.get("rail") or len(gs) < 2:
+            continue
+        if len(gs) > BESIDE_NET_CAP:
+            continue
+        for a in gs:
+            for b in gs:
+                if a < b:
+                    T.link("beside", a, b, "deterministic", (1,))
+    for p in graph.get("problems") or []:
+        for i in p.get("marks", p.get("nodes", [])):
+            if i in label:
+                T.link("flags", i, f"prob:{p['id']}", None, (0,))
+                note(f"prob:{p['id']}", f"{p['id']} {p.get('title', '')}".strip()[:60], "problem")
+    for q in (organize or {}).get("questions") or []:
+        if q["state"] in ("open", "reopened"):
+            for a in q["about"]:
+                if a in label:
+                    T.link("flags", a, q["id"], None, (1, q["rank"]))
+                    note(q["id"], q["gap"] + " " + q["ask"][:50], "question")
+    problem_of = {a for a, fl in T.rel["flags"].items() if any(x.startswith("prob:") for x in fl)}
+    mark = {a: _mark(state.get(a), a in problem_of) for a in label}
+    grid = _grid(graph)
+    stage = {}
+    for c in (organize or {}).get("chains") or []:
+        for k, s in enumerate(c["stages"]):
+            if s.get("resolved"):
+                stage.setdefault(s["resolved"], f"{c['id']}#{k}")
+    rows = {}
+    down = collections.defaultdict(dict)
+    for a, ups in T.rel["up"].items():
+        for b, prov in ups.items():
+            down[b][a] = prov
+    below = collections.defaultdict(dict)
+    for a, ab in T.rel["above"].items():
+        for b, prov in ab.items():
+            below[b][a] = prov
+    prev = collections.defaultdict(dict)
+    for a, nx in T.rel["next"].items():
+        for b, prov in nx.items():
+            prev[b][a] = prov
+    rel = {"up": T.rel["up"], "down": down, "above": T.rel["above"], "below": below, "next": T.rel["next"], "prev": prev,
+           "beside": T.rel["beside"], "flags": T.rel["flags"]}
+    inverse = {"down": "up", "below": "above", "prev": "next"}
+    for a in sorted(label):
+        row = {"label": label[a], "mark": mark.get(a, ""), "kind": kind.get(a, a.split(":", 1)[0]),
+               "at": _at(a, graph, groups, feats, top, stage, grid)}
+        for move in MOVES:
+            items = rel[move].get(a, {})
+            src = inverse.get(move, move)
+
+            def rank(b, move=move, src=src):
+                key = (src, b, a) if move in inverse else (move, a, b)
+                return (T.order.get(key, (9,)), b)
+            row[move] = [[b, label.get(b, b), _pointer_mark(mark.get(b, ""), prov)] for b, prov in sorted(items.items(), key=lambda kv: rank(kv[0]))]
+        for d in ("w", "e", "n", "s"):
+            row[d] = None
+        rows[a] = row
+    _spatial(rows, fps, label, mark)
+    if origin:
+        o = dict(rows.get(origin["tile"]) or rows.get(origin["entity"]) or {})
+        if o:
+            rows["origin"] = {**o, "kind": "origin", "label": o.get("label", "origin")}
+    return {"schema": SCHEMA, "atlas": atlas_id, "keys": keys, "rows": rows}
+
+
+def _known(a: str, label: dict) -> bool:
+    return a in label
+
+
+def _consumers(graph: dict, net: str, source: str) -> list[str]:
+    n = (graph.get("nets") or {}).get(net[4:]) or {}
+    return [g for g in n.get("groups") or [] if g != source]
+
+
+def _mark(prov: str | None, problem: bool) -> str:
+    if problem:
+        return "!"
+    return "?" if prov in DRAFT else ""
+
+
+def _pointer_mark(target: str, prov: str | None) -> str:
+    if target == "!":
+        return "!"
+    if prov in DRAFT or target == "?":
+        return "?"
+    return target
+
+
+def _grid(graph: dict) -> dict[str, dict]:
+    m = graph.get("map") or {}
+    origin = m.get("origin")
+    if not origin or not m.get("core"):
+        return {}
+    fps = {f["id"]: f for f in m.get("footprints") or []}
+    tile = fps.get(origin["tile"])
+    ocx = (tile["x"] + tile["w"] / 2) if tile else origin["x"]
+    out = {}
+    for z in m.get("zones") or []:
+        row = ROW_OF_ZONE.get(z["id"], 2)
+        for t in z["tiles"]:
+            if t in fps:
+                out[t] = {"row": row, "zone": z["id"]}
+    by_row = collections.defaultdict(list)
+    for t, g in out.items():
+        by_row[g["row"]].append(t)
+    otile = origin["tile"]
+    for row, ts in by_row.items():
+        ts.sort(key=lambda t: fps[t]["x"])
+        left = [t for t in ts if t != otile and fps[t]["x"] + fps[t]["w"] / 2 < ocx]
+        right = [t for t in ts if t not in left and t != otile]
+        for k, t in enumerate(reversed(left)):
+            out[t]["col"] = -(k + 1)
+        for k, t in enumerate(right):
+            out[t]["col"] = (1 if row == 0 else 0) + k
+        if otile in out:
+            out[otile]["col"] = 0
+        for k, t in enumerate(ts):
+            out[t]["order"] = k
+    for f in fps.values():
+        if f["parent"] in out and f["id"] not in out:
+            p = out[f["parent"]]
+            out[f["id"]] = {**p}
+    for t, g in out.items():
+        g.setdefault("col", 0)
+        g.setdefault("order", 0)
+    return out
+
+
+def _at(a: str, graph: dict, groups: dict, feats: dict, top: dict, stage: dict, grid: dict) -> dict:
+    kind = a.split(":", 1)[0]
+    group = feature = None
+    if kind == "grp":
+        group = a
+    elif kind == "hw":
+        n = next((x for x in graph["nodes"] if x["id"] == a), None)
+        group = (n or {}).get("group")
+    if group and group in groups and groups[group]["home"] and not groups[group]["home"].get("missing"):
+        feature = top.get(groups[group]["home"]["feature"])
+    if kind == "feat":
+        feature = top.get(a, a)
+    tier = None
+    if feature and feature in feats and feats[feature].get("tier"):
+        tier = feats[feature]["tier"]["id"]
+    g = grid.get(a) or (grid.get(group) if group else None) or (grid.get(feature) if feature else None)
+    return {"tier": tier, "feature": feature, "group": group, "plane": PLANE.get(kind), "stage": stage.get(a),
+            "grid": {k: g[k] for k in ("row", "col", "order", "zone")} if g else None}
+
+
+def _spatial(rows: dict, fps: dict, label: dict, mark: dict) -> None:
+    by_parent = collections.defaultdict(list)
+    for f in fps.values():
+        if f["id"] in rows:
+            by_parent[f["parent"]].append(f)
+    for parent, items in by_parent.items():
+        for f in items:
+            cx, cy = f["x"] + f["w"] / 2, f["y"] + f["h"] / 2
+            best = {}
+            for o in items:
+                if o is f:
+                    continue
+                ox, oy = o["x"] + o["w"] / 2, o["y"] + o["h"] / 2
+                dx, dy = ox - cx, oy - cy
+                d = "e" if abs(dx) >= abs(dy) and dx > 0 else "w" if abs(dx) >= abs(dy) else ("s" if dy > 0 else "n")
+                dist = abs(dx) + abs(dy)
+                if d not in best or dist < best[d][0]:
+                    best[d] = (dist, o["id"])
+            for d, (_dist, oid) in best.items():
+                rows[f["id"]][d] = [oid, label.get(oid, oid), mark.get(oid, "")]
+
+
+def write(atlas: Path, doc: dict) -> Path:
+    path(atlas).write_text(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+    return path(atlas)
+
+
+def key_of(data) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def mirror_errors(rows: dict) -> list[str]:
+    out = []
+    for a, row in rows.items():
+        if a in ("origin",):
+            continue
+        for fwd, back in PAIRS:
+            for b, _l, _m in row[fwd]:
+                if b in rows and not any(x[0] == a for x in rows[b][back]):
+                    out.append(f"{a} {fwd} {b}, but {b} {back} lacks {a}")
+            for b, _l, _m in row[back]:
+                if b in rows and not any(x[0] == a for x in rows[b][fwd]):
+                    out.append(f"{a} {back} {b}, but {b} {fwd} lacks {a}")
+        for b, _l, _m in row["beside"]:
+            if b in rows and not any(x[0] == a for x in rows[b]["beside"]):
+                out.append(f"{a} beside {b}, not back")
+    return out

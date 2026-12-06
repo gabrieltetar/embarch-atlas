@@ -2356,6 +2356,36 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 - **Checks** (`organize.json` `checks[]`, per build): `dormant-in-use` when the story calls a feature dormant and this
   build's devicetree reaches its pins, `unused-not-dormant` the other way round.
 
+## The neighbour table (`near.py`)
+
+One structure for the tab's keys and for an LLM agent's moves: every entity gets short lists of pointers to its
+neighbours along fixed moves, written once by `graph` after the layout (`atlases/<id>/near.json`, compact JSON, its `keys`
+carrying the layout key and the content keys of what it was built from) and copied whole into `graph.json` `near`, so a
+person and an agent move the same way and the tab computes no neighbour.
+
+- **Rows**: parts, nets other than grounds, groups, features, peripherals, MCU pins, devicetree nodes, modules,
+  requirements, the problems and open questions that flag them, `product` (the root) and `origin` (a copy of the origin
+  tile's row). A row is `{label, mark, kind, at, up, down, above, below, next, prev, beside, flags, w, e, n, s}`.
+- **A pointer** is `[address, label, mark]`. Its mark is the weaker of the target's own state and the link's provenance
+  (RT-12): `?` a draft, `!` a problem, empty when confirmed and clean (`~` and `Δ` come with the changed-since unit). A
+  confirmed group behind a drafted home points up with `?`.
+- **Moves.** `up` is containment only: part to group, group to home feature, sub-feature to parent, top-level feature to
+  `product`, a peripheral to the tile its block sits in, a net internal to a group to that group; `down` is its inverse.
+  `above` climbs the planes: a feature to its devicetree, module and requirement links, a group to the MCU pins its chain
+  reaches, a pin to its devicetree nodes, a node to its driver, a driver to its callers, a peripheral to its driver;
+  `below` is the inverse. `next` follows the flow: a chain stage to the next stage that has a hop, a supply's source to its
+  consumers, a group's output to the groups that take it, a peripheral to and from the groups its pins' nets reach by
+  pinctrl function; `prev` is the inverse. `beside` (groups and features only) holds siblings in one container and groups
+  sharing a signal net (a net on more than six groups links none). Every pair mirrors by construction, and a suite check
+  says so. `w`, `e`, `n`, `s` (one pointer each, rows with a footprint, exempt from the mirror check) are the nearest
+  sibling footprint in each direction. Lists are full and ordered (chain stage order, then flow kind, then address); the
+  cap of four applies when a lookup prints.
+- **`at`**: `{tier, feature, group, plane, stage (chain:<id>#<index>), grid}`, `grid` `{row, col, order, zone}` signed
+  from the origin (row 0 the axis, -1 north, 1 south, 2 untiered, 3 the drawer; column 0 the origin tile, negative
+  west), null on the packed floor. A group or block carries its tile's cell.
+- **Size**: a synthetic 2,000-part board gives a 1.3 MB `near.json` (the budget is 2 MB); two builds of the same inputs give
+  the same bytes, and `graph --relayout` leaves the two copies equal.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor
