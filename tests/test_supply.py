@@ -236,3 +236,18 @@ def test_a_connector_proves_only_a_net_some_part_takes_power_from(monkeypatch):
     monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
     assert not supply._takes_power(Join(), "main", "VREF")
     assert supply._takes_power(Join(), "main", "IN_BY_NAME") and supply._takes_power(Join(), "main", "IN_BY_RECORD")
+
+
+def test_a_declared_feed_names_its_group_as_the_source_and_a_proven_one_says_whether_it_agrees(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    write_json(ad / "boards" / "system.json", {"power_feeds": [
+        {"net": "VBAT", "from": "grp:main:battery", "prov": "engineer-declared"},
+        {"net": "VDD_3V3", "from": "grp:main:ldo-3v3", "prov": "engineer-declared"},
+        {"net": "VREF_RAW", "from": "grp:main:charger", "prov": "engineer-declared"}]})
+    pl1_fw.map_step(ad, atlas)
+    got = supplies(atlas)
+    assert got["net:main:VBAT"]["source"] == "grp:main:battery" and "by power_feeds" in got["net:main:VBAT"]["basis"]
+    assert got["net:main:VDD_3V3"]["source"] == "grp:main:ldo-3v3"
+    assert "power_feeds declares the same, grp:main:ldo-3v3" in got["net:main:VDD_3V3"]["basis"]
+    assert got["net:main:VREF_RAW"]["source"] == "grp:main:u5"
+    assert "power_feeds declares grp:main:charger instead" in got["net:main:VREF_RAW"]["basis"]

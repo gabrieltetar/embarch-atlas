@@ -2202,7 +2202,10 @@ atlas showed on three regulators), when `boards/system.json` `power_feeds` names
 connector has a `power` port on it and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
 `VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its
 protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
-signal word; with no proven driver it is listed with `source: null`. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
+signal word; with no proven driver it is listed with `source: null`. A `power_feeds` entry whose `from` is a group
+makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says
+whether the declared feed agrees ("power_feeds declares the same" or "declares X instead"), so an engineer's statement
+checks the rule instead of hiding it. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
 parts (inductors, ferrites, resistors up to 100 Ω, so an RC filter on a reference is followed; `net_trace` stops at 1 Ω)
 into nets with no driver of their own; a part that is not fitted stops it and makes the scope `unknown`. Every group with a
 pin on those nets, other than the source's group, a crossed series part or a mated connector pin, is a consumer. An

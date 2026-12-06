@@ -132,7 +132,7 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             feed = feeds.get((board, net)) or feeds.get(("", net))
             inlet = inlets.get((board, net)) or []
             if src:
-                candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": None}
+                candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": feed}
             elif feed:
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
             elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net):
@@ -152,6 +152,8 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             key = cand["pins"][0][0]
             g = owner.get((board, split_key(key)[0]))
             source = g[0]["id"] if g else None
+        elif cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:"):
+            source = cand["feed"]["from"]
         elif cand.get("inlet"):
             source = cand["inlet"]
         consumers, unknown, provs = {}, [], [cand["proof"]] if cand["proof"] else []
@@ -186,7 +188,12 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         else:
             scope = "dedicated"
         to = next(iter(feats)) if scope == "dedicated" else None
-        why = cand["pins"][0][1] if cand["pins"] else (
+        agree = ""
+        if cand["pins"] and cand["feed"]:
+            said = cand["feed"].get("from")
+            agree = (f"; power_feeds declares the same, {said}" if said in (source, split_key(cand["pins"][0][0])[0])
+                     else f"; power_feeds declares {said} instead")
+        why = cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
                 if cand.get("inlet") else "no pin of this net is known to drive it"))
