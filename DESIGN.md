@@ -2427,9 +2427,9 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G9 | a primary chain crosses no MCU stage and names no pivot |
 | G3 | a `quirk` record of class `provenance` or `doc-artefact`, in a product document (one that holds requirement records, or of kind `prd`, `design` or `spec`), says a section describes another build: its text says "describes" and, in the same clause, earlier, previous, existing, first, another, a prototype or a proof of concept (a missing title, a page offset or an outline gap is not one). Quirks naming the same pages make one question, and taking it writes `history` for every page they name |
 | G4 | a `conflict` record touches a requirement of a core or transport feature |
-| G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
+| G5 | two consecutive stages have no hop (phrased with what the atlas searched; in a chain of kind `power`, the supply nets, and the rail with no proven source that joins the two stages, whose own G6 answer closes the hop, is the recommended option) |
 | G7 | a drafted tier records a later test in `also` |
-| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers also offers "a shared bus") |
+| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers leads with "a shared bus", recommended, which writes a `power_feeds` entry from `bus`: the supply then carries `bus` and is not asked again) |
 | G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the

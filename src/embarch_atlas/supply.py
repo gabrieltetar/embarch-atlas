@@ -261,6 +261,8 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             if drivers and source is None and bidir_only else None)
         if several and source:
             several = f"fed from {source} by power_feeds; {several}"
+        if cand["feed"] and cand["feed"].get("from") == "bus":
+            several = f"{several}; power_feeds declares it a shared bus" if several else "power_feeds declares it a shared bus"
         why = several or (cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
@@ -273,6 +275,8 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         if len(drivers) > 1 or (drivers and source is None):
             rec["drivers"] = drivers
             rec["one_way"] = [g for g in drivers if g not in either_way]
+        if cand["feed"] and cand["feed"].get("from") == "bus":
+            rec["bus"] = cand["feed"].get("prov") or "engineer-declared"
         if source is None:
             rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
         out.append(rec)

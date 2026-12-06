@@ -362,3 +362,20 @@ def test_a_fan_in_is_drawn_as_lanes_from_the_source_to_the_outside_sink(tmp_path
     home = g["map"]["home"]
     assert home["x"] + home["w"] >= sink["x"] + sink["w"]
     capsys.readouterr()
+
+
+def test_a_broken_power_hop_names_the_unproven_rail_between_its_stages():
+    from types import SimpleNamespace
+    from embarch_atlas import questions
+    groups = {"feat:pack": ["grp:m:chg"], "feat:lamp": ["grp:m:drv"]}
+    F = SimpleNamespace(stage_groups=lambda at: groups.get(at, []),
+                        chain={"supplies": [{"net": "net:m:SYS_RAIL", "source": None, "consumers": ["grp:m:chg", "grp:m:drv"]}]})
+    stage = lambda at, label, hop: {"at": at, "label": label, "resolved": at, "missing": False, "hop": hop}
+    org = {"chains": [{"id": "chain:light", "stages": [stage("feat:pack", "pack", None), stage("feat:lamp", "light", None)]}]}
+    doc = {"chains": [{"id": "chain:light", "kind": "power"}]}
+    q = questions.g5(F, doc, org)[0]
+    assert q["ask"].startswith("No supply the atlas proves runs from feat:pack to feat:lamp")
+    assert "SYS_RAIL joins them but has no proven source" in q["fact"]
+    assert "q:supply:net:m:SYS_RAIL" in q["options"][0]["text"] and q["options"][0]["recommended"]
+    doc["chains"][0]["kind"] = "signal"
+    assert "no call in the call graph" in questions.g5(F, doc, org)[0]["fact"]

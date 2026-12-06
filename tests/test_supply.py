@@ -320,3 +320,20 @@ def test_a_bidirectional_switch_pin_drives_a_bus_and_a_one_way_output_is_marked(
     monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
     assert [k for k, _w in supply._bidir_pins(None, "main", "BUS")] == ["U9-A1"]
     assert supply._bidir_pins(None, "main", "I2C_SDA") == []
+
+
+def test_a_shared_bus_answer_is_recorded_and_the_bus_is_not_asked_again(tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions, storycli
+    groups = {g: ("main", {"id": g, "name": g, "members": []}) for g in ("grp:main:sw1", "grp:main:sw2")}
+    bus = {"net": "net:main:VBUS_SHARED", "source": None, "drivers": ["grp:main:sw1", "grp:main:sw2"],
+           "candidates": ["grp:main:sw1", "grp:main:sw2"], "consumers": []}
+    F = SimpleNamespace(groups=groups, feats={}, chain={"supplies": [bus]})
+    q = questions.g6(F)[0]
+    assert q["options"][0]["recommended"] and "shared bus" in q["options"][0]["text"]
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, q, q["options"][0], None, "2026-01-03")
+    assert read_json(ad / "boards" / "system.json")["power_feeds"][0]["from"] == "bus"
+    F.chain["supplies"] = [dict(bus, bus="engineer-confirmed")]
+    assert questions.g6(F) == []

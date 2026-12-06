@@ -374,8 +374,9 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}
             b.setdefault("dt_intent", {})[node] = f"{why} ({basis})"
             write_json(_bindings(ad), b)
-        elif verb == "feed":
+        elif verb in ("feed", "bus"):
             net, _, gid = rest.partition("=")
+            gid = gid if verb == "feed" else "bus"
             _, board, name = net.split(":", 2)
             sysp = Path(ad) / "boards" / "system.json"
             sysdoc = common.read_json(sysp) if sysp.is_file() else {}
