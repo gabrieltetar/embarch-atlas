@@ -166,7 +166,9 @@ class Roots:
         if path.startswith("zephyr:"):
             return "zephyr", path[7:]
         p = Path(path)
-        for root in self.fw:
+        for k, root in enumerate(self.fw):
+            if k == 1 and (moved := self.remap(path)):
+                return "fw", moved
             try:
                 return "fw", p.resolve().relative_to(root).as_posix()
             except (ValueError, OSError):

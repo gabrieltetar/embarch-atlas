@@ -202,6 +202,14 @@ def test_elf_paths_are_remapped_by_their_trailing_worktree_part(tmp_path):
     assert {"code:fw:lib/led", "code:fw:drivers"} <= set(code["modules"])
 
 
+def test_a_copy_whose_old_worktree_sits_under_the_firmware_repo_is_remapped_too():
+    from embarch_atlas import graph
+    roots = graph.Roots(Path("/copy/atlas"), {"build": {"worktree": ".work/a1b2c3d4e5f6/fw", "fw": "/repos/fw"}})
+    old = "/repos/fw/embarch/atlas/.work/a1b2c3d4e5f6/fw/lib/led/led.c"
+    assert roots.split(old) == ("fw", "lib/led/led.c")
+    assert roots.split("/repos/fw/lib/led/led.c") == ("fw", "lib/led/led.c")
+
+
 def chain_kinds(atlas: Path) -> set[str]:
     return {l["kind"] for links in read_json(atlas / "chain.json")["groups"].values() for l in links}
 

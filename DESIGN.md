@@ -759,7 +759,9 @@ schema 1 already had, plus the map ("The map contract"), which `floorplan.py` ad
   neither the worktree nor the Zephyr base is **remapped by its trailing part**: when
   `build.worktree` is relative (`.work/<commit12>/<repo>`), the part of the path after that
   sequence is taken as the file under the worktree, so a copied atlas folder still finds its
-  modules. When the ELF names source files and still none lands under the worktree, the code
+  modules; the remap is tried before the firmware repository's own root, because the old
+  worktree usually sits inside that repository (`<repo>/embarch/atlas/.work/...`) and would
+  otherwise resolve there to a path no module rule knows. When the ELF names source files and still none lands under the worktree, the code
   model **stops** with a sentence naming the first such path and `build.worktree`, so `join` and
   `graph` exit non-zero instead of writing an atlas with no firmware module (a plain copy used
   to lose every module silently).
