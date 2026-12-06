@@ -299,3 +299,32 @@ def test_the_branches_of_a_fan_in_are_checked_for_one_shared_clock(tmp_path, cap
     got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer")])
     assert "chain:temp: no stamp" in got["timebase-split"]["summary"]
     capsys.readouterr()
+
+
+def test_a_fan_in_is_drawn_as_lanes_from_the_source_to_the_outside_sink(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def fan_in(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, fan_in)
+    assert run(ad, "declare-story", "--source", "ext:ph-probe=the sample", "--sink", "ext:phone-app=the phone app",
+               "--combines", "the compensated reading") == 0
+    g = pl1_fw.build(ad, atlas, "A")
+    assert not schema_errors(g)
+    lanes = {l["chain"]: l for l in g["map"]["lanes"]}
+    assert set(lanes) == {"chain:ph", "chain:temp"} and {l["lane"] for l in lanes.values()} == {0, 1}
+    ph, temp = lanes["chain:ph"], lanes["chain:temp"]
+    assert ph["pts"][0] == temp["pts"][0] and ph["pts"][-1] == temp["pts"][-1]
+    assert ph["pts"][ph["merge"]] == temp["pts"][temp["merge"]] and ph["marks"][-1]["at"] == "ext:phone-app"
+    assert 0 not in ph["breaks"] and 0 not in temp["breaks"]
+    sink = next(f for f in g["map"]["footprints"] if f["id"] == "ext:phone-app")
+    tops = [f for f in g["map"]["footprints"] if f["parent"] is None and f["kind"] != "outside"]
+    assert sink["kind"] == "outside" and sink["x"] > max(f["x"] + f["w"] for f in tops) and sink["x"] + sink["w"] <= g["map"]["w"]
+    assert sink["outside"] == {"role": "sink", "combines": "the compensated reading", "note": "computed outside the product"}
+    assert g["story"]["fanin"][0]["sink"] == "ext:phone-app"
+    home = g["map"]["home"]
+    assert home["x"] + home["w"] >= sink["x"] + sink["w"]
+    capsys.readouterr()

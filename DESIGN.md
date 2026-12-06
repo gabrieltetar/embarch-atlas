@@ -2514,7 +2514,12 @@ L3); `periph-block` is listed wherever groups are drawn, and the `wire` token is
 chain ribbon runs on one line just above the axis, a chip above the tile, group or block its stage resolves to and never
 on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`. The ribbon
 is drawn at the feature level too (`levels[1]` `by_tier.core` adds `chain-ribbon` and `chip-label`), so the core view the
-tab's `f` key opens still shows the chain.
+tab's `f` key opens still shows the chain. **A fan-in is drawn as lanes** (`map.lanes[]`, every point the backend's): one
+lane per primary chain, starting together at the outside source on the floor's west edge, through each stage's tile (lanes
+18 units apart), into the MCU's origin tile before the shared stage, merged from the first stage every chain passes, to
+the outside-sink tile (footprint kind `outside`, `outside {role, combines, note: "computed outside the product"}`) placed
+past the floor's east edge, level with the merge; `marks[]` name the stage at each point and `breaks[]` the segments
+ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 
