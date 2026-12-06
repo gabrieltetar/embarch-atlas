@@ -2193,6 +2193,19 @@ does not have, and an activity no feature links unless `feature` is given; an en
 (`--confirm`, its proposed requirement links included) a claim; an edit makes a draft `engineer-confirmed`, a new
 claim is `engineer-declared`. The rule pass never touches the claims, so a confirmed name survives every rebuild.
 
+**Lookups on the flow** (`flowq.py`), each a `q` verb and an MCP tool, reading `flow.json` and `features.json` only;
+a drafted name says "(proposed, `<prov>`)", an unnamed activity says "(rule sentence)", and every period says
+"declares":
+
+| Lookup | Takes | Answers |
+|---|---|---|
+| `activity` | an activity id, slug, claimed name, or a feature | its name and purpose, rule sentence, trigger and thread (priority, stack), declared period with its source, reach and bench gating, steps with each API call's module (bounded calls say so), sinks, the states that start it and by which rule, its feature and touches, its requirements (the claim's, else the feature's), code location, confirm command and map address. With no name: one line per activity under its feature, then the claims this build lacks |
+| `threads` | nothing | the roster by priority: stack, declared period, home feature (else the origin), entry, the activities each runs; each state machine with the states that start nothing; the queues and buses that cross modules |
+| `flow` | an activity, module, kernel object, thread or devicetree node; `--to` a second one | what the image links it to (API callers and targets, writers and readers, the thread that runs it) and its reach; with `--to`, the shortest path over those links, or the break |
+
+`MAP.md` carries "What the firmware does" after the features table: one line per activity under its feature, its
+period and its reach when not `product`, then the not-done counts.
+
 `dormant-has-driver` waits for the organizer's tiers and is listed under "Not run". The questions G12 to G15 raise in
 the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, after the organizer's
 round exists.
