@@ -59,6 +59,7 @@ TOMBSTONE_BUILDS = 5
 STRIP_ASPECT_FREE = 1.6
 PITCH_SLACK = 10
 PERIPH_W = 120
+BLOCKS_PER_LINE = 4
 PERIPH_H = 56
 CARD_BODY = 40
 CHIP_W = 220
@@ -1260,21 +1261,25 @@ class Plan:
         sides: dict[str, list[tuple]] = collections.defaultdict(list)
         for b in edge:
             sides[self.block_side.get(b[0], "t")].append(b)
-        dx = (PERIPH_W + GROUP_GAP) if sides.get("l") else 0.0
-        dy = (PERIPH_H + GROUP_GAP) if sides.get("t") else 0.0
+        per_col = max(BLOCKS_PER_LINE, int((ch + GROUP_GAP) // (PERIPH_H + GROUP_GAP)))
+        per_row = max(BLOCKS_PER_LINE, int((cw + GROUP_GAP) // (PERIPH_W + GROUP_GAP)))
+        cols = {s: math.ceil(len(sides.get(s, [])) / per_col) for s in ("l", "r")}
+        rows = {s: math.ceil(len(sides.get(s, [])) / per_row) for s in ("t", "b")}
+        dx = cols["l"] * (PERIPH_W + GROUP_GAP)
+        dy = rows["t"] * (PERIPH_H + GROUP_GAP)
         out = {k: (x + dx, y + dy) for k, (x, y) in spots.items()}
         right = dx + cw + (GROUP_GAP if cw else 0.0)
         bottom = dy + ch + (GROUP_GAP if ch else 0.0)
         for side, items in sides.items():
             for n, (k, w, h) in enumerate(sorted(items)):
-                if side == "l":
-                    out[k] = (0.0, dy + n * (h + GROUP_GAP))
-                elif side == "r":
-                    out[k] = (right, dy + n * (h + GROUP_GAP))
-                elif side == "t":
-                    out[k] = (dx + n * (w + GROUP_GAP), 0.0)
+                if side in ("l", "r"):
+                    c, r = divmod(n, per_col)
+                    x = c * (w + GROUP_GAP) if side == "l" else right + c * (w + GROUP_GAP)
+                    out[k] = (x, dy + r * (h + GROUP_GAP))
                 else:
-                    out[k] = (dx + n * (w + GROUP_GAP), bottom)
+                    r, c = divmod(n, per_row)
+                    y = r * (h + GROUP_GAP) if side == "t" else bottom + r * (h + GROUP_GAP)
+                    out[k] = (dx + c * (w + GROUP_GAP), y)
         w = max([cw + dx] + [x + PERIPH_W for x, _y in out.values()])
         h = max([ch + dy] + [y + PERIPH_H for _x, y in out.values()])
         return out, w, h

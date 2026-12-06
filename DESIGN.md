@@ -1750,7 +1750,8 @@ its parent exactly, with no rounding to argue about.
   `refloor`, and nothing inside a tile moves. Inside a west core tile, kept children keep their distance from the tile's
   right edge (the keep logic runs mirrored), so a tile that grows grows away from the origin. **Inside a core tile** the
   groups that are chain stages run left to right in stage order, the rest below; a stage-order change re-lays only the
-  core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin; on the origin tile a shared
+  core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin, wrapped four to a line or to
+  the width (height) of the tile's groups, whichever is more; on the origin tile a shared
   block faces the zone holding most of its users (ties to the core), and one in use by no feature sits on the south
   edge. `map.origin.faces[]` puts a face on the origin tile for every block, ordered along each edge by where its tile
   is, so no two faces cross. `map.home` is the whole organized floor without the drawer, widened on one side when needed
