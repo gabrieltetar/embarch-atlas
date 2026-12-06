@@ -3,11 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from . import circuits, features, groupfile, roles
+from . import circuits, features, groupfile, netalias, roles
 from .common import OwnedFileError, sha256_file
 
 
-def rule_pass(ad: Path, J, log=print, date: str | None = None) -> tuple[dict[str, dict], dict[str, set[str]], dict[str, Any]]:
+def rule_pass(ad: Path, J, log=print, date: str | None = None,
+              save_aliases: bool = True) -> tuple[dict[str, dict], dict[str, set[str]], dict[str, Any]]:
     docs: dict[str, dict] = {}
     hubs: dict[str, set[str]] = {}
     stats: dict[str, Any] = {}
@@ -18,12 +19,19 @@ def rule_pass(ad: Path, J, log=print, date: str | None = None) -> tuple[dict[str
         roles.write(ad, V, R)
         res = circuits.candidate_groups(V, R)
         doc = groupfile.load(ad, lab)
-        rep = groupfile.merge(doc, V, res, sha256_file(nl) if nl.is_file() else "none", date)
+        aliases = netalias.load(ad, lab)
+        renamed = netalias.update(aliases, V.net_pins)
+        rep = groupfile.merge(doc, V, res, sha256_file(nl) if nl.is_file() else "none", date, R=R, nets=aliases)
         docs[lab], hubs[lab] = doc, res["hubs"]
-        stats[lab] = {**circuits.stats(V, R, res), "merge": rep}
+        stats[lab] = {**circuits.stats(V, R, res), "merge": rep, "renamed_nets": renamed}
+        if save_aliases:
+            netalias.save(ad, lab, aliases)
         log(f"groups {lab}: {len(R)} roles, {len(doc['groups'])} groups "
             f"({rep['rewritten']} rule drafts, {rep['kept']} kept), {len(res['not_grouped'])} parts not grouped"
-            + (f", empty: {', '.join(rep['empty'])}" if rep["empty"] else ""))
+            + (f", empty: {', '.join(rep['empty'])}" if rep["empty"] else "")
+            + (f", engineer links carried: {', '.join(f'{a} -> {b}' for a, b in rep['carried'])}" if rep["carried"] else "")
+            + (f", ENGINEER LINKS WITH NO SUCCESSOR (kept nowhere): {', '.join(rep['dropped_links'])}" if rep["dropped_links"] else "")
+            + (f", auto-named nets renamed: {', '.join(f'{a} -> {b}' for a, b in renamed)}" if renamed else ""))
     return docs, hubs, stats
 
 

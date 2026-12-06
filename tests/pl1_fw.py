@@ -70,6 +70,8 @@ STATES = {
                    (p[0], p[1], p[2], [("pinctrl", I2C, "i2c1", f"I2C1_{'SCL' if p[0] == 'PA9' else 'SDA'}")]) for p in PINS_A],
           "calls": [c for c in CALLS_A if c != ("code:fw:app/ble_svc", "code:fw:lib/logstore")], "i2c": True,
           "periph": {**PERIPH_A, "I2C1": I2C}},
+    "C": {"pins": [p if not p[1].startswith("LOG_") else (p[0], p[1], p[2], []) for p in PINS_A], "calls": CALLS_A,
+          "i2c": False, "periph": PERIPH_A},
 }
 
 

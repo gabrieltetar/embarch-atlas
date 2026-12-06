@@ -1832,18 +1832,41 @@ the first two. `vocab.prov` serves the outline, the tag and that flag, so the ta
 
 The rule pass owns what is `deterministic` and nothing else.
 
-1. A part that is a member of an item whose `prov` is not `deterministic` is **held**. The rules never move it.
-2. Every `deterministic` group is dropped and rewritten from the new candidates, minus held parts. One whose id survives
-   keeps its `home`, `serves` and `aliases`.
+1. An item is **held** when its `prov` is not `deterministic`, when it carries `fields` (below), or when one of its members
+   is not `deterministic`. A part that is a member of a held item is held too. The rules never move it.
+2. Every other group is dropped and rewritten from the new candidates, minus held parts. One whose id survives keeps its
+   `home`, `serves` and `aliases`. One whose id does not survive (its first anchor was renumbered, or a rule change picked
+   another anchor) but that carried an engineer or LLM `home` or `serves`, or aliases, hands them to the new candidate
+   holding at least half of its members, and its id becomes an alias of that candidate; with no such candidate the drop
+   is reported by name. Engineer-owned links are never lost silently.
 3. A candidate part that is not held and belongs with a held anchor is appended to that anchor's item as a
-   `deterministic` member. A removed part stays in its item with `missing: true`. Either flips a `confirmed` item to
-   `confirmed-members-changed`; neither touches its name, purpose, cites, `prov` or other members.
+   `deterministic` member. A removed part stays in its item with `missing: true`. Neither touches its name, purpose,
+   cites, `prov` or other members.
 4. On an item it does not own, the pass recomputes only the `deterministic` ports and, in `features.json`, the
-   `deterministic` links; a link whose target is gone gets `missing: true`.
-5. `--confirm` on an item makes it and its proposed members and ports `engineer-confirmed`, drops its `missing`
-   members, sets `confirmed`, and returns the status to `confirmed`. Confirming a feature also confirms the links
-   that name it at that moment, a group's `home` and `serves` included; a link drafted later is proposed again.
-6. `merged` records the netlist hash and rules version of the last pass. A group left with no present member is
+   `deterministic` links; a link whose target is gone gets `missing: true`. An engineer port on an auto-named net that a
+   rework renamed follows the net's alias (below).
+5. **`--confirm`** on a group makes it, its proposed members and ports, its `home` and its `serves` `engineer-confirmed`,
+   drops its `missing` members, and returns the status to `confirmed`. It also **holds what it confirmed**: each member
+   gets a fingerprint `fp {mpn, value, dni, pins}` (`pins` is a hash of its pin-to-net map), and a member with no role of
+   its own gets the rule's role copied in (`from_rules: true`, `engineer-confirmed`), so a later rule change cannot change
+   it silently. A group with no member left on the board is refused (`--drop` is the verb). Confirming a feature also
+   confirms the links that name it at that moment, a group's `home` and `serves` included; a link drafted later is
+   proposed again.
+6. **The status of a confirmed group is recomputed on every pass** from what it confirmed: `confirmed-members-changed`
+   when a member is `missing`, a member was appended by the rules since, or a member differs from its fingerprint or its
+   held role, and `confirmed` again when none of that holds (a part that leaves and comes back leaves the group
+   confirmed). A differing member carries `changed[{field, was, now}]`, `field` one of `mpn`, `value`, `dni`, `pins`,
+   `role`, and the group's `confirm_cmd` is printed until the engineer confirms what changed.
+7. **An edit holds the field it edits, never the item.** `--name`, `--purpose`, `--cite` and `--rename` on a draft write
+   the field and record `fields{<field>: engineer-declared}` on the item; the item keeps its `prov` and `proposed`
+   status, so the drafted text beside the edited field stays tagged. `--home`, `--serves`, `--move`, `--split`, `--merge`,
+   `--link` and `--unlink` write a link or a membership with its own `engineer-declared` provenance and leave the item
+   alone. Only `--confirm` confirms an item; it clears `fields`. `--new` on an existing feature is refused.
+8. **Auto-named nets** (`NetR12_2`, `Net-(R3-Pad1)`, `N$7`) are not stable: a rework renames them. The rule pass keeps
+   `boards/<label>/net_aliases.json` (derived, kept): the pins of every auto-named net it saw, and, when one disappears
+   and a net of this build holds more than half of its pins, the old name as an alias of the new one. `graph.json`
+   `nets[].aliases` lists them, and the lookups resolve an old `net:` address through them.
+9. `merged` records the netlist hash and rules version of the last pass. A group left with no present member is
    reported, never deleted.
 
 ### `graph.json` schema 2
@@ -1894,7 +1917,9 @@ no longer a thing to draw.
   computes the set.
 - **Why.** Rungs `role`, `group`, `feature`, `serves`, `needed-by`, `read-by`, `implemented-by`, `problem`, each
   `{text, detail, prov, basis, cite, target, empty}`. An unfilled rung is present with `empty: true` and a sentence that
-  says so.
+  says so. A group's `feature` rung carries the weaker of its home link's `prov` and the feature's own (`prov.py`: an LLM
+  draft is weaker than a rule, a rule weaker than an engineer), and the home link's `basis`: an LLM-drafted home into a
+  confirmed feature reads as a draft.
 - **Warnings.** `feature-count` when the top-level features, commons included, number fewer than 5 or more than 12;
   `level-budget` when a level's container holds more than its `budget`; `sub-feature-depth`.
 
@@ -1903,7 +1928,12 @@ no longer a thing to draw.
 - Every address in the file resolves by the table above, except a group member or a feature link with `missing: true`.
 - Every feature and group has exactly one footprint; every part has one `sch` position, in its group's footprint or the
   not-grouped strip.
-- `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print.
+- `confirm_cmd` is `null` exactly when there is nothing to confirm; otherwise it is the command to print. For a group,
+  something to confirm is a drafted item, a held field, a drafted or missing or changed member, a drafted port, home or
+  serves, or `confirmed-members-changed`; for a feature, a drafted item, a held field, a drafted link, or a group whose
+  home or serves names it as a draft. The lookups apply the same rule. An empty group gets none (`--drop` is its verb).
+- An item may carry `fields{<field>: engineer-declared}` while it is still proposed: those fields were written by the
+  engineer and are drawn without the draft tag; the rest of the item keeps it.
 - It computes no position, no membership, no role sentence, no roll-up and no lens set. It adds a footprint's origin to a
   relative position, picks the level from `fill`, and draws.
 - A drafted `purpose` or name is never shown without the tag `vocab.prov` gives its `prov`.
@@ -2035,7 +2065,7 @@ with the expected lists, entry by entry, with a `refused:` line, and still appli
 
 | Verb | Does |
 |---|---|
-| `declare-group <board> <group>` | `--confirm`; `--name`, `--purpose`, `--cite DOC:PAGE`; `--rename SLUG` (old id to `aliases`); `--merge G...` (their members and ids come in); `--split REF... --into SLUG` (a new `engineer-declared` group); `--move REF...` (parts come in from wherever they were, `engineer-declared`); `--home FEATURE\|none`, `--serves F...`, `--drop-serves F...`; `--new` declares a group. Any edit makes the item `engineer-confirmed` (or keeps `engineer-declared`) and so held; only `--confirm` confirms its proposed members and ports |
+| `declare-group <board> <group>` | `--confirm`; `--name`, `--purpose`, `--cite DOC:PAGE`; `--rename SLUG` (old id to `aliases`); `--merge G...` (their members and ids come in); `--split REF... --into SLUG` (a new `engineer-declared` group); `--move REF...` (parts come in from wherever they were, `engineer-declared`); `--home FEATURE\|none`, `--serves F...`, `--drop-serves F...`; `--new` declares a group. An edit holds the field or link it edits ("Merge on rebuild" 7) and never confirms the item; only `--confirm` confirms it, with its members, ports, home and serves |
 | `declare-feature <feature>` | `--new`, `--confirm` (and the links that name it, a group's home and serves included), `--name`, `--purpose`, `--kind`, `--parent`, `--rename` (homes, serves and children follow), `--link KIND=ID`, `--unlink`, `--cite`, `--product`. Prints the 5–12 warning (M7) |
 | `groups worklist [--board] [--all]` | `groups-worklist.json` and `.md` at the atlas root: every group not yet confirmed with its sheet, basis, anchors (part number, documents, the head of each card), members with their role sentence, ports, chain, and the requirement records and design-document lines that name one of its parts, nets or part numbers; the task and the answer's shape |
 | `groups ingest <answer.json>` | Per group: a name and/or purpose with at least one cite, else refused; a confirmed group is left as it is. Writes the group `llm-unverified` (origin `llm-unverified`): proposed, and held from the rules |

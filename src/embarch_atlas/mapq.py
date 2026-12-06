@@ -5,7 +5,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from . import features, groupfile, roles
+from . import features, groupfile, netalias, prov, roles
 from .common import OwnedFileError, read_json, read_jsonl
 
 PORT_RE = re.compile(r"^(P[A-Z]\d{1,2}|P\d\.\d{1,2})$")
@@ -75,6 +75,13 @@ class MapData:
                 return lab, g
         return None
 
+    def chain_of(self, g: dict) -> list[dict]:
+        links = self.chains.get("groups", {})
+        for i in [g["id"]] + list(g.get("aliases") or []):
+            if i in links:
+                return links[i]
+        return []
+
     def group_of_part(self, lab: str, ref: str) -> dict | None:
         doc = self.boards.get(lab)
         return groupfile.owner_of(doc, ref) if doc else None
@@ -83,7 +90,11 @@ class MapData:
         return ((self.netlists.get(lab) or {}).get("components") or {}).get(ref)
 
     def net_exists(self, lab: str, net: str) -> bool:
-        return net in ((self.netlists.get(lab) or {}).get("nets") or {})
+        return self.net_name(lab, net) is not None
+
+    def net_name(self, lab: str, net: str) -> str | None:
+        nets = set((self.netlists.get(lab) or {}).get("nets") or {})
+        return netalias.resolve(netalias.load(self.dir, lab), net, nets)
 
     def feature(self, ref: str) -> dict | None:
         return features.find(self.features, ref.removeprefix("feat:")) if self.features else None
@@ -227,10 +238,11 @@ def focus_link(addr: str) -> str:
 def _home(g: dict, M: MapData) -> str:
     h = g.get("home")
     if not h:
-        out = "unassigned (no feature reaches it)"
+        out = "no home, serves the features below" if g.get("serves") else "unassigned (no feature reaches it)"
     else:
         f = M.feature(h["feature"])
-        out = f"{h['feature']} ({f['name'] if f else 'not in features.json'}){tag(h['prov'])}"
+        out = f"{h['feature']} ({f['name'] if f else 'not in features.json'}){tag(prov.weakest(h['prov'], (f or {}).get('prov')))}" \
+            + (f" home{tag(h['prov'])}" if f and h["prov"] != f["prov"] else "")
     if g.get("serves"):
         out += "; serves " + ", ".join(f"{s['feature']}{tag(s['prov'])}" for s in g["serves"])
     return out
@@ -264,7 +276,7 @@ def group_block(M: MapData, lab: str, g: dict) -> list[str]:
         anchor = " anchor" if m["ref"] in g["anchors"] else ""
         L.append(f"  {m['ref']:6} {what:18} {(r or {}).get('text') or ('' if anchor else 'role unknown')}{anchor}"
                  f"  [member {m['prov']}{', missing' if m.get('missing') else ''}]")
-    chains = M.chains.get("groups", {}).get(g["id"], [])
+    chains = M.chain_of(g)
     to = {}
     for l in chains:
         if l["kind"] == "pin":
@@ -382,7 +394,7 @@ def feature_answer(M: MapData, name: str | None) -> tuple[str | None, str]:
                     extra = f" — {str(r.get('text'))[:160]} ({r.get('_doc')} p{r.get('p')})" if r else " (no requirement record)"
                 L.append(f"  {l['id']}{tag(l['prov'])}{' MISSING' if l.get('missing') else ''}"
                          + (f" ({l['basis']})" if l.get("basis") and l["prov"] == "deterministic" else "") + extra)
-    cmd = features.confirm_cmd(f)
+    cmd = features.confirm_cmd(f, M.boards)
     if cmd:
         L.append(f"confirm: {cmd}")
     L.append(f"map: {focus_link(f['id'])}")
@@ -405,15 +417,22 @@ def _feature_rungs(M: MapData, g: dict) -> list[str]:
     h = g.get("home")
     if h:
         f = M.feature(h["feature"])
-        L.append(f"  feature: {h['feature']} {f['name'] if f else ''}{tag(h['prov'])}"
-                 + (f" — {f['purpose']}" if f and f.get("purpose") else "") + (f" ({h['basis']})" if h.get("basis") else ""))
+        L.append(f"  feature: {h['feature']} {f['name'] if f else '(not in features.json)'}{tag(prov.weakest(h['prov'], (f or {}).get('prov')))}"
+                 + (f" — {f['purpose']}{tag(f['prov'])}" if f and f.get("purpose") else "")
+                 + f" [home {h['prov']}" + (f": {h['basis']}]" if h.get("basis") else "]"))
         if f and f.get("requirements"):
             L.append("  needed by: " + ", ".join(f"{r['id']}{tag(r['prov'])}" for r in f["requirements"]))
+    elif g.get("serves"):
+        L.append("  feature: no home — it serves the features below; an engineer or the feature draft picks its home")
     else:
         L.append("  feature: none — unassigned (no feature reaches this group; nothing is guessed)")
     for s in g.get("serves") or []:
         L.append(f"  serves: {s['feature']}{tag(s['prov'])}")
-    reads = [l for l in M.chains.get("groups", {}).get(g["id"], []) if l["kind"] in ("driver", "caller", "user")]
+    reads, seen = [], set()
+    for l in M.chain_of(g):
+        if l["kind"] in ("driver", "caller", "user") and (l["to"], l["kind"]) not in seen:
+            seen.add((l["to"], l["kind"]))
+            reads.append(l)
     if reads:
         L.append("  read by: " + "; ".join(f"{l['to']} ({l['kind']})" for l in reads[:8]))
     else:

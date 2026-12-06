@@ -5,7 +5,9 @@ import math
 import re
 from pathlib import Path
 
+from embarch_atlas import netalias
 from embarch_atlas.common import read_json, sha256_file
+from embarch_atlas.prov import weakest
 
 SCHEMA = 2
 LAYOUT_ENGINE = 1
@@ -156,9 +158,10 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
         return sha256_file(path)[:12] if path.is_file() else None
 
     out = {"roles": {}, "groups": {}, "keys": {}, "features": load(ad / "features.json"),
-           "features_key": key(ad / "features.json"), "previous": None, "chains": None}
+           "features_key": key(ad / "features.json"), "previous": None, "chains": None, "net_aliases": {}}
     for b in boards:
         d = ad / "boards" / b
+        out["net_aliases"][b] = netalias.load(ad, b)
         out["roles"][b] = load(d / "roles.json")
         out["groups"][b] = load(d / "groups.json")
         out["keys"][b] = {"groups": key(d / "groups.json"), "roles": key(d / "roles.json")}
@@ -174,7 +177,7 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
 def empty_inputs(boards: list[str]) -> dict:
     return {"roles": {b: None for b in boards}, "groups": {b: None for b in boards},
             "keys": {b: {"groups": None, "roles": None} for b in boards}, "features": None, "features_key": None,
-            "previous": None, "chains": None}
+            "previous": None, "chains": None, "net_aliases": {}}
 
 
 def ref_order(ref: str):
@@ -456,6 +459,13 @@ class Plan:
         self.fresh = True
         self.head, self.min_w = float(FEATURE_HEAD), float(FEATURE_MIN_W)
 
+    def net_aliases(self) -> None:
+        for board, doc in (self.inp.get("net_aliases") or {}).items():
+            for net, olds in (doc or {}).get("aliases", {}).items():
+                n = self.nets.get(f"{board}:{net}")
+                if n is not None:
+                    n["aliases"] = sorted(f"{board}:{o}" for o in olds)
+
     def extents(self) -> None:
         from embarch_atlas import graph as G
         net_text = {nid: n["name"] for nid, n in self.nets.items()}
@@ -520,9 +530,10 @@ class Plan:
         elif status not in ("confirmed", "confirmed-members-changed"):
             status = "confirmed"
         origin = item.get("origin") if item.get("origin") in ORIGINS else (prov if prov in ORIGINS else "llm-unverified")
+        fields = {k: v for k, v in (item.get("fields") or {}).items() if v in PROV_VOCAB} if prov in PROPOSED else {}
         return {"status": status, "prov": prov, "origin": origin, "drafted": item.get("drafted"),
                 "confirmed": item.get("confirmed"), "basis": list(item.get("basis") or []),
-                "cites": list(item.get("cites") or [])}
+                "cites": list(item.get("cites") or []), **({"fields": fields} if fields else {})}
 
     def _feature_link(self, link) -> dict | None:
         if not isinstance(link, dict):
@@ -547,7 +558,8 @@ class Plan:
                         self.log(f"graph: {pid} is listed in {self.group_of[pid]} and in {gid}; the first holds it")
                         continue
                     gone = bool(m.get("missing")) or pid not in self.parts
-                    members.append({"id": pid, "prov": m.get("prov", "deterministic"), "basis": m.get("basis"), "missing": gone})
+                    members.append({"id": pid, "prov": m.get("prov", "deterministic"), "basis": m.get("basis"), "missing": gone,
+                                    **({"changed": list(m["changed"])} if m.get("changed") and not gone else {})})
                     if not gone:
                         self.group_of[pid] = gid
                         present.append(pid)
@@ -737,8 +749,12 @@ class Plan:
                 1 for m in g["members"] if m["prov"] in PROPOSED and not m["missing"])
             g["roll"] = roll(parts, parts, proposed, None)
             g["worst"] = worst(g["roll"])
-            g["confirm_cmd"] = None if g["status"] == "confirmed" else (
-                f"embarch-atlas declare-group {g['board']} {g['id'].split(':', 2)[2]} --confirm")
+            pending = (g["prov"] in PROPOSED or g.get("fields") or g["status"] == "confirmed-members-changed"
+                       or any(m["prov"] in PROPOSED or m["missing"] or m.get("changed") for m in g["members"])
+                       or any(p["prov"] in PROPOSED for p in g["ports"])
+                       or (g["home"] and g["home"]["prov"] in PROPOSED) or any(x["prov"] in PROPOSED for x in g["serves"]))
+            g["confirm_cmd"] = f"embarch-atlas declare-group {g['board']} {g['id'].split(':', 2)[2]} --confirm" \
+                if pending and parts else None
         for f in self.features:
             family = [f["id"]] + f["children"]
             own = [g for g in self.groups if g["home"] and g["home"]["feature"] in family]
@@ -749,7 +765,11 @@ class Plan:
                 1 for l in links if l["prov"] in PROPOSED)
             f["roll"] = roll(parts + [l["id"] for l in links], parts, proposed, len(own))
             f["worst"] = worst(f["roll"])
-            f["confirm_cmd"] = f"embarch-atlas declare-feature --confirm {f['id']}" if f["status"] == "proposed" else None
+            mine = [l for kind in ("modules", "dt", "requirements", "externals") for l in f[kind] if not l["missing"]]
+            pending = (f["prov"] in PROPOSED or f.get("fields") or any(l["prov"] in PROPOSED for l in mine)
+                       or any(g["home"] and g["home"]["feature"] == f["id"] and g["home"]["prov"] in PROPOSED for g in self.groups)
+                       or any(x["feature"] == f["id"] and x["prov"] in PROPOSED for g in self.groups for x in g["serves"]))
+            f["confirm_cmd"] = f"embarch-atlas declare-feature --confirm {f['id']}" if pending else None
 
     def _page_centre(self, i: str) -> tuple | None:
         n = self.parts[i]
@@ -1356,10 +1376,14 @@ class Plan:
             if e["kind"] == "pinctrl" and e["a"] in periph_driver:
                 reader.setdefault(e["b"], periph_driver[e["a"]])
 
-        def feature_rungs(fid, out):
+        def feature_rungs(fid, out, home=None):
             f = self.feature_by[fid]
-            out.append(rung("feature", f["name"], f["purpose"], f["prov"], "; ".join(f["basis"]) or None,
-                            (f["cites"] or [None])[0], fid))
+            if home:
+                out.append(rung("feature", f["name"], f["purpose"], weakest(home["prov"], f["prov"]),
+                                home.get("basis") or f"its home is {f['name']} ({home['prov']})", (f["cites"] or [None])[0], fid))
+            else:
+                out.append(rung("feature", f["name"], f["purpose"], f["prov"], "; ".join(f["basis"]) or None,
+                                (f["cites"] or [None])[0], fid))
             reqs = [l for l in f["requirements"] if not l["missing"]]
             for l in reqs:
                 e = self.entity_by[l["id"]]
@@ -1372,7 +1396,7 @@ class Plan:
             out.append(rung("group", g["name"], g["purpose"], g["prov"], "; ".join(g["basis"]) or None,
                             (g["cites"] or [None])[0], gid))
             if g["home"]:
-                feature_rungs(g["home"]["feature"], out)
+                feature_rungs(g["home"]["feature"], out, g["home"])
             else:
                 out.append(rung("feature", "unassigned: no feature has taken this group", empty=True))
             for s in g["serves"]:
@@ -1394,7 +1418,8 @@ class Plan:
                                         "deterministic", "ELF, devicetree, netlist" if who else "devicetree, netlist", None, target))
                         read += 1
             shown = {r["target"] for r in out if r["rung"] == "read-by"}
-            for l in (self.inp.get("chains") or {}).get(gid, []):
+            chains = self.inp.get("chains") or {}
+            for l in next((chains[i] for i in [gid] + g["aliases"] if i in chains), []):
                 if l["kind"] not in CHAIN_READERS or l["to"] in shown or read >= READ_BY_RUNGS:
                     continue
                 shown.add(l["to"])
@@ -1502,6 +1527,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     stamp = stamp or {}
     plan = Plan(graph, inputs, dt, requirements, log)
     plan.relayout = relayout
+    plan.net_aliases()
     plan.extents()
     plan.read_features()
     plan.read_groups()

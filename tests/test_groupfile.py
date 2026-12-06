@@ -84,7 +84,6 @@ def test_held_parts_never_move_and_a_rule_group_keeps_its_home(ad):
     doc, _ = rule_pass(ad)
     u4 = groupfile.find(doc, "u4")
     groupfile.move(doc, u4, ["C34"])
-    groupfile._own(u4, DATE)
     groupfile.set_home(groupfile.find(doc, "u6"), "log-storage", prov="deterministic")
     groupfile.save(ad, BOARD, doc)
     doc2, _ = rule_pass(ad)

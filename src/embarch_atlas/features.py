@@ -284,6 +284,7 @@ def confirm(f: dict, groups_by_board: dict[str, dict], date: str | None = None) 
                     s["prov"] = "engineer-confirmed"
     if f["prov"] not in groupfile.ENGINEER_PROV:
         f["prov"] = "engineer-confirmed"
+    f.pop("fields", None)
     f["confirmed"] = date
     f["status"] = "confirmed"
 
@@ -338,8 +339,12 @@ def apply_draft(f: dict, name: str | None, purpose: str | None, cites: list[dict
     return True
 
 
-def confirm_cmd(f: dict) -> str | None:
-    if f["prov"] in groupfile.DRAFT_PROV or any(l["prov"] in groupfile.DRAFT_PROV for k in LINK_KINDS for l in f.get(k) or []):
+def confirm_cmd(f: dict, groups_by_board: dict[str, dict] | None = None) -> str | None:
+    homes = [g for d in (groups_by_board or {}).values() for g in d["groups"]
+             if (g.get("home") and g["home"]["feature"] == f["id"] and g["home"]["prov"] in groupfile.DRAFT_PROV)
+             or any(x["feature"] == f["id"] and x["prov"] in groupfile.DRAFT_PROV for x in g.get("serves") or [])]
+    if f["prov"] in groupfile.DRAFT_PROV or f.get("fields") or homes \
+            or any(l["prov"] in groupfile.DRAFT_PROV and not l.get("missing") for k in LINK_KINDS for l in f.get(k) or []):
         return f"embarch-atlas declare-feature {f['id'][5:]} --confirm"
     return None
 

@@ -399,6 +399,25 @@
        "prov"
       ]
      }
+    },
+    "fields": {
+     "type": "object",
+     "propertyNames": {
+      "enum": [
+       "id",
+       "name",
+       "purpose",
+       "cites",
+       "kind",
+       "parent"
+      ]
+     },
+     "additionalProperties": {
+      "enum": [
+       "engineer-confirmed",
+       "engineer-declared"
+      ]
+     }
     }
    },
    "additionalProperties": false,

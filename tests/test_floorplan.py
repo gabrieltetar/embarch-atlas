@@ -8,7 +8,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from embarch_atlas import floorplan, graph, join
+from embarch_atlas import features, floorplan, graph, groupfile, join
 from embarch_atlas.common import read_json, write_json
 
 REPO = Path(__file__).resolve().parents[1]
@@ -200,6 +200,7 @@ def test_test_points_are_dots_and_carry_their_lens(pl1):
 def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     ad, _atlas, g = pl1
     file_groups = {x["id"]: x for x in read_json(ad / "boards" / BOARD / "groups.json")["groups"]}
+    file_features = {x["id"]: x for x in read_json(ad / "features.json")["features"]}
     roles = read_json(ad / "boards" / BOARD / "roles.json")["roles"]
     assert set(file_groups) == {x["id"] for x in g["groups"]}
     overrides = {m["ref"]: m["role"] for x in file_groups.values() for m in x["members"] if "role" in m}
@@ -213,7 +214,7 @@ def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     for x in g["groups"]:
         src = file_groups[x["id"]]
         assert (x["status"], x["prov"], x["name"], x["home"]) == (src["status"], src["prov"], src["name"], src["home"])
-        assert (x["confirm_cmd"] is None) == (x["status"] == "confirmed")
+        assert (x["confirm_cmd"] is None) == (groupfile.confirm_cmd(src, BOARD) is None), x["id"]
     named: list[str] = []
     for x in g["groups"]:
         named += x["anchors"] + [m["id"] for m in x["members"] if not m["missing"]] + x["internal_nets"]
@@ -221,7 +222,7 @@ def test_graph_agrees_with_the_files_and_every_address_resolves(pl1):
     for f in g["features"]:
         named += f["children"] + [l["id"] for k in ("groups", "served_by", "modules", "dt", "requirements", "externals")
                                   for l in f[k] if not l.get("missing")]
-        assert (f["confirm_cmd"] is None) == (f["status"] != "proposed")
+        assert (f["confirm_cmd"] is None) == (features.confirm_cmd(file_features[f["id"]], {BOARD: {"groups": list(file_groups.values())}}) is None), f["id"]
     named += [i for plane in g["map"]["pos"].values() for i in plane] + [i for l in g["map"]["lenses"] for i in l["marks"]]
     named += [i for l in g["map"]["links"] for i in [l["a"], l["b"], *l["nets"]]]
     named += list(g["why"]) + [r["target"] for rungs in g["why"].values() for r in rungs if r["target"]]

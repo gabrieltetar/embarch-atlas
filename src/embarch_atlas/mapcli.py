@@ -97,9 +97,9 @@ def cmd_declare_group(args) -> int:
             raise ValueError(f"board {args.board!r} has no netlist.json")
         g = groupfile.find(doc, args.group)
         V = None
-        if args.move or args.split or args.new:
+        if args.move or args.split or args.new or args.confirm:
             J = load_join_for(ad, _atlas(ad, getattr(args, "atlas", None)))
-            V = roles.load_view(ad, J, args.board)
+            V = roles.load_view(ad, J, args.board, log=lambda *a: None)
         if g is None and args.new:
             g = {"id": groupfile.gid(args.board, args.group), "aliases": [], "name": args.name or args.group.replace("-", " "),
                  "purpose": args.purpose, "status": "confirmed", "prov": "engineer-declared", "origin": "engineer-declared",
@@ -127,15 +127,19 @@ def cmd_declare_group(args) -> int:
             edited = True
         if args.rename:
             out.append(f"renamed to {groupfile.rename(doc, g, args.rename)}")
+            groupfile.hold_field(g, "id")
             edited = True
         if args.name:
             g["name"] = args.name
+            groupfile.hold_field(g, "name")
             edited = True
         if args.purpose is not None:
             g["purpose"] = args.purpose
+            groupfile.hold_field(g, "purpose")
             edited = True
         if args.cite:
             g["cites"] = list(g.get("cites") or []) + [_parse_cite(c) for c in args.cite]
+            groupfile.hold_field(g, "cites")
             edited = True
         if args.home:
             groupfile.set_home(g, None if args.home == "none" else _feature_ref(ad, args.home))
@@ -147,10 +151,8 @@ def cmd_declare_group(args) -> int:
             groupfile.drop_serves(g, args.drop_serves)
             edited = True
         if args.confirm:
-            groupfile.confirm(g)
+            groupfile.confirm(g, V=V, R=roles_doc(ad, args.board))
             out.append("confirmed")
-        elif edited:
-            groupfile._own(g)
         if not (edited or args.confirm or args.new):
             raise ValueError("nothing to do: give --confirm or an edit")
         groupfile.save(ad, args.board, doc)
@@ -169,6 +171,8 @@ def cmd_declare_feature(args) -> int:
         if args.product:
             fdoc["product"] = args.product
         f = features.find(fdoc, args.feature)
+        if f is not None and args.new:
+            raise ValueError(f"{f['id']} already exists; --new declares a feature that does not")
         if f is None:
             if not args.new:
                 known = ", ".join(x["id"] for x in fdoc["features"][:15])
@@ -187,6 +191,7 @@ def cmd_declare_feature(args) -> int:
             if old not in f["aliases"]:
                 f["aliases"].append(old)
             f["id"] = new
+            groupfile.hold_field(f, "id")
             for x in fdoc["features"]:
                 if x.get("parent") == old:
                     x["parent"] = new
@@ -200,18 +205,23 @@ def cmd_declare_feature(args) -> int:
             edited = True
         if args.name and not args.new:
             f["name"] = args.name
+            groupfile.hold_field(f, "name")
             edited = True
         if args.purpose is not None and not args.new:
             f["purpose"] = args.purpose
+            groupfile.hold_field(f, "purpose")
             edited = True
         if args.kind and not args.new:
             f["kind"] = args.kind
+            groupfile.hold_field(f, "kind")
             edited = True
         if args.parent and not args.new:
-            f["parent"] = None if args.parent == "none" else features.fid(args.parent)
+            f["parent"] = None if args.parent == "none" else _feature_ref(ad, args.parent)
+            groupfile.hold_field(f, "parent")
             edited = True
         if args.cite:
             f["cites"] = list(f.get("cites") or []) + [_parse_cite(c) for c in args.cite]
+            groupfile.hold_field(f, "cites")
             edited = True
         reqs = requirement_ids(ad) if any(_link_spec(x)[0] == "requirements" for x in args.link or []) else None
         for spec in args.link or []:
@@ -224,8 +234,6 @@ def cmd_declare_feature(args) -> int:
             edited = True
         if args.confirm:
             features.confirm(f, docs)
-        elif edited and f["prov"] not in groupfile.ENGINEER_PROV:
-            f["prov"], f["status"], f["confirmed"] = "engineer-confirmed", "confirmed", groupfile.today()
         if not (edited or args.confirm):
             raise ValueError("nothing to do: give --confirm or an edit")
         features.save(ad, fdoc)

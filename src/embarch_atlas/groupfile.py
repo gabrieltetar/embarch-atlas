@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Any
 
-from . import circuits, roles
+from . import circuits, netalias, roles
 from .common import read_json, read_owned_json, write_json
 
 SCHEMA = 1
 DRAFT_PROV = {"deterministic", "llm-unverified"}
 ENGINEER_PROV = {"engineer-confirmed", "engineer-declared"}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+HELD_FIELDS = ("id", "name", "purpose", "cites")
+FINGERPRINT = ("mpn", "value", "dni", "pins")
+CARRY_SHARE = 0.5
 
 
 def today() -> str:
@@ -66,13 +71,64 @@ def owner_of(doc: dict, part: str) -> dict | None:
     return None
 
 
+def is_held(g: dict) -> bool:
+    return g["prov"] != "deterministic" or bool(g.get("fields")) or any(m["prov"] != "deterministic" for m in g["members"])
+
+
 def held(doc: dict) -> dict[str, dict]:
     out = {}
     for g in doc["groups"]:
-        if g["prov"] != "deterministic":
+        if is_held(g):
             for m in g["members"]:
                 out[m["ref"]] = g
     return out
+
+
+def fingerprint(V: roles.BoardView, ref: str) -> dict | None:
+    p = V.parts.get(ref)
+    if p is None:
+        return None
+    pins = json.dumps(sorted((str(k), v) for k, v in p.pins.items()), separators=(",", ":"))
+    return {"mpn": p.mpn, "value": p.value, "dni": bool(p.dni), "pins": hashlib.sha256(pins.encode()).hexdigest()[:12]}
+
+
+def hold_field(item: dict, field: str, prov: str = "engineer-declared") -> None:
+    if item["prov"] in ENGINEER_PROV:
+        return
+    item.setdefault("fields", {})[field] = prov
+
+
+def _role_of(R: dict | None, ref: str) -> dict | None:
+    r = (R or {}).get(ref)
+    if r is None:
+        return None
+    return r if isinstance(r, dict) else {"kind": r.kind, "of": r.of, "net": r.net, "text": r.text}
+
+
+def recompute_status(g: dict, V: roles.BoardView | None = None, R: dict | None = None) -> bool:
+    if g["prov"] not in ENGINEER_PROV or g["status"] not in ("confirmed", "confirmed-members-changed"):
+        return False
+    changed = False
+    for m in g["members"]:
+        m.pop("changed", None)
+        if m.get("missing") or m["prov"] == "deterministic":
+            changed = True
+            continue
+        diffs = []
+        fp = m.get("fp")
+        now = fingerprint(V, m["ref"]) if (V is not None and fp) else None
+        if fp and now:
+            diffs += [{"field": k, "was": fp.get(k), "now": now.get(k)} for k in FINGERPRINT if fp.get(k) != now.get(k)]
+        held_role = m.get("role")
+        cur = _role_of(R, m["ref"]) if R is not None else None
+        if held_role and held_role.get("prov") in ENGINEER_PROV and held_role.get("from_rules") and cur is not None \
+                and (cur.get("kind"), cur.get("of")) != (held_role.get("kind"), held_role.get("of")):
+            diffs.append({"field": "role", "was": held_role.get("text"), "now": cur.get("text")})
+        if diffs:
+            m["changed"] = diffs
+            changed = True
+    g["status"] = "confirmed-members-changed" if changed else "confirmed"
+    return changed
 
 
 def _cites(V: roles.BoardView, anchors: list[str]) -> list[dict]:
@@ -109,17 +165,29 @@ def internal_nets(V: roles.BoardView, g: dict, group_of: dict[str, str]) -> list
     return circuits.ports(V, d, group_of)[1]
 
 
-def _flip(g: dict) -> None:
-    if g["status"] == "confirmed":
-        g["status"] = "confirmed-members-changed"
+def _engineer_links(g: dict) -> bool:
+    return bool((g.get("home") and g["home"]["prov"] != "deterministic")
+                or any(x["prov"] != "deterministic" for x in g.get("serves") or []) or g.get("aliases"))
 
 
-def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str | None = None) -> dict:
+def _successor(old: dict, new: list[dict]) -> dict | None:
+    mine = {m["ref"] for m in old["members"]}
+    best, share = None, 0
+    for item in new:
+        k = len(mine & {m["ref"] for m in item["members"]})
+        if k > share:
+            best, share = item, k
+    return best if best is not None and share >= CARRY_SHARE * len(mine) else None
+
+
+def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str | None = None,
+          R: dict | None = None, nets: dict | None = None) -> dict:
     date = date or today()
-    report: dict[str, Any] = {"rewritten": 0, "appended": [], "missing": [], "empty": [], "kept": 0}
+    report: dict[str, Any] = {"rewritten": 0, "appended": [], "missing": [], "empty": [], "kept": 0, "carried": [],
+                              "dropped_links": []}
     hold = held(doc)
-    old_det = {g["id"]: g for g in doc["groups"] if g["prov"] == "deterministic"}
-    kept = [g for g in doc["groups"] if g["prov"] != "deterministic"]
+    old_det = {g["id"]: g for g in doc["groups"] if not is_held(g)}
+    kept = [g for g in doc["groups"] if is_held(g)]
     taken = {g["id"] for g in kept} | {a for g in kept for a in g.get("aliases") or []}
     present = set(V.parts)
     for g in kept:
@@ -127,7 +195,6 @@ def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str 
             if m["ref"] not in present and not m.get("missing"):
                 m["missing"] = True
                 report["missing"].append(m["ref"])
-                _flip(g)
             elif m["ref"] in present and m.get("missing"):
                 m.pop("missing", None)
     new: list[dict] = []
@@ -141,7 +208,6 @@ def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str 
                 held_anchor["members"].append({"ref": r, "prov": "deterministic", "basis": d.members[r] or None})
                 hold[r] = held_anchor
                 report["appended"].append(r)
-                _flip(held_anchor)
             continue
         if not free:
             continue
@@ -161,43 +227,74 @@ def merge(doc: dict, V: roles.BoardView, res: dict, netlist_sha: str, date: str 
         taken.add(sid)
         new.append(item)
     report["rewritten"] = len(new)
+    fresh = {g["id"] for g in new}
+    for oid, old in sorted(old_det.items()):
+        if oid in fresh or not _engineer_links(old):
+            continue
+        heir = _successor(old, [g for g in new if g["id"] not in old_det])
+        if heir is None:
+            report["dropped_links"].append(oid)
+            continue
+        if old.get("home") and old["home"]["prov"] != "deterministic" and not (heir.get("home") and heir["home"]["prov"] != "deterministic"):
+            heir["home"] = old["home"]
+        for x in old.get("serves") or []:
+            if x["prov"] != "deterministic" and all(y["feature"] != x["feature"] for y in heir["serves"]):
+                heir["serves"].append(x)
+        heir["aliases"] = sorted(set(heir.get("aliases") or []) | set(old.get("aliases") or []) | {oid})
+        report["carried"].append((oid, heir["id"]))
     doc["groups"] = kept + new
     group_of = {m["ref"]: g["id"] for g in doc["groups"] for m in g["members"] if not m.get("missing")}
     for g in kept:
+        if nets is not None:
+            for p in g.get("ports") or []:
+                if p["prov"] != "deterministic":
+                    p["net"] = netalias.resolve(nets, p["net"]) or p["net"]
         engineer_ports = {p["net"] for p in g.get("ports") or [] if p["prov"] != "deterministic"}
         g["ports"] = [p for p in g.get("ports") or [] if p["prov"] != "deterministic"] + \
             [p for p in item_ports(V, g, group_of) if p["net"] not in engineer_ports]
         g["ports"].sort(key=lambda p: roles._natural(p["net"]))
         if not any(m["ref"] in present and not m.get("missing") for m in g["members"]):
             report["empty"].append(g["id"])
+        recompute_status(g, V, R)
     report["kept"] = len(kept)
     doc["merged"] = {"netlist_sha256": netlist_sha, "rules": roles.RULES_VERSION, "date": date}
     return report
 
 
-def confirm(g: dict, date: str | None = None) -> None:
+def confirm(g: dict, date: str | None = None, V: roles.BoardView | None = None, R: dict | None = None) -> None:
     date = date or today()
+    if not any(not m.get("missing") for m in g["members"]):
+        raise ValueError(f"{g['id']} has no member on this board any more: `--drop` removes it, `--confirm` would keep an empty group")
     g["members"] = [m for m in g["members"] if not m.get("missing")]
     for m in g["members"]:
         if m["prov"] in DRAFT_PROV:
             m["prov"] = "engineer-confirmed"
-        if m.get("role") and m["role"]["prov"] in DRAFT_PROV:
-            m["role"]["prov"] = "engineer-confirmed"
+        m.pop("changed", None)
+        if m.get("role"):
+            if m["role"]["prov"] in DRAFT_PROV:
+                m["role"]["prov"] = "engineer-confirmed"
+        elif R is not None and _role_of(R, m["ref"]):
+            r = _role_of(R, m["ref"])
+            m["role"] = {"kind": r.get("kind"), "of": r.get("of"), "net": r.get("net"), "text": r.get("text"),
+                         "prov": "engineer-confirmed", "basis": "the rule's role, confirmed with the group",
+                         "cite": r.get("cite"), "from_rules": True}
+        if V is not None:
+            fp = fingerprint(V, m["ref"])
+            if fp:
+                m["fp"] = fp
     for p in g.get("ports") or []:
         if p["prov"] in DRAFT_PROV:
             p["prov"] = "engineer-confirmed"
-    _own(g, date)
-    g["status"] = "confirmed"
-
-
-def _own(g: dict, date: str | None = None) -> None:
-    date = date or today()
+    if g.get("home") and g["home"]["prov"] in DRAFT_PROV:
+        g["home"] = {**g["home"], "prov": "engineer-confirmed"}
+    for x in g.get("serves") or []:
+        if x["prov"] in DRAFT_PROV:
+            x["prov"] = "engineer-confirmed"
     if g["prov"] not in ENGINEER_PROV:
         g["prov"] = "engineer-confirmed"
-    if g.get("confirmed") is None or g["status"] == "proposed":
-        g["confirmed"] = date
-    if g["status"] == "proposed":
-        g["status"] = "confirmed"
+    g.pop("fields", None)
+    g["confirmed"] = date
+    g["status"] = "confirmed"
 
 
 def _take(doc: dict, part: str) -> dict | None:
@@ -207,8 +304,6 @@ def _take(doc: dict, part: str) -> dict | None:
                 g["members"].remove(m)
                 if part in g["anchors"]:
                     g["anchors"].remove(part)
-                if g["prov"] in ENGINEER_PROV:
-                    _flip(g)
                 return m
     return None
 
@@ -331,8 +426,17 @@ def apply_draft(g: dict, name: str | None, purpose: str | None, cites: list[dict
     return True
 
 
+def has_drafts(g: dict) -> bool:
+    return bool(g["prov"] in DRAFT_PROV or g.get("fields") or g["status"] == "confirmed-members-changed"
+                or any(m["prov"] in DRAFT_PROV or m.get("missing") or m.get("changed") for m in g["members"])
+                or any(p["prov"] in DRAFT_PROV for p in g.get("ports") or [])
+                or (g.get("home") and g["home"]["prov"] in DRAFT_PROV)
+                or any(x["prov"] in DRAFT_PROV for x in g.get("serves") or []))
+
+
 def confirm_cmd(g: dict, board: str) -> str | None:
-    if g["prov"] in DRAFT_PROV or any(m["prov"] in DRAFT_PROV or m.get("missing") for m in g["members"]) \
-            or g["status"] == "confirmed-members-changed":
+    if not any(not m.get("missing") for m in g["members"]):
+        return None
+    if has_drafts(g):
         return f"embarch-atlas declare-group {board} {slug_of(g['id'])} --confirm"
     return None
