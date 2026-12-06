@@ -141,10 +141,11 @@ def g11(F: Facts, origin: dict | None) -> list[dict]:
 def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
     out = []
     history = {(h["doc"], h.get("p")) for h in (doc or {}).get("history") or []}
+    product_docs = {r["doc"] for r in _requirements(ad)} | _product_docs(ad)
     for r in _records(ad, "quirk"):
-        if r.get("class") not in ("provenance", "doc-artefact"):
+        if r.get("class") not in ("provenance", "doc-artefact") or r.get("doc") not in product_docs:
             continue
-        d, p = r.get("doc"), r.get("p")
+        d, p = r.get("doc"), _page(r.get("p"))
         if (d, p) in history:
             continue
         out.append(question("G3", f"q:stale:{d}:{p}", [f"{d}:{p}"], f"{d} p.{p}: {r.get('text')}. Treat that section as history?",
@@ -164,8 +165,8 @@ def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
         if not any(tiers.get(f, {}).get("tier") in ("core", "transport") for f in feats):
             continue
         out.append(question("G4", f"q:conflict:{r.get('id')}", [f"req:{x}" for x in rids], f"{r.get('doc')}: {r.get('text')}. Which holds today?",
-                            str(r.get("text")), [{"doc": r.get("doc"), "p": r.get("p"), "refs": r.get("refs")}],
-                            [option(0, f"The statement on p.{r.get('p')}", ["note first"], revisit="the conflict record"),
+                            str(r.get("text")), [{"doc": r.get("doc"), "p": _page(r.get("p")), "refs": r.get("refs")}],
+                            [option(0, f"The statement on p.{_page(r.get('p'))}", ["note first"], revisit="the conflict record"),
                              option(0, "The other statement", ["note second"], revisit="the conflict record")],
                             ["the chains and tiers drafted from those pages"], {"text": r.get("text"), "key": storymod.doc_key(ad, str(r.get("doc")))}))
     return out
@@ -308,6 +309,24 @@ def checks(F: Facts, doc: dict | None, org: dict) -> list[dict]:
             out.append({"class": "unused-not-dormant", "key": f"unused-not-dormant:{fid}", "about": [fid],
                         "summary": f"no devicetree use reaches {fid} in this build, and the story does not call it dormant"})
     return out
+
+
+def _product_docs(ad: Path) -> set[str]:
+    from .common import read_json
+    out = set()
+    for meta in Path(ad).glob("docs/*/doc.json"):
+        try:
+            if str(read_json(meta).get("kind") or "").lower() in ("prd", "design", "spec"):
+                out.add(meta.parent.name)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _page(p) -> int | None:
+    if isinstance(p, list):
+        p = p[0] if p else None
+    return p if isinstance(p, int) else None
 
 
 def _records(ad: Path, kind: str) -> list[dict]:

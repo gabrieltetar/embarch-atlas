@@ -2334,7 +2334,7 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G12 | a top-level feature has no group, no sub-feature with one and reaches no peripheral |
 | G11 | the origin sits in a core feature (rung 2), or two parts match the MCU |
 | G9 | a primary chain crosses no MCU stage and names no pivot |
-| G3 | a `quirk` record of class `provenance` or `doc-artefact` says a section describes another build |
+| G3 | a `quirk` record of class `provenance` or `doc-artefact`, in a product document (one that holds requirement records, or of kind `prd`, `design` or `spec`), says a section describes another build |
 | G4 | a `conflict` record touches a requirement of a core or transport feature |
 | G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
 | G7 | a drafted tier records a later test in `also` |

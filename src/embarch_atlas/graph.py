@@ -1579,7 +1579,12 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         story_doc = None
     facts = organize.facts_from_graph(ad, {b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"],
                                       chain, pins, dt, out)
-    org = organize.build(facts, story_doc, stamp["id"], organize.story_key(ad))
+    try:
+        org = organize.build(facts, story_doc, stamp["id"], organize.story_key(ad))
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        log(f"graph: the organizer stopped ({type(e).__name__}: {e}); the map is drawn with no story view, please report it")
+        org = {"schema": organize.SCHEMA, "atlas": stamp["id"], "story_key": None, "chains": [], "tiers": {}, "unused": [],
+               "checks": [], "questions": [], "round": {"cap": organize.ROUND_CAP, "open": 0, "shown": 0}, "core": []}
     organize.write(atlas, org)
     map_inputs["story"], map_inputs["organize"] = story_doc, org
     remembered = floorplan.extend(out, map_inputs, dt=dt,

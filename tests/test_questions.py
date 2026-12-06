@@ -188,3 +188,22 @@ def test_the_mcp_tools_relay_the_round(tmp_path):
     server = build_server(ad, live=False)
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert {"story_questions", "story_answer"} <= names
+
+
+def test_record_pages_given_as_lists_and_quirks_outside_product_documents(tmp_path, capsys):
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_variants.with_docs(ad)
+    pl1_variants.with_story(ad)
+    quirk = ad / "docs" / "pl1-prd@1.2" / "records" / "quirk.jsonl"
+    rec = json.loads(quirk.read_text())
+    rec["p"] = [9, 10]
+    quirk.write_text(json.dumps(rec) + "\n")
+    sheet = ad / "docs" / "opa333@E" / "records"
+    sheet.mkdir(parents=True)
+    write_json(ad / "docs" / "opa333@E" / "doc.json", {"doc_id": "opa333@E", "kind": "datasheet", "title": "OPA333"})
+    (sheet / "quirk.jsonl").write_text(json.dumps({"kind": "quirk", "id": "opa333.quirk.rev", "doc": "opa333@E", "p": [3],
+                                                   "class": "provenance", "text": "figure from an earlier revision"}) + "\n")
+    pl1_fw.build(ad, atlas)
+    g3 = [q for q in org(atlas)["questions"] if q["gap"] == "G3"]
+    assert [q["id"] for q in g3] == ["q:stale:pl1-prd@1.2:9"]
+    capsys.readouterr()
