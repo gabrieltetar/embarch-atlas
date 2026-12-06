@@ -168,6 +168,22 @@ def nrf_edt() -> EDT:
     return EDT([soc, g0, g1, g2, pctrl, grp, state, i2c, mon])
 
 
+def test_node_refs_keeps_phandles_and_drops_gpio_pinctrl_and_clocks():
+    pwm = N("/soc/pwm@1", ["pwm1"])
+    reg = N("/reg", ["vreg"])
+    gpio = N("/soc/gpio@0", ["gpioa"])
+    ctl = N("/ctl", ["ctl0"], props={"drive-pwm": P("phandle", pwm), "supplies": P("phandles", [reg, pwm]),
+                                     "pwms": P("phandle-array", [CAD(pwm, {"channel": 0}), None]),
+                                     "en-gpios": P("phandle-array", [CAD(gpio, {"pin": 1, "flags": 0})]),
+                                     "clocks": P("phandle-array", [CAD(reg, {})]),
+                                     "pinctrl-0": P("phandles", [reg]), "self": P("phandle", None), "gain": P("int", 2)})
+    assert dt.node_refs(ctl, {gpio.path: "A"}) == [
+        {"prop": "drive-pwm", "node": "/soc/pwm@1"}, {"prop": "supplies", "node": "/reg"},
+        {"prop": "supplies", "node": "/soc/pwm@1"}, {"prop": "pwms", "node": "/soc/pwm@1"}]
+    raw = dt.extract_edt(fake_edt(), dt.Rel([("/fw", "fw")]))
+    assert raw["nodes"]["/soc/i2c@40005400/mon@44"]["refs"] == []
+
+
 def test_nordic_pin_use():
     assert dt.nrf_psel(psel(11, 1, 10)) == {"pin": "P1.10", "port": 1, "line": 10, "af": "NRF_FUN_11", "mode": 11}
     assert dt.nrf_psel(psel(0, 0, 4))["pin"] == "P0.04"

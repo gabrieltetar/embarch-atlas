@@ -64,11 +64,13 @@ def test_rules_on_the_pl1_board(pl1, ref, kind, of, net):
     assert r["prov"] == "deterministic" and r["text"] and r["cite"]["doc"] == "sch:main"
 
 
-def test_anchors_get_no_role_and_unknown_stays_unknown(pl1):
+def test_only_named_anchors_get_a_role_and_unknown_stays_unknown(pl1):
     _ad, V, R = pl1
-    for ref in ("U1", "U4", "J1", "Y1", "RT1", "ANT1", "Q1"):
+    for ref in ("U1", "U4", "J1", "ANT1", "Q1"):
         assert ref not in R
-    assert all(V.parts[ref].kind not in roles.ANCHOR for ref in R)
+    assert R["Y1"]["kind"] == "clock" and V.parts[R["Y1"]["of"]].kind == "ic"
+    assert R["RT1"]["kind"] == "temperature-sense" and V.parts[R["RT1"]["of"]].kind == "ic"
+    assert all(V.parts[ref].kind in ("crystal", "thermistor", "switch") for ref in R if V.parts[ref].kind in roles.ANCHOR)
     assert set(roles.unknown(V, R)) == {r for r, p in V.parts.items() if p.kind not in roles.ANCHOR} - set(R)
 
 
@@ -129,6 +131,24 @@ def test_setting_resistor_strap_and_switch_inductor():
         "L1": _c("2.2u", {1: (None, "SW_NODE"), 2: (None, "5V")}),
     })
     R = roles.board_roles(V)
-    assert (R["R1"]["kind"], R["R1"]["of"], R["R1"]["text"]) == ("strap", "U2", "setting resistor of U2 on CHG_PROG")
+    assert (R["R1"]["kind"], R["R1"]["of"], R["R1"]["text"]) == ("setting", "U2", "setting resistor of U2 on CHG_PROG")
     assert (R["R2"]["kind"], R["R2"]["of"]) == ("strap", "U2")
-    assert (R["L1"]["kind"], R["L1"]["of"]) == ("filter", "U2") and R["L1"]["text"].startswith("power inductor")
+    assert (R["L1"]["kind"], R["L1"]["of"]) == ("power-inductor", "U2") and R["L1"]["text"].startswith("power inductor")
+
+
+def test_named_pin_capacitors_and_a_button_get_their_own_kinds():
+    V = _tiny({
+        "U1": _c(None, {1: ("VDD", "3V3"), 2: ("NRST", "NRESET"), 3: ("P1", "BTN_N"), 4: ("GND", "GND")}, "MCU0"),
+        "U2": _c(None, {1: ("VIN", "VBAT"), 2: ("SS", "SS_NODE"), 3: ("CT", "CT_NODE"), 4: ("COMP", "COMP_NODE"),
+                        5: ("VOUT", "3V3"), 6: ("GND", "GND")}, "REG1"),
+        "C1": _c("10n", {1: (None, "SS_NODE"), 2: (None, "GND")}),
+        "C2": _c("10n", {1: (None, "CT_NODE"), 2: (None, "GND")}),
+        "C3": _c("1n", {1: (None, "COMP_NODE"), 2: (None, "GND")}),
+        "C4": _c("100n", {1: (None, "NRESET"), 2: (None, "GND")}),
+        "SW1": _c(None, {1: (None, "BTN_N"), 2: (None, "GND")}),
+    })
+    R = roles.board_roles(V)
+    assert [R[r]["kind"] for r in ("C1", "C2", "C3", "C4")] == ["soft-start", "timing", "compensation", "reset"]
+    assert R["C1"]["text"] == "soft-start capacitor of U2 on SS_NODE"
+    assert (R["SW1"]["kind"], R["SW1"]["net"], R["SW1"]["of"]) == ("button", "BTN_N", None)
+    assert set(r["kind"] for r in R.values()) <= set(roles.KINDS)

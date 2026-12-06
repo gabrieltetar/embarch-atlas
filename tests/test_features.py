@@ -50,6 +50,24 @@ def test_join_writes_roles_groups_and_the_chain(project):
     assert any("via S:J1" in l["basis"] for l in chain["groups"]["grp:S:u1"])
 
 
+def test_the_chain_climbs_to_a_node_that_names_the_node_it_reached(project):
+    ad, atlas = project
+    dt = read_json(atlas / "dt.json")
+    mon = next(p for p, n in dt["nodes"].items() if "mon_a" in n["labels"])
+    base = {"compats": [], "okay": True, "status": "okay", "binding": True, "ordinal": None, "regs": [], "irqs": [],
+            "parent": "/", "bus": [], "on_bus": [], "props": {}}
+    dt["nodes"]["/ctl"] = {**base, "labels": ["ctl0"], "refs": [{"prop": "sensor", "node": mon}]}
+    dt["nodes"]["/top"] = {**base, "labels": ["top0"], "refs": [{"prop": "ctl", "node": "/ctl"}]}
+    dt["nodes"]["/far"] = {**base, "labels": ["far0"], "refs": [{"prop": "top", "node": "/top"}]}
+    dt["nodes"]["/off"] = {**base, "labels": ["off0"], "okay": False, "refs": [{"prop": "sensor", "node": mon}]}
+    (atlas / "dt.json").write_text(json.dumps(dt))
+    rebuild(ad, atlas)
+    links = {(l["from"], l["to"]): l for l in read_json(atlas / "chain.json")["groups"]["grp:M:u3"]}
+    assert links[("dt:mon_a", "dt:ctl0")]["kind"] == "ref" and "ctl0.sensor names mon_a" in links[("dt:mon_a", "dt:ctl0")]["basis"]
+    assert ("dt:ctl0", "dt:top0") in links
+    assert not any(b in ("dt:far0", "dt:off0") for _a, b in links)
+
+
 def test_a_declared_module_homes_the_groups_its_chain_reaches(project):
     ad, atlas = project
     fdoc = features.empty("demo")
@@ -77,7 +95,8 @@ def test_feature_draft_ingest_then_confirm(project, capsys):
          "cites": [{"t": "doc", "doc": "prd@A", "p": 2}], "dt": ["dt:mon_a"], "requirements": ["req:R1"]},
         {"id": "mcu-core", "name": "MCU core", "kind": "commons", "cites": ["sch:M:1"]},
         {"id": "nocite", "name": "No cite"}],
-        "homes": [{"group": "grp:M:u1", "home": "mcu-core"}, {"group": "grp:M:j3", "home": "mcu-core", "serves": ["sensing"]}]}
+        "homes": [{"group": "grp:M:u1", "home": "mcu-core"}, {"group": "grp:M:j3", "home": "mcu-core", "serves": ["sensing"],
+                                                                 "basis": "the debug header"}]}
     p = ad / "answer.json"
     p.write_text(json.dumps(answer))
     assert cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)]) == 1
@@ -87,7 +106,8 @@ def test_feature_draft_ingest_then_confirm(project, capsys):
     assert (s["prov"], s["status"], s["requirements"][0]["prov"]) == ("llm-unverified", "proposed", "llm-unverified")
     assert features.find(fdoc, "nocite") is None
     M = groupfile.load(ad, "M")
-    assert groupfile.find(M, "j3")["home"]["prov"] == "llm-unverified"
+    assert groupfile.find(M, "j3")["home"] == {"feature": "feat:mcu-core", "prov": "llm-unverified", "basis": "the debug header"}
+    assert groupfile.find(M, "u1")["home"]["basis"] == "drafted by an LLM"
     assert cli.main(["--atlas-dir", str(ad), "declare-feature", "mcu-core", "--confirm"]) == 0
     M = groupfile.load(ad, "M")
     assert groupfile.find(M, "j3")["home"]["prov"] == "engineer-confirmed"

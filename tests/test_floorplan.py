@@ -331,6 +331,26 @@ def test_relayout_starts_from_scratch(pl1):
     assert kept["map"]["footprints"] != fresh["map"]["footprints"]
 
 
+def test_the_first_cut_into_features_lays_the_floor_out_again(tmp_path):
+    ad, atlas = make_atlas(tmp_path)
+    groups_file = ad / "boards" / BOARD / "groups.json"
+    with_homes = groups_file.read_text()
+    doc = json.loads(with_homes)
+    for g in doc["groups"]:
+        g["home"], g["serves"] = None, []
+    write_json(groups_file, doc)
+    features_file = ad / "features.json"
+    with_features = features_file.read_text()
+    features_file.unlink()
+    strips_only = run_graph(ad, atlas)
+    assert strips_only["features"] == []
+    groups_file.write_text(with_homes)
+    features_file.write_text(with_features)
+    cut = run_graph(ad, atlas)
+    assert_layout_holds(cut)
+    assert cut["map"]["footprints"] == run_graph(ad, atlas, relayout=True)["map"]["footprints"]
+
+
 def test_without_the_map_files_every_part_sits_in_the_not_grouped_strip(tmp_path):
     ad, atlas = make_atlas(tmp_path, with_map_files=False)
     g = run_graph(ad, atlas)

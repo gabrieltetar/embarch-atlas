@@ -19,6 +19,10 @@ KINDS = {
     "esd": "ESD protection", "test-point": "test point", "feedback": "feedback network", "filter": "filter",
     "load-cap": "load capacitor", "ac-coupling": "AC coupling", "current-limit": "current limit",
     "matching": "matching network", "protection": "protection", "jumper": "jumper", "indicator": "indicator",
+    "soft-start": "soft-start capacitor", "compensation": "compensation", "timing": "timing capacitor",
+    "reset": "reset filter", "setting": "setting resistor", "power-inductor": "power inductor",
+    "supply-filter": "supply filter", "clock": "clock source", "button": "button",
+    "temperature-sense": "temperature sense",
 }
 
 ANCHOR = {"ic", "connector", "transistor", "crystal", "thermistor", "switch", "antenna"}
@@ -458,12 +462,11 @@ def _signal_rail_resistor(V: BoardView, ref: str, sig: str, rail: str, val: floa
         fed = sorted(((r, n) for r, n in V.anchors_on(sig, ref) if _supply_pin(V, r, n)), key=lambda x: _rank(V, x[0]))
         if fed:
             r, n = fed[0]
-            return _role(V, ref, "filter", sig, r, basis=f"from {rail} into the supply pin {V.pin_name(r, n) or n} of {r}",
-                         noun="supply filter")
+            return _role(V, ref, "supply-filter", sig, r, basis=f"from {rail} into the supply pin {V.pin_name(r, n) or n} of {r}")
     if ground:
         st = _named(V, sig, SET_PIN, ref)
         if st:
-            return _role(V, ref, "strap", sig, st[0], basis=f"from {st[0]} {st[2]} to ground", noun="setting resistor")
+            return _role(V, ref, "setting", sig, st[0], basis=f"from {st[0]} {st[2]} to ground")
     strap = _named(V, sig, STRAP_PIN, ref)
     if strap and (val is None or val >= PULL_MIN_OHMS) and not V.is_mcu(strap[0]):
         return _role(V, ref, "strap", sig, strap[0], basis=f"{'down' if ground else 'up'} on {strap[0]} {strap[2]}")
@@ -537,9 +540,9 @@ def _signal_cap(V: BoardView, ref: str, sig: str) -> dict | None:
     xt = _kind_on(V, sig, {"crystal"}, ref)
     if xt:
         return _role(V, ref, "load-cap", sig, xt[0], basis=f"from a pin of {xt[0]} to ground")
-    for rx, kind, noun in ((SS_PIN, "filter", "soft-start capacitor"), (COMP_PIN, "feedback", "compensation"),
-                           (BYPASS_PIN, "decoupling", "decoupling"), (RESET_PIN, "filter", "reset filter"),
-                           (TIMING_PIN, "filter", "timing capacitor"), (FB_PIN, "feedback", "feedback network")):
+    for rx, kind, noun in ((SS_PIN, "soft-start", None), (COMP_PIN, "compensation", None),
+                           (BYPASS_PIN, "decoupling", None), (RESET_PIN, "reset", None),
+                           (TIMING_PIN, "timing", None), (FB_PIN, "feedback", None)):
         hit = _named(V, sig, rx, ref)
         if hit:
             return _role(V, ref, kind, sig, hit[0], basis=f"from {hit[0]} {hit[2]} to ground", noun=noun)
@@ -593,17 +596,16 @@ def inductor_role(V: BoardView, ref: str) -> dict | None:
     sw_a, sw_b = _named(V, a, SWITCH_PIN, ref), _named(V, b, SWITCH_PIN, ref)
     sw = sw_a or sw_b
     if sw:
-        return _role(V, ref, "filter", a if sw_a else b, sw[0], basis=f"in series from the switch pin {sw[2]} of {sw[0]}",
-                     noun="power inductor")
+        return _role(V, ref, "power-inductor", a if sw_a else b, sw[0], basis=f"in series from the switch pin {sw[2]} of {sw[0]}")
     one = _both_on_one_anchor(V, ref, a, b)
     if one and V.parts[one[0]].kind == "ic" and (V.signal(a) or V.signal(b)):
-        return _role(V, ref, "filter", a, one[0], basis=f"between two pins of {one[0]}", noun="power inductor")
+        return _role(V, ref, "power-inductor", a, one[0], basis=f"between two pins of {one[0]}")
     if V.rail(a) or V.rail(b):
         rail = a if V.rail(a) else b
         other = b if rail == a else a
         conn = _connector_side(V, ref)
-        return _role(V, ref, "filter", other, conn or _drive_anchor(V, ref, other),
-                     basis=f"in series between {rail} and {other}", noun="supply filter")
+        return _role(V, ref, "supply-filter", other, conn or _drive_anchor(V, ref, other),
+                     basis=f"in series between {rail} and {other}")
     if V.signal(a) and V.signal(b):
         pick = _series_pick(V, [(net, r, n) for net in (a, b) for r, n in V.anchors_on(net, ref)])
         return _role(V, ref, "series", pick[0] if pick else b, pick[1] if pick else None,
@@ -683,11 +685,30 @@ def other_role(V: BoardView, ref: str) -> dict | None:
     return None
 
 
+def anchor_role(V: BoardView, ref: str) -> dict | None:
+    p = V.parts[ref]
+    if p.kind not in ("crystal", "thermistor", "switch"):
+        return None
+    sig = sorted({n for n in p.pins.values() if n and V.signal(n)}, key=_natural)
+    if not sig:
+        return None
+    if p.kind == "switch":
+        to = next((n for n in p.pins.values() if n and (V.ground(n) or V.rail(n))), None)
+        return _role(V, ref, "button", sig[0], basis=f"switches {sig[0]} to {to}" if to else f"switch on {sig[0]}")
+    ics = sorted({(r, n, net) for net in sig for r, n in V.anchors_on(net, ref) if V.parts[r].kind == "ic"},
+                 key=lambda x: (_rank(V, x[0]), _natural(x[2])))
+    if not ics:
+        return None
+    r, n, net = ics[0]
+    kind = "clock" if p.kind == "crystal" else "temperature-sense"
+    return _role(V, ref, kind, net, r, basis=f"on {r} {V.pin_name(r, n) or n}")
+
+
 def part_role(V: BoardView, ref: str) -> dict | None:
     p = V.parts[ref]
     k = p.kind
     if k in ANCHOR:
-        return None
+        return anchor_role(V, ref)
     if k == "resistor" and len(p.pins) == 2:
         return resistor_role(V, ref)
     if k == "capacitor" and len(p.pins) == 2:

@@ -1860,7 +1860,8 @@ no longer a thing to draw.
   its footprint. `bind`, `code` and `prod` are optional until those planes are drawn, and take the same shape.
   A part node's `x`, `y` are the same place, absolute.
 - **Stable.** Positions are keyed by id; `graph` reads `map_layout.json` so an id that still exists keeps its footprint
-  origin and its place inside it.
+  origin and its place inside it. One case starts over by itself: the kept layout holds no feature and this build has
+  features (the first cut), since every group then changes parent.
 - **Group inner layout.** `layout: "page"` means member positions are the schematic page's, `page.box` (PDF points) scaled
   by `page.scale`; `packed` means no page geometry and today's shelf packing. `page` is `null` exactly when packed.
 - **Levels.** `map.levels` is Z0 to Z3, each `{container, fill, budget, planes{<plane>: {draw[], label[]}}}`. The level in
@@ -1910,7 +1911,7 @@ is a signal word (`EN`, `SNS`, `ADC`, `PG`, `INT`, `SHDN`, ...: `5V_EN` is a sig
 matches it); else when the join calls it a rail or a token is a power word (`3V3`, `VBATT`, `SYS`, `VBUS`); else when
 a pin sources it and a capacitor to ground sits on it. Grounds are the join's.
 
-**Roles**, one per small part, `kind` from the contract's 20, `text` "`<noun>` of `<anchor>` on `<net>`", `basis` the
+**Roles**, one per small part, `kind` from the schemas' `role_kind` (30 kinds), `text` "`<noun>` of `<anchor>` on `<net>`", `basis` the
 rule in words, `cite` the schematic page (`sch:<board>`, page, sheet). In order:
 
 | Part | Rule | Kind (noun) |
@@ -1921,17 +1922,19 @@ rule in words, `cite` the schematic page (`sch:<board>`, page, sheet). In order:
 | | a feedback pin (`FB`, `ADJ`) on one net, with a leg to a rail or ground there | `divider` (feedback divider) |
 | | two pins of one IC | `feedback` |
 | | else; the anchor is the far side from the MCU, then an input pin, then IC before connector | `series` |
-| R, signal to rail or ground | an LED; a feedback divider leg; an op-amp input (inverting, or to ground: `feedback`; to a reference: `pull-up`; else `series`); a thermistor on the net (`divider`); only sense pins on the net (`series`); a capacitor and a supply pin on the net (`filter`, supply filter); a setting pin (`ISET`, `PROG`, `ILIM`, `RT`) to ground (`strap`, setting resistor); a strap pin (`ADDR`, `BOOT`, `MODE`, `SEL`) not on the MCU (`strap`); under 1 kΩ (`series`); a leg to the opposite supply (`divider`); else | `pull-up`, `pull-down` |
+| R, signal to rail or ground | an LED; a feedback divider leg; an op-amp input (inverting, or to ground: `feedback`; to a reference: `pull-up`; else `series`); a thermistor on the net (`divider`); only sense pins on the net (`series`); a capacitor and a supply pin on the net (`supply-filter`); a setting pin (`ISET`, `PROG`, `ILIM`, `RT`) to ground (`setting`); a strap pin (`ADDR`, `BOOT`, `MODE`, `SEL`) not on the MCU (`strap`); under 1 kΩ (`series`); a leg to the opposite supply (`divider`); else | `pull-up`, `pull-down` |
 | R, rail to rail or ground | a divider whose tap is a rail (`VREF`) | `divider` |
 | C, rail to ground | the nearest anchor on the rail on its sheet (geometry), else the one supply pin there, else the one anchor there, else the one supply pin anywhere; `bulk` when that anchor sources the rail or the value is at least 4.7 µF | `decoupling`, `bulk` |
-| C, signal to ground | a crystal pin (`load-cap`); a pin named `SS`, `COMP`, `REF`/`BYP`/`DEC`, `NRST`, `CT`, `FB` (`filter` soft-start, `feedback` compensation, `decoupling`, `filter` reset, `filter` timing, `feedback`); a thermistor; else, with a series resistor or an anchor | `filter` |
+| C, signal to ground | a crystal pin (`load-cap`); a pin named `SS`, `COMP`, `REF`/`BYP`/`DEC`, `NRST`, `CT`, `FB` (`soft-start`, `compensation`, `decoupling`, `reset`, `timing`, `feedback`); a thermistor; else, with a series resistor or an anchor | `filter` |
 | C, signal to signal | `BST` and `SW` of one IC (`bootstrap`); two pins of one IC (`feedback`); two anchors | `ac-coupling` |
 | C, L, FB within two hops of an antenna | through capacitors and inductors on signal nets | `matching` |
-| L, FB | a switch pin (`SW`, `LX`, `DCC`) or two pins of one IC with a signal net (`filter`, power inductor); between rails (`filter`, supply filter, of the connector when the input side holds no IC); signal to signal (`series`) | |
+| L, FB | a switch pin (`SW`, `LX`, `DCC`) or two pins of one IC with a signal net (`power-inductor`); between rails (`supply-filter`, of the connector when the input side holds no IC); signal to signal (`series`) | |
 | TVS, ESD diode | of the connector on its net, else the anchor | `esd` |
 | Diode | rail to rail, or a rail and a switched net with a transistor or coil (`protection`, power-path or flyback diode) | `protection` |
 | LED | the driver on its net or through its resistor, the MCU last | `indicator` |
 | Fuse, net tie, test point | | `protection`, `jumper`, `test-point` |
+| Crystal, thermistor | an anchor that still gets a role: of the IC on its signal net | `clock`, `temperature-sense` |
+| Switch | an anchor that still gets a role: the signal net it switches | `button` |
 
 A part no rule fits has no role: **unknown stays unknown**, never filled in by guessing. `roles.json`'s `source` is the
 netlist's hash and `RULES_VERSION`, bumped when a rule changes.
@@ -1977,9 +1980,12 @@ computes the chain, recomputes the `deterministic` homes and links, and writes `
 reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage) → each devicetree use of
 that pin (`pins.json`: a GPIO property or a pinctrl function, keyed by the node's label) → the driver that implements the
 node (the use's driver files, else the node's compatible in `dt.json`, else its parent's) → the modules that call into that
-driver and the modules that take the node's device (`DEVICE_DT_GET`, from the ELF). Two more links start at the part:
+driver and the modules that take the node's device (`DEVICE_DT_GET`, from the ELF). From each node reached, the chain also climbs to the nodes that name it in a
+phandle property (`dt.json` `refs`: a controller node naming its PWM, its supply regulator and its sensor), two steps at
+most, and takes their drivers the same way; pinctrl, clock, interrupt-parent and GPIO references are not followed.
+Two more links start at the part:
 an I2C identity by address strap, and a devicetree node whose compatible matches an anchor's part number
-(`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, bind), prov: deterministic, basis}`;
+(`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
 the MCU's own group has no chain. `chain.json` is per atlas (it depends on the firmware commit), holds every group's links,
 the build's modules and the okay devicetree labels, and is read only by the lookups and the worklists.
 

@@ -248,7 +248,17 @@
     "matching",
     "protection",
     "jumper",
-    "indicator"
+    "indicator",
+    "soft-start",
+    "compensation",
+    "timing",
+    "reset",
+    "setting",
+    "power-inductor",
+    "supply-filter",
+    "clock",
+    "button",
+    "temperature-sense"
    ]
   }
  }

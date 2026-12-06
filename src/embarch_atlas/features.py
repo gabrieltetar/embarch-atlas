@@ -77,6 +77,9 @@ def module_for_file(file_ref: str, names: dict[str, str]) -> str | None:
     return m["id"] if m else None
 
 
+REF_DEPTH = 2
+
+
 def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[str]) -> list[dict]:
     from .graph import driver_names
     from .join import compat_matches
@@ -94,8 +97,14 @@ def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[s
     for (a, b), _n in ((code or {}).get("calls") or {}).items():
         if a != b and not (modules.get(a) or {}).get("zephyr", a.startswith("code:zephyr:")):
             callers[b].add(a)
+    referrers: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+    for p, n in nodes.items():
+        if n.get("okay", True):
+            for r in n.get("refs") or []:
+                referrers[r["node"]].append((p, r["prop"]))
     out: list[dict] = []
     seen = set()
+    walked: set[str] = set()
 
     def add(a, b, kind, basis):
         if (a, b) not in seen and a and b:
@@ -106,7 +115,7 @@ def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[s
         lab = label or ((nodes.get(node_path or "") or {}).get("labels") or [None])[0]
         return f"dt:{lab}" if lab else f"dt:{node_path}"
 
-    def node_down(node_path: str, dt_id: str, files: list[str]):
+    def node_down(node_path: str, dt_id: str, files: list[str], depth: int = 0):
         for f in files:
             mid = module_for_file(f, names)
             if mid:
@@ -115,6 +124,13 @@ def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[s
                     add(mid, c, "caller", f"{c} calls into {mid}")
         for u in sorted(users.get(node_path, ())):
             add(dt_id, u, "user", f"{u} uses the device of {dt_id[3:]}")
+        if depth >= REF_DEPTH or node_path in walked:
+            return
+        walked.add(node_path)
+        for cons, prop in sorted(referrers.get(node_path, ())):
+            cid = label_of(cons)
+            add(dt_id, cid, "ref", f"{cid[3:]}.{prop} names {dt_id[3:]}")
+            node_down(cons, cid, _node_files(dt, cons), depth + 1)
 
     anchors = [a for a in group["anchors"] if a not in hubs]
     if not anchors and group["anchors"]:

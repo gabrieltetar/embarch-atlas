@@ -79,6 +79,10 @@ ROLE_PHRASE = {
     "esd": "ESD protection", "test-point": "test point", "feedback": "feedback network", "filter": "filter",
     "load-cap": "load capacitor", "ac-coupling": "AC coupling", "current-limit": "current limit",
     "matching": "matching network", "protection": "protection", "jumper": "jumper", "indicator": "indicator",
+    "soft-start": "soft-start capacitor", "compensation": "compensation", "timing": "timing capacitor",
+    "reset": "reset filter", "setting": "setting resistor", "power-inductor": "power inductor",
+    "supply-filter": "supply filter", "clock": "clock source", "button": "button",
+    "temperature-sense": "temperature sense",
 }
 PORT_DIRS = {"in": "input", "out": "output", "bidir": "both ways", "power": "supply", "ground": "ground"}
 PORT_SIDE = {"in": "l", "power": "l", "out": "r"}
@@ -1063,7 +1067,8 @@ class Plan:
         self.prev_groups = prev.get("groups", {}) if usable else {}
         items = self.groups + self.features
         known = sum(1 for it in items if any(i in self.prev_fp for i in [it["id"]] + it.get("aliases", [])))
-        self.fresh = not (usable and items and known >= KEEP_SHARE * len(items))
+        first_cut = bool(self.features) and not any(f.get("kind") == "feature" for f in self.prev_fp.values())
+        self.fresh = first_cut or not (usable and items and known >= KEEP_SHARE * len(items))
         if self.fresh:
             self.prev_fp, self.prev_pos, self.prev_groups = {}, {}, {}
 

@@ -141,6 +141,31 @@ def _compats(n) -> list[str]:
     return list(getattr(n, "compats", []) or [])
 
 
+REF_SKIP = ("clocks", "interrupt-parent", "interrupts-extended", "power-domains", "memory-regions")
+
+
+def node_refs(n, gpio_ctrl: dict[str, str]) -> list[dict]:
+    out, seen = [], set()
+    for name, p in (getattr(n, "props", {}) or {}).items():
+        if name.startswith("pinctrl-") or name in REF_SKIP:
+            continue
+        kind, val = getattr(p, "type", None), getattr(p, "val", None)
+        if kind == "phandle":
+            targets = [val]
+        elif kind == "phandles" and isinstance(val, list):
+            targets = val
+        elif kind == "phandle-array" and isinstance(val, list):
+            targets = [getattr(c, "controller", None) for c in val if c is not None]
+        else:
+            continue
+        for t in targets:
+            path = getattr(t, "path", None)
+            if path and path not in gpio_ctrl and path != n.path and (name, path) not in seen:
+                seen.add((name, path))
+                out.append({"prop": name, "node": path})
+    return out
+
+
 def _scalar(v: Any):
     if isinstance(v, (int, str, bool)) or v is None:
         return v
@@ -195,6 +220,7 @@ def extract_edt(edt, rel: Rel | None = None) -> dict:
             "props": {k: {"val": _scalar(p.val), "loc": _prop_loc(n, k, rel)}
                       for k, p in (getattr(n, "props", {}) or {}).items()
                       if okay and _scalar(p.val) is not None and not k.startswith("pinctrl-") and k != "compatible"},
+            "refs": node_refs(n, gpio_ctrl) if okay else [],
         }
         if not okay:
             continue

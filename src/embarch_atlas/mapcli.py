@@ -21,7 +21,8 @@ FEATURE_ANSWER = {"product": "the product's name",
                   "features": [{"id": "<slug>", "name": "...", "purpose": "one sentence", "kind": "product or commons",
                                 "parent": None, "cites": [{"t": "doc", "doc": "<doc id>", "p": 1}],
                                 "modules": ["code:<root>:<path>"], "dt": ["dt:<label>"], "requirements": ["req:<rid>"]}],
-                  "homes": [{"group": "grp:<board>:<slug>", "home": "feat:<slug>", "serves": ["feat:<slug>"]}]}
+                  "homes": [{"group": "grp:<board>:<slug>", "home": "feat:<slug>", "serves": ["feat:<slug>"],
+                             "basis": "a few words: why this group is drawn in that feature"}]}
 
 
 def _ad(args) -> Path:
@@ -520,14 +521,15 @@ def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
             rep["refused"].append(f"{gid}: no such group")
             continue
         home = h.get("home")
+        why = str(h.get("basis") or "").strip() or "drafted by an LLM"
         if home and features.find(fdoc, home) and (not g.get("home") or g["home"]["prov"] in groupfile.DRAFT_PROV):
-            g["home"] = {"feature": features.find(fdoc, home)["id"], "prov": "llm-unverified", "basis": "drafted by an LLM"}
+            g["home"] = {"feature": features.find(fdoc, home)["id"], "prov": "llm-unverified", "basis": why}
             rep["homes"].append(g["id"])
         for s in h.get("serves") or []:
             f = features.find(fdoc, s)
             if f and all(x["feature"] != f["id"] or x["prov"] in groupfile.DRAFT_PROV for x in g.get("serves") or []):
                 g["serves"] = [x for x in g.get("serves") or [] if x["feature"] != f["id"]]
-                g["serves"].append({"feature": f["id"], "prov": "llm-unverified", "basis": "drafted by an LLM"})
+                g["serves"].append({"feature": f["id"], "prov": "llm-unverified", "basis": why})
     features.save(ad, fdoc)
     for lab, d in docs.items():
         groupfile.save(ad, lab, d)
