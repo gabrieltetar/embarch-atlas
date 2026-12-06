@@ -1430,6 +1430,12 @@ Pure functions from a question and the agent's answer block to `correct`, `wrong
 
 `judge` questions are graded by the judge (below), never here.
 
+### The answer contract (`agenteval/answer.py`, `agenteval/prompts/`)
+
+Every arm gets the same shared system prompt (`prompts/system.md`): the role, where the documents and `build-pinned/` are, the rules (answer from the sources, cite, `unknown` when they do not say, `none` when the thing does not exist, never from memory) and the answer block. Arms B and C append `prompts/atlas.md` filled with the pinned atlas's `MAP.md` and the `atlas-use` skill text, verbatim: what a real session in that repo gets, injected rather than discovered so the run does not depend on which memory files a stripped session loads. The agent ends with one fenced JSON block, fields `answer`, `items`, `value`, `unit`, `confidence` (`high` defined as "I would change the code on this without checking further"), `cites`, `label` (the provenance of the atlas fact the answer rests on, or null) and `basis`. The extractor takes the **last** fenced block tagged `json` or untagged; none, a last block that is not JSON, or one without `answer` is `invalid: no-answer`. A `structured_output` object in the result event, when the run asked for one, is read first.
+
+Per-run classes: the verdict (`correct`, `wrong`, `abstained`, `invalid`); **wrong and confident** (wrong with `confidence: high`); **wrong under a trusted label** (wrong, with a label of `deterministic`, `llm-verified` or `engineer-declared` that a lookup result in the transcript really printed; a label no lookup printed is flagged `label_unseen` instead); **unknown when unknown** (correct on an `unknown` or `none` question).
+
 ## What an LLM step may and may not do
 
 - May: read page images and the text layer; write records, prose, the card, the

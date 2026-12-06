@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "required": ["answer", "items", "value", "unit", "confidence", "cites", "label", "basis"],
+  "properties": {
+    "answer": {"type": "string"},
+    "items": {"type": ["array", "object", "null"]},
+    "value": {"type": ["number", "string", "null"]},
+    "unit": {"type": ["string", "null"]},
+    "confidence": {"enum": ["high", "medium", "low"]},
+    "cites": {"type": "array", "items": {"type": "string"}},
+    "label": {"enum": ["deterministic", "llm-verified", "llm-unverified", "engineer-declared", "proposed", null]},
+    "basis": {"type": "string"}
+  }
+}
