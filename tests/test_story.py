@@ -266,3 +266,35 @@ def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_a
     kept = next(c for c in read_json(ad / "story.json")["chains"] if c["id"] == "chain:ph")
     assert kept["stages"][1]["medium"]["prov"] == "engineer-declared"
     capsys.readouterr()
+
+
+def test_the_branches_of_a_fan_in_are_checked_for_one_shared_clock(tmp_path, capsys):
+    from embarch_atlas import mapcheck
+
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def fan_in(story):
+        ph = story["chains"][0]
+        temp = copy.deepcopy(ph)
+        temp.update({"id": "chain:temp", "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+        story["chains"].append(temp)
+    pl1_variants.with_story(ad, fan_in)
+    assert run(ad, "declare-feature", "ph-temp-comp", "--link", "modules=code:fw:drivers/isense") == 0
+    pl1_fw.build(ad, atlas, "A")
+
+    def clocks(rows):
+        write_json(atlas / "flow.json", {"clocks": [{"module": m, "fn": fn, "reads": r, "clock": c, "what": "x", "at": None}
+                                                   for m, fn, r, c in rows]})
+        return {f["class"]: f for f in mapcheck.run(ad, atlas)["findings"] if f["class"].startswith("timebase")}
+
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer"),
+                  ("code:fw:drivers/isense", "temp_stamp", "k_uptime_get", "system-timer")])
+    assert set(got) == {"timebase-shared"} and got["timebase-shared"]["severity"] == "info"
+    assert "not a measured alignment" in got["timebase-shared"]["summary"]
+    assert any(e.startswith("[read] chain:temp via feat:ph-temp-comp: temp_stamp") for e in got["timebase-shared"]["evidence"])
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer"),
+                  ("code:fw:drivers/isense", "temp_stamp", "z_nrf_rtc_timer_read", "rtc")])
+    assert set(got) == {"timebase-split"} and got["timebase-split"]["severity"] == "warning", got
+    got = clocks([("code:fw:apps/pl1/src/ph_logger.c", "ph_read", "k_uptime_ticks", "system-timer")])
+    assert "chain:temp: no stamp" in got["timebase-split"]["summary"]
+    capsys.readouterr()

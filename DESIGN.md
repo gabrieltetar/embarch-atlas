@@ -2341,6 +2341,13 @@ first inner stage every chain passes, and `combines`). **The hop from an outside
 mechanical, electrical-contact) is the one the engineer names (`declare-story --medium CHAIN=STAGE:KIND`, kept through
 later ingests), else thermal when a group of the stage holds a temperature-sense part, else left unnamed.
 
+**The shared-timebase check** (mapcheck, per fan-in). `flow.json` `clocks[]` lists every direct call from a module's
+function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
+clock) and every counter API read. For each fan-in, each branch is the first stage after the source, its feature and that
+feature's modules; their clock reads are the branch's stamp sources. One clock for every branch is `timebase-shared` at
+info; two clocks, or a branch with no read, is `timebase-split` at warning. The evidence names each function and the read it
+calls; it is a reading of the code and says nothing of alignment at run time.
+
 **Parallel inputs are parallel chains.** When two signals are measured side by side and meet later (two sensors feeding
 one estimate), the story holds two primary chains that share their tail: each from its own input to the stage where they
 meet, the shared stages written alike in both. No hop is then asked between the two inputs, each chain gets its row in the

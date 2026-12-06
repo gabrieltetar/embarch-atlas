@@ -70,6 +70,16 @@ PRIO_KCONFIG = {"main": "MAIN_THREAD_PRIORITY", "sysworkq": "SYSTEM_WORKQUEUE_PR
 ROOT_CLASS = {"thread": "product", "isr": "product", "callback": "product", "state": "product", "shell": "bench",
               "init": "init"}
 DEFERRED = {"submit", "timer", "create", "ref"}
+CLOCK_READS = {
+    **{n: ("system-timer", "the kernel uptime") for n in ("k_uptime_get", "k_uptime_get_32", "k_uptime_ticks", "z_impl_k_uptime_ticks",
+                                                          "sys_clock_tick_get", "sys_clock_tick_get_32", "k_uptime_delta")},
+    **{n: ("system-timer", "the kernel cycle counter") for n in ("k_cycle_get_32", "k_cycle_get_64", "sys_clock_cycle_get_32",
+                                                                 "sys_clock_cycle_get_64", "arch_k_cycle_get_32", "arch_k_cycle_get_64")},
+    **{n: ("grtc", "the GRTC counter, read directly") for n in ("z_nrf_grtc_timer_read", "nrfx_grtc_syscounter_get")},
+    **{n: ("rtc", "the RTC counter, read directly") for n in ("z_nrf_rtc_timer_read", "nrfx_rtc_counter_get")},
+    "sensor_clock_get_cycles": ("sensor-clock", "the sensor subsystem's clock"),
+}
+COUNTER_APIS = ("api:counter_driver_api",)
 CLASS_ORDER = ("product", "bench-only", "init-only", "unreached")
 INIT_LEVELS = ("PRE_KERNEL_1", "PRE_KERNEL_2", "POST_KERNEL", "APPLICATION", "SMP")
 TRIGGER = {"thread": "⟳", "isr": "⚡", "work": "✉", "timer": "⏱", "callback": "☎", "state": "⚑", "shell": "⌨",
@@ -1104,6 +1114,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     for mid, rec in reach.items():
         rec["unresolved_indirect"] = unresolved.get(mid, 0)
     periphs = _peripherals(fw, dt or {}, entries, walks, acts, d.disasm)
+    clocks = _clocks(fw, calls)
     resolved = sum(1 for _pc, o in fw.dw.inlines if o in wraps)
     stats = {"inline_records": len(fw.dw.inlines), "api_wrapper_records": resolved,
              "api_calls": len(calls), "api_exact": sum(1 for c in calls if c["scope"] == "exact"),
@@ -1124,7 +1135,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
            "flows": flows, "rates": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rates],
            "reach": dict(sorted(reach.items())),
            "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts],
-           "peripherals": periphs}
+           "peripherals": periphs, "clocks": clocks}
     built = {a["id"] for a in out["activities"]}
     out["absent_claims"] = sorted(c["id"] for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []
                                   if c["id"] not in built)
@@ -1205,6 +1216,24 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
         meta = fw.mod_meta.get(m) or {}
         out[m] = {"class": cls, "by": by, "layer": meta.get("layer")}
     return out, walks
+
+
+def _clocks(fw: Fw, calls: list[dict]) -> list[dict]:
+    out = []
+    for f, cs in sorted(fw.calls.items()):
+        mod = fw.fmod(f)
+        if not mod:
+            continue
+        for c in cs:
+            hit = CLOCK_READS.get(fw.fname(c) or "")
+            if hit:
+                out.append({"module": mod, "fn": fw.fname(f), "reads": fw.fname(c), "clock": hit[0], "what": hit[1], "at": fw.where(f)})
+    for c in calls:
+        if c["api"] in COUNTER_APIS and c.get("slot") in ("get_value", "get_value_64"):
+            for t in c["targets"]:
+                out.append({"module": c["from"][0], "fn": c["from"][1], "reads": f"{c['api'][4:]}.{c['slot']}",
+                            "clock": f"counter:{t.get('dt')}", "what": f"the counter {t.get('dt')}", "at": None})
+    return sorted(out, key=lambda r: (r["module"], r["fn"], r["reads"]))
 
 
 def _peripherals(fw: Fw, dt: dict, entries: list[dict], walks: dict, acts: list[dict], disasm: str = "") -> list[dict]:

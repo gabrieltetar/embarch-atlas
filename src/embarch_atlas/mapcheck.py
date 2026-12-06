@@ -16,7 +16,10 @@ CHECKS = {
     "periph-no-purpose": ("an MCU peripheral enabled in the devicetree serves a feature", "chain.json, dt.json, flow.json, boards/bindings.json"),
     "periph-change-decided": ("a devicetree change the engineer decided is in the build", "chain.json, boards/bindings.json dt_change"),
 }
-SEVERITY = {"periph-no-purpose": "warning"}
+CHECKS["timebase-split"] = ("branches that meet at an outside sink stamp their samples from one clock",
+                            "story.json, features.json, chain.json, flow.json")
+CHECKS["timebase-shared"] = ("branches that meet at an outside sink: their common clock", "story.json, features.json, chain.json, flow.json")
+SEVERITY = {"periph-no-purpose": "warning", "timebase-split": "warning"}
 SETTLE = {
     "part-not-grouped": "`declare-group <board> <group> --move <ref>`, or leave it: a part no rule placed is not placed by guessing",
     "group-unassigned": "`declare-group <board> <group> --home <feature>`, or the feature draft in a session",
@@ -27,6 +30,9 @@ SETTLE = {
     "periph-no-purpose": "link its devicetree node to the feature that uses it, declare why it stays on (`boards/bindings.json` `dt_intent`), "
                          "or disable it in the devicetree; `story ask` puts it to the engineer",
     "periph-change-decided": "apply the overlay line in the firmware's devicetree; the next build closes it",
+    "timebase-split": "stamp every branch's samples from one clock (the kernel uptime, one counter), or tell the sink how to align "
+                      "them; a code-level reading: the atlas measures no alignment at run time",
+    "timebase-shared": "a code-level reading: the atlas measures no alignment at run time",
 }
 
 
@@ -87,6 +93,7 @@ def run(ad: Path, atlas: Path | None = None) -> dict:
     else:
         for cls in ("periph-no-purpose", "periph-change-decided"):
             out["not_run"].append({"check": CHECKS[cls][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
+    timebase(ad, atlas, docs, fdoc, chain, out, ran, passed)
     if not any(d["groups"] for d in docs.values()):
         out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
     else:
@@ -182,6 +189,73 @@ def run(ad: Path, atlas: Path | None = None) -> dict:
                                             f"net:{lab}:{net} joins features {', '.join(sorted(feats))}",
                                             [f"{f}: {', '.join(sorted(gs))}" for f, gs in sorted(feats.items())]))
     return _close(out, ran, passed)
+
+
+def branch_stage(c: dict) -> str | None:
+    return next((s["at"] for s in c["stages"][1:] if not s["at"].startswith("ext:")), None)
+
+
+def branch_feature(at: str | None, docs: dict[str, dict]) -> str | None:
+    if not at:
+        return None
+    if at.startswith("feat:"):
+        return at
+    for d in docs.values():
+        for g in d["groups"]:
+            if g["id"] == at or at in (g.get("aliases") or []):
+                return (g.get("home") or {}).get("feature")
+    return None
+
+
+def timebase(ad: Path, atlas: Path | None, docs: dict[str, dict], fdoc: dict | None, chain: dict, out: dict,
+             ran: collections.Counter, passed: collections.Counter) -> None:
+    from . import flow, story as storymod
+    try:
+        doc = storymod.load(ad)
+    except OwnedFileError as e:
+        for cls in ("timebase-split", "timebase-shared"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": str(e)})
+        return
+    fans = storymod.fanins(doc)
+    fl = flow.read(atlas)
+    if not fans or fl is None:
+        why = "no two primary chains meet at an outside sink" if not fans else "no flow.json (the build's ELF is not read)"
+        for cls in ("timebase-split", "timebase-shared"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": why})
+        return
+    feats = {f["id"]: f for f in (fdoc or {}).get("features") or []}
+    derived = chain.get("links") or {}
+    chains = {c["id"]: c for c in doc.get("chains") or []}
+    for fan in fans:
+        ran["timebase-split"] += 1
+        branches = []
+        for cid in fan["chains"]:
+            at = branch_stage(chains[cid])
+            fid = branch_feature(at, docs)
+            mods = {l["id"] for l in (feats.get(fid) or {}).get("modules") or []} | \
+                {l["id"] for l in (derived.get(fid) or {}).get("modules") or []}
+            reads = [r for r in fl.get("clocks") or [] if r["module"] in mods]
+            branches.append((cid, at, fid, reads))
+        clocks = [sorted({r["clock"] for r in reads}) for _c, _a, _f, reads in branches]
+        evidence = []
+        for cid, at, fid, reads in branches:
+            if not reads:
+                evidence.append(f"{cid} via {fid or at}: no clock read in its modules, so no stamp the atlas can see")
+            for r in reads[:4]:
+                where = r.get("at") or {}
+                spot = f" ({where.get('path')}, function from line {where.get('line')})" if where.get("path") else ""
+                evidence.append(f"[read] {cid} via {fid}: {r['fn']}{spot} calls {r['reads']}: {r['what']} ({r['clock']})")
+        shared = all(len(c) == 1 for c in clocks) and len({c[0] for c in clocks}) == 1
+        names = " and ".join(f"{cid}: {', '.join(c) or 'no stamp'}" for (cid, *_rest), c in zip(branches, clocks))
+        if shared:
+            passed["timebase-split"] += 1
+            ran["timebase-shared"] += 1
+            out["findings"].append(_finding("timebase-shared", f"timebase:{fan['sink']}",
+                                            f"the branches that meet at {fan['sink']} stamp their samples from one clock, {clocks[0][0]} "
+                                            "(a code-level reading, not a measured alignment)", evidence))
+        else:
+            out["findings"].append(_finding("timebase-split", f"timebase:{fan['sink']}",
+                                            f"the branches that meet at {fan['sink']} are not stamped from one clock: {names}", evidence))
 
 
 def _close(out: dict, ran: collections.Counter, passed: collections.Counter) -> dict:
