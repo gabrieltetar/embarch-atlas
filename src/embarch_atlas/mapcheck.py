@@ -85,7 +85,8 @@ def run(ad: Path, atlas: Path | None = None) -> dict:
     if chain["present"]:
         periph_purpose(chain, out, ran, passed)
     else:
-        out["not_run"].append({"check": CHECKS["periph-no-purpose"][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
+        for cls in ("periph-no-purpose", "periph-change-decided"):
+            out["not_run"].append({"check": CHECKS[cls][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
     if not any(d["groups"] for d in docs.values()):
         out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
     else:
