@@ -186,14 +186,17 @@ def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
 
 def _power_gap(F: Facts, c: dict, a: dict, b: dict) -> dict:
     ga, gb = set(F.stage_groups(a["resolved"])), set(F.stage_groups(b["resolved"]))
-    rails = [s for s in F.chain.get("supplies") or [] if not s.get("source")
-             and set(s.get("consumers") or []) & ga and set(s.get("consumers") or []) & gb]
+    rails = [s for s in F.chain.get("supplies") or [] if not s.get("source") and not s.get("bus")
+             and set(s.get("consumers") or []) & ga
+             and set(s.get("consumers") or []) & gb - set(s.get("one_way") or [])]
     names = [s["net"][4:] for s in rails]
     fact = f"The atlas found no supply net that a group of {a['at']} drives and a group of {b['at']} takes" + (
-        f"; {', '.join(names)} joins them but has no proven source." if names else ".")
+        f"; {', '.join(names)} {'joins' if len(names) == 1 else 'join'} them but"
+        f" {'has' if len(names) == 1 else 'have'} no proven source." if names else ".")
     opts = [option(0, f"Yes, through {s['net'][4:]}: its source closes this hop (answer q:supply:{s['net']})", ["note exists"],
-                   True, "a rail with no proven source leaves the hop open", revisit=f"the source of {s['net'][4:]}")
-            for s in rails[:2]]
+                   k == 0, "a rail with no proven source leaves the hop open" if k == 0 else None,
+                   revisit=f"the source of {s['net'][4:]}")
+            for k, s in enumerate(rails[:2])]
     if not opts:
         opts = [option(0, "Yes, through a rail the atlas does not see; I will name it", ["note exists"], True,
                        "a power path through a part with no datasheet is common", revisit="a supply between the two")]
