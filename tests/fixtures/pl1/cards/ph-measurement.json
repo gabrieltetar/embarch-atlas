@@ -1,0 +1,73 @@
+{
+ "schema": 1,
+ "address": "feat:ph-measurement",
+ "was": null,
+ "marks": [],
+ "atlas": {
+  "id": "pl1@a1b2c3d4e5f6",
+  "commit": "a1b2c3d4e5f6",
+  "current": true,
+  "asked": null,
+  "stale": [],
+  "planes": {
+   "hardware": "not-tracked",
+   "firmware": "not-tracked"
+  }
+ },
+ "label": "pH measurement",
+ "kind": "feature",
+ "mark": "",
+ "title": "Measures the probe voltage and logs a calibrated pH value every 10 s.",
+ "why": [
+  {
+   "rung": "feature",
+   "text": "pH measurement",
+   "prov": "engineer-confirmed",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "needed-by",
+   "text": "PL-001 \"Log pH every 10 s\"",
+   "prov": "deterministic",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "tier",
+   "text": "core: pH measurement",
+   "prov": "llm-unverified",
+   "cite": null
+  },
+  {
+   "rung": "product",
+   "text": "Logs the pH of a solution every 10 s and hands the log to a phone app.",
+   "prov": "llm-unverified",
+   "cite": "pl1-prd@1.2 p2"
+  },
+  {
+   "rung": "implemented-by",
+   "text": "Gain and anti-alias filter",
+   "prov": "llm-unverified",
+   "cite": null
+  }
+ ],
+ "probe": null,
+ "flight": [],
+ "problems": [],
+ "open": "#atlas?focus=feat%3Aph-measurement&atlas=pl1%40a1b2c3d4e5f6",
+ "board_entry": null,
+ "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"75.6\" y=\"14\" width=\"168.9\" height=\"160\" rx=\"6\" fill=\"none\" stroke=\"#e5c07b\" stroke-width=\"2\"/><text x=\"80.6\" y=\"26\" font-size=\"10\" fill=\"#d4d4d4\">pH measurement</text><g data-id=\"feat:ph-temp-comp\"><rect x=\"79.2\" y=\"105.9\" width=\"72.7\" height=\"64.5\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"82.2\" y=\"114.9\" font-size=\"7\" fill=\"#d4d4d4\">ph-temp-comp</text></g><g data-id=\"grp:main:gain-filter\"><rect x=\"160\" y=\"35\" width=\"80.8\" height=\"67.3\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"163\" y=\"44\" font-size=\"7\" fill=\"#d4d4d4\">Gain and anti-alias filter</text></g><g data-id=\"grp:main:probe-buffer\"><rect x=\"79.2\" y=\"35\" width=\"77.2\" height=\"67.1\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"82.2\" y=\"44\" font-size=\"7\" fill=\"#d4d4d4\">Probe input buffer</text></g><g data-id=\"grp:main:u5\"><rect x=\"155.6\" y=\"105.9\" width=\"62.7\" height=\"45.3\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"158.6\" y=\"114.9\" font-size=\"7\" fill=\"#d4d4d4\">pH front end · REF3025 (U5)</text></g><g><rect x=\"260\" y=\"4\" width=\"41.9\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"268.1\" cy=\"10.9\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
+ "svg_view": {
+  "w": 320,
+  "h": 200,
+  "tokens": [
+   "group-outline",
+   "box",
+   "locator"
+  ],
+  "scale": 0.201511,
+  "x0": 188.0,
+  "y0": 116.0,
+  "ox": 75.5668,
+  "oy": 14.0
+ }
+}

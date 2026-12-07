@@ -380,7 +380,9 @@
      },
      "in_round": {
       "type": "boolean"
-     }
+     },
+     "flight": {"type": "array", "items": {"type": "object", "properties": {"ref": {"type": "string"}, "tip": {"type": "string"}, "evidence": {"enum": ["link", "both-sides", "built"]}, "basis": {"type": "string"}}, "required": ["ref", "tip", "evidence", "basis"], "additionalProperties": false}},
+     "note": {"type": "string"}
     },
     "required": [
      "id",
@@ -545,7 +547,9 @@
     },
     "in_round": {
      "type": "boolean"
-    }
+    },
+    "flight": {"type": "array", "items": {"type": "object", "properties": {"ref": {"type": "string"}, "tip": {"type": "string"}, "evidence": {"enum": ["link", "both-sides", "built"]}, "basis": {"type": "string"}}, "required": ["ref", "tip", "evidence", "basis"], "additionalProperties": false}},
+    "note": {"type": "string"}
    },
    "required": [
     "id",

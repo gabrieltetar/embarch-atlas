@@ -20,6 +20,7 @@ CHECKS = {
 CHECKS["timebase-split"] = ("branches that meet at an outside sink stamp their samples from one clock",
                             "story.json, features.json, chain.json, flow.json")
 CHECKS["timebase-shared"] = ("branches that meet at an outside sink: their common clock", "story.json, features.json, chain.json, flow.json")
+CHECKS["placement-netlist-differ"] = ("the placement file and the netlist name the same parts", "boards/*/placement.json, netlist.json")
 SEVERITY = {"periph-no-purpose": "warning", "timebase-split": "warning"}
 SETTLE = {
     "part-not-grouped": "`declare-group <board> <group> --move <ref>`, or leave it: a part no rule placed is not placed by guessing",
@@ -34,6 +35,8 @@ SETTLE = {
     "timebase-split": "stamp every branch's samples from one clock (the kernel uptime, one counter), or tell the sink how to align "
                       "them; a code-level reading: the atlas measures no alignment at run time",
     "timebase-shared": "a code-level reading: the atlas measures no alignment at run time",
+    "placement-netlist-differ": "export the placement again from the board's current revision, or name the right file in atlas.toml "
+                                "[[boards]] placement; a fiducial or a mechanical part has no net and is expected here",
 }
 
 
@@ -95,6 +98,7 @@ def run(ad: Path, atlas: Path | None = None) -> dict:
         for cls in ("periph-no-purpose", "periph-change-decided"):
             out["not_run"].append({"check": CHECKS[cls][0], "why": "no chain.json for this atlas yet (`join` writes it)"})
     timebase(ad, atlas, docs, fdoc, chain, out, ran, passed)
+    placement_check(ad, labels, out, ran, passed)
     if not any(d["groups"] for d in docs.values()):
         out["not_run"].append({"check": CHECKS["part-not-grouped"][0], "why": "no circuit groups yet (`join` or `groups rules` drafts them)"})
     else:
@@ -261,6 +265,31 @@ def timebase(ad: Path, atlas: Path | None, docs: dict[str, dict], fdoc: dict | N
         else:
             out["findings"].append(_finding("timebase-split", f"timebase:{fan['sink']}",
                                             f"the branches that meet at {sink} are not stamped from one clock: {names}", evidence))
+
+
+def placement_check(ad: Path, labels: list[str], out: dict, ran: collections.Counter, passed: collections.Counter) -> None:
+    if not any((Path(ad) / "boards" / lab / "placement.json").is_file() for lab in labels):
+        out["not_run"].append({"check": CHECKS["placement-netlist-differ"][0],
+                               "why": "no board names a placement file (atlas.toml [[boards]] placement)"})
+        return
+    for lab in labels:
+        p = Path(ad) / "boards" / lab / "placement.json"
+        if not p.is_file():
+            continue
+        try:
+            doc = read_json(p)
+        except (OSError, ValueError):
+            continue
+        ran["placement-netlist-differ"] += 1
+        extra, missing = doc.get("not_in_netlist") or [], doc.get("not_placed") or []
+        if not extra and not missing:
+            passed["placement-netlist-differ"] += 1
+            continue
+        src = (doc.get("source") or {}).get("file")
+        ev = ([f"in {src}, not in the netlist: {', '.join(extra[:12])}" + (" …" if len(extra) > 12 else "")] if extra else []) + \
+             ([f"in the netlist, not in {src}: {', '.join(missing[:12])}" + (" …" if len(missing) > 12 else "")] if missing else [])
+        out["findings"].append(_finding("placement-netlist-differ", f"placement:{lab}",
+                                        f"board {lab}: {len(extra)} placed part(s) the netlist lacks, {len(missing)} netlist part(s) not placed", ev))
 
 
 def _close(out: dict, ran: collections.Counter, passed: collections.Counter) -> dict:

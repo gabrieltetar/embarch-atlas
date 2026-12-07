@@ -772,7 +772,9 @@
       "object",
       "null"
      ]
-    }
+    },
+    "state": {"enum": ["in-flight"], "description": "the engineer answered that the work is on a branch: the build keeps the break"},
+    "flight": {"type": "object", "properties": {"ref": {"type": "string"}, "tip": {"type": ["string", "null"]}, "evidence": {"enum": ["path", "text", "built", "link", "both-sides"]}}, "required": ["ref", "tip", "evidence"], "additionalProperties": false}
    },
    "required": [
     "question",

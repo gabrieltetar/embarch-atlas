@@ -1534,6 +1534,8 @@ def docs_table(ad: Path, J) -> dict:
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=print,
         code: dict | None = None, relayout: bool = False, base: str | None = None) -> dict:
     from embarch_atlas import floorplan
+    from embarch_atlas import flight as flightmod, placement
+    placement.refresh(ad, log=log)
     dt = J.dt
     if code is None:
         code = code_model(ad, atlas, stamp, dt, log=log)
@@ -1554,7 +1556,8 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         "commit": stamp.get("commit"), "created": stamp.get("created"),
         "fw": str(Roots(ad, stamp).fw_repo) if Roots(ad, stamp).fw_repo else None,
         "zephyr": (stamp.get("build") or {}).get("zephyr_base"),
-        "vocab": {"layers": LAYERS, "kinds": KINDS, "status": STATUS, "edges": EDGE_KINDS, "symbols": SYMBOLS},
+        "vocab": {"layers": LAYERS, "kinds": KINDS, "status": STATUS, "edges": EDGE_KINDS, "symbols": SYMBOLS,
+                  "flight": flightmod.VOCAB},
         "layout": lay,
         "clusters": cl,
         "nodes": sorted(G.nodes.values(), key=lambda n: (LAYER_IX[n["layer"]], n["id"])),
@@ -1620,6 +1623,7 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         log(f"graph: {atlas.name} is not the current atlas, so map_layout.json is read and not written")
     log(f"graph: {len(G.nodes)} nodes, {len(G.edges)} edges, {len(cl)} clusters, "
         f"{out['counts']['mismatches']} mismatches, {out['counts']['unverified']} unverified groups")
+    flightmod.after_graph(ad, atlas, log=log)
     return out
 
 

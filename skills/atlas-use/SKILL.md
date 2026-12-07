@@ -75,6 +75,10 @@ truncation line remains; do not fall back to reading files by hand.
   you use it, and never call a drafted purpose a fact. `unassigned` means no feature reaches the group; do not guess one.
 - **The atlas is pinned.** It describes one commit. Code you are changing may already
   differ; say which you are describing.
+- **Work in flight is not the firmware.** A fact from `flight` (or a `near` `flight` line, a `⇢` in `chain`) is
+  never cited as what the firmware has: cite it as "on branch X at `<tip>`, not in the built commit" with its
+  evidence word (`text` reads the branch's changed lines and builds nothing; `path` only says the file exists). When
+  a question about a broken hop offers "It is in flight on `<branch>`", relay it; never pick it for the engineer.
 
 ## Quick lookups
 
@@ -83,6 +87,8 @@ truncation line remains; do not fall back to reading files by hand.
 | What a circuit is for: a part's role, the group it belongs to, its ports, its feature, the firmware that reads it | `group <refdes, net or group id>` (CLI `q group`): every member with its role sentence ("pull-up of U2 on CHG_STAT_N"), the chain from its ports to MCU pins, devicetree nodes, drivers and calling modules. Use it before a trace by hand |
 | Everything to read before changing a feature (its circuits, modules, devicetree nodes, requirements) | `feature <name>` (no name: every feature and the unassigned groups) |
 | Why a part, net, module or devicetree node is there | `why <entity>`: role, group, feature, serves, the requirement that needs it, the firmware that reads it, problems on it |
+| How to probe a test point, a net or a pin: what it is, the parts on the net, the MCU pin and peripheral it reaches, a ground reference, the board side | `card <address or refdes>` (CLI `q card`): one cheap call instead of `why`, `group` and a netlist read; wiring and binding with cites, never a runtime value. The side is "not known" until a placement file is read (`placement`) |
+| What unmerged branches add, and which chain break one would close | `flight` (no ref: every branch with its state and the breaks it would close; a ref: what it adds by feature, gates, links); `near <entity> flight`, `near --in-flight`. Read from local refs, never fetched, never built |
 | Point the engineer at a spot on the map | `map_link <entity> [<more>...]` gives `#atlas?focus=<id>`; end an answer about a part, net, group or feature with it. A mismatch row already carries its own |
 | Which MCU pin drives X / what is on pin P | `atlases/<id>/pins.md` (or `pin_slice.txt`) |
 | Part on a net, its MPN, DNP | `boards/<label>/nets.md`, `parts.md` |

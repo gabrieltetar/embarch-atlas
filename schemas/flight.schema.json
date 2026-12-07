@@ -1,0 +1,299 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/flight.schema.json",
+ "title": "flight.json: work in flight on the firmware repo's branches",
+ "description": "atlases/<id>/flight.json, derived and rewritten whole by `flight` and by `join`. Read from local refs and git objects only: no fetch, no checkout, no build unless evidence is built. A ref fact never enters graph.json, near.json, chain.json or flow.json; remove this file and the atlas is exactly what it was.",
+ "type": "object",
+ "$defs": {
+  "sha": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"},
+  "shaOrNull": {"type": ["string", "null"], "pattern": "^[0-9a-f]{7,40}$"},
+  "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+  "refName": {"type": "string", "minLength": 1},
+  "flightId": {"type": "string", "pattern": "^flight:[a-z0-9][a-z0-9._-]*$"},
+  "evidence": {"enum": ["path", "text", "built"]},
+  "pointer": {
+   "type": "array",
+   "prefixItems": [{"type": "string"}, {"type": "string"}, {"type": "string"}],
+   "minItems": 3,
+   "maxItems": 3
+  },
+  "gate": {
+   "type": ["object", "null"],
+   "properties": {
+    "symbol": {"type": "string", "pattern": "^kconfig:[A-Z0-9_]+$"},
+    "default": {"type": ["string", "null"]},
+    "set_in_build": {"type": "boolean"},
+    "off_by_default": {"type": "boolean"},
+    "basis": {"type": "string"}
+   },
+   "required": ["symbol", "default", "set_in_build", "off_by_default"],
+   "additionalProperties": false
+  },
+  "entity": {
+   "type": "object",
+   "properties": {
+    "id": {"type": "string", "pattern": "^(code|dt|kconfig|act):"},
+    "kind": {"enum": ["module", "dt", "kconfig", "activity"]},
+    "name": {"type": "string"},
+    "change": {"enum": ["added", "changed", "enabled", "disabled", "defined", "set"]},
+    "class": {"enum": ["product", "test", "host", "doc", "build", "other-target"]},
+    "feature": {"type": ["string", "null"], "pattern": "^feat:"},
+    "evidence": {"$ref": "#/$defs/evidence"},
+    "gate": {"$ref": "#/$defs/gate"},
+    "act_kind": {"enum": ["thread", "init", "callback", "shell", "work", "timer", "state", "device"]},
+    "module": {"type": ["string", "null"]},
+    "basis": {"type": "string"},
+    "also_on": {"type": "array", "items": {"$ref": "#/$defs/flightId"}}
+   },
+   "required": ["id", "kind", "name", "change", "class", "feature", "evidence", "gate", "basis", "also_on"],
+   "additionalProperties": false
+  },
+  "link": {
+   "type": "object",
+   "properties": {
+    "from": {"type": "string"},
+    "to": {"type": "string"},
+    "kind": {"enum": ["include", "call", "dt"]},
+    "file": {"type": "string"},
+    "line": {"type": "integer", "minimum": 1},
+    "text": {"type": "string"},
+    "evidence": {"$ref": "#/$defs/evidence"}
+   },
+   "required": ["from", "to", "kind", "file", "line", "evidence"],
+   "additionalProperties": false
+  },
+  "close": {
+   "type": "object",
+   "properties": {
+    "chain": {"type": "string", "pattern": "^chain:"},
+    "stage": {"type": "integer", "minimum": 1},
+    "from": {"type": "string"},
+    "to": {"type": "string"},
+    "label": {"type": "string"},
+    "evidence": {"enum": ["link", "both-sides", "built"]},
+    "basis": {"type": "string"}
+   },
+   "required": ["chain", "stage", "from", "to", "label", "evidence", "basis"],
+   "additionalProperties": false
+  },
+  "file": {
+   "type": "object",
+   "properties": {
+    "path": {"type": "string"},
+    "class": {"enum": ["product", "test", "host", "doc", "build", "other-target"]},
+    "change": {"enum": ["added", "changed", "deleted"]}
+   },
+   "required": ["path", "class", "change"],
+   "additionalProperties": false
+  },
+  "ref": {
+   "type": "object",
+   "properties": {
+    "id": {"$ref": "#/$defs/flightId"},
+    "ref": {"$ref": "#/$defs/refName"},
+    "aliases": {"type": "array", "items": {"$ref": "#/$defs/refName"}},
+    "state": {"enum": ["in-flight", "landed-unbuilt"]},
+    "local": {"type": "boolean"},
+    "tip": {"$ref": "#/$defs/sha"},
+    "was_tip": {"$ref": "#/$defs/shaOrNull"},
+    "rebased": {"type": "boolean"},
+    "base": {"$ref": "#/$defs/sha"},
+    "ahead": {"type": "integer", "minimum": 0},
+    "behind": {"type": "integer", "minimum": 0},
+    "last_commit": {"$ref": "#/$defs/date"},
+    "subject": {"type": "string"},
+    "stack_on": {"oneOf": [{"$ref": "#/$defs/flightId"}, {"type": "null"}]},
+    "upstream_gone": {"type": "boolean"},
+    "work_item": {"type": ["string", "null"]},
+    "evidence": {"$ref": "#/$defs/evidence"},
+    "built_atlas": {"type": ["string", "null"]},
+    "errors": {"type": "array", "items": {"type": "string"}},
+    "counts": {
+     "type": "object",
+     "properties": {
+      "product": {"type": "integer"}, "test": {"type": "integer"}, "host": {"type": "integer"},
+      "doc": {"type": "integer"}, "build": {"type": "integer"}, "other-target": {"type": "integer"}
+     },
+     "additionalProperties": false
+    },
+    "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+    "files_more": {"type": "integer", "minimum": 0},
+    "entities": {"type": "array", "items": {"$ref": "#/$defs/entity"}},
+    "links": {"type": "array", "items": {"$ref": "#/$defs/link"}},
+    "closes": {"type": "array", "items": {"$ref": "#/$defs/close"}},
+    "also_text": {"type": "array", "items": {"$ref": "#/$defs/close"}},
+    "differ": {"type": "array", "items": {"type": "string"}}
+   },
+   "required": ["id", "ref", "aliases", "state", "local", "tip", "was_tip", "rebased", "base", "ahead", "behind",
+                "last_commit", "stack_on", "upstream_gone", "work_item", "evidence", "built_atlas", "errors", "counts",
+                "files", "files_more", "entities", "links", "closes"],
+   "additionalProperties": false
+  },
+  "listed": {
+   "type": "object",
+   "properties": {
+    "ref": {"$ref": "#/$defs/refName"},
+    "tip": {"$ref": "#/$defs/sha"},
+    "reason": {"type": "string"},
+    "pattern": {"type": "string"},
+    "last_commit": {"$ref": "#/$defs/date"},
+    "of": {"type": "string"}
+   },
+   "required": ["ref", "tip", "reason"],
+   "additionalProperties": false
+  },
+  "ghost": {
+   "type": "object",
+   "properties": {
+    "id": {"type": "string"},
+    "kind": {"enum": ["module", "dt", "kconfig", "activity", "more"]},
+    "in": {"type": "string"},
+    "x": {"type": "number", "minimum": 0},
+    "y": {"type": "number", "minimum": 0},
+    "w": {"type": "number", "exclusiveMinimum": 0},
+    "h": {"type": "number", "exclusiveMinimum": 0},
+    "name": {"type": "string"},
+    "ref": {"$ref": "#/$defs/flightId"},
+    "chip": {"type": "string"},
+    "gate": {"type": ["string", "null"]},
+    "count": {"type": "integer", "minimum": 1}
+   },
+   "required": ["id", "kind", "in", "x", "y", "w", "h", "name", "ref", "chip", "gate"],
+   "additionalProperties": false
+  },
+  "mark": {
+   "type": "object",
+   "properties": {
+    "id": {"type": "string"},
+    "refs": {"type": "array", "items": {"$ref": "#/$defs/flightId"}, "minItems": 1}
+   },
+   "required": ["id", "refs"],
+   "additionalProperties": false
+  },
+  "hop": {
+   "type": "object",
+   "properties": {
+    "chain": {"type": "string", "pattern": "^chain:"},
+    "stage": {"type": "integer", "minimum": 1},
+    "ref": {"$ref": "#/$defs/flightId"},
+    "chip": {"type": "string"},
+    "evidence": {"enum": ["link", "built"]},
+    "answered": {"type": "boolean"},
+    "pts": {"type": "array", "items": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2}},
+    "mid": {"type": ["array", "null"]}
+   },
+   "required": ["chain", "stage", "ref", "chip", "evidence", "answered", "pts", "mid"],
+   "additionalProperties": false
+  }
+ },
+ "properties": {
+  "schema": {"const": 1},
+  "atlas": {"type": "string"},
+  "commit": {"$ref": "#/$defs/sha"},
+  "commit_on_trunk": {"type": "boolean"},
+  "commit_ref": {"type": ["string", "null"]},
+  "trunk": {
+   "type": ["object", "null"],
+   "properties": {
+    "ref": {"$ref": "#/$defs/refName"},
+    "tip": {"$ref": "#/$defs/sha"},
+    "ahead": {"type": "integer", "minimum": 0},
+    "behind": {"type": "integer", "minimum": 0}
+   },
+   "required": ["ref", "tip", "ahead", "behind"],
+   "additionalProperties": false
+  },
+  "refs_key": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+  "read": {"type": "string"},
+  "note": {"type": "string"},
+  "config": {
+   "type": "object",
+   "properties": {
+    "exclude": {"type": "array", "items": {"type": "string"}},
+    "dormant_days": {"type": "integer", "minimum": 0},
+    "max_refs": {"type": "integer", "minimum": 0}
+   },
+   "required": ["exclude", "dormant_days", "max_refs"],
+   "additionalProperties": false
+  },
+  "counts": {
+   "type": "object",
+   "properties": {
+    "refs": {"type": "integer"}, "built": {"type": "integer"}, "landed-unbuilt": {"type": "integer"},
+    "landed": {"type": "integer"}, "skipped": {"type": "integer"}, "duplicate": {"type": "integer"},
+    "dormant": {"type": "integer"}, "in-flight": {"type": "integer"}
+   },
+   "required": ["refs", "built", "landed-unbuilt", "landed", "skipped", "duplicate", "dormant", "in-flight"],
+   "additionalProperties": false
+  },
+  "refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
+  "landed_unbuilt": {"type": "array", "items": {"$ref": "#/$defs/listed"}},
+  "skipped": {"type": "array", "items": {"$ref": "#/$defs/listed"}},
+  "dormant": {"type": "array", "items": {"$ref": "#/$defs/listed"}},
+  "landed": {"type": "array", "items": {"$ref": "#/$defs/listed"}},
+  "more": {"type": "integer", "minimum": 0},
+  "more_refs": {"type": "array", "items": {"$ref": "#/$defs/refName"}},
+  "answers": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "question": {"type": "string"},
+     "ref": {"$ref": "#/$defs/refName"},
+     "tip": {"$ref": "#/$defs/shaOrNull"},
+     "state": {"enum": ["present", "landed", "gone"]}
+    },
+    "required": ["question", "ref", "tip", "state"],
+    "additionalProperties": false
+   }
+  },
+  "lens": {
+   "type": "object",
+   "properties": {
+    "on": {"type": "boolean"},
+    "count": {"type": "integer", "minimum": 0},
+    "marks": {"type": "array", "items": {"type": "string"}},
+    "reason": {"type": "string"}
+   },
+   "required": ["on", "count", "marks", "reason"],
+   "additionalProperties": false
+  },
+  "strips": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {"type": "string", "pattern": "^map:flight-"},
+     "name": {"type": "string"},
+     "x": {"type": "number", "minimum": 0}, "y": {"type": "number", "minimum": 0},
+     "w": {"type": "number", "exclusiveMinimum": 0}, "h": {"type": "number", "exclusiveMinimum": 0}
+    },
+    "required": ["id", "name", "x", "y", "w", "h"],
+    "additionalProperties": false
+   }
+  },
+  "ghosts": {"type": "array", "items": {"$ref": "#/$defs/ghost"}},
+  "marks": {"type": "array", "items": {"$ref": "#/$defs/mark"}},
+  "hops": {"type": "array", "items": {"$ref": "#/$defs/hop"}},
+  "near": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "label": {"type": "string"},
+     "kind": {"type": "string"},
+     "feature": {"type": ["string", "null"]},
+     "up": {"type": "array", "items": {"$ref": "#/$defs/pointer"}},
+     "flight": {"type": "array", "items": {"$ref": "#/$defs/pointer"}}
+    },
+    "required": ["flight"],
+    "additionalProperties": false
+   }
+  },
+  "errors": {"type": "array", "items": {"type": "string"}}
+ },
+ "required": ["schema", "atlas", "commit", "commit_on_trunk", "commit_ref", "trunk", "refs_key", "read", "note", "config",
+              "counts", "refs", "landed_unbuilt", "skipped", "dormant", "landed", "more", "more_refs", "answers", "lens",
+              "strips", "ghosts", "marks", "hops", "near", "errors"],
+ "additionalProperties": false
+}

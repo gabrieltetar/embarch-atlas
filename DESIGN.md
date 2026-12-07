@@ -1252,6 +1252,7 @@ cubemx_db = "/abs/path/to/db/mcu"    # optional, the engineer's local install
 [[boards]]                           # one per schematic PDF
 label = "B"
 pdf = "<file in sources>"
+placement = "<file in sources>"     # optional: the board's pick-and-place (centroid) export; the card's board side
 
 [[targets]]                          # one per firmware build an atlas can be pinned to
 name = "core"
@@ -1278,6 +1279,12 @@ consoles = { "<DT uart node, label or path>" = "<signal>" }  # optional: the sig
 api_config = "<fw>/embarch/embarch.toml"  # its config (this is the default)
 role = "dut"                         # the enrolled role reg_read reads from
 read_only = ["device list", "kernel uptime"]  # globs the MCP `shell` tool accepts (replaces the default list)
+
+[flight]                             # optional: work in flight ("Work in flight")
+trunk = "origin/main"                # default: origin/HEAD, else origin/main, origin/master, main, master
+exclude = ["backup/*"]               # names never counted (default: backup/*, *backup*, *pre-rebase*, *-pre-*, wip/*, tmp/*)
+dormant_days = 60                    # a ref idle this much longer than the atlas's commit is listed apart
+max_refs = 12                        # in-flight refs mapped, newest first
 ```
 
 An atlas id is `<target>@<commit12>`.
@@ -2623,6 +2630,144 @@ tile's centre. `marks[]` name the stage at each point (`label` the story's words
 closing parenthesis, three words at most) and `breaks[]` the segments ending at a stage with no hop. `map.home` widens to
 hold both outside tiles, its centre kept inside the core, and `map.core` then covers every stage of the primary chains,
 the outside tiles included, so the core view shows the path from source to sink.
+
+## Work in flight (`flightrefs.py`, `flightmap.py`, `flight.py`)
+
+An atlas reads one built commit, so a chain hop that only an unmerged branch adds is a break, and the question round
+used to ask about it as if the code did not exist. `atlases/<id>/flight.json` (`schemas/flight.schema.json`) holds the
+third kind of fact beside a build fact and a product claim: **a ref fact, which never enters `graph.json`, `near.json`,
+`chain.json` or `flow.json`**. The file is derived, rewritten whole by `flight` and at the end of every `graph` (so
+`join`), and the readers overlay it; remove it and the atlas is exactly what it was. `graph.json` carries only the
+constant `vocab.flight` (states, the hatch, the marks `⇡` pointer and `⇢` hop), so its bytes never depend on a ref.
+
+**Which refs count** (`flightrefs.census`). `git for-each-ref refs/heads refs/remotes` in the firmware repository: local
+refs only, never a fetch, a forge or the network. The trunk is `atlas.toml` `[flight] trunk`, else `origin/HEAD`, else
+`origin/main`, `origin/master`, `main`, `master`. Each ref gets one state, tested in this order: `built` (its tip is in
+the atlas's commit), `landed-unbuilt` (the trunk holds commits the atlas lacks and the ref is the trunk or merged into
+it: one entry named after the trunk, the rest listed), `landed` (every path it changed since its merge base with the
+trunk has the trunk's blob: a squash or rebase merge), `skipped` (`[flight] exclude`, default `backup/*`, `*backup*`,
+`*pre-rebase*`, `*-pre-*`, `wip/*`, `tmp/*`), `duplicate` (same tip, or the same blob on every changed path, as another
+counted ref: an alias, a local branch winning over its remote-tracking ref, else the newer), `dormant` (last commit
+more than `[flight] dormant_days`, default 60, before the atlas's commit) and `in-flight`. An atlas built off the trunk
+says so (`commit_on_trunk: false`, `commit_ref`) and every ref is still judged against both. A ref whose upstream the
+last fetch marked gone keeps `upstream_gone` and is never treated as landed for that alone. **Stacks**: a ref whose
+history holds another in-flight ref's tip has `stack_on` and only its own delta; the entities of the lower ref list the
+refs above it in `also_on`. At most `[flight] max_refs` (12) in-flight refs are mapped, newest first; `more` counts and
+`more_refs` names the rest, and `flight --all` lifts the cap for a lookup.
+
+**From a diff to entities, without a build** (`flightmap.py`, git objects only). A ref's in-flight set is the paths it
+changed since its merge base with the atlas's commit (since its stack parent's tip when stacked) whose blob also differs
+from the atlas's commit. Each path gets a class: `product` (under a firmware root the built image compiled from),
+`test` (under `tests/` or a directory with a `testcase.yaml`), `host` (outside every firmware root), `doc`, `build`, or
+`other-target` (a devicetree file that is neither an input of this target's build, `atlas.json`
+`build.from_worktree.dts_inputs_in_worktree`, nor beside one). Only `product` is drawn; the rest are listed in `files[]`
+with `counts`. Every entity carries the rung that proved it: `path` (the file exists on the ref; a source file maps to
+a module with the code plane's own `module_of`, so it has the address it will have once built) or `text` (a closed list
+of tokens read on the lines the ref adds): devicetree labels added and `status` moved to `okay` or `disabled`; Kconfig
+symbols defined, with `default` and `depends on`, and `CONFIG_*` lines set; the CMake `*_ifdef` gate of a new source
+file, with the symbol's default and whether the build or a config file of the ref sets it (`gate.off_by_default`); the
+kernel definition macros (`K_THREAD_DEFINE`, `SYS_INIT`, `DEVICE_DT_INST_DEFINE`, `BT_GATT_SERVICE_DEFINE`,
+`SHELL_CMD_REGISTER`, `K_WORK_DEFINE`, `K_TIMER_DEFINE`, `ZBUS_LISTENER_DEFINE`, `SMF_CREATE_STATE` and kin) as
+activities `act:flight:<ref slug>:<name>`, an address no built activity can take; and links: an include of another
+module's header, a call to a function the built `flow.json` places in exactly one module, `DT_NODELABEL` and
+`DT_ALIAS`. A header maps to its module, or by its stem to the one built module of that name; a header that maps to
+neither (a top-level `include/` directory) links nothing. A module's feature is the one whose `features.json` or `graph.json` module links name it or a parent
+directory; otherwise none, and nothing guesses one from a file name. The file's `note` says what the text rung cannot
+see: a line under an `#if` that is off still counts, a macro outside the list is missed, a call through a pointer is
+invisible. New addresses: `flight:<slug>` for a ref (`/` turned to `-`), `kconfig:<SYMBOL>`.
+
+**Hops in flight** (`flight.closes`). For each break in `organize.json` and each mapped ref, the first rung that holds:
+`link` (the ref adds a module that links to both stages' features, or a link from one side to the other, or a trail of
+at most four includes or calls through modules the ref adds and no side holds; a side is the stage's feature's modules,
+devicetree nodes and peripherals, sub-features included, the set the organizer's own hop rule uses, plus the ref's
+modules homed in it) or `both-sides` (it changes product modules on both sides and no link was read). `both-sides` is listed and never drawn.
+`built`: `embarch-atlas flight --build <ref>` (opt-in, never automatic, `--dry-run` prints it) runs the ordinary `build`
+at the ref's tip in its own worktree and `join --base <this atlas>`, and stamps the new atlas `flight_of {ref, base}`.
+While that atlas's commit is the ref's tip, the row's evidence is `built`, its closes come from that atlas's
+`organize.json` ("has the hop, built at `<tip>`"), the text closes stay beside them in `also_text`, and a text link the
+build does not confirm is listed in `differ` as `flight-text-built-differ`; after a rebase the row falls back to its text
+facts and says "built at `<old tip>`, N commits behind the branch". A branch build is never taken for the current atlas.
+
+**The question round.** A G5 question whose break has a `link` candidate carries `flight[]`, gains one fact sentence
+("Branch `feature/log-sync` (2 commits, last 2026-11-30, not built): log_sync.c includes logstore.h and ble_svc.h.") and
+offers **"It is in flight on `<ref>`"** first and recommended, with "It exists, I will point to it" second; with only a
+`both-sides` candidate the option comes second and is not recommended. Taking it writes `story.json` `answers{<key>}`
+with `state: in-flight`, `flight {ref, tip, evidence}` and the revisit "when a build has the hop, or the branch is gone";
+the question leaves the round and **the break stays in `map.chains[].breaks[]`**. The key still hashes no firmware fact,
+so the answer survives a `join`. Three later events are computed, never written: a build with the hop drops the question
+as before; the ref gone (or landed) with its content on the trunk prints the note "landed; update the atlas"; the ref
+gone and its content not on the trunk shows the question `reopened` with "the branch that answered this no longer
+exists". `flight.json` `answers{}` holds each in-flight answer's ref state (`present`, `landed`, `gone`).
+
+**Staleness.** `refs_key` hashes the atlas's commit, the trunk's tip, the settings and every `(ref, tip)` pair; one
+`for-each-ref` recomputes it. `flight.fresh` rebuilds a stale ledger (diffs only) before any reader prints and says so in
+one line. A ref is keyed by its name: after a rebase the row keeps `was_tip` for one generation and `rebased: true`; a
+deleted ref leaves on the next read. A ref whose blobs fail to read keeps its path facts with `errors[]`.
+
+**How an LLM agent and the lookups see it** (`flightq.py`). An in-flight fact is never cited as what the firmware has:
+every line printed from `flight.json` ends with `[on <ref> at <tip>, not in the built commit, <evidence>]` (the trunk's
+entry says "the trunk, not built"), so a copied line carries its caveat. `q flight` and MCP `flight` with no ref: the
+atlas's commit and whether it is on the trunk, the trunk entry with the `update` command, every mapped ref with ahead,
+behind, last commit, stack, new and changed modules, how many are off by default and the breaks it would close, then
+the refs already on the trunk, landed by content, dormant and skipped, and the state of each in-flight answer (under 400
+tokens on PL-1); with a ref: its files by class, its entities by feature with gates, the links read and the breaks it
+closes; `--all` lifts the cap. `near <entity>` gains a `flight` move line (four pointers `⇡` and a count) before the
+`read` line, `near <entity> flight` the whole list, `near <in-flight address>` the row `flight.json` `near{}` holds,
+`near --in-flight` every in-flight entity by tier, core first, and `near A --to B` with no path adds "a path exists in
+flight through `<ref>`" when a flight hop joins the two. `chain` prints `⇢` with the ref and basis on a break a branch
+closes, `product` uses `⇢` in the chain line and adds "In flight: N branches; `<ref>` would close `<break>`", `why`
+gains the `in-flight` rung, MAP.md the same one line under the chains, and `map_link` takes an in-flight address and
+adds `&flight=<slug>`. `near.json` itself never changes. `embarch-atlas flight [--fw] [--json] [--quiet]` rewrites the
+file, and the commit hooks run `flight --quiet` two seconds after the bump block; a fetch moves remote-tracking refs with
+no hook, which is why every reader checks the key.
+
+## The card (`card.py`, `crop.py`)
+
+`embarch-atlas card <address> [--mark <address>…] [--json] [--svg-only] [--theme dark|light] [--note] [--for-atlas]`, also
+`q card` and the MCP tool `card` (text only): one entity as a glance, the cheap answer to "how do I probe X". It reads
+`graph.json` (kept in memory per file stamp), the board netlists and, when present, `flight.json` and
+`boards/<label>/placement.json`. An address is any map address, an alias (the card says `was`), or a bare refdes. The
+answer of `--json` is `schemas/card.schema.json`; `refs --json` lists `card` in `verbs` with `card_schema`, so a reader
+knows the binary has it.
+
+| Block | From | Rule |
+|---|---|---|
+| Head | the entity's row | label, kind, a title (a part's role sentence, a group's or feature's purpose tagged when drafted, a net's kind and size), the atlas id and commit, the stale reasons and each source plane's state |
+| Why | `why{}` | the ladder top rung first, at most five lines, empty rungs dropped unless one is all there is; each with its provenance (`rule`, `proposed, llm-unverified`, an engineer class) and cite |
+| Probing (a part, a net, an MCU pin) | the netlist, roles, group ports | the net (the part's role net, else its first signal net, else a marked one) and its kind; every other part pin on it with its role sentence or pin name (at most six, then a count); the MCU pin and peripheral it reaches, directly or through the group's ports (`via <group>`), with the pin's function and devicetree node; the nearest test point on a ground net of the same board, or a sentence that there is none; the three nearest parts on the same schematic sheet; quirk and limit records naming the net or the part, with cites |
+| Side | `placement.json` | top or bottom and the three nearest parts on the same side in mm when a placement was read; else "not known: the atlas has read no board layout" |
+| In flight, problems | `flight.json`, `problems[]` | lines with the in-flight tag; the first two problems marking the entity |
+| Actions | | `open` (the UI fragment `#atlas?focus=&mark=&atlas=&note=`, each value percent-encoded), `board_entry` (the `boards/<label>/nets.md` or `parts.md` line naming it) |
+
+Nothing in Probing is a runtime claim: it says what is wired and what the build binds. The text form stays under 250
+tokens for a test point.
+
+**The crop.** `--json` carries `svg`, one self-contained 320 × 200 picture of at most 16 kB, and `svg_view` (`scale`,
+`x0`, `y0`, `ox`, `oy`, `tokens`): every position is a `graph.json` position (part centres, symbol pins and sides,
+footprints) moved by that one scale and offset, so the crop computes no layout. What is in it is decided here: a part
+with the other parts on its signal nets inside its group (at most 12, nearest first), the group outline and name, and
+edge chips for the far ends its ports reach; a net with every part on it; a group with its members and ports; a
+feature with its tile and the blocks in it; a peripheral or MCU pin with its block or point; a problem through the
+first entity it marks. A closed list of tokens (`box`, `two-pin`, `tp-dot`, `net-label`, `stub`, `group-outline`,
+`edge-chip`, `focus-ring`, `mark-ring`, `locator`, the whole floor as a small inset with a dot, `board-inset`, the board
+outline with the part and its side once a placement was read) is drawn with `svg`, `g`, `rect`, `circle`, `line`,
+`path` and `text` only, every string escaped, no script, link, external reference or event attribute. Each part group
+carries `data-id` and its transform, which is how a test checks every position. Two palettes (`dark`, `light`) live
+in `crop.py`. The command answers in about 0.2 s on a 160-part client atlas and 0.65 s on a 2,000-part synthetic board,
+inside the first click's budget, so no card file is precomputed.
+
+### The side of the board (`placement.py`)
+
+The atlas reads no board layout, so "top or bottom" was not a fact it had. `[[boards]] placement` names the board's
+pick-and-place export (the plain centroid file every EDA tool writes; an Altium-style CSV with metadata lines before
+its header, a KiCad `.pos`, comma, semicolon or tab separated; units from the value, the column header or a `Unit =`
+line, millimetres by default). `graph` (so `join`) reads it again whenever its hash moves, and
+`embarch-atlas placement [--board <label> --file <csv>]` reads one by hand. It writes `boards/<label>/placement.json`:
+per designator `{side, x_mm, y_mm, rot}`, the source file and hash, the bounding box, and `not_in_netlist[]` and
+`not_placed[]`. A file with no layer column takes every part as top and says so. The card then prints "Side: bottom;
+nearby on the board, same side: R1 (1.1 mm), …" and its crop gains the board inset; a designator in one file and not
+the other is the mapcheck finding `placement-netlist-differ` at severity info (a fiducial has no net and is expected
+there). With no placement file the check is "Not run" with its reason and the card says "not known".
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 

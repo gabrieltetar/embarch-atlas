@@ -103,6 +103,10 @@ def path_to(rows: dict, a: str, b: str) -> list[tuple[str, str, list]] | None:
     return list(reversed(steps))
 
 
+def crosses_open_hop(rows: dict, a: str, b: str) -> bool:
+    return any(m in ("next", "prev") and p[2] == "?" for _f, m, p in path_to(rows, a, b) or [])
+
+
 def render_path(rows: dict, a: str, b: str) -> str:
     steps = path_to(rows, a, b)
     if steps is None:

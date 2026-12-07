@@ -557,6 +557,10 @@ def purpose_block(ad: Path, atlas: Path | None, story_doc: dict | None) -> list[
     for c in view.get("chains") or []:
         stages = "".join(("" if not k else (" ▸ " if s.get("hop") else " ⌿ ")) + s["label"] for k, s in enumerate(c["stages"]))
         L.append(f"Chain {c['name']} ({c['primacy']}, {c['status']}): {stages}   ⌿ = no hop found")
+    from .flightq import map_md_line
+    line = map_md_line(atlas)
+    if line:
+        L.append(line + " (`q flight`)")
     q = view.get("questions") or {}
     L += [f"Open questions: {q.get('open', 0)}" + (f" (`{q['cmd']}`)" if q.get("cmd") else ""), ""]
     return L

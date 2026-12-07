@@ -272,13 +272,30 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
 
     @server.tool(annotations=READ_ONLY)
     def near(query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
-             changed: bool = False, offset: int = 0) -> str:
+             changed: bool = False, in_flight: bool = False, offset: int = 0) -> str:
         """The cheap first call: an entity's neighbours as pointers (address, short label, mark: ? drafted, ! a problem)
         along up and down (containment), above and below (devicetree, driver, module, requirement), next and prev (the
         flow), beside, with its tier, feature, chain stage and grid cell. `move` lists one move whole; `to` the shortest
         path to another entity; `matrix` the features against the planes; `changed` what changed since the base atlas, by
-        tier, core first; `query` `product` or `origin` starts there."""
-        return query_mod.near(view(), query, move, to, matrix, changed, offset)
+        tier, core first; `in_flight` what unmerged branches add, by tier (never what the build has); `move` `flight` the
+        branch pointers of one entity; `query` `product` or `origin` starts there."""
+        return query_mod.near(view(), query, move, to, matrix, changed, in_flight, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def card(address: str, mark: list[str] | None = None, offset: int = 0) -> str:
+        """One entity as a glance, the cheap first answer to "how do I probe X": why it is here, its net with every part pin
+        and role, the MCU pin and peripheral it reaches, the nearest ground test point, the parts beside it on the sheet,
+        the board side when a placement file was read, problems, work in flight and the map link. Wiring and binding with
+        cites, never a runtime value."""
+        return query_mod.card(view(), address, mark, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def flight(ref: str | None = None, all: bool = False, offset: int = 0) -> str:
+        """Work in flight: the firmware repo's unmerged branches read from local refs (no fetch) and from their changed
+        lines as text, never built. No `ref`: every ref with its state, ahead and behind, last commit and the chain breaks
+        it would close, then the skipped, dormant and landed ones. With `ref`: what it adds and changes by feature, gates
+        and links. Cite each fact as "on branch X at <tip>, not in the built commit", with its evidence word."""
+        return query_mod.flight(view(), ref, all, offset)
 
     @server.tool(annotations=READ_ONLY)
     def product(offset: int = 0) -> str:

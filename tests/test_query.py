@@ -499,6 +499,6 @@ def test_net_find_is_a_read_only_mcp_tool_and_a_q_verb(atlas_dir):
 
     tools = {t.name: t for t in asyncio.run(build_server(atlas_dir, live=False).list_tools())}
     assert "net_find" in tools and tools["net_find"].annotations.read_only_hint
-    assert len(query.TOOLS) == 35
+    assert len(query.TOOLS) == 37
     assert all(tools[n].annotations.read_only_hint for n in ("activity", "threads", "flow", "near", "product", "chain", "story_questions"))
     assert not tools["story_answer"].annotations.read_only_hint

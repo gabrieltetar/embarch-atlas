@@ -1,0 +1,125 @@
+{
+ "schema": 1,
+ "address": "hw:main:TP1",
+ "was": null,
+ "marks": [],
+ "atlas": {
+  "id": "pl1@a1b2c3d4e5f6",
+  "commit": "a1b2c3d4e5f6",
+  "current": true,
+  "asked": null,
+  "stale": [],
+  "planes": {
+   "hardware": "not-tracked",
+   "firmware": "not-tracked"
+  }
+ },
+ "label": "TP1",
+ "kind": "part",
+ "mark": "",
+ "title": "test point on PH_BUF",
+ "why": [
+  {
+   "rung": "role",
+   "text": "test point on PH_BUF",
+   "prov": "deterministic",
+   "cite": "sch main p3"
+  },
+  {
+   "rung": "group",
+   "text": "Probe input buffer",
+   "prov": "engineer-confirmed",
+   "cite": "sch main p3"
+  },
+  {
+   "rung": "feature",
+   "text": "pH measurement",
+   "prov": "engineer-confirmed",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "needed-by",
+   "text": "PL-001 \"Log pH every 10 s\"",
+   "prov": "deterministic",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "tier",
+   "text": "core: pH measurement",
+   "prov": "llm-unverified",
+   "cite": null
+  }
+ ],
+ "probe": {
+  "net": {
+   "id": "net:main:PH_BUF",
+   "kind": "signal",
+   "pins": [
+    {
+     "part": "hw:main:U3",
+     "pin": "1",
+     "role": "pin 1 (OUT)"
+    },
+    {
+     "part": "hw:main:U3",
+     "pin": "4",
+     "role": "pin 4 (IN-)"
+    },
+    {
+     "part": "hw:main:U8",
+     "pin": "3",
+     "role": "pin 3 (IN+)"
+    }
+   ],
+   "more": 0
+  },
+  "firmware": [
+   {
+    "pin": "pin:PA0",
+    "periph": "periph:ADC1",
+    "use": "ADC1_IN5",
+    "node": "dt:adc1",
+    "from": "via grp:main:gain-filter"
+   }
+  ],
+  "ground": {
+   "part": "hw:main:TP7",
+   "net": "net:main:GND"
+  },
+  "nearby_sheet": [
+   "hw:main:C2",
+   "hw:main:C1",
+   "hw:main:R1"
+  ],
+  "placement": null,
+  "records": [],
+  "measured": []
+ },
+ "flight": [],
+ "problems": [],
+ "open": "#atlas?focus=hw%3Amain%3ATP1&atlas=pl1%40a1b2c3d4e5f6",
+ "board_entry": {
+  "file": "boards/main/nets.md",
+  "line": 5
+ },
+ "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"69.6\" y=\"1\" width=\"249.4\" height=\"186\" rx=\"4\" fill=\"none\" stroke=\"#3a3d41\" stroke-width=\"1.5\"/><text x=\"73.6\" y=\"11\" font-size=\"8\" fill=\"#8b8b8b\">Probe input buffer</text><g data-id=\"hw:main:TP1\" transform=\"translate(168.8,164.4)\"><circle r=\"3.2\" fill=\"#e5c07b\"/><line x1=\"0\" y1=\"3.2\" x2=\"0\" y2=\"9.6\" stroke=\"#6a9955\"/><text x=\"2\" y=\"7.6\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><text x=\"5.2\" y=\"-4.2\" font-size=\"8\" fill=\"#d4d4d4\">TP1</text></g><circle cx=\"168.8\" cy=\"164.4\" r=\"8.2\" fill=\"none\" stroke=\"#e5c07b\" stroke-width=\"2\"/><g data-id=\"hw:main:U3\" transform=\"translate(160,30)\"><rect x=\"-20\" y=\"-16\" width=\"40\" height=\"32\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-20\" y1=\"-8\" x2=\"-26.4\" y2=\"-8\" stroke=\"#6a9955\"/><text x=\"-28.4\" y=\"-10\" font-size=\"7\" text-anchor=\"end\" fill=\"#6a9955\">PH_BUF</text><line x1=\"-20\" y1=\"0\" x2=\"-26.4\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-20\" y1=\"8\" x2=\"-26.4\" y2=\"8\" stroke=\"#6a9955\"/><line x1=\"20\" y1=\"-8\" x2=\"26.4\" y2=\"-8\" stroke=\"#6a9955\"/><text x=\"28.4\" y=\"-10\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><line x1=\"20\" y1=\"0\" x2=\"26.4\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"22\" y=\"-17\" font-size=\"8\" fill=\"#d4d4d4\">U3</text></g><g><rect x=\"4\" y=\"185\" width=\"134.8\" height=\"12\" rx=\"3\" fill=\"#2c313a\" stroke=\"#6a9955\"/><text x=\"7\" y=\"194\" font-size=\"8\" fill=\"#d4d4d4\">→ Gain and anti-alias filter</text></g><g><rect x=\"260\" y=\"4\" width=\"41.9\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"264.4\" cy=\"10.5\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
+ "svg_view": {
+  "w": 320,
+  "h": 200,
+  "tokens": [
+   "group-outline",
+   "tp-dot",
+   "stub",
+   "net-label",
+   "focus-ring",
+   "box",
+   "edge-chip",
+   "locator"
+  ],
+  "scale": 0.8,
+  "x0": 286.0,
+  "y0": 298.0,
+  "ox": 133.6,
+  "oy": 14.0
+ }
+}
