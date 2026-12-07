@@ -69,8 +69,8 @@ def parse_reply(text: str, n_must: int, n_must_not: int, judged_text: str) -> tu
     blocks = fenced_blocks(body)
     if blocks:
         body = blocks[-1][1]
-    start, end = body.find("{"), body.rfind("}")
-    data = json.loads(body[start:end + 1]) if start >= 0 and end > start else {}
+    start = body.find("{")
+    data = json.JSONDecoder().raw_decode(body[start:])[0] if start >= 0 else {}
     hay = _norm(judged_text)
 
     def points(key: str, n: int, strict: bool) -> tuple[list[bool], list[bool]]:

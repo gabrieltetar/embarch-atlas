@@ -82,6 +82,11 @@ def test_an_unreadable_reply_is_invalid_and_not_cached(tmp_path):
     assert j.verdict == "invalid" and j.error and not list(tmp_path.iterdir())
 
 
+def test_a_reply_with_text_after_its_object_is_read():
+    text = json.dumps(reply([True], [])) + "\n\nNote: the {answer} is fine."
+    assert J.parse_reply(text, 1, 0, "2.5 V voltage reference") == ([True], [], [True])
+
+
 def test_a_fenced_reply_is_read():
     text = "```json\n" + json.dumps(reply([True], [])) + "\n```"
     assert J.parse_reply(text, 1, 0, "2.5 V voltage reference") == ([True], [], [True])
