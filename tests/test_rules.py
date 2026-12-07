@@ -64,7 +64,7 @@ def test_the_catalogue_validates_and_every_row_is_complete():
     for r in cat["rules"]:
         assert r["title"] and r["settle"] and r["needs"] and r["cls"] in rules.CLASSES and r["subject"]
     assert {r["state"] for r in cat["rules"]} == {"built", "proposed"}
-    assert len(rules.built()) >= 70 and len(rules.proposed()) >= 50
+    assert len(rules.built()) + len(rules.proposed()) >= 130 and len(rules.built()) >= 70
     assert cat["not_checkable"] and all(x["what"] and x["why"] for x in cat["not_checkable"])
 
 

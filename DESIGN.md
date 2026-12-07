@@ -3129,6 +3129,21 @@ never judged by the record.
 | `diode-or-leakage` | each of two or more two-pin diodes sharing a cathode net whose reverse current (from the BOM description, or unknown on a Schottky) is 100 µA or more, and whose anode net's resistance to ground exceeds 0.3 V over that current; a rectifier (anode on an inductor) is skipped. The settle is a measurement | warning |
 | `net-not-crossing-mate` | a named net (not ground, not a rail, not auto-named) on both boards of a mated pair, on no mated contact, driven on one side only | error |
 
+**Computed comparisons on held records (`eecompute.py`).** Each computes a number from records the atlas already holds
+and compares it with another source; an input that does not resolve is a not-run row.
+
+| Rule | Computes and compares | Severity |
+|---|---|---|
+| `regulator-setpoint-vs-claim` | a regulator whose FB pin sits on a two-resistor divider with at most one injection branch: the output from the reference record (min, typ, max) and the resistors' tolerances (BOM, else the part number's tolerance letter, else 1 % said as assumed), released and with the control at its low and high rail (the MCU's supply named in its net). Variants: `table` (always, the computed table), `abs` / `rec` (worst case over a consumer's absolute or recommended supply maximum, the consumers followed across mated connectors), `claim` (a devicetree comment naming the regulator or its divider says a voltage more than 10 % off), `over-max` (a control state asks above the regulator's maximum output) | table info; abs error; rec, claim, over-max warning |
+| `battery-chain` | the cell's records (a document with an mAh record) against the protector's variant row for the fitted part number (over- and under-voltage, charge and discharge trip as threshold over the sense resistor on its CS pin) and the charger node's properties | warning; error when the charger's set voltage or current itself exceeds the cell |
+| `event-output-unrouted` | an interrupt, alert or data-ready output (pin name or record) on a net that reaches nothing else | info |
+| `board-file-cites-stale` | a comment in the firmware repo's devicetree files citing a schematic PDF the inventory knows that is not the board's current one in `atlas.toml` | warning |
+| `stale-driver-in-repo` | a repository-owned driver not built whose compatible names a part number no board fits, naming the built driver of the same role | info |
+| `requirement-limit-vs-part-range` | a pressure in a requirement linked to a feature against the range row (for the fitted part number) of a part homed in that feature, after unit conversion | warning; info when the requirement's note declares its section history |
+| `requirement-action-no-part` | a `shall` requirement naming an action (deflate, vent, release, isolate, cut power) whose feature holds no part whose description can perform it | warning |
+| `part-without-part-number` | a fitted part with no part number and no value | info |
+| `supply-rail-vs-part-range` | each supply pin's rail (the computed worst case of a regulator, else the net name's voltage) against the part's supply records | error over absolute, warning over recommended; info from a net name |
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
