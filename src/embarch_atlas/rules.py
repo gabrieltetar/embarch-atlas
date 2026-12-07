@@ -218,7 +218,7 @@ IMPLEMENTED = ("bom-part-mismatch", "supply-pin-unpowered", "supply-pin-no-decou
                "enable-path-power-domain", "event-pin-cannot-interrupt", "driver-variant-vs-fitted-part",
                "issue-not-caught", "feature-no-code", "rc-time-vs-requirement", "rework-does-not-resolve",
                "overlay-conflict", "overlay-not-applied", "driver-self-only",
-               "requirement-no-activity", "safety-function-not-in-product")
+               "requirement-no-activity", "safety-function-not-in-product", "schematic-note-vs-fitted")
 GATE_MEASURED = ("diode-or-leakage", "driver-bench-only")
 TABLE: dict[str, dict] = {}
 ALIASES: dict[str, str] = {}

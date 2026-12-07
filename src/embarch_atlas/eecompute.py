@@ -609,8 +609,9 @@ def run(J, R, stamp: dict | None = None, pins: dict | None = None) -> None:
     requirement_action(C)
     part_without_part_number(C)
     supply_rail_range(C, rails)
-    from embarch_atlas import eetime
+    from embarch_atlas import eenote, eetime
     eetime.run(C)
+    eenote.run(C)
 
 
 IRQ_PROP = re.compile(r"(^|-)(irq|int\d*|interrupt|drdy|alert|alrt|wake)(-|$)|^gpios$", re.I)

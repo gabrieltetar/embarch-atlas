@@ -3146,6 +3146,7 @@ and compares it with another source; an input that does not resolve is a not-run
 | `driver-variant-vs-fitted-part` | the compatible clause: an okay bus device whose compatible names a full part number (a family, three digits or more, no wildcard) of the same family as a fitted part that it does not match. The constants clause (range and transfer constants read from the build) is not built | warning |
 | `supply-rail-vs-part-range` | each supply pin's rail (the computed worst case of a regulator, else the net name's voltage) against the part's supply records | error over absolute, warning over recommended; info from a net name |
 | `rc-time-vs-requirement` (`eetime.py`) | a node with one resistor from a rail and capacitors to ground, received by a logic input with a VIH record: the window to the threshold over the tolerances (the BOM's, else 5 % and 20 % assumed) and the rail's range (its regulator's records, else 5 % around the net name's voltage), against a requirement with a duration linked to the feature homing the group of a part on the node (tied by the group, never by name); a ceramic of 4.7 µF or more is flagged as derating under bias. A resistor whose far side is not a rail is not handled (a not-run row) | warning when the requirement is outside twice the window; info otherwise, with the figure |
+| `schematic-note-vs-fitted` (`eenote.py`) | a note in the schematic PDF that names a resistor and a value (`R12 = 220R`), or an LED's current sum (`(3.3 - 2) / 60 = 5mA`): the sum belongs to the LED whose pins it sits nearest on its page (the PDF's word boxes against `geometry.json`, inside 160 pt); a note that agrees within 5 % with one of that LED's series resistors (signal nets only) takes it, and a note left alone with a resistor left alone is compared with it, with both currents | warning |
 
 **The supply tree and the enable cone (`eecone.py`).** `bus-no-onboard-source` reads the supply tree's own split: a
 supply with `onboard: false` (only pass-through switches touch it, their other sides leave the board) that has consumers
@@ -3355,8 +3356,8 @@ max_configs` (24); the configurations past the cap are `violations.json` `skippe
 Each other configuration is joined on its own view, with the primary's code model and flow file reused (the firmware
 passes are not run again) and the reference-manual worklist and `MAP.md` skipped, into a scratch atlas folder seeded
 with the primary's stamp, devicetree and flow. Its result is cached under `cache/config/<result key>/`, the key being a
-SHA-256 of the content key, the rules version, the stamp, devicetree, in-use and flow files, every engineer file the view
-reads and the documents' fingerprint, so a join that changed none of them recomputes no configuration. **The layout is
+SHA-256 of the content key, the rules version, the atlas's own code, the stamp, devicetree, in-use and flow files,
+every engineer file the view reads and the documents' fingerprint, so a join that changed none of them recomputes no configuration. **The layout is
 the primary's**: every address the primary draws keeps the primary's footprint and position in every configuration, a
 part only a configuration has keeps its offset inside its group's box, and `map.moved` is `none`, so a switch moves
 nothing. Each configuration is written as `atlases/<id>/config/<key12>/overlay.json`, a per-section patch of the

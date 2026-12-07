@@ -8,6 +8,7 @@ request (`config build`).
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import shutil
@@ -97,8 +98,16 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "-"
 
 
+@functools.lru_cache(maxsize=1)
+def code_key() -> str:
+    h = hashlib.sha256()
+    for p in sorted(Path(__file__).resolve().parent.glob("*.py")):
+        h.update(p.name.encode() + p.read_bytes())
+    return h.hexdigest()[:16]
+
+
 def result_key(ad: Path, atlas: Path, eff: dict) -> str:
-    parts = {"key": eff["key"], "rules": rules.version(), "expr": eff["expr"]}
+    parts = {"key": eff["key"], "rules": rules.version(), "code": code_key(), "expr": eff["expr"]}
     for name in ("atlas.json", "dt.json", "in_use.json", "flow.json"):
         parts[f"atlas/{name}"] = _sha(atlas / name)
     for p in sorted(Path(ad).glob("*.json")) + sorted(Path(ad).glob("*.toml")) + sorted((Path(ad) / "boards").glob("*.json")):
