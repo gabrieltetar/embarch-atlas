@@ -189,7 +189,7 @@ def system_sha(text: str) -> str:
 class Runner:
     def __init__(self, cfg: Config, gs: golden_mod.GoldenSet, arms: list[str], models: list[str], repeats: int,
                  questions: list[dict], judge_caller: judge_mod.Caller | None = None, judging: bool = True,
-                 log=print):
+                 log=lambda m: print(m, flush=True)):
         self.cfg, self.gs, self.arm_names, self.models, self.repeats = cfg, gs, arms, models, repeats
         self.questions = questions
         self.qby = {q["id"]: q for q in questions}
