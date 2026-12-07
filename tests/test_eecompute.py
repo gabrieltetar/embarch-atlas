@@ -8,7 +8,8 @@ from embarch_atlas.common import read_json, write_json
 from test_eerules import NL, edit, found, move, part, project
 
 BATCH_B = ("regulator-setpoint-vs-claim", "battery-chain", "event-output-unrouted", "board-file-cites-stale", "stale-driver-in-repo",
-           "requirement-limit-vs-part-range", "requirement-action-no-part", "part-without-part-number", "supply-rail-vs-part-range")
+           "requirement-limit-vs-part-range", "requirement-action-no-part", "part-without-part-number", "supply-rail-vs-part-range",
+           "driver-variant-vs-fitted-part", "event-pin-cannot-interrupt")
 
 
 def doc(ad: Path, doc_id: str, part_no: str | None, kind: str = "datasheet", **records: list[dict]) -> None:
@@ -206,3 +207,42 @@ def test_a_fitted_part_with_no_part_number_and_no_value(tmp_path):
     assert [(v["subject"], v["severity"]) for v in rows] == [(["hw:main:J9"], "info")]
     edit(ad, NL, lambda nl: nl["components"]["J9"].update({"dni": True}))
     assert "part-without-part-number" not in batch(ad, atlas)
+
+
+def test_an_event_signal_on_a_nordic_port_with_no_gpiote_link(tmp_path):
+    from test_noise_families import project as nordic_project, mcu_with
+    from test_join import _comp, _use
+    from test_join_nordic import GPIO0, GPIO1
+
+    def dt_edit(dt, port_pin="P1.08"):
+        dt["nodes"][GPIO0]["refs"] = [{"node": "/soc/gpiote@0", "prop": "gpiote-instance"}]
+        dt["nodes"][GPIO1]["refs"] = []
+        dt["nodes"]["/soc/i2c@0/acc@19"] = {"labels": ["acc"], "compats": ["acme,acc0"], "okay": True, "ordinal": 70, "regs": [[0x19, None]],
+                                           "parent": "/soc", "props": {}}
+        dt["uses"].append(_use(port_pin, "/soc/i2c@0/acc@19", "gpio", "irq-gpios", ["acc"], "acme,acc0", flags="ACTIVE_LOW", index=0,
+                               loc="fw:board.dts:30"))
+    comps = {"U1": mcu_with({8: ("P1.08", "ACC_INT"), 9: ("P0.08", "ACC_INT0")}),
+             "U7": _comp("ACC0-12", pins={1: ("INT1", "ACC_INT"), 2: ("INT2", "ACC_INT0"), 3: ("VDD", "3V3"), 4: ("GND", "GND")})}
+    _ad, atlas = nordic_project(tmp_path / "a", comps, dt_edit)
+    rows = [v for v in read_json(atlas / "violations.json")["violations"] if v["rule"] == "event-pin-cannot-interrupt"]
+    assert [(v["subject"], v["severity"]) for v in rows] == [(["pin:P1.08"], "warning")]
+    _ad, atlas = nordic_project(tmp_path / "b", comps, lambda dt: dt_edit(dt, "P0.08"))
+    rows = [v for v in read_json(atlas / "violations.json")["violations"] if v["rule"] == "event-pin-cannot-interrupt"]
+    assert [v["subject"] for v in rows] == [["pin:P1.08"]] and rows[0]["severity"] == "warning"
+
+
+def test_a_bus_device_whose_compatible_names_another_variant_of_the_fitted_part(tmp_path):
+    ad, atlas = project(tmp_path)
+    edit(ad, NL, lambda nl: part(nl, "P5", "PRS0300YG001", None, {"1": ("SDA", "EXP_I2C_SDA"), "2": ("SCL", "EXP_I2C_SCL"),
+                                                                   "3": ("VDD", "VDD_3V3"), "4": ("GND", "GND")}))
+
+    def node(compat):
+        dt = read_json(atlas / "dt.json")
+        dt["nodes"]["/soc/i2c@40005400/ps@28"] = {"labels": ["pressure"], "compats": [compat], "okay": True, "ordinal": 90,
+                                                 "regs": [[0x28, None]], "parent": "/soc/i2c@40005400", "on_bus": ["i2c"], "props": {}}
+        write_json(atlas / "dt.json", dt)
+    node("acme,prs0025pa")
+    rows = batch(ad, atlas)["driver-variant-vs-fitted-part"]
+    assert [(v["subject"], v["severity"]) for v in rows] == [(["dt:pressure", "hw:main:P5"], "warning")]
+    node("acme,prs0300yg")
+    assert "driver-variant-vs-fitted-part" not in batch(ad, atlas)

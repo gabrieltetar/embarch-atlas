@@ -118,7 +118,7 @@ ANCHOR_KINDS = ("ic", "connector", "transistor")
 PASSIVE_KINDS = ("resistor", "capacitor", "inductor", "ferrite")
 PROPOSED = ("deterministic", "llm-unverified")
 ORIGINS = ("deterministic", "llm-unverified", "engineer-declared")
-STATUS_RANK = {"ok": 0, "info": 1, "unv": 2, "mis": 3}
+STATUS_RANK = {"ok": 0, "info": 1, "unv": 2, "warn": 2, "mis": 3}
 BUS_USE = re.compile(r"I2C|SPI|UART|USART|CAN|USB|SDA|SCL|MOSI|MISO|SCK|QSPI|I2S|SAI|SDMMC|SDIO", re.I)
 DT_PATH = re.compile(r"(/[\w@,.+-]+(?:/[\w@,.+-]+)*)")
 

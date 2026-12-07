@@ -591,11 +591,13 @@ def supply_rail_range(C: Ctx, rails: dict) -> None:
                          values={"rail_v": v, "limit_v": bad[2][1]}, basis="records")
 
 
-def run(J, R, stamp: dict | None = None) -> None:
+def run(J, R, stamp: dict | None = None, pins: dict | None = None) -> None:
     C = Ctx(J, R)
     C.stamp = stamp
     if not C.views:
         return
+    event_pin_cannot_interrupt(C, pins)
+    driver_variant(C)
     rails = regulator_setpoint(C)
     battery_chain(C)
     event_output_unrouted(C)
@@ -605,3 +607,78 @@ def run(J, R, stamp: dict | None = None) -> None:
     requirement_action(C)
     part_without_part_number(C)
     supply_rail_range(C, rails)
+
+
+IRQ_PROP = re.compile(r"(^|-)(irq|int\d*|interrupt|drdy|alert|alrt|wake)(-|$)|^gpios$", re.I)
+
+
+def event_pin_cannot_interrupt(C: Ctx, pins: dict | None) -> None:
+    name = "an event signal lands on a pin that can interrupt"
+    dt = C.J.dt or {}
+    if (dt.get("pin_decoder") or "") != "nordic" or not pins:
+        return
+    C.R.check(name, "the devicetree's GPIO controllers and their GPIOTE links, pin uses, far-end event outputs")
+    nodes = dt.get("nodes") or {}
+    no_edge = {port for path, port in (dt.get("gpio_controllers") or {}).items()
+               if not any(r.get("prop") == "gpiote-instance" for r in (nodes.get(path) or {}).get("refs") or [])}
+    if not no_edge:
+        return
+    for row in pins.get("pins") or []:
+        port = row.get("port")
+        if not port or port.split(".")[0][1:] not in no_edge:
+            continue
+        uses = [u for u in row.get("dt") or [] if IRQ_PROP.search(str(u.get("prop") or ""))
+                and (u.get("prop") != "gpios" or "gpio-keys" in str(u.get("compat") or "") or "button" in str(u.get("node") or ""))]
+        events = [f for f in row.get("far") or [] if f.get("kind") == "part-pin" and EVENT_PIN.match(str(f.get("pin_name") or "").strip())]
+        if not uses and not events:
+            continue
+        subj = [f"pin:{port}"]
+        C.R.check(name, "", 1, 0)
+        C.R.seen("event-pin-cannot-interrupt", subj)
+        armed = any(u.get("irq_armed") for u in uses)
+        what = (f"{uses[0]['label']}.{uses[0]['prop']}" if uses else f"{events[0]['board']}:{events[0]['pin']} {events[0].get('pin_name')}")
+        sev = "error" if armed else "warning"
+        C.R.cand("event-pin-cannot-interrupt", port,
+                 f"{port} carries an event signal ({what}) on port {port.split('.')[0][1:]}, whose GPIO controller has no GPIOTE link in the "
+                 f"devicetree, so by the devicetree the pin has nothing to raise an edge interrupt with; the build " + ("arms an interrupt on it" if armed else "can only poll it"),
+                 [f"DT {u['label']}.{u['prop']} @ {u.get('loc')}" for u in uses[:2]] + [f"net {row.get('net')}"], name, sev,
+                 "move the signal to a port with GPIOTE, or declare the poll and its period", subject=subj,
+                 variant="poll" if not armed else "armed", basis="build")
+
+
+FAMILY = re.compile(r"^([A-Z]+)(\d[A-Z0-9]*)$")
+
+
+def driver_variant(C: Ctx) -> None:
+    name = "the driver's compatible names the fitted part's variant"
+    C.R.check(name, "the devicetree's okay nodes and compatibles, every board's part numbers")
+    fitted = [(lab, r, (V.parts[r].mpn or "").upper()) for lab, V in C.views.items() for r in V.parts if not V.parts[r].dni and V.parts[r].mpn]
+    mcu = (C.views[C.J.mcu[0]].parts[C.J.mcu[1]].mpn or "").upper() if C.J.mcu and C.J.mcu[0] in C.views else ""
+    for path, n in sorted(((C.J.dt or {}).get("nodes") or {}).items()):
+        if not n.get("okay", True) or not n.get("on_bus"):
+            continue
+        for compat in n.get("compats") or []:
+            token = re.sub(r"[^A-Z0-9]", "", compat.split(",", 1)[-1].upper())
+            m = FAMILY.match(token)
+            if not m or len(m[1]) < 3 or "XX" in token or not re.search(r"\d{3}", token) or (mcu and mcu.startswith(m[1])):
+                continue
+            fam = m[1]
+            same = [(lab, r, mpn) for lab, r, mpn in fitted if mpn.startswith(fam) and FAMILY.match(re.sub(r"[^A-Z0-9]", "", mpn))]
+            if not same:
+                continue
+            label = (n.get("labels") or [path.rsplit("/", 1)[-1]])[0]
+            subj = [f"dt:{label}"]
+            C.R.check(name, "", 1, 0)
+            C.R.seen("driver-variant-vs-fitted-part", subj, "compatible")
+            if any(re.sub(r"[^A-Z0-9]", "", mpn).startswith(token) or token.startswith(re.sub(r"[^A-Z0-9]", "", mpn)[:len(token)])
+                   for _l, _r, mpn in same):
+                C.R.checks[name]["passed"] += 1
+                continue
+            lab, ref, mpn = same[0]
+            V = C.views[lab]
+            C.R.cand("driver-variant-vs-fitted-part", f"compatible:{label}",
+                     f"{label} binds {compat}, a {token} driver, and the board fits {lab}:{ref} {mpn} of the same family: "
+                     f"a driver written for another variant scales every reading by that variant's range and transfer function",
+                     [f"devicetree {path}: compatible {compat}", C.cite(V, ref)], name, "warning",
+                     "the driver for the fitted variant, or the fitted part the driver names", subject=subj + [part_addr(V, ref)],
+                     variant="compatible", values={"compatible": compat, "fitted": mpn}, basis="build")

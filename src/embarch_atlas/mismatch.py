@@ -712,7 +712,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
             R.sections.append(fc["section"])
     from embarch_atlas import eecompute, eecone, eerules
     eerules.run(J, R)
-    eecompute.run(J, R, stamp)
+    eecompute.run(J, R, stamp, pins)
     eecone.run(J, R)
     sl = None if netlist_only else J.atlas / "second_look.jsonl"
     if sl is not None and sl.is_file():
