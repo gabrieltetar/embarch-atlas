@@ -207,3 +207,24 @@ def test_blocks_on_an_edge_run_by_family_and_hold_their_names():
     order = sorted(["SPIM00", "P1", "CLOCK", "TIMER10", "GPIOTE20", "CRACEN", "P0"], key=lambda n: floorplan.block_order(n, n))
     assert order == ["CLOCK", "P0", "P1", "SPIM00", "TIMER10", "GPIOTE20", "CRACEN"]
     assert floorplan.periph_name("GLOBAL_OSCILLATORS_S") == "OSCILLATORS"
+
+
+def test_the_panel_tells_the_signal_path_and_checks_say_names(tmp_path, capsys):
+    from embarch_atlas import mapcheck
+    ad, atlas, g = fan_in_atlas(tmp_path)
+    panel = g["map"]["panel"]
+    assert [p["kind"] for p in panel][:2] == ["purpose", "path"]
+    lines = {l["chain"]: l for l in panel[1]["lines"]}
+    assert set(lines) == {l["chain"] for l in g["map"]["lanes"]}
+    ph = lines["chain:ph"]
+    assert ph["text"] == " → ".join(s["name"] for s in ph["steps"]) and ph["steps"][0]["at"] == "ext:ph-probe"
+    assert "(" not in ph["text"]
+    zones = {z["id"]: z for z in g["map"]["zones"]}
+    assert zones["origin"]["name"] == "Platform · origin"
+    write_json(atlas / "flow.json", {"clocks": [{"module": "code:fw:apps/pl1/src/ph_logger.c", "fn": "ph_read", "reads": "k_uptime_get",
+                                                 "clock": "system-timer", "what": "x", "at": None}]})
+    found = [f for f in mapcheck.run(ad, atlas)["findings"] if f["class"].startswith("timebase")]
+    assert found
+    for f in found:
+        assert "ext:" not in f["summary"] and "the phone app" in f["summary"]
+    capsys.readouterr()

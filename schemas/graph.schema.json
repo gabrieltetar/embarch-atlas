@@ -3047,10 +3047,28 @@
        "kind": {
         "enum": [
          "purpose",
+         "path",
          "tier",
          "untiered",
          "drawer"
         ]
+       },
+       "lines": {
+        "type": "array",
+        "description": "the signal path section: one line per primary chain, its stages' short names in order",
+        "items": {
+         "type": "object",
+         "properties": {
+          "chain": {"type": "string", "pattern": "^chain:"},
+          "name": {"type": "string"},
+          "prov": {"type": "string"},
+          "text": {"type": "string"},
+          "steps": {"type": "array", "items": {"type": "object", "properties": {"at": {"type": "string"}, "name": {"type": "string"}},
+                                                "required": ["at", "name"], "additionalProperties": false}}
+         },
+         "required": ["chain", "name", "text", "steps"],
+         "additionalProperties": false
+        }
        },
        "tier": {
         "anyOf": [

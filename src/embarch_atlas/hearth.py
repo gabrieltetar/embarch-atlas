@@ -13,7 +13,7 @@ NORTH = ("interface", "auxiliary")
 SOUTH = ("platform", "power", "service", "dormant")
 ANCHOR = {"west-core": "tr", "origin": "tl", "east-core": "tl", "transport": "tl", "interface": "bl", "auxiliary": "bl",
           "platform": "tl", "power": "tl", "service": "tl", "dormant": "tl", "untiered": "tl", "drawer": "tl"}
-NAMES = {"west-core": "Core", "origin": "Origin", "east-core": "Core", "transport": "Transport", "interface": "Interface",
+NAMES = {"west-core": "Core", "origin": "Platform · origin", "east-core": "Core", "transport": "Transport", "interface": "Interface",
          "auxiliary": "Auxiliary", "platform": "Platform", "power": "Power", "service": "Service", "dormant": "Dormant",
          "untiered": "No tier yet", "drawer": "Drawer"}
 ZONE_TIER = {"west-core": "core", "east-core": "core", "origin": "platform", "transport": "transport", "interface": "interface",

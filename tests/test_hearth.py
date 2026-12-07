@@ -49,7 +49,7 @@ def test_the_hearth_puts_the_core_around_the_origin(tmp_path):
     zones = {z["id"]: z for z in m["zones"]}
     assert zones["west-core"]["tiles"] == ["feat:ph-measurement"] and zones["west-core"]["anchor"] == "tr"
     assert zones["transport"]["tiles"] == ["feat:ble-link"] and zones["power"]["tiles"] == ["feat:charging", "feat:power-tree"]
-    assert [p["kind"] for p in m["panel"]][0] == "purpose" and m["panel"][1]["ids"] == ["feat:ph-measurement", "feat:log-storage"]
+    assert [p["kind"] for p in m["panel"]][:3] == ["purpose", "path", "tier"] and m["panel"][2]["ids"] == ["feat:ph-measurement", "feat:log-storage"]
     assert all(f["x"] >= 0 and f["y"] >= 0 for f in m["footprints"])
 
 

@@ -1781,7 +1781,8 @@ its parent exactly, with no rounding to argue about.
   folded block's members. `map.home` is the whole organized floor without the drawer, widened on one side when needed
   so that its centre falls inside `map.core` (the core zone with the origin tile). `map.chains[]` draws each chain's chips
   on one line above the axis, over the tiles, groups and blocks its stages resolve to (`route` axis when the pivot is
-  the MCU, above when it is not, with no chip over the origin tile); `breaks[]` are the stages with no hop. `map.panel` gives the purpose,
+  the MCU, above when it is not, with no chip over the origin tile); `breaks[]` are the stages with no hop. `map.panel` gives the purpose, then the signal path (kind `path`, one line per
+  primary chain: its stages' short names in order, from the lanes' marks when there is a fan-in, `text` joined by arrows),
   then the tiers in the order core, transport, interface, auxiliary, power, platform, service, dormant (the core in chain
   order), the untiered tiles and the drawer. `levels[0]` `by_tier` draws a core tile's groups, blocks and ribbon at the
   first screen and only the tile for every other tier (the core's sub-feature tiles instead of its groups past 12 core
@@ -2069,7 +2070,7 @@ never a tier's name.
 | `groups[].enables[]` | `{to (a feature, or null when shared), net, scope (dedicated, shared, unknown), prov (the weakest input's), basis}` |
 | `problems[].tier`, `problems[].key` | the highest tier among the entities it marks; a stable key from the check's class and the addresses it marks |
 | `map.origin` | `{x, y (the origin tile's top-left, absolute), entity, tile, rung (1 to 3), reason, faces[{periph, side, x, y, to, block, order}], unused}`, or null (rung 4: no MCU known) |
-| `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
+| `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` (the origin zone is named "Platform · origin", the word the panel uses with the place it holds) for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
 | `map.home`, `map.core`, `map.drawer` | rectangles: the whole organized floor without the drawer (the first view), the core zone with the origin tile (the second stop of `f`), the drawer row |
 | `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}` |
 | `map.panel[]` | ordered sections `{kind (purpose, tier, untiered, drawer), tier, title, text, prov, ids[]}`, the purpose first |
@@ -2367,7 +2368,9 @@ later ingests), else thermal when a group of the stage holds a temperature-sense
 function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
 clock) and every counter API read. For each fan-in, each branch is the first stage after the source, its feature and that
 feature's modules; their clock reads are the branch's stamp sources. One clock for every branch is `timebase-shared` at
-info; two clocks, or a branch with no read, is `timebase-split` at warning. Both summaries name every branch's clock. The
+info; two clocks, or a branch with no read, is `timebase-split` at warning. Both summaries name every branch's clock,
+and name the sink by its `what` and each branch by its chain's name (its id when two chains share a name), never by an
+address. The
 evidence names each function and the read it calls, up to four per branch, taken in turns across the branches so the first
 lines `checks.md` shows cover every branch; it is a reading of the code and says nothing of alignment at run time.
 

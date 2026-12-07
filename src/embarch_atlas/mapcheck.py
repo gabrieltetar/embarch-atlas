@@ -248,16 +248,19 @@ def timebase(ad: Path, atlas: Path | None, docs: dict[str, dict], fdoc: dict | N
             rows.append(row)
         evidence = [line for turn in itertools.zip_longest(*rows) for line in turn if line]
         shared = all(len(c) == 1 for c in clocks) and len({c[0] for c in clocks}) == 1
-        names = " and ".join(f"{cid}: {', '.join(c) or 'no stamp'}" for (cid, *_rest), c in zip(branches, clocks))
+        said = collections.Counter(chains[cid].get("name") for cid in fan["chains"])
+        label = {cid: chains[cid]["name"] if chains[cid].get("name") and said[chains[cid]["name"]] == 1 else cid for cid in fan["chains"]}
+        names = " and ".join(f"{label[cid]}: {', '.join(c) or 'no stamp'}" for (cid, *_rest), c in zip(branches, clocks))
+        sink = (storymod.sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"]
         if shared:
             passed["timebase-split"] += 1
             ran["timebase-shared"] += 1
             out["findings"].append(_finding("timebase-shared", f"timebase:{fan['sink']}",
-                                            f"the branches that meet at {fan['sink']} stamp their samples from one clock, {clocks[0][0]} ({names}; "
+                                            f"the branches that meet at {sink} stamp their samples from one clock, {clocks[0][0]} ({names}; "
                                             "a code-level reading, not a measured alignment)", evidence))
         else:
             out["findings"].append(_finding("timebase-split", f"timebase:{fan['sink']}",
-                                            f"the branches that meet at {fan['sink']} are not stamped from one clock: {names}", evidence))
+                                            f"the branches that meet at {sink} are not stamped from one clock: {names}", evidence))
 
 
 def _close(out: dict, ran: collections.Counter, passed: collections.Counter) -> dict:

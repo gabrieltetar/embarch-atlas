@@ -2381,6 +2381,10 @@ class Plan:
         if m.get("core"):
             m["core"] = self._signal_core(m)
         m["panel"] = self._panel(graph, tops, strips)
+        path = self._path_section(m)
+        if path:
+            at = 1 if m["panel"] and m["panel"][0]["kind"] == "purpose" else 0
+            m["panel"].insert(at, path)
         m["levels"] = self._levels()
 
     def _origin_info(self) -> dict | None:
@@ -2614,6 +2618,31 @@ class Plan:
         x0, y0 = min(b["x"] for b in boxes), min(b["y"] for b in boxes)
         x1, y1 = max(b["x"] + b["w"] for b in boxes), max(b["y"] + b["h"] for b in boxes)
         return {"x": round(x0, 1), "y": round(y0, 1), "w": round(x1 - x0, 1), "h": round(y1 - y0, 1)}
+
+    def _path_section(self, m: dict) -> dict | None:
+        doc = self.inp.get("story") or {}
+        claims = {c["id"]: c for c in doc.get("chains") or []}
+        lines = []
+        if m.get("lanes"):
+            for lane in m["lanes"]:
+                steps = [{"at": mk["at"], "name": mk["name"]} for mk in lane["marks"]]
+                lines.append({"chain": lane["chain"], "name": lane["name"], "prov": lane["prov"], "steps": steps})
+        else:
+            for c in self.chain_views:
+                claim = claims.get(c["id"]) or {}
+                if claim.get("primacy", "primary") != "primary":
+                    continue
+                steps = [{"at": st["at"], "name": short_label(st["label"])} for st in c["stages"]]
+                lines.append({"chain": c["id"], "name": claim.get("name") or c["id"], "prov": claim.get("prov") or "llm-unverified",
+                              "steps": steps})
+        if not lines:
+            return None
+        for line in lines:
+            line["text"] = " → ".join(st["name"] for st in line["steps"])
+        prov = lines[0]["prov"]
+        for line in lines[1:]:
+            prov = weakest(prov, line["prov"])
+        return {"kind": "path", "tier": None, "title": "Signal path", "text": None, "prov": prov, "ids": [], "lines": lines}
 
     def _panel(self, graph: dict, tops: list[str], strips: list[str]) -> list[dict]:
         from embarch_atlas.story import PANEL_ORDER
