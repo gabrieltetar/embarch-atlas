@@ -3096,6 +3096,22 @@ organizer's `_check` refuse an id the registry lacks. `version()` is the first 1
 table. `embarch-atlas rules [--class C] [--json]` prints the catalogue, with the translation checks of `doc check` (read
 from `check.py`'s own table) and a section of what the atlas cannot check; `rules <id>` explains one rule.
 
+**The ledger (`violation.py`).** `join` writes `violations.json` after the graph: every candidate of the mismatch
+report (pins, devicetree, registers, limits, standards, measured, map coverage, flow coverage), every organizer check of
+`organize.json`, the second-look problems of `graph.json`, and one `doc-check-failing` row per document whose records
+fail their translation checks (a `warning` only when a failing record is one the atlas uses, the second-look queue's;
+`info` otherwise). `Ledger.emit(rule, subject, summary, …)` is the one entry: it refuses an unregistered rule, migrates
+the severity word, drops one level for a `pin-name` fallback, records the subject as evaluated, and merges a repeated key
+(evidence joined, the higher severity kept). A detector key becomes a subject address by `subject_of`: a port is
+`pin:<port>` in either spelling (`PA9`, `P0.09`), a board pad `pad:<board>:<ref>-<pin>`, a part `hw:<board>:<ref>`, an
+address key stays, a register constant `const:`, an API call site `call:`; a feature subject is the feature's first id,
+so a rename moves no key. Rows are ordered by severity, rule and key, and numbered `V1…` for one file only.
+`evaluated` lists, per rule, the keys of the subjects it judged, passed or not: the pin checks record theirs. `not_run`
+holds the report's not-run checks and every check that found nothing to compare. `mismatches.json`, `checks.md` and
+`organize.json` keep their words for now: the `graph` verb rebuilds the map from `mismatches.json`, so they are rendered
+from the ledger when the graph is (unit 24 of the build). A key never holds a feature: `problem_nodes` reads both port
+spellings, so a Nordic atlas's problems carry their pin marks.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

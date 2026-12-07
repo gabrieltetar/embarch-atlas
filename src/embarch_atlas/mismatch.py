@@ -235,6 +235,11 @@ class Report:
         self.folded: dict[str, list[str]] = collections.defaultdict(list)
         self.not_run: list[dict] = []
         self.sections: list[dict] = []
+        self.evaluated: dict[str, set[str]] = collections.defaultdict(set)
+
+    def seen(self, rule: str, key: str) -> None:
+        rules.require(rule)
+        self.evaluated[rule].add(key)
 
     def check(self, name: str, sources: str, ran: int = 0, passed: int = 0):
         c = self.checks.setdefault(name, {"check": name, "sources": sources, "ran": 0, "passed": 0, "candidates": 0})
@@ -302,6 +307,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
                     continue
                 ok = any(w in (net or "").upper() for w in want)
                 R.check("pinctrl function vs net name", "", 1, int(ok))
+                R.seen("pinctrl-func-vs-net-name", key)
                 if not ok:
                     R.cand("pinctrl-func-vs-net-name", key, f"{func} ({u['af']}) sits on net {mb}:{net}, whose name does not carry '{tok.upper()}'",
                            [f"DT {u['label']} @ {u['loc']}", f"schematic {r['key']} net {mb}:{net}"], "pinctrl function vs net name")
@@ -317,6 +323,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
                            severity="pass")
                     continue
                 R.check("GPIO polarity vs net name", "", 1, int(low == named))
+                R.seen("polarity-vs-net-name", key)
                 if low != named:
                     fn = sorted({f.get("pin_name") or "?" for f in far if f["kind"] == "part-pin"})
                     R.cand("polarity-vs-net-name", key, f"{u['label']}.{u['prop']} is {_flags(u)} but net {mb}:{net} "
@@ -330,6 +337,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
                     continue
                 bad = (up_dt and f["kind"] == "pull-down") or (dn_dt and f["kind"] == "pull-up")
                 R.check("DT pull vs board pull", "", 1, int(not bad))
+                R.seen("pull-conflict", key)
                 if bad:
                     R.cand("pull-conflict", key, f"DT {u['label']}.{u['prop']} asks {fl} but the board has a {f['kind']} "
                            f"{f['board']}:{f['part']} {f.get('value')} to {f['rail']}",
@@ -339,6 +347,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
                 break
             ok = J.is_ground(f["rail"]) or f["rail"] in io_rails or f["board"] != mb and f["rail"] in io_rails
             R.check("pull rail vs MCU I/O supply", "", 1, int(ok))
+            R.seen("pull-to-other-rail", key)
             if not ok:
                 R.cand("pull-to-other-rail", key, f"{key} net {mb}:{net} is pulled to {f['board']}:{f['rail']} via "
                        f"{f['board']}:{f['part']} {f.get('value')}; MCU I/O supply is {sorted(io_rails)}; pin I/O {r.get('io') or '?'}",
@@ -349,6 +358,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         if r["dt"] and port:
             ok = bool(r["rail"] or any(f["kind"] != "testpoint" for f in far))
             R.check("DT pin reaches the board", "", 1, int(ok))
+            R.seen("dt-pin-not-connected", key)
             if not ok:
                 R.cand("dt-pin-not-connected", key, f"DT uses {port} but its net {mb}:{net} reaches no part ({len(tps)} test point(s))",
                        [f"DT {u['label']}.{u['prop']} @ {u['loc']}" for u in r["dt"]] + [f"schematic {r['key']} net {mb}:{net}"],
@@ -357,6 +367,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
             pass    # no DT was read: "no DT use" would be every pin
         elif port and (ic or conn) and not r["rail"]:
             R.check("connected pin has a DT use", "", 1, int(bool(r["dt"])))
+            R.seen("connected-no-dt", key)
             if not r["dt"]:
                 if EXPECTED_RE.search(r["name"] or "") or EXPECTED_RE.search(net or ""):
                     R.folded["connected, no DT: debug/boot/oscillator pins (expected)"].append(f"{port} {net}")
@@ -783,6 +794,7 @@ def finish(R: Report, J, stamp: dict) -> dict:
     rep = report(R, stamp, J)
     write_json(J.atlas / "mismatches.json", rep)
     write_text(J.atlas / "checks.md", render(rep, stamp))
+    rep["evaluated"] = {k: sorted(v) for k, v in sorted(R.evaluated.items())}
     return rep
 
 

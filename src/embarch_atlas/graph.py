@@ -662,6 +662,7 @@ def card_block(d: Path, page: int) -> str | None:
 
 
 EVID_FW = re.compile(r"fw:([\w./+-]+?):(\d+)")
+PORT = r"P[A-Z]\d{1,2}|P\d\.\d{1,2}"
 EVID_DOC = re.compile(r"\(?([\w.+-]+@[\w.+-]+) p(\d+)")
 BOARD_KEY = re.compile(r"\b([A-Z]):([A-Z]+\w*?\d+\w*)(?:-([A-Za-z]*\d+))?\b")
 
@@ -1085,10 +1086,10 @@ def problem_nodes(c: dict, G: Graph, mcu, module_for) -> list[str]:
     text = " ".join([c.get("summary") or ""] + list(c.get("evidence") or []))
     if key.startswith("periph:"):
         add(key)
-    if re.fullmatch(r"P[A-Z]\d{1,2}", key):
+    if re.fullmatch(PORT, key):
         add(f"pin:{key}")
     if re.fullmatch(r"EXTI\d+", key):
-        for port in re.findall(r"\b(P[A-Z]\d{1,2})\b", text):
+        for port in re.findall(rf"\b({PORT})\b", text):
             add(f"pin:{port}")
     for m in BOARD_KEY.finditer(f"{key} {text}"):
         add(f"hw:{m[1]}:{m[2]}")

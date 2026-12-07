@@ -1295,6 +1295,9 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
         log(f"join: reference-manual worklist not written: {e}")
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code, base=base)
+    from embarch_atlas import violation
+    led = violation.build(ad, atlas, report, set(J.boards), stamp)
+    violation.write(atlas, led)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")
