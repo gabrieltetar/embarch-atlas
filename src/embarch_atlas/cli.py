@@ -37,6 +37,7 @@ MODULES = [
     "graph",
     "flight",
     "card",
+    "placement",
     "activity",
     "codecheck",
     "secondlook",

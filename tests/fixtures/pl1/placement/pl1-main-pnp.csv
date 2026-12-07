@@ -1,0 +1,14 @@
+Altium Designer Pick and Place Locations
+PL-1 main board, revision A
+
+Units used in this file: mm
+
+"Designator","Comment","Layer","Footprint","Center-X(mm)","Center-Y(mm)","Rotation","Description"
+"TP1","TP-1MM","BottomLayer","TP100","12.000","8.000","0","TEST POINT 1 MM"
+"R1","10M","BottomLayer","0402","13.100","8.200","90","RES 0402"
+"C1","1n","BottomLayer","0402","12.500","9.500","0","CAP 0402"
+"U3","OPA333","BottomLayer","SC70-5","15.000","8.000","180","OPAMP"
+"C2","100n","TopLayer","0402","12.200","8.100","0","CAP 0402"
+"TP7","TP-1MM","TopLayer","TP100","30.000","4.000","0","TEST POINT 1 MM"
+"U1","STM32WB55","TopLayer","QFN48","22.000","15.000","0","MCU"
+"FID1","","TopLayer","FIDUCIAL","1.000","1.000","0","FIDUCIAL"

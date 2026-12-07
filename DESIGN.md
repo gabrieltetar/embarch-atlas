@@ -1252,6 +1252,7 @@ cubemx_db = "/abs/path/to/db/mcu"    # optional, the engineer's local install
 [[boards]]                           # one per schematic PDF
 label = "B"
 pdf = "<file in sources>"
+placement = "<file in sources>"     # optional: the board's pick-and-place (centroid) export; the card's board side
 
 [[targets]]                          # one per firmware build an atlas can be pinned to
 name = "core"
@@ -1278,6 +1279,12 @@ consoles = { "<DT uart node, label or path>" = "<signal>" }  # optional: the sig
 api_config = "<fw>/embarch/embarch.toml"  # its config (this is the default)
 role = "dut"                         # the enrolled role reg_read reads from
 read_only = ["device list", "kernel uptime"]  # globs the MCP `shell` tool accepts (replaces the default list)
+
+[flight]                             # optional: work in flight ("Work in flight")
+trunk = "origin/main"                # default: origin/HEAD, else origin/main, origin/master, main, master
+exclude = ["backup/*"]               # names never counted (default: backup/*, *backup*, *pre-rebase*, *-pre-*, wip/*, tmp/*)
+dormant_days = 60                    # a ref idle this much longer than the atlas's commit is listed apart
+max_refs = 12                        # in-flight refs mapped, newest first
 ```
 
 An atlas id is `<target>@<commit12>`.
@@ -2642,6 +2649,19 @@ outline with the part and its side once a placement was read) is drawn with `svg
 carries `data-id` and its transform, which is how a test checks every position. Two palettes (`dark`, `light`) live
 in `crop.py`. The command answers in about 0.2 s on a 160-part client atlas and 0.65 s on a 2,000-part synthetic board,
 inside the first click's budget, so no card file is precomputed.
+
+### The side of the board (`placement.py`)
+
+The atlas reads no board layout, so "top or bottom" was not a fact it had. `[[boards]] placement` names the board's
+pick-and-place export (the plain centroid file every EDA tool writes; an Altium-style CSV with metadata lines before
+its header, a KiCad `.pos`, comma, semicolon or tab separated; units from the value, the column header or a `Unit =`
+line, millimetres by default). `graph` (so `join`) reads it again whenever its hash moves, and
+`embarch-atlas placement [--board <label> --file <csv>]` reads one by hand. It writes `boards/<label>/placement.json`:
+per designator `{side, x_mm, y_mm, rot}`, the source file and hash, the bounding box, and `not_in_netlist[]` and
+`not_placed[]`. A file with no layer column takes every part as top and says so. The card then prints "Side: bottom;
+nearby on the board, same side: R1 (1.1 mm), …" and its crop gains the board inset; a designator in one file and not
+the other is the mapcheck finding `placement-netlist-differ` at severity info (a fiducial has no net and is expected
+there). With no placement file the check is "Not run" with its reason and the card says "not known".
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 

@@ -1534,7 +1534,8 @@ def docs_table(ad: Path, J) -> dict:
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=print,
         code: dict | None = None, relayout: bool = False, base: str | None = None) -> dict:
     from embarch_atlas import floorplan
-    from embarch_atlas import flight as flightmod
+    from embarch_atlas import flight as flightmod, placement
+    placement.refresh(ad, log=log)
     dt = J.dt
     if code is None:
         code = code_model(ad, atlas, stamp, dt, log=log)
