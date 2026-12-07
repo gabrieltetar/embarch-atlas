@@ -58,13 +58,10 @@ def claim_refusals(claims: list[str]) -> list[str]:
 
 
 def op_refusals(ad: Path, label: str, rev: str, ops: list[dict]) -> list[tuple[int, str]]:
+    """Each operation's `expect` checked on the base revision after the rework's earlier operations."""
     nl, bom = hw.base_board(ad, label, rev)
-    out = []
-    for i, op in enumerate(ops):
-        why = overlay.expect_fails(nl, bom, op)
-        if why:
-            out.append((i, why))
-    return out
+    res = overlay.apply(nl, bom, [("draft", ops)])
+    return [(s["op"], s["why"]) for s in res["skipped"]]
 
 
 def fill_draft(r: dict, label: str, prov: str) -> dict:
@@ -240,15 +237,18 @@ def diff_ops(a_nl: dict, b_nl: dict) -> list[tuple[str, dict]]:
     for ref in d["parts_pdf_only"]:
         if not ac[ref].get("dni"):
             ops.append((ref, {"op": "dnp", "ref": ref, "expect": {"dni": False}}))
+    moves, net_for = pin_moves(a_nl, b_nl)
+    fits = []
     for ref in d["parts_cad_only"]:
         c = bc[ref]
         if c.get("dni"):
             continue
         mine = {f"{ref}-{p}" for p in c.get("pins") or {}}
-        pins = {p: _net_in(a_nl, b_nl, (P or {}).get("net"), mine) for p, P in (c.get("pins") or {}).items()}
+        pins = {p: net_for.get((P or {}).get("net")) or _net_in(a_nl, b_nl, (P or {}).get("net"), mine)
+                for p, P in (c.get("pins") or {}).items()}
         pins = {p: n for p, n in pins.items() if n}
         if pins:
-            ops.append((ref, {"op": "fit", "ref": ref, "new": {"mpn": c.get("mpn"), "value": c.get("value"), "pins": pins}, "expect": {}}))
+            fits.append((ref, {"op": "fit", "ref": ref, "new": {"mpn": c.get("mpn"), "value": c.get("value"), "pins": pins}, "expect": {}}))
     for ref in sorted(set(ac) & set(bc), key=natural_key):
         a, b = ac[ref], bc[ref]
         if bool(a.get("dni")) != bool(b.get("dni")):
@@ -264,18 +264,66 @@ def diff_ops(a_nl: dict, b_nl: dict) -> list[tuple[str, dict]]:
         else:
             op = {"op": "swap", "ref": ref, "mpn": f["mpn"][1], "expect": {"mpn": f["mpn"][0]}}
         ops.append((ref, op))
-    moved = [(p, a_net, b_net) for p, a_net, b_net in
-             [(x, overlay.pin_net(a_nl, x)[1], overlay.pin_net(b_nl, x)[1]) for x in d["pins_pdf_only"]] if a_net] + \
-            [(x["pin"], x["pdf"], x["cad"]) for x in d["pin_nets"]] + \
-            [(p, None, overlay.pin_net(b_nl, p)[1]) for p in d["pins_cad_only"]]
-    for pid, a_net, b_net in moved:
-        ref = split_pin_id(pid, ac)[0]
-        if a_net and a_net != "NC":
-            ops.append((ref, {"op": "cut", "net": a_net, "isolate": [pid], "expect": {"net": a_net, "pins": [pid]}}))
-        target = _net_in(a_nl, b_nl, b_net if b_net != "NC" else None, {pid})
-        if target:
-            ops.append((ref, {"op": "wire", "join": [pid, target], "expect": {pid: None}}))
-    return ops
+    return ops + moves + fits
+
+
+def _groups(nl: dict, common: set[str]) -> dict[str, frozenset[str]]:
+    by_net: dict[str, set[str]] = {}
+    for r, c in (nl.get("components") or {}).items():
+        for p, P in (c.get("pins") or {}).items():
+            pid, n = f"{r}-{p}", (P or {}).get("net")
+            if pid in common and n:
+                by_net.setdefault(n, set()).add(pid)
+    return {pid: frozenset(v) for v in by_net.values() for pid in v}
+
+
+def pin_moves(a_nl: dict, b_nl: dict) -> list[tuple[str, dict]]:
+    """Cuts and wires that turn A's connectivity into B's on the pins both hold. Each net of A is matched to the net of B
+    it shares most pins with; a pin whose B net is not its A net's match moved. Nets are compared as pin sets, so an
+    auto-named net that only changed its name is no operation."""
+    ac, bc = a_nl.get("components") or {}, b_nl.get("components") or {}
+    shared = set(ac) & set(bc)
+    common = {f"{r}-{p}" for r in shared for p in (ac[r].get("pins") or {})} | \
+             {f"{r}-{p}" for r in shared for p in (bc[r].get("pins") or {})}
+    ga, gb = _groups(a_nl, common), _groups(b_nl, common)
+    match = {}
+    for g in set(ga.values()):
+        cands = {gb[q] for q in g if q in gb}
+        match[g] = max(cands, key=lambda h: (len(g & h), sorted(h)), default=None)
+    owner = {}
+    for g, h in match.items():
+        if h is not None and (h not in owner or len(g & h) > len(owner[h] & h)):
+            owner[h] = g
+    moved = sorted((p for p in common if gb.get(p) != (match.get(ga[p]) if p in ga else None)), key=natural_key)
+    ops: list[tuple[str, dict]] = []
+    net_for: dict[str, str] = {}
+    for h, g in owner.items():
+        anchor = next((q for q in sorted(g, key=natural_key) if q not in moved or q in h), None)
+        b_net = overlay.pin_net(b_nl, next(iter(sorted(h))))[1]
+        if anchor and b_net:
+            net_for[b_net] = overlay.pin_net(a_nl, anchor)[1]
+    for p in moved:
+        if p in ga and len(ga[p]) > 1:
+            a_net = overlay.pin_net(a_nl, p)[1]
+            ops.append((split_pin_id(p, ac)[0], {"op": "cut", "net": a_net, "isolate": [p], "expect": {"net": a_net, "pins": [p]}}))
+    done: set[str] = set()
+    for p in moved:
+        h = gb.get(p)
+        if h is None or p in done:
+            continue
+        g = owner.get(h)
+        if g is not None:
+            anchor = next(q for q in sorted(g, key=natural_key) if q not in moved or q in h)
+            ops.append((split_pin_id(p, ac)[0], {"op": "wire", "join": [p, overlay.pin_net(a_nl, anchor)[1]], "expect": {}}))
+            done.add(p)
+        else:
+            grp = sorted((h & set(moved)) - done, key=natural_key)
+            done |= set(grp)
+            b_net = overlay.pin_net(b_nl, p)[1]
+            name = b_net if b_net not in (a_nl.get("nets") or {}) else f"{b_net}_B"
+            net_for[b_net] = name
+            ops.append((split_pin_id(p, ac)[0], {"op": "wire", "join": grp if len(grp) > 1 else grp * 2, "as": name, "expect": {}}))
+    return ops, net_for
 
 
 def draft_from_netlists(ad: Path, label: str, base_rev: str, a_nl: dict, b_nl: dict, source: str) -> list[dict]:
@@ -309,7 +357,7 @@ def draft_from_netlists(ad: Path, label: str, base_rev: str, a_nl: dict, b_nl: d
 def second_pdf_question(label: str, base_rev: str, title_block_rev: str | None, n_values: int, n_pins: int) -> str:
     rec = 2 if title_block_rev and title_block_rev != base_rev else 1
     opts = [f"A rework of rev {base_rev} boards (same PCB, changed by hand). The differences become a proposed rework.",
-            f"A new revision (a new PCB). It becomes rev {title_block_rev or '<next>'}.",
+            f"A new revision (a new PCB). It becomes rev {title_block_rev if title_block_rev and title_block_rev != base_rev else '<next>'}.",
             "A variant (same PCB, populated differently). The differences become a proposed variant."]
     L = [f"A second schematic for board `{label}` differs from rev {base_rev} by {n_values} value(s) and {n_pins} moved pin(s). What is it?"]
     for i, o in enumerate(opts, 1):
@@ -383,7 +431,7 @@ def cmd_rework(args) -> int:
                 from embarch_atlas import boarddiff
                 d = boarddiff.diff_netlists(a_nl, b_nl)
                 print(second_pdf_question(label, base_rev, args.title_block_rev, len(d["parts_changed"]),
-                                          len(d["pin_nets"]) + len(d["pins_cad_only"])))
+                                          len({o["isolate"][0] for _r, o in pin_moves(a_nl, b_nl)[0] if o["op"] == "cut"})))
             else:
                 print("rework draft: give --from-diff A B or --from-pdf FILE", file=sys.stderr)
                 return 2

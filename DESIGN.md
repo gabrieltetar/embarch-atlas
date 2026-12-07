@@ -3222,7 +3222,7 @@ one hop from it with its pins, a module's reach classes, a feature's links, else
 the waiver is applied after the comparison and the rule configuration: `waived` when the fingerprint matches; `lapsed`
 (counted at full severity, with the reason and the fields that changed) when what it covered changed, when the
 violation rose above the severity it was waived at, or when a bring-up waiver meets a production build. Not built:
-`--prune`, `when` evaluation (it needs `hw.matches`), declared `reads[]` under the recording test, a record's fingerprint
+`--prune`, declared `reads[]` under the recording test, a record's fingerprint
 by the fields read.
 
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
@@ -3336,6 +3336,31 @@ atlas of 793 parts, 3.7 s a configuration (5 configurations beside the primary i
 the 2 s budget the design guessed; a second join with nothing changed takes 0.06 s a configuration from the cache. At
 the cap of 24 the worst case is about 90 s. Not built: the finer cache layer that would let a firmware-only commit re-run
 only the rules that read the image (today a changed devicetree or flow file recomputes every configuration).
+
+**Violations across configurations (`violation.compare_all`, `violation.resolution`).** One pure comparison, called by
+the driver for every computed configuration `c` with its base (the same revisions and variant, no rework), on the raw
+findings. A key raised on the base and absent in `c` is **`fixed`** only when its subject was evaluated and passed in
+`c` (the key, or a subject its rule recorded with no variant that the key's subject contains, is in `c`'s `evaluated`);
+otherwise it is **`not-evaluated`**, counted at the base's severity, reading "not checked with rw:…: <the rule's not-run
+reason>" (a swap to a part with no datasheet stays counted). A fixed row is copied from the base into `c`'s file with
+`fixed_by` (the single switch whose configuration without it raises the key again; with none computed, every rework on
+whose touched parts and nets meet the row's subject, marks or reads) and `fixed_kind`: `build-dependency` when the rule
+needs the devicetree, Kconfig, the image or the flow file (`drc` prints "this build needs rework R: on a board without
+it, …"), else `hardware-fault`. It is counted under its own heading (`counts.fixed`), listed in the report's FIXED BY
+REWORK fold and never hidden. A key raised in `c` and not on its base carries `introduced_by`. A live row carries `fix`,
+the confirmed reworks off in `c` whose single switch on makes it pass. In a preview (a configuration holding a proposed
+rework) nothing is fixed: the row is `would-fix` with `would_fix_by` and still counts. A claim of a confirmed rework is a
+waiver only where that rework is on ("declared resolved by rework R, not checked"); a waiver's `when` is evaluated by
+`hw.matches` on the configuration. In a configuration other than the primary, every live row of a rule that reads the
+firmware carries `built_for` (the primary's expression) and leaves that view's counts, listed as "Firmware built for …".
+`judged_against.newer` names a later revision of any board the primary is not on, printed in the report's first line.
+Recorded issues take a state per configuration: `fixed` (the revision is at or after `fixed_in`, or every linked rework
+is absorbed there), `reworked` (a confirmed linked rework is on), `rework-available` (one exists and is off), else
+`caught` or `open`; a `reworked` issue whose violation is still raised is a `rework-does-not-resolve` row. `in_configs`
+lists the configurations where each key is live. Measured on the copy of the first client product with its earlier
+schematic as revision A and the later one drafted as four reworks of A (`rework draft --from-pdf`; A with the four
+gives exactly the later PDF's connectivity and fit): six findings of the earlier revision read fixed in the primary,
+none not-evaluated.
 
 ## Not yet built (deliberately)
 

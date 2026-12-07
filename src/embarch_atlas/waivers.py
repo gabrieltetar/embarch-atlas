@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-from embarch_atlas import rules, violation
+from embarch_atlas import hw, rules, violation
 from embarch_atlas.common import read_json, write_json
 
 FILE = "waivers.json"
@@ -91,9 +91,12 @@ def apply(doc: dict, ad: Path, atlas: Path) -> dict:
     ws = {w["key"]: w for w in load(ad)["waivers"]}
     if not ws:
         return doc
+    expr = _expr(ad, doc)
     for v in doc["violations"]:
         w = ws.get(v["key"])
         if not w or v["state"] not in ("open", "lapsed"):
+            continue
+        if w.get("when") and expr is not None and not hw.matches(w["when"], expr, ad):
             continue
         now = covered(ad, atlas, v)
         info = {"id": w["id"], "reason": w["reason"], "date": w["date"], "by": w["by"], "lapsed": None, "changed": []}
@@ -112,6 +115,17 @@ def apply(doc: dict, ad: Path, atlas: Path) -> dict:
             v["state"] = "waived"
         v["waiver"] = info
     return violation.recount(doc)
+
+
+def _expr(ad: Path, doc: dict):
+    from embarch_atlas import overlay
+    text = (doc.get("config") or {}).get("expr")
+    if not text or text == overlay.DEFAULT_ID:
+        return hw.bare(ad) if hw.declared(ad) else None
+    try:
+        return overlay.parse(text, hw.default_variant(ad))
+    except overlay.ExprError:
+        return None
 
 
 def _date(d: str | None) -> str:

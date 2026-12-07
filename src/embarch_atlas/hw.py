@@ -125,16 +125,23 @@ def resolve(ad: Path, text: str | None, target: str | None = None) -> tuple[Expr
         e, _ = resolve(ad, u["config"], target)
         return e, {"id": u["id"], "name": u.get("name"), "why": "unit"}
     try:
-        e = overlay.parse(text, default_variant(ad))
+        e = complete(ad, overlay.parse(text, default_variant(ad)))
     except ExprError as err:
         raise ConfigError(str(err)) from err
     named = next((c for c in configs(ad) if _same(ad, c["expr"], e)), None)
     return e, {"id": named["id"] if named else overlay.canon(e), "name": named.get("name") if named else None, "why": "asked"}
 
 
+def complete(ad: Path, e: Expr) -> Expr:
+    """An expression that leaves a board out takes that board at its latest revision, bare."""
+    have = {lab for lab, _r, _w in e.boards}
+    extra = [(lab, boardfiles.latest(ad, lab) or boardfiles.DEFAULT_REV, ()) for lab in boardfiles.labels(ad) if lab not in have]
+    return Expr(tuple(sorted(list(e.boards) + extra)), e.variant) if extra else e
+
+
 def _same(ad: Path, text: str, e: Expr) -> bool:
     try:
-        return overlay.parse(text, default_variant(ad)) == e
+        return complete(ad, overlay.parse(text, default_variant(ad))) == e
     except ExprError:
         return False
 

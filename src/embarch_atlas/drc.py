@@ -76,7 +76,7 @@ def render(doc: dict, *, rows: list[dict] | None = None, show_info: bool = False
     L.append(f"  {len(ran)} rules ran, {len(doc['not_run'])} not run, {len(rules.proposed())} proposed and not built")
     if config_line:
         L.append(f"  {config_line}")
-    live = [v for v in rows if v["state"] in LIVE and v["cls"] not in hide]
+    live = [v for v in rows if v["state"] in LIVE and v["cls"] not in hide and not v.get("built_for")]
     for sev in ("error", "warning"):
         sel = sorted((v for v in live if v["severity"] == sev), key=lambda v: (tier_rank(v), v["rule"], v["key"]))
         if not sel:
@@ -107,11 +107,20 @@ def render(doc: dict, *, rows: list[dict] | None = None, show_info: bool = False
             continue
         L += ["", f"{title} ({len(sel)})" + (f"        {note}" if note else "")]
         for v in sel:
+            if state == "fixed" and v.get("fixed_kind") == "build-dependency":
+                L.append(f"  {v['rule']}   {v['entity']}   this build needs rework {', '.join(v.get('fixed_by') or ['?'])}: "
+                         f"on a board without it, {v['summary'][:160]}")
+                continue
             extra = ", ".join(v.get("fixed_by") or []) if state == "fixed" else (
                 (v.get("waiver") or {}).get("reason", "") if state == "waived" else (v.get("exception") or {}).get("says", "") or v.get("not_evaluated") or "")
             L.append(f"  {v['rule']}   {v['entity']}   {extra}".rstrip())
     if any(v["state"] == "fixed" for v in rows):
         L.append(f"  {sum(1 for v in rows if v['state'] == 'fixed')} violations are fixed by rework and not by the layout.")
+    built = [v for v in rows if v.get("built_for")]
+    if built:
+        L += ["", f"FIRMWARE BUILT FOR {built[0]['built_for']} ({len(built)} differences)        "
+                  "outside this view's counts: the build's devicetree and image judged against hardware it was not built for"]
+        L += [f"  {v['rule']}   {v['entity']}   {v['summary'][:120]}" for v in built[:20]]
     if doc["not_run"]:
         L += ["", f"NOT RUN ({len(doc['not_run'])})"]
         L += [f"  {r['rule']}: {r['why']}" for r in doc["not_run"][:30]]
@@ -125,7 +134,7 @@ def exit_code(doc: dict, fail_on: str) -> int:
     if fail_on == "never":
         return 0
     want = ("error",) if fail_on == "error" else ("error", "warning")
-    return int(any(v["state"] in LIVE and v["severity"] in want for v in doc["violations"]))
+    return int(any(v["state"] in LIVE and v["severity"] in want and not v.get("built_for") for v in doc["violations"]))
 
 
 def one(doc: dict, vid: str) -> str | None:

@@ -543,10 +543,12 @@ def part_without_part_number(C: Ctx) -> None:
     C.R.check(name, "netlist, BOM")
     for lab, V in C.views.items():
         for ref, p in sorted(V.parts.items()):
-            if p.dni or p.kind in ("testpoint", "nettie"):
+            if p.kind in ("testpoint", "nettie"):
+                continue
+            C.R.seen("part-without-part-number", [part_addr(V, ref)])
+            if p.dni:
                 continue
             C.R.check(name, "", 1, 0)
-            C.R.seen("part-without-part-number", [part_addr(V, ref)])
             if p.mpn or p.value:
                 C.R.checks[name]["passed"] += 1
                 continue

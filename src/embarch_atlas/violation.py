@@ -162,7 +162,7 @@ def ordered(rows: list[dict]) -> list[dict]:
 
 
 def counts(rows: list[dict]) -> dict:
-    live = [v for v in rows if v["state"] in LIVE]
+    live = [v for v in rows if v["state"] in LIVE and not v.get("built_for")]
     st = collections.Counter(v["state"] for v in rows)
     return {"error": sum(v["severity"] == "error" for v in live), "warning": sum(v["severity"] == "warning" for v in live),
             "info": sum(v["severity"] == "info" for v in live), "waived": st["waived"],
@@ -262,7 +262,7 @@ def recount(doc: dict) -> dict:
     keep = {k: doc["counts"].get(k, 0) for k in ("hidden", "new", "cleared")}
     doc["counts"] = {**counts(doc["violations"]), **keep}
     for r in doc["rules"]:
-        r["open"] = sum(1 for v in doc["violations"] if v["rule"] == r["id"] and v["state"] in LIVE)
+        r["open"] = sum(1 for v in doc["violations"] if v["rule"] == r["id"] and v["state"] in LIVE and not v.get("built_for"))
         r["collapsed"] = r["open"] > 10
     return doc
 
@@ -293,6 +293,210 @@ def dumps(doc: dict) -> str:
     return json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=False)
 
 
+FIRMWARE_NEEDS = ("dt", "kconfig", "elf", "flow")
+
+
+def needs_firmware(rule: str) -> bool:
+    r = rules.get(rule) or {}
+    return bool(set(r.get("needs") or []) & set(FIRMWARE_NEEDS))
+
+
+def keys_of(doc: dict | None) -> set[str]:
+    return {v["key"] for v in (doc or {}).get("violations") or [] if v["state"] not in ("fixed", "would-fix", "not-evaluated")}
+
+
+def evaluated_in(doc: dict, key: str) -> bool:
+    """The key itself was evaluated, or its rule recorded, with no variant, a subject the key's subject contains: a rule
+    that evaluated a regulator evaluated every comparison it derives from it."""
+    rule, _variant, subj = key.split("|", 2)
+    ev = set((doc.get("evaluated") or {}).get(rule) or [])
+    if key in ev or f"{rule}||{subj}" in ev:
+        return True
+    have = set(subj.split(","))
+    return any(k.split("|", 2)[1] == "" and set(k.split("|", 2)[2].split(",")) <= have for k in ev)
+
+
+def addresses(v: dict) -> set[str]:
+    return set(v.get("subject") or []) | set(v.get("marks") or []) | {r.split(".")[0] for r in v.get("reads") or []}
+
+
+def resolution(c_doc: dict, base_doc: dict, on: list[str], minus: dict[str, dict | None], touched: dict[str, set[str]],
+               proposed: set[str]) -> dict:
+    """The one comparison of a configuration with its base (settlement 2). A key raised on the base and absent here is
+    fixed only when its subject was evaluated and passed here, else not-evaluated. The rework that fixed it is the single
+    switch whose configuration without it raises the key again; with none, every rework whose touched parts and nets
+    meet the violation. A key raised here and not on the base was introduced, attributed the same way."""
+    here, there = keys_of(c_doc), keys_of(base_doc)
+    rows = {v["key"]: v for v in base_doc.get("violations") or []}
+    fixed, not_eval, introduced = [], [], {}
+    for k in sorted(there - here):
+        b = rows[k]
+        exact = [r for r in on if minus.get(r) is not None and k in keys_of(minus[r])]
+        who = exact or [r for r in on if touched.get(r, set()) & addresses(b)]
+        if evaluated_in(c_doc, k):
+            fixed.append((b, who))
+        else:
+            why = next((n["why"] for n in c_doc.get("not_run") or [] if n["rule"] == b["rule"]), None)
+            not_eval.append((b, who, why or "its rule did not evaluate the subject here"))
+    for v in c_doc.get("violations") or []:
+        if v["key"] in here - there:
+            exact = [r for r in on if minus.get(r) is not None and v["key"] not in keys_of(minus[r])]
+            introduced[v["key"]] = exact or [r for r in on if touched.get(r, set()) & addresses(v)]
+    return {"fixed": fixed, "not_evaluated": not_eval, "introduced": introduced, "proposed": proposed}
+
+
+def _copy_row(b: dict, **kw) -> dict:
+    row = json.loads(json.dumps(b))
+    row.update({"waiver": None, "fix": [], "introduced_by": [], "fixed_by": [], "would_fix_by": [], "fixed_kind": None,
+                "not_evaluated": None, "built_for": None, **kw})
+    return row
+
+
+def issue_states(ad: Path, e, rows: list[dict]) -> list[dict]:
+    from embarch_atlas import hw, hwissues
+    issues = hwissues.load(ad)["issues"]
+    base = hwissues.states(issues, rows)
+    on = set(e.reworks())
+    out = []
+    for s, i in zip(base, issues):
+        st = s["state"]
+        if st != "not-electrical":
+            revs = {f"rev:{lab}:{rev}" for lab, rev, _ in e.boards}
+            linked = [hw.rework(ad, r) for r in i.get("reworks") or []]
+            linked = [r for r in linked if r and r.get("status") != "proposed"]
+            fixed_in = set(i.get("fixed_in") or [])
+            absorbed = linked and all(any((x.get("state") == "absorbed") for x in (r.get("revisions") or {}).values()) and
+                                      any(f"rev:{r['id'].split(':')[1]}:{rv}" in revs for rv, x in (r.get("revisions") or {}).items()
+                                          if x.get("state") == "absorbed") for r in linked)
+            if fixed_in & revs or absorbed:
+                st = "fixed"
+            elif any(r["id"] in on for r in linked):
+                st = "reworked"
+            elif linked:
+                st = "rework-available"
+        out.append({"id": s["id"], "state": st, "violations": s["violations"]})
+    return out
+
+
 def compare_all(ad: Path, rows: list[dict], results: dict[str, tuple[dict, dict]], by_expr: dict[str, dict],
                 primary_expr: str) -> dict[str, dict]:
-    return {r["eff"]["key"]: results[r["eff"]["key"]][1] for r in rows}
+    """Every computed configuration's violations after the comparison with its base, then claims, issues and counts."""
+    from embarch_atlas import boardfiles, hw, overlay
+    docs = {r["eff"]["expr"]: json.loads(json.dumps(results[r["eff"]["key"]][1])) for r in rows}
+    by_key = {r["eff"]["key"]: results[r["eff"]["key"]][1] for r in rows}
+    raw = _Computed(ad, {r["eff"]["expr"]: results[r["eff"]["key"]][1] for r in rows}, by_key)
+    newer = []
+    pe = overlay.parse(primary_expr) if primary_expr not in ("default",) else None
+    for lab, rev, _ in (pe.boards if pe else ()):
+        rs = boardfiles.revisions(ad, lab)
+        if rev in rs and rs.index(rev) < len(rs) - 1:
+            newer.append(f"{lab}@{rs[-1]}")
+    out = {}
+    for row in rows:
+        e, expr = row["expr"], row["eff"]["expr"]
+        doc = docs[expr]
+        primary = row["why"] == "primary"
+        on = e.reworks()
+        proposed = {r for r in on if (hw.rework(ad, r) or {}).get("status") == "proposed"}
+        b = hw.base(e)
+        base_doc = raw.get(overlay.canon(b)) if b else None
+        minus, plus = {}, {}
+        for r in on:
+            lab, slug = r.split(":")[1], r.split(":")[2]
+            rws = (e.board(lab) or ("", ()))[1]
+            minus[r] = raw.get(overlay.canon(e.with_reworks(lab, [s for s in rws if s != slug])))
+        for lab, rev, rws in e.boards:
+            for rw in hw.reworks(ad, lab):
+                slug = rw["id"].split(":")[2]
+                if rw.get("base") == rev and slug not in rws and rw.get("status") != "proposed":
+                    plus[rw["id"]] = raw.get(overlay.canon(e.with_reworks(lab, list(rws) + [slug])))
+        touched = {r: hw.touched_addresses(ad, r) for r in on}
+        added = []
+        if base_doc is not None:
+            res = resolution(raw[expr], base_doc, on, minus, touched, proposed)
+            for bv, who in res["fixed"]:
+                if row["eff"]["preview"] and (not who or set(who) & proposed):
+                    added.append(_copy_row(bv, state="would-fix", would_fix_by=who))
+                else:
+                    kind = "build-dependency" if needs_firmware(bv["rule"]) else "hardware-fault"
+                    added.append(_copy_row(bv, state="fixed", fixed_by=who, fixed_kind=kind))
+            for bv, who, why in res["not_evaluated"]:
+                added.append(_copy_row(bv, state="not-evaluated",
+                                       not_evaluated=f"not checked with {', '.join(who or on) or 'this configuration'}: {why}"))
+            for v in doc["violations"]:
+                if v["key"] in res["introduced"]:
+                    v["introduced_by"] = res["introduced"][v["key"]]
+        for v in doc["violations"]:
+            if v["state"] in LIVE:
+                v["fix"] = sorted(r for r, d in plus.items() if d is not None and v["key"] not in keys_of(d) and evaluated_in(d, v["key"]))
+        claims = {k: r for r in on for k in (hw.rework(ad, r) or {}).get("claims") or []
+                  if (hw.rework(ad, r) or {}).get("status") != "proposed"}
+        for v in doc["violations"]:
+            r = claims.get(v["key"])
+            if r and v["state"] in ("open", "lapsed"):
+                v["state"] = "waived"
+                v["waiver"] = {"id": f"claim:{r}", "reason": f"declared resolved by rework {r}, not checked",
+                               "date": ((hw.rework(ad, r) or {}).get("origin") or {}).get("confirmed") or "", "by": "engineer",
+                               "lapsed": None, "changed": []}
+        doc["violations"] += added
+        if not primary:
+            for v in doc["violations"]:
+                if needs_firmware(v["rule"]) and v["state"] in LIVE:
+                    v["built_for"] = primary_expr
+        st = issue_states(ad, e, doc["violations"])
+        if st:
+            doc["issues"] = st
+            for s in st:
+                if s["state"] == "reworked" and set(s["violations"]) & keys_of(doc):
+                    L = Ledger(set())
+                    i = next(x for x in hwissues_load(ad) if x["id"] == s["id"])
+                    rw = [r for r in i.get("reworks") or [] if r in on]
+                    r = L.emit("rework-does-not-resolve", rw[:1] or [s["id"]],
+                               f"{', '.join(rw)} is on and {s['id']}'s violation is still raised here: "
+                               f"{', '.join(sorted(set(s['violations']) & keys_of(doc))[:3])}",
+                               marks=list(i.get("subject") or []), settle="the rework's operations against the issue, or the link",
+                               source="configs")
+                    if r:
+                        doc["violations"].append({k: x for k, x in r.items() if k != "_source"})
+        doc["config"] = {**doc["config"], "id": row["id"], "expr": expr, "name": row.get("name"), "key": row["eff"]["key"],
+                         "primary": primary, "preview": row["eff"]["preview"]}
+        doc["base"] = {"atlas": doc["atlas"], "config": overlay.canon(b) if b and base_doc is not None else None}
+        doc["judged_against"] = {"expr": primary_expr, "newer": ", ".join(newer) or None,
+                                 "built_for": None if primary else primary_expr}
+        out[row["eff"]["key"]] = recount(doc)
+    live_in: dict[str, list[str]] = collections.defaultdict(list)
+    for row in rows:
+        for v in out[row["eff"]["key"]]["violations"]:
+            if v["state"] in LIVE:
+                live_in[v["key"]].append(row["id"])
+    for d in out.values():
+        for v in d["violations"]:
+            v["in_configs"] = sorted(live_in.get(v["key"], []))
+    return out
+
+
+class _Computed(dict):
+    """The computed violations by expression; an expression the star deduplicated is found by its content key."""
+
+    def __init__(self, ad: Path, by_expr: dict, by_key: dict):
+        super().__init__(by_expr)
+        self.ad, self.by_key = ad, by_key
+
+    def get(self, expr, default=None):
+        if expr in self:
+            return self[expr]
+        from embarch_atlas import hw, overlay
+        try:
+            e = overlay.parse(expr, hw.default_variant(self.ad))
+            if hw.refusals(self.ad, e):
+                return default
+            doc = self.by_key.get(hw.effective(self.ad, e)["key"], default)
+        except (overlay.ExprError, hw.ConfigError, OSError):
+            return default
+        self[expr] = doc
+        return doc
+
+
+def hwissues_load(ad: Path) -> list[dict]:
+    from embarch_atlas import hwissues
+    return hwissues.load(ad)["issues"]
