@@ -391,11 +391,22 @@
        "what": {"type": ["string", "null"]},
        "cites": {"type": "array", "items": {"$ref": "#/$defs/cite"}, "minItems": 1},
        "prov": {"$ref": "#/$defs/prov"},
-       "basis": {"type": ["string", "null"]}
+       "basis": {"type": ["string", "null"]},
+       "date": {"type": ["string", "null"]},
+       "covered": {"description": "what the exception covered when it was declared: the feature's modules; a change lapses it", "type": "object"}
       },
       "additionalProperties": false,
-      "required": ["target", "cites", "prov"]
+      "anyOf": [{"required": ["target", "cites", "prov"]},
+                {"description": "implemented outside this firmware (a phone or cloud application, a second MCU)", "required": ["what", "prov", "basis"]}]
      }
+    },
+    "bench_only": {
+     "description": "the feature is driven from the bench (shell, test) by design: an engineer's statement, with what it covered",
+     "anyOf": [
+      {"type": "null"},
+      {"type": "object", "properties": {"prov": {"$ref": "#/$defs/prov"}, "basis": {"type": "string", "minLength": 1},
+       "date": {"type": ["string", "null"]}, "covered": {"type": "object"}}, "additionalProperties": false, "required": ["prov", "basis"]}
+     ]
     },
     "externals": {
      "type": "array",

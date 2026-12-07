@@ -241,7 +241,8 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
                    severity="warning", marks=p.get("marks") or p.get("nodes"), settle=p.get("settle"),
                    evidence=[{"src": r.get("src", ""), "says": r.get("says", "")} for r in p.get("rows") or []], source="graph")
     doc_check_rollup(L, ad, atlas)
-    from embarch_atlas import hwissues
+    from embarch_atlas import fwcover, hwissues
+    fwcover.run(L, ad, atlas, build_kind(ad, (stamp or {}).get("target")))
     st = hwissues.emit(L, hwissues.load(ad)["issues"], list(L.rows.values()))
     kind = build_kind(ad, (stamp or {}).get("target"))
     doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(DEFAULT_CONFIG), build_kind=kind, report=report)

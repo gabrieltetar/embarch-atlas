@@ -3178,6 +3178,17 @@ refused entry. **An `off` rule still runs**: its rows are not kept, and its coun
 `severity_reason`. `[[targets]] kind` (`bring-up`, the default, or `production`) is the build kind in the file's first
 line.
 
+**Firmware coverage on the ledger (`fwcover.py`).** `feature-no-code`: a product feature that homes a circuit group and
+whose linked modules have no `product` reach in `flow.json` ("has hardware and no code in product reach", listing each
+module's class). It is a `warning` for a `core` or `safety` feature in every build kind and an `error` in a production
+build (the owner's own sentence, outside the severity gate); `info` otherwise, and at most `info` when a module's reach is
+`possible` or `start-not-traced` ("not traced"). A coverage row takes its feature's tier; `driver-bench-only` moves one
+level (to `warning`) for a core or safety feature's driver. The exceptions are read from the declarations and stored on
+the row with what they covered: `dormant` (the story's tier), `elsewhere` (another target, or `declare-feature
+--elsewhere WHAT --basis`, something outside this firmware), `bench-only` (`declare-feature --bench-only --basis`,
+which never folds a core finding in a production build). A declaration keeps the feature's modules it covered; when they
+change, the row reads `exception-lapsed` and counts. With no `flow.json` the rule is not run, never passed.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

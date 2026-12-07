@@ -230,7 +230,17 @@ def cmd_declare_feature(args) -> int:
             f["cites"] = list(f.get("cites") or []) + [_parse_cite(c) for c in args.cite]
             groupfile.hold_field(f, "cites")
             edited = True
-        if args.basis and not args.link and args.variant is None:
+        if (args.bench_only or args.elsewhere) and not args.basis:
+            raise ValueError("--bench-only and --elsewhere need --basis: who said it and where")
+        if args.bench_only or args.elsewhere:
+            covered = {"modules": sorted(l["id"] for l in f.get("modules") or [] if not l.get("missing"))}
+            stamp = {"prov": "engineer-declared", "basis": args.basis, "date": args.date or groupfile.today(), "covered": covered}
+            if args.bench_only:
+                f["bench_only"] = stamp
+            if args.elsewhere:
+                f["elsewhere"] = [x for x in f.get("elsewhere") or [] if x.get("what") != args.elsewhere] + [{"what": args.elsewhere, **stamp}]
+            edited = True
+        if args.basis and not args.link and args.variant is None and not (args.bench_only or args.elsewhere):
             raise ValueError("--basis names the source of the links this call makes, or of its --variant; give --link or --variant, or --feature-basis for the feature itself")
         if args.variant is not None:
             f["variant"] = None if args.variant == "none" else {
@@ -720,6 +730,9 @@ def register(sub, groups) -> None:
     f.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
     f.add_argument("--product", help="the product's name (the map's root crumb)")
     f.add_argument("--variant", metavar="TEXT", help="the feature is fitted on some builds only, and on which (`none` clears it)")
+    f.add_argument("--bench-only", dest="bench_only", action="store_true",
+                   help="the feature is driven from the bench by design; needs --basis (who said it and where)")
+    f.add_argument("--elsewhere", metavar="WHAT", help="the feature is implemented outside this firmware (a phone app, a second MCU); needs --basis")
     f.add_argument("--date", help="with --variant: the day it was said, YYYY-MM-DD (default: today)")
     f.set_defaults(func=cmd_declare_feature)
     g = common.verb_group(sub, groups, "groups", "circuit groups: the rule pass, the LLM naming worklist and its ingest")
