@@ -3049,6 +3049,44 @@ The four gaps continue the question round's numbering (G1 to G12 are the organiz
 built yet (it will read the tiers of `story.json`) and is listed under "Not run". The questions G13 to G16 raise in
 the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, not built yet.
 
+## The rule check and hardware configurations: the contract
+
+One violation ledger over the existing detectors, judged per hardware configuration. The contract is fixed before the
+code that fills it: `schemas/violations.schema.json`, `waivers.schema.json`, `rules.schema.json`, `hardware.schema.json`
+(one `$defs` entry per file under `boards/`: `revs`, `reworks`, `variants`, `configs`, `units`, `hw_issues`),
+`config.schema.json` (`index`, `overlay`) and `graph.json` schema 4. The invented fixture is `tests/pl1_hardware.py`:
+PL-1 rev A and B, three reworks, a lite variant, two named configurations, a unit, three recorded issues, a waiver, the
+primary's `violations.json` and one configuration served as a patch.
+
+**Files.** `atlases/<id>/violations.json` is the primary's, the one every default read opens;
+`atlases/<id>/config/<key12>/violations.json` and `overlay.json` are another computed configuration's, named in
+`config/index.json`. `waivers.json` sits at the atlas root, per product, written only by `waive`.
+
+**A violation** is `{id, rule, cls, variant, severity, state, key, subject[], entity, marks[], reads[], values{}, summary,
+evidence[], settle, …}`. Severity is one of `error`, `warning`, `info`. **The key is `rule|variant|sorted subject`**:
+the subject is the smallest set of addresses that identifies the fault (parts and pins; a net only by a declared name),
+so a computed value, an ordinal, an auto-named net or a feature never moves a key. `marks[]` is what the map draws, and
+is never part of the key.
+
+**States.** `open`; `waived` (a waiver whose fingerprint, severity and build kind match); `lapsed` (a waiver no longer
+matches: counted at full severity); **`fixed`** (a confirmed rework is on in this configuration, the subject was
+evaluated and passed here, and the same key is raised on the configuration's base: the owner's word, distinct from
+clean, open and waived, counted under its own heading on every report, marked on the map, never hidden; `fixed_by[]`
+names the reworks, `fixed_kind` says `hardware-fault` or `build-dependency`); `would-fix` (a proposed rework previewed:
+still counted); `not-evaluated` (raised on the base and the rule could not evaluate the subject here: counted at the
+base severity); `excepted` and `exception-lapsed` (a declared exception, stored with what it covered). Clean is not a
+state: it is the rule's `passed` count. A rule that could not run is a `not_run[]` row, never a pass.
+
+**A configuration as a patch.** `overlay.json` patches each top-level section of the primary `graph.json`: a dict
+section by key (`set`, `del`, `order`), a list whose items carry a unique `id` by id (`put`, `order`), any other changed
+section whole (`replace`). `graphpatch.SECTION_KIND` lists every section with its kind, and a section it lacks raises:
+applying the patch to the primary gives the configuration's graph byte for byte (`graphpatch.apply`).
+
+**`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
+config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
+`hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
+info, fixed, waived}`, and the lenses `violations`, `firmware-coverage`, `reworks` and `fixed`.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

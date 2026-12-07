@@ -30,8 +30,65 @@
   "schema": {
    "enum": [
     2,
-    3
+    3,
+    4
    ]
+  },
+  "build_kind": {
+   "description": "schema 4: the build's kind from its target, which moves some coverage severities one level",
+   "enum": ["bring-up", "production"]
+  },
+  "violations": {
+   "description": "schema 4: the rule check's panel, from violations.json: the counts, the rows grouped by severity then rule, and the folds",
+   "type": "object",
+   "required": ["counts", "groups", "rows"],
+   "properties": {
+    "counts": {"description": "violations.schema.json $defs counts", "type": "object", "required": ["error", "warning", "info", "waived", "lapsed", "fixed", "excepted", "not_evaluated", "hidden"]},
+    "config": {"description": "violations.schema.json $defs config", "type": "object", "required": ["id", "expr", "key", "primary", "preview"]},
+    "judged_against": {"type": "object"},
+    "groups": {"type": "array", "items": {"type": "object", "required": ["severity", "rule", "n", "rows"],
+               "properties": {"severity": {"enum": ["error", "warning", "info"]}, "rule": {"type": "string"}, "cls": {"type": "string"},
+                              "n": {"type": "integer", "minimum": 0}, "collapsed": {"type": "boolean"}, "measured": {"enum": ["measured", "unmeasured"]},
+                              "rows": {"type": "array", "items": {"type": "string", "pattern": "^V[0-9]+$"}}}, "additionalProperties": false}},
+    "folds": {"type": "object", "properties": {"fixed": {"type": "array", "items": {"type": "string"}}, "waived": {"type": "array", "items": {"type": "string"}},
+              "excepted": {"type": "array", "items": {"type": "string"}}, "not_evaluated": {"type": "array", "items": {"type": "string"}},
+              "built_for": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
+    "rows": {"description": "violations.schema.json $defs violation, each", "type": "array", "items": {"type": "object", "required": ["id", "rule", "severity", "state", "key", "entity"]}}
+   },
+   "additionalProperties": false
+  },
+  "rules": {
+   "description": "schema 4: the catalogue rows the panel names, from rules.py",
+   "type": "array",
+   "items": {"type": "object", "required": ["id", "cls", "title", "severity"],
+             "properties": {"id": {"type": "string"}, "cls": {"type": "string"}, "title": {"type": "string"},
+                            "severity": {"enum": ["error", "warning", "info", "off", "passed"]}, "measured": {"enum": ["measured", "unmeasured"]},
+                            "state": {"enum": ["built", "proposed"]}}}
+  },
+  "hardware": {
+   "description": "schema 4: the hardware configuration bar: the configuration this graph draws, the boards and revisions, reworks, variants, named configurations, units, recorded issues and the two tables",
+   "type": "object",
+   "required": ["current", "boards", "reworks", "variants", "configs", "units", "issues"],
+   "properties": {
+    "current": {"type": "object", "required": ["id", "expr", "key", "primary"],
+                "properties": {"id": {"type": "string"}, "expr": {"type": "string"}, "name": {"type": ["string", "null"]}, "key": {"type": "string"},
+                               "primary": {"type": "boolean"}, "preview": {"type": "boolean"}, "built_for": {"type": ["string", "null"]}}},
+    "boards": {"type": "array", "items": {"type": "object", "required": ["label", "revs"],
+               "properties": {"label": {"type": "string"}, "revs": {"type": "array", "items": {"type": "string"}}}}},
+    "reworks": {"type": "array", "items": {"type": "object", "required": ["id", "name", "status", "on"],
+                "properties": {"id": {"type": "string", "pattern": "^(rw|set):"}, "name": {"type": "string"}, "status": {"type": "string"},
+                               "on": {"type": "boolean"}, "state": {"type": ["string", "null"]}, "ops": {"type": "array", "items": {"type": "object"}},
+                               "touched": {"type": "array", "items": {"type": "string"}}, "fixes": {"type": "array", "items": {"type": "string"}},
+                               "introduces": {"type": "array", "items": {"type": "string"}}, "confirm_cmd": {"type": ["string", "null"]}}}},
+    "variants": {"type": "array", "items": {"type": "object", "required": ["id", "name"]}},
+    "configs": {"type": "array", "items": {"type": "object", "required": ["id", "expr"],
+                "properties": {"id": {"type": "string"}, "expr": {"type": "string"}, "name": {"type": ["string", "null"]}, "key12": {"type": ["string", "null"]},
+                               "file": {"type": ["string", "null"]}, "build_cmd": {"type": ["string", "null"]}}}},
+    "units": {"type": "array", "items": {"type": "object", "required": ["id", "config"]}},
+    "issues": {"type": "array", "items": {"type": "object", "required": ["id", "state"],
+               "properties": {"id": {"type": "string", "pattern": "^issue:"}, "state": {"enum": ["open", "caught", "rework-available", "reworked", "fixed", "not-electrical"]}}}},
+    "matrix": {"type": "object"}
+   }
   },
   "atlas": {
    "type": "string",
@@ -2031,6 +2088,12 @@
         "type": "boolean",
         "description": "a peripheral enabled in the devicetree that serves no feature: drawn as a warning mark in the block's place"
        },
+       "viol": {
+        "description": "schema 4: the open violations this footprint holds, by severity, and the fixed ones (owner's word: fixed by a confirmed rework, marked, never hidden)",
+        "type": "object",
+        "properties": {"error": {"type": "integer", "minimum": 0}, "warning": {"type": "integer", "minimum": 0}, "info": {"type": "integer", "minimum": 0}, "fixed": {"type": "integer", "minimum": 0}, "waived": {"type": "integer", "minimum": 0}},
+        "additionalProperties": false
+       },
        "prov": {
         "enum": [
          "deterministic",
@@ -2454,7 +2517,11 @@
          "changed",
          "not-grouped",
          "proposed",
-         "test-points"
+         "test-points",
+         "violations",
+         "firmware-coverage",
+         "reworks",
+         "fixed"
         ]
        },
        "name": {

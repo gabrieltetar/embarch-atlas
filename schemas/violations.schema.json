@@ -1,0 +1,159 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/violations.schema.json",
+ "title": "atlases/<id>/violations.json (the primary) and atlases/<id>/config/<key12>/violations.json: the rule check's findings for one build and one hardware configuration",
+ "type": "object",
+ "required": ["schema", "atlas", "config", "build_kind", "rules_version", "counts", "rules", "not_run", "violations"],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {"const": 1},
+  "atlas": {"type": "string", "minLength": 1},
+  "config": {"$ref": "#/$defs/config"},
+  "base": {
+   "description": "what new and cleared are counted against: an older atlas, another configuration of this one, or both",
+   "type": ["object", "null"],
+   "properties": {"atlas": {"type": "string"}, "config": {"type": ["string", "null"]}},
+   "required": ["atlas", "config"], "additionalProperties": false
+  },
+  "build_kind": {"enum": ["bring-up", "production"]},
+  "judged_against": {
+   "description": "the first line of every report: the hardware this build is judged against, and a newer revision when one exists",
+   "type": "object",
+   "properties": {"expr": {"type": "string"}, "newer": {"type": ["string", "null"]}, "built_for": {"type": ["string", "null"]}},
+   "required": ["expr", "newer"], "additionalProperties": false
+  },
+  "rules_version": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+  "counts": {"$ref": "#/$defs/counts"},
+  "rules": {"type": "array", "items": {"$ref": "#/$defs/rule_run"}},
+  "not_run": {
+   "description": "a rule, or one subject of a rule, that lacked an input: never a pass",
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["rule", "why"],
+    "additionalProperties": false,
+    "properties": {"rule": {"type": "string"}, "why": {"type": "string", "minLength": 1},
+                   "subject": {"type": "array", "items": {"type": "string"}}}
+   }
+  },
+  "evaluated": {
+   "description": "per rule, the keys of the subjects it evaluated, passed or not: what tells a fixed finding from one whose rule stopped running",
+   "type": "object",
+   "additionalProperties": {"type": "array", "items": {"type": "string"}}
+  },
+  "skipped": {
+   "description": "configurations past the cap that were not computed, printed in the report's first line",
+   "type": "array", "items": {"type": "string"}
+  },
+  "violations": {"type": "array", "items": {"$ref": "#/$defs/violation"}}
+ },
+ "$defs": {
+  "severity": {"enum": ["error", "warning", "info"]},
+  "state": {
+   "description": "open: fires, nothing covers it. waived: a waiver with a matching fingerprint, severity and build kind covers it. lapsed: a waiver covers its key and no longer matches; it counts at full severity. fixed: a confirmed rework is on, the subject was evaluated and passed here, and the same key is raised on the configuration's base; counted under its own heading, marked on the map, never hidden. would-fix: a proposed rework switched on for a preview would fix it; it still counts. not-evaluated: raised on the base, and its rule could not evaluate the subject here; it counts at the base severity. excepted: a declared exception says the rule does not apply, and what it covered is stored. exception-lapsed: an exception covers it and what it covered changed; it counts",
+   "enum": ["open", "waived", "lapsed", "fixed", "would-fix", "not-evaluated", "excepted", "exception-lapsed"]
+  },
+  "config": {
+   "type": "object",
+   "required": ["id", "expr", "key", "primary", "preview"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "expr": {"type": "string", "minLength": 1},
+    "name": {"type": ["string", "null"]},
+    "key": {"type": "string", "pattern": "^[0-9a-f]{12,64}$"},
+    "primary": {"type": "boolean"},
+    "preview": {"description": "the configuration holds a proposed rework: nothing in it is fixed", "type": "boolean"}
+   }
+  },
+  "counts": {
+   "type": "object",
+   "required": ["error", "warning", "info", "waived", "lapsed", "fixed", "excepted", "not_evaluated", "hidden"],
+   "additionalProperties": false,
+   "properties": {
+    "error": {"type": "integer", "minimum": 0},
+    "warning": {"type": "integer", "minimum": 0},
+    "info": {"type": "integer", "minimum": 0},
+    "waived": {"type": "integer", "minimum": 0},
+    "waived_error": {"description": "waived errors: the report prints each one's reason beside this count", "type": "integer", "minimum": 0},
+    "lapsed": {"type": "integer", "minimum": 0},
+    "fixed": {"type": "integer", "minimum": 0},
+    "excepted": {"type": "integer", "minimum": 0},
+    "not_evaluated": {"type": "integer", "minimum": 0},
+    "hidden": {"description": "findings of rules a project file set off: they still run, and are counted here", "type": "integer", "minimum": 0},
+    "new": {"type": "integer", "minimum": 0},
+    "cleared": {"type": "integer", "minimum": 0}
+   }
+  },
+  "rule_run": {
+   "type": "object",
+   "required": ["id", "cls", "severity", "default", "ran", "passed", "open"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string"},
+    "cls": {"type": "string"},
+    "severity": {"enum": ["error", "warning", "info", "off"]},
+    "default": {"$ref": "#/$defs/severity"},
+    "configured": {"description": "the project file's change and its reason, or null", "type": ["object", "null"],
+                   "properties": {"severity": {"type": "string"}, "reason": {"type": "string"}, "where": {"type": ["string", "null"]}},
+                   "additionalProperties": false},
+    "ran": {"type": "integer", "minimum": 0},
+    "passed": {"type": "integer", "minimum": 0},
+    "open": {"type": "integer", "minimum": 0},
+    "hidden": {"type": "integer", "minimum": 0},
+    "collapsed": {"description": "more than ten open rows: the report and the panel show one row, the count stays exact", "type": "boolean"},
+    "measured": {"enum": ["measured", "unmeasured"]}
+   }
+  },
+  "violation": {
+   "type": "object",
+   "required": ["id", "rule", "cls", "severity", "state", "key", "subject", "entity", "marks", "summary", "evidence", "settle"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"description": "V<n>, good for one file only", "type": "string", "pattern": "^V[0-9]+$"},
+    "rule": {"type": "string", "minLength": 1},
+    "cls": {"type": "string", "minLength": 1},
+    "class": {"description": "alias of rule for one schema, as mismatches.json names it", "type": "string"},
+    "variant": {"description": "the sub-rule letter; part of the key", "type": ["string", "null"]},
+    "severity": {"$ref": "#/$defs/severity"},
+    "severity_reason": {"description": "why the severity moved one level from the rule's base (a core feature, a production build, a fallback)", "type": ["string", "null"]},
+    "basis": {"description": "what the verdict read: records first; pin-name is the fallback, one level lower", "enum": ["records", "pin-name", "bom-line", "netlist", "build", "declared", null]},
+    "state": {"$ref": "#/$defs/state"},
+    "key": {"description": "rule|variant|sorted subject: no ordinal, no computed value, no auto-named net, no feature", "type": "string", "minLength": 3},
+    "subject": {"description": "the smallest set of addresses that identifies the fault: parts and pins; a net only by a declared name", "type": "array", "items": {"type": "string"}, "minItems": 1},
+    "entity": {"description": "the address the map focuses", "type": "string"},
+    "marks": {"description": "what the map draws the finding on; never part of the key", "type": "array", "items": {"type": "string"}},
+    "reads": {"description": "the addresses and fields the verdict read; the waiver's fingerprint and a fix's attribution", "type": "array", "items": {"type": "string"}},
+    "reads_declared": {"description": "false: reads[] is the wide default (one hop from the subject)", "type": "boolean"},
+    "values": {"description": "computed numbers, outside the key", "type": "object"},
+    "planes": {"type": "array", "items": {"type": "string"}},
+    "summary": {"type": "string", "minLength": 1},
+    "evidence": {"type": "array", "items": {"type": "object", "required": ["src", "says"], "properties": {
+     "src": {"type": "string"}, "says": {"type": "string"}, "cite": {}}, "additionalProperties": false}},
+    "settle": {"type": "string"},
+    "settle_cmd": {"type": ["string", "null"]},
+    "waive_cmd": {"type": ["string", "null"]},
+    "waiver": {"description": "the waiver that covers or covered it", "type": ["object", "null"], "properties": {
+     "id": {"type": "string"}, "reason": {"type": "string"}, "date": {"type": "string"}, "by": {"type": "string"},
+     "lapsed": {"type": ["string", "null"]}, "changed": {"type": "array"}}, "additionalProperties": false},
+    "fixed_by": {"description": "the confirmed reworks that fixed it in this configuration", "type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "fixed_kind": {"description": "hardware-fault: the board as fabricated has the fault. build-dependency: this build needs the rework, and on a board without it the finding holds", "enum": ["hardware-fault", "build-dependency", null]},
+    "would_fix_by": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "fix": {"description": "seen from a configuration without them: the confirmed reworks that fix it", "type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "introduced_by": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "not_evaluated": {"description": "with state not-evaluated: what is absent in this configuration", "type": ["string", "null"]},
+    "exception": {"type": ["object", "null"], "properties": {
+     "kind": {"enum": ["variant", "elsewhere", "dormant", "decided", "bench-only", "intent", "infrastructure", "commons", "in-flight"]},
+     "says": {"type": "string"}, "covered": {"type": "object"}, "changed": {"type": "array"}}, "required": ["kind", "says"], "additionalProperties": false},
+    "built_for": {"description": "in a configuration other than the build's primary: the primary's expression", "type": ["string", "null"]},
+    "in_configs": {"type": "array", "items": {"type": "string"}},
+    "issue": {"type": ["string", "null"], "pattern": "^issue:"},
+    "new": {"type": "boolean"},
+    "tier": {"type": ["string", "null"]},
+    "feature": {"type": ["string", "null"]},
+    "question": {"type": ["string", "null"]},
+    "focus": {"type": "string", "pattern": "^#atlas\\?focus="}
+   }
+  }
+ }
+}

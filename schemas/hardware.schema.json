@@ -1,0 +1,116 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/hardware.schema.json",
+ "title": "the hardware configuration files under boards/: revisions, reworks, variants, named configurations, units and recorded issues. One $defs entry per file",
+ "$defs": {
+  "prov": {"enum": ["deterministic", "llm-unverified", "engineer-confirmed", "engineer-declared"]},
+  "status": {"enum": ["proposed", "confirmed", "confirmed-base-changed"]},
+  "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+  "cite": {"type": "object", "required": ["doc"], "properties": {"doc": {"type": "string"}, "key": {"type": "string"}, "p": {"type": ["integer", "null"]}},
+           "additionalProperties": false},
+  "origin": {"type": "object", "properties": {"by": {"enum": ["llm", "rule", "engineer"]}, "drafted": {"type": "string"}, "confirmed": {"type": ["string", "null"]}},
+             "additionalProperties": false},
+  "fp": {"description": "per touched part {mpn, value, dni, pins}, per touched net a hash of its pin list, in the base revision",
+         "type": "object", "required": ["parts", "nets"], "additionalProperties": false,
+         "properties": {"parts": {"type": "object", "additionalProperties": {"type": "object", "required": ["mpn", "value", "dni", "pins"], "additionalProperties": false,
+                                  "properties": {"mpn": {"type": ["string", "null"]}, "value": {"type": ["string", "null"]}, "dni": {"type": "boolean"}, "pins": {"type": "string"}}}},
+                        "nets": {"type": "object", "additionalProperties": {"type": "string"}}}},
+  "op": {
+   "type": "object",
+   "required": ["op"],
+   "oneOf": [
+    {"properties": {"op": {"const": "cut"}, "net": {"type": "string"}, "isolate": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "as": {"type": ["string", "null"]}, "expect": {"type": "object"}},
+     "required": ["op", "net", "isolate", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "wire"}, "join": {"type": "array", "items": {"type": "string"}, "minItems": 2}, "as": {"type": ["string", "null"]}, "expect": {"type": "object"}},
+     "required": ["op", "join", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "fit"}, "ref": {"type": "string"}, "new": {"type": "object", "properties": {"mpn": {"type": ["string", "null"]}, "value": {"type": ["string", "null"]},
+     "pins": {"type": "object", "additionalProperties": {"type": "string"}}}, "required": ["pins"], "additionalProperties": false}, "expect": {"type": "object"}},
+     "required": ["op", "ref", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "dnp"}, "ref": {"type": "string"}, "expect": {"type": "object"}}, "required": ["op", "ref", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "swap"}, "ref": {"type": "string"}, "mpn": {"type": "string"}, "value": {"type": ["string", "null"]},
+     "pinmap": {"type": "object", "additionalProperties": {"type": "string"}}, "expect": {"type": "object"}}, "required": ["op", "ref", "mpn", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "value"}, "ref": {"type": "string"}, "value": {"type": "string"}, "mpn": {"type": ["string", "null"]}, "tolerance": {"type": ["string", "null"]},
+     "voltage": {"type": ["string", "null"]}, "power": {"type": ["string", "null"]}, "expect": {"type": "object"}}, "required": ["op", "ref", "value", "expect"], "additionalProperties": false},
+    {"properties": {"op": {"const": "note"}, "text": {"type": "string", "minLength": 1}}, "required": ["op", "text"], "additionalProperties": false}
+   ]
+  },
+  "revs": {
+   "type": "object", "required": ["schema", "board", "revs"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1}, "board": {"type": "string"},
+    "revs": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["rev", "source", "after"], "additionalProperties": false, "properties": {
+     "rev": {"type": "string", "pattern": "^[A-Z0-9][A-Za-z0-9.]*$"},
+     "source": {"type": "object", "required": ["file", "sha256"], "additionalProperties": false, "properties": {"file": {"type": "string"}, "sha256": {"type": "string"}}},
+     "after": {"type": ["string", "null"]}, "title_block_rev": {"type": ["string", "null"]},
+     "declared": {"type": ["object", "null"], "properties": {"prov": {"$ref": "#/$defs/prov"}, "basis": {"type": "string"}}, "additionalProperties": false}}}}
+   }
+  },
+  "reworks": {
+   "type": "object", "required": ["schema", "board", "reworks"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1}, "board": {"type": "string"},
+    "reworks": {"type": "array", "items": {"type": "object", "required": ["id", "kind", "name", "base", "order", "status", "prov", "ops"], "additionalProperties": false, "properties": {
+     "id": {"type": "string", "pattern": "^(rw|set):[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*$"},
+     "kind": {"enum": ["rework", "setting"]}, "name": {"type": "string", "minLength": 1}, "base": {"type": "string"}, "order": {"type": "string"},
+     "status": {"$ref": "#/$defs/status"}, "prov": {"$ref": "#/$defs/prov"}, "origin": {"$ref": "#/$defs/origin"},
+     "cites": {"type": "array", "items": {"$ref": "#/$defs/cite"}}, "issues": {"type": "array", "items": {"type": "string", "pattern": "^issue:"}},
+     "ops": {"type": "array", "items": {"$ref": "#/$defs/op"}, "minItems": 1},
+     "claims": {"description": "violation keys a rework the netlist cannot express is said to fix: each becomes a waiver scoped to the rework, printed on the confirm card as silences, not checked",
+                "type": "array", "items": {"type": "string"}},
+     "requires": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}}, "excludes": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+     "supersedes": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+     "fp": {"$ref": "#/$defs/fp"},
+     "changed": {"type": "array", "items": {"type": "object"}},
+     "revisions": {"type": "object", "additionalProperties": {"type": "object", "required": ["state"], "additionalProperties": false, "properties": {
+      "state": {"enum": ["applies", "absorbed", "still-needed", "partly", "differs", "gone", "carried"]},
+      "evidence": {"type": "array", "items": {"type": "object"}}, "checked": {"type": "string"}, "prov": {"$ref": "#/$defs/prov"}}}}}}}
+   }
+  },
+  "variants": {
+   "type": "object", "required": ["schema", "default", "variants"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1}, "default": {"type": "string", "pattern": "^var:"},
+    "variants": {"type": "array", "items": {"type": "object", "required": ["id", "name", "status", "prov", "boards"], "additionalProperties": false, "properties": {
+     "id": {"type": "string", "pattern": "^var:[a-z0-9][a-z0-9-]*$"}, "name": {"type": "string"}, "status": {"$ref": "#/$defs/status"}, "prov": {"$ref": "#/$defs/prov"},
+     "origin": {"$ref": "#/$defs/origin"}, "cites": {"type": "array", "items": {"$ref": "#/$defs/cite"}}, "source": {"enum": ["cad", "bom", "declared"]},
+     "boards": {"type": "object", "additionalProperties": {"type": "object", "required": ["ops"], "properties": {"ops": {"type": "array", "items": {"$ref": "#/$defs/op"}}}, "additionalProperties": false}},
+     "fp": {"$ref": "#/$defs/fp"}}}}
+   }
+  },
+  "configs": {
+   "type": "object", "required": ["schema", "configs"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1},
+    "configs": {"type": "array", "items": {"type": "object", "required": ["id", "name", "expr", "prov"], "additionalProperties": false, "properties": {
+     "id": {"type": "string", "pattern": "^cfg:[a-z0-9][a-z0-9-]*$"}, "name": {"type": "string"}, "expr": {"type": "string"},
+     "prov": {"$ref": "#/$defs/prov"}, "basis": {"type": ["string", "null"]}}}}
+   }
+  },
+  "units": {
+   "type": "object", "required": ["schema", "units"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1},
+    "units": {"type": "array", "items": {"type": "object", "required": ["id", "name", "config", "history"], "additionalProperties": false, "properties": {
+     "id": {"type": "string", "pattern": "^unit:[a-z0-9][a-z0-9-]*$"}, "name": {"type": "string"}, "config": {"type": "string"},
+     "hardware_id": {"type": ["string", "null"]}, "prov": {"$ref": "#/$defs/prov"},
+     "history": {"type": "array", "items": {"type": "object", "required": ["date", "config"], "additionalProperties": false,
+                 "properties": {"date": {"type": "string"}, "config": {"type": "string"}, "basis": {"type": ["string", "null"]}}}}}}}
+   }
+  },
+  "hw_issues": {
+   "type": "object", "required": ["schema", "issues"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1},
+    "issues": {"type": "array", "items": {"type": "object", "required": ["id", "title", "board", "source", "kind", "subject", "prov", "status"], "additionalProperties": false, "properties": {
+     "id": {"type": "string", "pattern": "^issue:[A-Za-z0-9][A-Za-z0-9._-]*$"}, "title": {"type": "string", "minLength": 1}, "board": {"type": "string"},
+     "source": {"type": "object", "required": ["file", "key"], "additionalProperties": false, "properties": {"file": {"type": "string"}, "key": {"type": "string"}}},
+     "found_on": {"type": ["string", "null"]},
+     "kind": {"enum": ["electrical", "firmware", "mechanical", "silkscreen", "layout", "process"]},
+     "subject": {"description": "the parts, pins or declared nets the issue names: what a violation's subject must meet to catch it", "type": "array", "items": {"type": "string"}},
+     "violations": {"description": "violation keys the issue is linked to, proposed by rule from the subject or by an LLM agent, confirmed by the engineer", "type": "array", "items": {"type": "string"}},
+     "reworks": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}}, "fixed_in": {"type": "array", "items": {"type": "string", "pattern": "^rev:"}},
+     "prov": {"$ref": "#/$defs/prov"}, "status": {"enum": ["proposed", "confirmed"]}, "basis": {"type": ["string", "null"]}}}}
+   }
+  }
+ }
+}

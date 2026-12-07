@@ -1,0 +1,41 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/config.schema.json",
+ "title": "atlases/<id>/config/: the index of the computed hardware configurations, and one configuration served as a patch of the primary graph.json",
+ "$defs": {
+  "config_ref": {
+   "type": "object", "required": ["id", "expr", "key", "primary", "preview"], "additionalProperties": false,
+   "properties": {"id": {"type": "string"}, "expr": {"type": "string"}, "name": {"type": ["string", "null"]},
+                  "key": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "primary": {"type": "boolean"}, "preview": {"type": "boolean"}}
+  },
+  "index": {
+   "type": "object", "required": ["schema", "atlas", "primary", "configs", "skipped"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1}, "atlas": {"type": "string"}, "primary": {"type": "string"},
+    "configs": {"type": "array", "items": {"type": "object", "required": ["id", "expr", "key", "dir", "base", "why"], "additionalProperties": false, "properties": {
+     "id": {"type": "string"}, "expr": {"type": "string"}, "name": {"type": ["string", "null"]}, "key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+     "dir": {"type": "string", "pattern": "^config/[0-9a-f]{12}$"}, "base": {"type": ["string", "null"]},
+     "why": {"enum": ["primary", "named", "unit", "switch", "variant", "base", "revision", "asked"]}}}},
+    "skipped": {"type": "array", "items": {"type": "string"}}
+   }
+  },
+  "dict_patch": {"type": "object", "required": ["kind"], "additionalProperties": false,
+                 "properties": {"kind": {"const": "dict"}, "set": {"type": "object"}, "del": {"type": "array", "items": {"type": "string"}},
+                                "order": {"description": "every key of the patched section in its final order", "type": "array", "items": {"type": "string"}}}},
+  "list_patch": {"type": "object", "required": ["kind", "order"], "additionalProperties": false,
+                 "properties": {"kind": {"const": "list"}, "put": {"type": "array", "items": {"type": "object", "required": ["id"]}},
+                                "order": {"description": "every id of the patched section in its final order", "type": "array", "items": {"type": "string"}}}},
+  "replace_patch": {"type": "object", "required": ["kind", "value"], "additionalProperties": false,
+                    "properties": {"kind": {"const": "replace"}, "value": {}}},
+  "overlay": {
+   "description": "one configuration as a patch per top-level section of the primary graph.json: a dict section by key, a list of items with an id by id, any other changed section whole. Applying it to the primary gives the configuration's full graph, byte for byte",
+   "type": "object", "required": ["schema", "atlas", "config", "vs", "order", "patch"], "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1}, "atlas": {"type": "string"}, "config": {"$ref": "#/$defs/config_ref"},
+    "vs": {"description": "the primary's expression", "type": "string"},
+    "order": {"description": "the top-level sections of the configuration's full graph, in order", "type": "array", "items": {"type": "string"}},
+    "patch": {"type": "object", "additionalProperties": {"oneOf": [{"$ref": "#/$defs/dict_patch"}, {"$ref": "#/$defs/list_patch"}, {"$ref": "#/$defs/replace_patch"}]}}
+   }
+  }
+ }
+}

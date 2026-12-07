@@ -1,0 +1,48 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/waivers.schema.json",
+ "title": "waivers.json at the atlas root: the engineer's acceptance of one violation each, per product. Written only by `waive` and the MCP `waive`; a join never rewrites it",
+ "type": "object",
+ "required": ["schema", "waivers"],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {"const": 1},
+  "waivers": {"type": "array", "items": {"$ref": "#/$defs/waiver"}}
+ },
+ "$defs": {
+  "when": {
+   "description": "the configurations it holds in, evaluated by hw.matches; absent: every configuration where the fingerprint matches",
+   "type": ["object", "null"],
+   "additionalProperties": false,
+   "properties": {
+    "requires": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "excludes": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "revisions": {"type": "array", "items": {"type": "string", "pattern": "^rev:"}},
+    "variants": {"type": "array", "items": {"type": "string", "pattern": "^var:"}}
+   }
+  },
+  "waiver": {
+   "type": "object",
+   "required": ["id", "rule", "entity", "key", "reason", "by", "date", "basis", "prov", "severity", "build_kind", "fingerprint", "covered"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string", "pattern": "^wv:[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$"},
+    "rule": {"type": "string"},
+    "entity": {"type": "string"},
+    "key": {"type": "string"},
+    "reason": {"type": "string", "minLength": 1},
+    "by": {"description": "engineer, or rework (a rework's claim the netlist cannot express)", "enum": ["engineer", "rework"]},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "basis": {"description": "who said it and where; required, so an LLM agent can only relay", "type": "string", "minLength": 1},
+    "prov": {"enum": ["engineer-declared", "engineer-confirmed"]},
+    "when": {"$ref": "#/$defs/when"},
+    "target": {"type": ["string", "null"]},
+    "until": {"type": ["string", "null"]},
+    "severity": {"description": "the severity it was given at: a violation raised above it reads lapsed", "enum": ["error", "warning", "info"]},
+    "build_kind": {"description": "the build kind it was given on: a bring-up waiver does not carry into a production build", "enum": ["bring-up", "production"]},
+    "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{16,64}$"},
+    "covered": {"description": "the facts the fingerprint hashed, readable, so a lapse says what changed", "type": "object"}
+   }
+  }
+ }
+}

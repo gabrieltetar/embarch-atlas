@@ -1,0 +1,54 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/rules.schema.json",
+ "title": "the rule catalogue `embarch-atlas rules --json` prints: every rule, built or proposed, the rules version, and what the atlas cannot check",
+ "type": "object",
+ "required": ["schema", "version", "rules", "not_checkable"],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {"const": 1},
+  "version": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+  "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}},
+  "not_checkable": {"type": "array", "items": {"type": "object", "required": ["what", "why"], "additionalProperties": false,
+                    "properties": {"what": {"type": "string"}, "why": {"type": "string"}}}},
+  "doc_checks": {"description": "the translation checks of `doc check`, listed and run at translate time; doc-check-failing rolls them up",
+                 "type": "array", "items": {"type": "object", "required": ["letter", "title"], "additionalProperties": false,
+                 "properties": {"letter": {"type": "string"}, "title": {"type": "string"}}}}
+ },
+ "$defs": {
+  "cls": {"enum": ["electrical", "supply", "datasheet", "dt-vs-hardware", "firmware-coverage", "firmware-vs-hardware", "documentation", "map"]},
+  "need": {"enum": ["netlist", "bom", "records", "dt", "kconfig", "elf", "flow", "chain", "features", "story", "requirements", "issues", "build", "config-pair"]},
+  "rule": {
+   "type": "object",
+   "required": ["id", "cls", "title", "needs", "severity", "hw", "settle", "state", "waivable", "module", "subject"],
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "cls": {"$ref": "#/$defs/cls"},
+    "title": {"description": "the passing condition", "type": "string", "minLength": 1},
+    "planes": {"type": "array", "items": {"type": "string"}},
+    "needs": {"type": "array", "items": {"$ref": "#/$defs/need"}},
+    "severity": {"enum": ["error", "warning", "info", "passed"]},
+    "variants": {"description": "sub-rules by letter, each with its own severity", "type": "object",
+                 "additionalProperties": {"type": "object", "required": ["title", "severity"], "additionalProperties": false,
+                 "properties": {"title": {"type": "string"}, "severity": {"enum": ["error", "warning", "info"]}}}},
+    "subject": {"description": "the address kinds a violation's subject may hold", "type": "array", "items": {"type": "string"}, "minItems": 1},
+    "hw": {"description": "its result depends on the netlist or the BOM: evaluated per hardware configuration", "type": "boolean"},
+    "settle": {"type": "string"},
+    "exceptions": {"type": "array", "items": {"type": "string"}},
+    "reach_classes": {"description": "coverage rules: the flow reach classes the rule raises on, and at what severity at most", "type": "object",
+                      "additionalProperties": {"enum": ["error", "warning", "info", "none"]}},
+    "reads": {"description": "declared reads; absent: the wide default", "type": "array", "items": {"type": "string"}},
+    "fallback": {"description": "it falls back to the schematic's pin name when a part has no document, one level lower", "type": "boolean"},
+    "gap": {"type": ["string", "null"]},
+    "module": {"type": "string"},
+    "since": {"type": "string"},
+    "state": {"enum": ["built", "proposed"]},
+    "waivable": {"type": "boolean"},
+    "measured": {"enum": ["measured", "unmeasured"]},
+    "from": {"description": "where a proposed rule comes from", "type": ["string", "null"]},
+    "aliases": {"type": "array", "items": {"type": "string"}}
+   }
+  }
+ }
+}
