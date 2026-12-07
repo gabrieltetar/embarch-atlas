@@ -15,6 +15,7 @@ from typing import Any
 from . import common, query, stale
 
 MARKER = 1
+VERBS = ["card", "flight", "refs"]
 
 
 def _sections(a: query.Atlas) -> list[dict]:
@@ -47,8 +48,8 @@ def _nodes(atlas: Path) -> list[dict]:
 
 def collect(atlas_dir: Path | None, atlas_id: str | None = None) -> dict[str, Any]:
     """The `atlas_refs` document for `atlas_dir` (None or a missing folder: no atlas, empty lists)."""
-    out: dict[str, Any] = {"atlas_refs": MARKER, "atlas_dir": None, "atlas": None, "commit": None, "stale": [],
-                           "sections": [], "symbols": [], "nodes": []}
+    out: dict[str, Any] = {"atlas_refs": MARKER, "verbs": list(VERBS), "card_schema": 1, "atlas_dir": None, "atlas": None,
+                           "commit": None, "stale": [], "sections": [], "symbols": [], "nodes": []}
     if atlas_dir is None or not Path(atlas_dir).is_dir():
         return out
     a = query.Atlas(Path(atlas_dir), atlas_id)

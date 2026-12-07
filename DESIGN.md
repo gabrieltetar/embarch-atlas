@@ -2608,6 +2608,41 @@ adds `&flight=<slug>`. `near.json` itself never changes. `embarch-atlas flight [
 file, and the commit hooks run `flight --quiet` two seconds after the bump block; a fetch moves remote-tracking refs with
 no hook, which is why every reader checks the key.
 
+## The card (`card.py`, `crop.py`)
+
+`embarch-atlas card <address> [--mark <address>…] [--json] [--svg-only] [--theme dark|light] [--note] [--for-atlas]`, also
+`q card` and the MCP tool `card` (text only): one entity as a glance, the cheap answer to "how do I probe X". It reads
+`graph.json` (kept in memory per file stamp), the board netlists and, when present, `flight.json` and
+`boards/<label>/placement.json`. An address is any map address, an alias (the card says `was`), or a bare refdes. The
+answer of `--json` is `schemas/card.schema.json`; `refs --json` lists `card` in `verbs` with `card_schema`, so a reader
+knows the binary has it.
+
+| Block | From | Rule |
+|---|---|---|
+| Head | the entity's row | label, kind, a title (a part's role sentence, a group's or feature's purpose tagged when drafted, a net's kind and size), the atlas id and commit, the stale reasons and each source plane's state |
+| Why | `why{}` | the ladder top rung first, at most five lines, empty rungs dropped unless one is all there is; each with its provenance (`rule`, `proposed, llm-unverified`, an engineer class) and cite |
+| Probing (a part, a net, an MCU pin) | the netlist, roles, group ports | the net (the part's role net, else its first signal net, else a marked one) and its kind; every other part pin on it with its role sentence or pin name (at most six, then a count); the MCU pin and peripheral it reaches, directly or through the group's ports (`via <group>`), with the pin's function and devicetree node; the nearest test point on a ground net of the same board, or a sentence that there is none; the three nearest parts on the same schematic sheet; quirk and limit records naming the net or the part, with cites |
+| Side | `placement.json` | top or bottom and the three nearest parts on the same side in mm when a placement was read; else "not known: the atlas has read no board layout" |
+| In flight, problems | `flight.json`, `problems[]` | lines with the in-flight tag; the first two problems marking the entity |
+| Actions | | `open` (the UI fragment `#atlas?focus=&mark=&atlas=&note=`, each value percent-encoded), `board_entry` (the `boards/<label>/nets.md` or `parts.md` line naming it) |
+
+Nothing in Probing is a runtime claim: it says what is wired and what the build binds. The text form stays under 250
+tokens for a test point.
+
+**The crop.** `--json` carries `svg`, one self-contained 320 × 200 picture of at most 16 kB, and `svg_view` (`scale`,
+`x0`, `y0`, `ox`, `oy`, `tokens`): every position is a `graph.json` position (part centres, symbol pins and sides,
+footprints) moved by that one scale and offset, so the crop computes no layout. What is in it is decided here: a part
+with the other parts on its signal nets inside its group (at most 12, nearest first), the group outline and name, and
+edge chips for the far ends its ports reach; a net with every part on it; a group with its members and ports; a
+feature with its tile and the blocks in it; a peripheral or MCU pin with its block or point; a problem through the
+first entity it marks. A closed list of tokens (`box`, `two-pin`, `tp-dot`, `net-label`, `stub`, `group-outline`,
+`edge-chip`, `focus-ring`, `mark-ring`, `locator`, the whole floor as a small inset with a dot, `board-inset`, the board
+outline with the part and its side once a placement was read) is drawn with `svg`, `g`, `rect`, `circle`, `line`,
+`path` and `text` only, every string escaped, no script, link, external reference or event attribute. Each part group
+carries `data-id` and its transform, which is how a test checks every position. Two palettes (`dark`, `light`) live
+in `crop.py`. The command answers in about 0.2 s on a 160-part client atlas and 0.65 s on a 2,000-part synthetic board,
+inside the first click's budget, so no card file is precomputed.
+
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 
 The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the

@@ -282,6 +282,14 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         return query_mod.near(view(), query, move, to, matrix, changed, in_flight, offset)
 
     @server.tool(annotations=READ_ONLY)
+    def card(address: str, mark: list[str] | None = None, offset: int = 0) -> str:
+        """One entity as a glance, the cheap first answer to "how do I probe X": why it is here, its net with every part pin
+        and role, the MCU pin and peripheral it reaches, the nearest ground test point, the parts beside it on the sheet,
+        the board side when a placement file was read, problems, work in flight and the map link. Wiring and binding with
+        cites, never a runtime value."""
+        return query_mod.card(view(), address, mark, offset)
+
+    @server.tool(annotations=READ_ONLY)
     def flight(ref: str | None = None, all: bool = False, offset: int = 0) -> str:
         """Work in flight: the firmware repo's unmerged branches read from local refs (no fetch) and from their changed
         lines as text, never built. No `ref`: every ref with its state, ahead and behind, last commit and the chain breaks

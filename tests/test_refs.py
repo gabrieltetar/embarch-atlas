@@ -73,8 +73,8 @@ def test_counts_without_json_and_nothing_written(tmp_path, capsys):
 
 def test_no_atlas_folder(tmp_path, capsys):
     out = _run(capsys, "refs", "--json", "--atlas-dir", str(tmp_path / "absent"))
-    assert out == {"atlas_refs": 1, "atlas_dir": None, "atlas": None, "commit": None, "stale": [],
-                   "sections": [], "symbols": [], "nodes": []}
+    assert out == {"atlas_refs": 1, "verbs": ["card", "flight", "refs"], "card_schema": 1, "atlas_dir": None, "atlas": None,
+                   "commit": None, "stale": [], "sections": [], "symbols": [], "nodes": []}
 
 
 def test_documents_without_a_built_atlas(tmp_path, capsys):

@@ -1808,6 +1808,7 @@ def register(sub, groups) -> None:
     add("near", near, (["query"], {"nargs": "?"}), (["move"], {"nargs": "?"}), (["--to"], {}), (["--matrix"], {"action": "store_true"}),
         (["--changed"], {"action": "store_true"}), (["--in-flight"], {"action": "store_true", "dest": "in_flight"}),
         (["--offset"], {"type": int, "default": 0}))
+    add("card", card, (["address"], {}), (["--mark"], {"nargs": "*"}), (["--offset"], {"type": int, "default": 0}))
     add("flight", flight, (["ref"], {"nargs": "?", "help": "a ref name or flight:<slug> (none: every ref)"}),
         (["--all"], {"action": "store_true", "help": "lift the cap of mapped refs for this answer"}), (["--offset"], {"type": int, "default": 0}))
     add("product", product, (["--offset"], {"type": int, "default": 0}))
@@ -2153,6 +2154,29 @@ def flight(a: Atlas, ref: str | None = None, all: bool = False, offset: int = 0)
 
 
 TOOLS.update({"flight": flight})
+
+
+BUDGET.update({"card": 600})
+
+
+@_stamped
+def card(a: Atlas, address: str, mark: list[str] | str | None = None, offset: int = 0) -> str:
+    """One entity as a glance, the cheap answer to "how do I probe X": why it is here (each line tagged and cited), its
+    net with every part pin and role, the MCU pin and peripheral the net reaches, the nearest ground test point, the parts
+    beside it on the sheet, the board side when a placement file was read, problems and work in flight, and the map link.
+    What is wired and what the build binds, never a runtime value."""
+    from . import card as cardmod
+    if a.atlas is None or not (a.atlas / "graph.json").is_file():
+        return "src: none\n\nNo built atlas with a graph.json yet.\n"
+    marks = mark.replace(",", " ").split() if isinstance(mark, str) else list(mark or [])
+    try:
+        c = cardmod.build(a.dir, a.atlas, address, marks, with_svg=False)
+    except KeyError:
+        return f"src: none\n\n{address} is not in this atlas (an address, or a refdes such as TP1).\n"
+    return _cap(_header(f"{a.atlas.name} graph.json", extra=f"address={c['address']!r}") + cardmod.render(c), "card", offset)
+
+
+TOOLS.update({"card": card})
 
 
 BUDGET.update({"activity": 3000, "threads": 2500, "flow": 2500})

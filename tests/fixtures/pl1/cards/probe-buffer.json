@@ -1,0 +1,77 @@
+{
+ "schema": 1,
+ "address": "grp:main:probe-buffer",
+ "was": null,
+ "marks": [],
+ "atlas": {
+  "id": "pl1@a1b2c3d4e5f6",
+  "commit": "a1b2c3d4e5f6",
+  "current": true,
+  "asked": null,
+  "stale": [],
+  "planes": {
+   "hardware": "not-tracked",
+   "firmware": "not-tracked"
+  }
+ },
+ "label": "Probe input buffer",
+ "kind": "group",
+ "mark": "",
+ "title": "Buffers the high-impedance pH probe so the gain stage does not load it.",
+ "why": [
+  {
+   "rung": "group",
+   "text": "Probe input buffer",
+   "prov": "engineer-confirmed",
+   "cite": "sch main p3"
+  },
+  {
+   "rung": "feature",
+   "text": "pH measurement",
+   "prov": "engineer-confirmed",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "needed-by",
+   "text": "PL-001 \"Log pH every 10 s\"",
+   "prov": "deterministic",
+   "cite": "pl1-prd@1.2 p5"
+  },
+  {
+   "rung": "tier",
+   "text": "core: pH measurement",
+   "prov": "llm-unverified",
+   "cite": null
+  },
+  {
+   "rung": "product",
+   "text": "Logs the pH of a solution every 10 s and hands the log to a phone app.",
+   "prov": "llm-unverified",
+   "cite": "pl1-prd@1.2 p2"
+  }
+ ],
+ "probe": null,
+ "flight": [],
+ "problems": [],
+ "open": "#atlas?focus=grp%3Amain%3Aprobe-buffer&atlas=pl1%40a1b2c3d4e5f6",
+ "board_entry": null,
+ "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"23.2\" y=\"1\" width=\"277.3\" height=\"186\" rx=\"4\" fill=\"none\" stroke=\"#3a3d41\" stroke-width=\"1.5\"/><text x=\"27.2\" y=\"11\" font-size=\"8\" fill=\"#8b8b8b\">Probe input buffer</text><g data-id=\"hw:main:U3\" transform=\"translate(105,29.9)\"><rect x=\"-18.1\" y=\"-14.5\" width=\"36.2\" height=\"29\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-18.1\" y1=\"-7.2\" x2=\"-23.9\" y2=\"-7.2\" stroke=\"#6a9955\"/><line x1=\"-18.1\" y1=\"0\" x2=\"-23.9\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-18.1\" y1=\"7.2\" x2=\"-23.9\" y2=\"7.2\" stroke=\"#6a9955\"/><line x1=\"18.1\" y1=\"-7.2\" x2=\"23.9\" y2=\"-7.2\" stroke=\"#6a9955\"/><line x1=\"18.1\" y1=\"0\" x2=\"23.9\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"20.1\" y=\"-15.5\" font-size=\"8\" fill=\"#d4d4d4\">U3</text></g><g data-id=\"hw:main:J4\" transform=\"translate(225.9,24.9)\"><rect x=\"-14.5\" y=\"-10.9\" width=\"29\" height=\"21.7\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"14.5\" y1=\"-3.6\" x2=\"20.3\" y2=\"-3.6\" stroke=\"#6a9955\"/><line x1=\"14.5\" y1=\"3.6\" x2=\"20.3\" y2=\"3.6\" stroke=\"#6a9955\"/><text x=\"16.5\" y=\"-11.9\" font-size=\"8\" fill=\"#d4d4d4\">J4</text></g><g data-id=\"hw:main:R1\" transform=\"translate(62.3,92.9)\"><rect x=\"-3.6\" y=\"-7.2\" width=\"7.2\" height=\"14.5\" rx=\"1\" fill=\"none\" stroke=\"#d4d4d4\"/><line x1=\"0\" y1=\"-7.2\" x2=\"0\" y2=\"-13\" stroke=\"#6a9955\"/><line x1=\"0\" y1=\"7.2\" x2=\"0\" y2=\"13\" stroke=\"#6a9955\"/><text x=\"5.6\" y=\"-8.2\" font-size=\"8\" fill=\"#d4d4d4\">R1</text></g><g data-id=\"hw:main:C1\" transform=\"translate(123.1,92.9)\"><rect x=\"-3.6\" y=\"-7.2\" width=\"7.2\" height=\"14.5\" rx=\"1\" fill=\"none\" stroke=\"#d4d4d4\"/><line x1=\"0\" y1=\"-7.2\" x2=\"0\" y2=\"-13\" stroke=\"#6a9955\"/><line x1=\"0\" y1=\"7.2\" x2=\"0\" y2=\"13\" stroke=\"#6a9955\"/><text x=\"5.6\" y=\"-8.2\" font-size=\"8\" fill=\"#d4d4d4\">C1</text></g><g data-id=\"hw:main:D1\" transform=\"translate(186.1,92.9)\"><rect x=\"-3.6\" y=\"-7.2\" width=\"7.2\" height=\"14.5\" rx=\"1\" fill=\"none\" stroke=\"#d4d4d4\"/><line x1=\"0\" y1=\"-7.2\" x2=\"0\" y2=\"-13\" stroke=\"#6a9955\"/><line x1=\"0\" y1=\"7.2\" x2=\"0\" y2=\"13\" stroke=\"#6a9955\"/><text x=\"5.6\" y=\"-8.2\" font-size=\"8\" fill=\"#d4d4d4\">D1</text></g><g data-id=\"hw:main:R2\" transform=\"translate(261.4,92.9)\"><rect x=\"-3.6\" y=\"-7.2\" width=\"7.2\" height=\"14.5\" rx=\"1\" fill=\"none\" stroke=\"#d4d4d4\"/><line x1=\"0\" y1=\"-7.2\" x2=\"0\" y2=\"-13\" stroke=\"#6a9955\"/><line x1=\"0\" y1=\"7.2\" x2=\"0\" y2=\"13\" stroke=\"#6a9955\"/><text x=\"5.6\" y=\"-8.2\" font-size=\"8\" fill=\"#d4d4d4\">R2</text></g><g data-id=\"hw:main:C2\" transform=\"translate(58.6,161)\"><rect x=\"-3.6\" y=\"-7.2\" width=\"7.2\" height=\"14.5\" rx=\"1\" fill=\"none\" stroke=\"#d4d4d4\"/><line x1=\"0\" y1=\"-7.2\" x2=\"0\" y2=\"-13\" stroke=\"#6a9955\"/><line x1=\"0\" y1=\"7.2\" x2=\"0\" y2=\"13\" stroke=\"#6a9955\"/><text x=\"5.6\" y=\"-8.2\" font-size=\"8\" fill=\"#d4d4d4\">C2</text></g><g data-id=\"hw:main:TP1\" transform=\"translate(112.9,151.6)\"><circle r=\"2.9\" fill=\"#e5c07b\"/><line x1=\"0\" y1=\"2.9\" x2=\"0\" y2=\"8.7\" stroke=\"#6a9955\"/><text x=\"4.9\" y=\"-3.9\" font-size=\"8\" fill=\"#d4d4d4\">TP1</text></g><g><rect x=\"4\" y=\"185\" width=\"134.8\" height=\"12\" rx=\"3\" fill=\"#2c313a\" stroke=\"#6a9955\"/><text x=\"7\" y=\"194\" font-size=\"8\" fill=\"#d4d4d4\">→ Gain and anti-alias filter</text></g><g><rect x=\"260\" y=\"4\" width=\"41.9\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"264.3\" cy=\"8.2\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
+ "svg_view": {
+  "w": 320,
+  "h": 200,
+  "tokens": [
+   "group-outline",
+   "box",
+   "stub",
+   "two-pin",
+   "tp-dot",
+   "edge-chip",
+   "locator"
+  ],
+  "scale": 0.723982,
+  "x0": 250.0,
+  "y0": 296.0,
+  "ox": 55.0226,
+  "oy": 14.0
+ }
+}

@@ -36,6 +36,7 @@ MODULES = [
     "join",
     "graph",
     "flight",
+    "card",
     "activity",
     "codecheck",
     "secondlook",
