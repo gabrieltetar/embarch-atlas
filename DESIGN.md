@@ -3144,6 +3144,19 @@ and compares it with another source; an input that does not resolve is a not-run
 | `part-without-part-number` | a fitted part with no part number and no value | info |
 | `supply-rail-vs-part-range` | each supply pin's rail (the computed worst case of a regulator, else the net name's voltage) against the part's supply records | error over absolute, warning over recommended; info from a net name |
 
+**The supply tree and the enable cone (`eecone.py`).** `bus-no-onboard-source` reads the supply tree's own split: a
+supply with `onboard: false` (only pass-through switches touch it, their other sides leave the board) that has consumers
+and reaches the outside through a pass-through switch or two connectors is a `warning` ("this board cannot put energy on
+it"); an engineer-declared power feed calling it a shared bus makes it an `error` that quotes the answer and asks for its
+withdrawal. A single one-way input is no bus. `enable-path-power-domain` walks back from each sourced regulator's enable
+pin through resistors, ferrites, inductors, diodes (a two-pin one from cathode to anode, a dual one to every other pin),
+discrete transistors (to every other terminal) and logic parts (from an output to its inputs), across mated connectors,
+to its origins: an MCU pin, an off-product connector (a not-fitted one included), a button, a rail, an IC output with no
+input. It never walks through a rail or ground. Rule a (`error`): a path from an off-product connector or a button
+crosses a logic part powered by the rail the regulator makes, so it cannot turn the rail on. Rule b (`warning`, worded
+as a question): the cone holds an MCU pin and a path of two hops or more from the regulator's own input rail (or a
+divider of it, from the supply tree's `fed_from`), so power-off cannot hold while the input is present.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
