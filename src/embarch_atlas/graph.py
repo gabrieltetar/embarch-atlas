@@ -32,7 +32,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from embarch_atlas.common import no_build, read_json, read_jsonl, write_json
+from embarch_atlas.common import no_build, read_json, read_jsonl, real_ad, write_json
 
 SCHEMA = 3
 
@@ -140,7 +140,7 @@ class Roots:
         self.tails: list[tuple[str, ...]] = []
         if b.get("worktree"):
             wt = Path(b["worktree"])
-            self.fw.append((ad / wt).resolve() if not wt.is_absolute() else wt.resolve())
+            self.fw.append((real_ad(ad) / wt).resolve() if not wt.is_absolute() else wt.resolve())
             tail = tuple(x for x in wt.parts if x not in ("..", ".", "/"))
             if not wt.is_absolute() and len(tail) >= 2:
                 self.tails.append(tail)
@@ -1521,7 +1521,7 @@ def docs_table(ad: Path, J) -> dict:
     except Exception:
         cfg = {}
     src = (cfg.get("project") or {}).get("sources") or "embarch/hardware"
-    fw = Path((cfg.get("project") or {}).get("fw") or ad.parent.parent)
+    fw = Path((cfg.get("project") or {}).get("fw") or real_ad(ad).parent.parent)
     for lab, B in J.boards.items():
         f = (B.nl.get("source") or {}).get("file")
         p = (fw / src / f) if f else None

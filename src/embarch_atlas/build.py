@@ -93,7 +93,9 @@ def target_config(ad: Path, target: str, args=None) -> dict:
     a = args
     fw = getattr(a, "fw", None) or proj.get("fw")
     if not fw:
-        fw = str(ad.parent.parent) if ad.name == "atlas" and ad.parent.name == "embarch" else None
+        from embarch_atlas.common import real_ad
+        rad = real_ad(ad)
+        fw = str(rad.parent.parent) if rad.name == "atlas" and rad.parent.name == "embarch" else None
     cfg = {
         "target": target,
         "fw": fw,

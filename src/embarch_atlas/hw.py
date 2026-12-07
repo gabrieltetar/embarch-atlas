@@ -211,7 +211,7 @@ def effective(ad: Path, e: Expr) -> dict:
         res = overlay.apply(nl, bom, overlays_for(ad, e, lab))
         if res["applied"] or res["skipped"]:
             res["netlist"]["effective"] = {"base": rev, "expr": overlay.canon(e)}
-        boards[lab] = {"netlist": res["netlist"], "bom": res["bom"]}
+        boards[lab] = {"netlist": res["netlist"], "bom": res["bom"], "rev": rev}
         applied += [{"board": lab, **a} for a in res["applied"]]
         skipped += [{"board": lab, **s} for s in res["skipped"]]
         warnings += [{"board": lab, **w} for w in res["warnings"]]

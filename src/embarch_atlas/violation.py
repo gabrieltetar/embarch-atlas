@@ -222,7 +222,7 @@ def finish(L: Ledger, atlas_id: str, *, config: dict, build_kind: str = "bring-u
 DEFAULT_CONFIG = {"id": "default", "expr": "default", "name": None, "key": "0" * 64, "primary": True, "preview": False}
 
 
-def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | None = None) -> dict:
+def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | None = None, config: dict | None = None) -> dict:
     L = Ledger(boards, feature_roots(ad))
     for c in report.get("candidates") or []:
         L.from_candidate(c)
@@ -247,7 +247,7 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
     fwcover.run(L, ad, atlas, build_kind(ad, (stamp or {}).get("target")))
     st = hwissues.emit(L, hwissues.load(ad)["issues"], list(L.rows.values()))
     kind = build_kind(ad, (stamp or {}).get("target"))
-    doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(DEFAULT_CONFIG), build_kind=kind, report=report)
+    doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(config or DEFAULT_CONFIG), build_kind=kind, report=report)
     if st:
         doc["issues"] = st
     from embarch_atlas import ruleconfig, waivers

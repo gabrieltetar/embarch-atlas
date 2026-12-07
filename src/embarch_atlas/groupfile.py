@@ -93,6 +93,13 @@ def fingerprint(V: roles.BoardView, ref: str) -> dict | None:
     return {"mpn": p.mpn, "value": p.value, "dni": bool(p.dni), "pins": hashlib.sha256(pins.encode()).hexdigest()[:12]}
 
 
+def overlay_by(V: roles.BoardView | None, ref: str) -> str | None:
+    if V is None:
+        return None
+    by = (V.B.comps.get(ref) or {}).get("by") or []
+    return by[-1] if by else None
+
+
 def hold_field(item: dict, field: str, prov: str = "engineer-declared") -> None:
     if item["prov"] in ENGINEER_PROV:
         return
@@ -125,9 +132,13 @@ def recompute_status(g: dict, V: roles.BoardView | None = None, R: dict | None =
         if held_role and held_role.get("prov") in ENGINEER_PROV and held_role.get("from_rules") and cur is not None \
                 and (cur.get("kind"), cur.get("of")) != (held_role.get("kind"), held_role.get("of")):
             diffs.append({"field": "role", "was": held_role.get("text"), "now": cur.get("text")})
+        by = overlay_by(V, m["ref"])
+        if by:
+            diffs = [{**d, "by": by} if d["field"] in FINGERPRINT else d for d in diffs]
         if diffs:
             m["changed"] = diffs
-            changed = True
+            if any("by" not in d for d in diffs):
+                changed = True
     g["status"] = "confirmed-members-changed" if changed else "confirmed"
     return changed
 

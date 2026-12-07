@@ -456,7 +456,11 @@
            ]
           },
           "was": {},
-          "now": {}
+          "now": {},
+          "by": {
+           "description": "the overlay that made this difference: the group stays confirmed",
+           "type": "string"
+          }
          },
          "required": [
           "field",

@@ -232,7 +232,9 @@ def _pdf(ad: Path, doc: dict) -> str | None:
             return str(src / p)
     except Exception:  # noqa: BLE001  (no atlas.toml: fall back to the manifest-relative guess)
         pass
-    return str(ad.parent / "hardware" / p) if (ad.parent / "hardware" / p).exists() else f
+    from embarch_atlas.common import real_ad
+    rad = real_ad(ad)
+    return str(rad.parent / "hardware" / p) if (rad.parent / "hardware" / p).exists() else f
 
 
 def _family(name: str) -> str:

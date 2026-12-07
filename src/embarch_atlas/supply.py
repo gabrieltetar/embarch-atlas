@@ -295,7 +295,7 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         consumers, unknown, provs = {}, [], [cand["proof"]] if cand["proof"] else []
         for (b, n) in nets:
             for it in members(J, b, n):
-                if it["kind"] not in PIN_KINDS or (b, it["ref"]) in crossed or it["kind"] == "mate":
+                if it["kind"] not in PIN_KINDS or (b, it["ref"]) in crossed or it["kind"] == "mate" or it.get("dni"):
                     continue
                 if cand["pins"] and it["key"] in {k for k, _w in cand["pins"]}:
                     continue

@@ -35,7 +35,7 @@ from typing import Any, Iterable
 from embarch_atlas import answers, coverage
 from embarch_atlas.common import (read_json, read_jsonl, sha256_file, source_files, sources_fingerprint, write_json,
                                    write_text)
-from embarch_atlas.common import board_phrase, no_build
+from embarch_atlas.common import board_phrase, no_build, real_ad
 from embarch_atlas.dt import gpio_pin_name
 
 GROUND_RE = re.compile(r"^(A|D|P|S|C)?GND\w*$|(^|_)(A|D|P|S)?GND(\d+)?(_\w+)?$|^VSS\w*$|^0V$", re.I)
@@ -1083,7 +1083,7 @@ def value_checks(J: Join, identity: list[dict]) -> list[dict]:
 
 def _read_source(stamp: dict, ad: Path, rel: str) -> str | None:
     b = stamp.get("build", {})
-    wt = ad / b["worktree"] if b.get("worktree") else None
+    wt = real_ad(ad) / b["worktree"] if b.get("worktree") else None
     if wt and (wt / rel).is_file():
         return (wt / rel).read_text(encoding="utf-8", errors="replace")
     fw = b.get("fw")
@@ -1243,11 +1243,38 @@ def missing_boards(stamp: dict, boards: dict[str, Board]) -> list[str]:
 def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None = None,
         mcu_part: str | None = None, mcu_ref: str | None = None, log=print,
         straps_path: Path | None = None, bindings_path: Path | None = None, base: str | None = None) -> dict:
-    from embarch_atlas import absorb, dt as dtmod, graph, mapdata, mapgen, mismatch
+    from embarch_atlas import absorb, hw, hwview
     stamp = read_json(atlas / "atlas.json")
-    if boards_dir is None:
-        for line in absorb.refresh(ad):
-            log(f"join: absorb check: {line}")
+    if boards_dir is not None or (Path(ad) / hwview.MARK).is_file():
+        return _run(ad, atlas, boards_dir, svd, mcu_part, mcu_ref, log, straps_path, bindings_path, base)[0]
+    for line in absorb.refresh(ad):
+        log(f"join: absorb check: {line}")
+    if not hw.declared(ad):
+        return _run(ad, atlas, None, svd, mcu_part, mcu_ref, log, straps_path, bindings_path, base)[0]
+    try:
+        e, info = hw.resolve(ad, None, stamp.get("target"))
+        eff = hw.effective(ad, e)
+    except hw.ConfigError as err:
+        raise SystemExit(f"join: {err}") from err
+    view = hwview.make(ad, eff, hwview.primary_dir(ad), True, atlases=Path(ad) / "atlases")
+    config = {"id": info["id"], "expr": eff["expr"], "name": info.get("name"), "key": eff["key"], "primary": True,
+              "preview": eff["preview"]}
+    hardware = {**hw.hardware_record(ad, e, eff), "id": info["id"], "applied": len(eff["applied"]),
+                "skipped": eff["skipped"], "warnings": eff["warnings"]}
+    for s in eff["skipped"]:
+        log(f"join: overlay-not-applied: {s['by']} op {s['op']} ({s['kind']}): {s['why']}")
+    pins, code = _run(view, atlas, None, svd, mcu_part, mcu_ref, log, straps_path, bindings_path, base,
+                      config=config, hardware=hardware)
+    for f in hwview.sync_back(view, ad):
+        log(f"join: kept {f}")
+    return pins
+
+
+def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_part: str | None, mcu_ref: str | None,
+         log, straps_path: Path | None, bindings_path: Path | None, base: str | None, config: dict | None = None,
+         hardware: dict | None = None, code: dict | None = None, light: bool = False) -> tuple[dict, dict]:
+    from embarch_atlas import dt as dtmod, graph, mapdata, mapgen, mismatch
+    stamp = read_json(atlas / "atlas.json")
     nb = no_build(stamp)
     if nb:                                        # no Zephyr board yet: no dt.json or in_use.json is written, ever
         dt, in_use = {"uses": [], "nodes": {}}, {"peripherals": {}}
@@ -1281,34 +1308,38 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     write_json(atlas / "pins.json", pins)
     write_text(atlas / "pins.md", render_pins_md(stamp, J.mcu, mpn, rows, interfaces, i2c, values))
     write_text(atlas / "pin_slice.txt", render_slice(stamp, rows))
-    snapshot_inputs(atlas, root, boards, J.docs, sysj, ad, missing_boards(stamp, J.boards))
-    code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
-    from embarch_atlas import flow
-    try:
-        flow.run(ad, atlas, stamp, J.dt, log=log)
-    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
-        log(f"join: flow.json not written: {e}")
+    snapshot_inputs(atlas, root, boards, J.docs, sysj, ad, missing_boards(stamp, J.boards), hardware)
+    if code is None:
+        code = graph.code_model(ad, atlas, stamp, J.dt, log=log)
+        from embarch_atlas import flow
+        try:
+            flow.run(ad, atlas, stamp, J.dt, log=log)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+            log(f"join: flow.json not written: {e}")
     if J.boards:
         mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     report = mismatch.run(J, stamp, pins, no_build=bool(nb))
-    try:                                          # the MAP's RM line reads the worklist of THIS atlas
-        from embarch_atlas import update
-        update.rm_todo(ad, atlas)
-    except Exception as e:                        # noqa: BLE001  (no RM, or a half-built one: the line says "not selected")
-        log(f"join: reference-manual worklist not written: {e}")
-    mp = mapgen.run(ad, atlas, J, stamp, pins, report)
+    if not light:
+        try:                                      # the MAP's RM line reads the worklist of THIS atlas
+            from embarch_atlas import update
+            update.rm_todo(ad, atlas)
+        except Exception as e:                    # noqa: BLE001  (no RM, or a half-built one: the line says "not selected")
+            log(f"join: reference-manual worklist not written: {e}")
+        mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code, base=base)
     from embarch_atlas import violation
-    led = violation.build(ad, atlas, report, set(J.boards), stamp)
+    led = violation.build(ad, atlas, report, set(J.boards), stamp, config=config)
     violation.write(atlas, led)
     for r in led["not_run"]:
         if r["rule"] == "atlas.toml":
             log(f"join: rule configuration refused: {r['why']}")
+    if light:
+        return pins, code
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")
-    return pins
+    return pins, code
 
 
 def load_join(ad: Path, atlas: Path, stamp: dict, dt: dict, in_use: dict, boards_dir: Path | None = None,
@@ -1447,7 +1478,7 @@ def derived_uses(J: Join, stamp: dict) -> list[dict]:
 
 
 def snapshot_inputs(atlas: Path, root: Path, boards: dict[str, Board], docs: Docs, sysj: Path, ad: Path,
-                    missing: list[str] | None = None) -> None:
+                    missing: list[str] | None = None, hardware: dict | None = None) -> None:
     """Copy what the join read, so the atlas stays comparable after the inputs move on.
 
     `sources` (the manifest fingerprint), `source_files` and `schematics` (the board PDF each joined
@@ -1471,6 +1502,8 @@ def snapshot_inputs(atlas: Path, root: Path, boards: dict[str, Board], docs: Doc
         rec["netlists"][lab] = sha256_file(src)
         if (root / lab / "bom.json").is_file():
             shutil.copyfile(root / lab / "bom.json", inp / f"bom_{lab}.json")
+    if hardware:
+        rec["hardware"] = hardware
     write_json(atlas / "inputs.json", rec)
 
 

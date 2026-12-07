@@ -3295,6 +3295,24 @@ prov: deterministic}`) and the file is written only when a state changes. `decla
 carries the needed operations into a new rework `<slug>-<rev>` of the later revision, with its fingerprint taken there,
 and marks the original `carried` on that revision.
 
+**Every consumer reads the effective netlist (`hwview.py`).** No reader changed: the join runs on a *view*, an
+atlas-shaped folder (`cache/view/primary/`) whose `boards/<label>/netlist.json` and `bom.json` are the configuration's
+effective files (copied byte for byte when no overlay applies) and whose every other entry is the atlas's own: links for
+the primary, so the join's writes (`groups.json`, `roles.json`, `net_aliases.json`, `features.json`, `map_layout.json`)
+land in the revision's folder or the atlas root as before, and copies for any other configuration, so nothing it writes
+leaves its view; a file the join creates in the primary's view is copied back. `view.json` names the real atlas folder,
+and the paths a stamp gives relative to it (the build's worktree and folder, the firmware repository, the sources) are
+resolved against that (`common.real_ad`). An atlas that declares nothing (one revision per board, no rework, variant,
+named configuration or unit) joins as before, with no view. One that does joins its target's `[[targets]] hardware`
+(an expression, `cfg:` or `unit:`); with several configurations and no `hardware` the join stops and prints the choices.
+An operation not applied is printed as `overlay-not-applied`. `inputs.json` records `hardware {expr, key, id, boards
+{<label>: {rev, base_sha256, overlays [{id, fp}]}}, variant, applied, skipped, warnings}`, and `violations.json`'s
+`config` is the configuration's id, expression and content key. **A not-fitted part is absent to every traversal**: the
+pin trace and the supply walk already stop at one; the supply tree now also counts no not-fitted part as a consumer, so a
+variant that does not fit the log flash takes its group off the rail. **Attribution**: a confirmed group's member whose
+fingerprint differs because an overlay changed it carries `changed[{field, was, now, by}]` and does not flip the group;
+only a difference no overlay explains reads `confirmed-members-changed`.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

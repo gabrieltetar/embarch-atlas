@@ -25,6 +25,13 @@ def main_clone_atlas(start: Path | None = None) -> Path | None:
     return cand if cand.is_dir() else None
 
 
+def real_ad(ad: Path) -> Path:
+    v = Path(ad) / "view.json"
+    if v.is_file():
+        return Path(json.loads(v.read_text(encoding="utf-8"))["atlas_dir"])
+    return Path(ad)
+
+
 def atlas_dir(explicit: str | None = None, start: Path | None = None) -> Path:
     """`explicit`, else `<git toplevel>/embarch/atlas`; when that folder is missing (a linked worktree does not
     carry the git-excluded atlas) and the main clone sharing the git common dir has one, the main clone's."""

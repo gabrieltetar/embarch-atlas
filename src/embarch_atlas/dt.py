@@ -34,7 +34,7 @@ from typing import Any, Iterable
 if __package__ in (None, ""):   # run as a script by the build's Python
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from embarch_atlas.common import read_json, sha256_file, write_json  # noqa: E402
+from embarch_atlas.common import read_json, real_ad, sha256_file, write_json  # noqa: E402
 
 GPIO_FLAG_BITS = [(0x1, "ACTIVE_LOW"), (0x10, "PULL_UP"), (0x20, "PULL_DOWN")]
 BIAS_PROPS = ("bias-pull-up", "bias-pull-down", "bias-disable", "drive-open-drain", "drive-push-pull",
@@ -582,15 +582,15 @@ def rel_bases(stamp: dict, ad: Path) -> list[tuple[str, str]]:
     b = stamp.get("build", {})
     out = []
     if b.get("worktree"):
-        out.append((str((ad / b["worktree"]).resolve()), "fw"))
+        out.append((str((real_ad(ad) / b["worktree"]).resolve()), "fw"))
     for m in b.get("zephyr_modules", []):
-        if b.get("worktree") and Path(m).resolve() == (ad / b["worktree"]).resolve():
+        if b.get("worktree") and Path(m).resolve() == (real_ad(ad) / b["worktree"]).resolve():
             continue
         out.append((m, Path(m).name))
     if b.get("zephyr_base"):
         out.append((b["zephyr_base"], "zephyr"))
     if b.get("dir"):
-        out.append((str((ad / b["dir"]).resolve()), "build"))
+        out.append((str((real_ad(ad) / b["dir"]).resolve()), "build"))
     return out
 
 
@@ -673,7 +673,7 @@ def run(atlas: Path, ad: Path, svd: str | None = None) -> tuple[dict, dict]:
     cc = read_json(bd / "compile_commands.json") if (bd / "compile_commands.json").is_file() else []
     tus = sorted({e["file"] for e in cc if e.get("file", "").endswith(".c")})
     src = scan_sources(tus, labels)
-    wt = (ad / b["worktree"]).resolve() if b.get("worktree") else None
+    wt = (real_ad(ad) / b["worktree"]).resolve() if b.get("worktree") else None
     built = set(tus)
     extra = [f for f in tree_c_files(wt) if f not in built] if wt else []
     not_built = scan_sources(extra, labels)
