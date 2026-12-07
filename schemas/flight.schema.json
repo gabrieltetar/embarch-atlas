@@ -120,7 +120,9 @@
     "files_more": {"type": "integer", "minimum": 0},
     "entities": {"type": "array", "items": {"$ref": "#/$defs/entity"}},
     "links": {"type": "array", "items": {"$ref": "#/$defs/link"}},
-    "closes": {"type": "array", "items": {"$ref": "#/$defs/close"}}
+    "closes": {"type": "array", "items": {"$ref": "#/$defs/close"}},
+    "also_text": {"type": "array", "items": {"$ref": "#/$defs/close"}},
+    "differ": {"type": "array", "items": {"type": "string"}}
    },
    "required": ["id", "ref", "aliases", "state", "local", "tip", "was_tip", "rebased", "base", "ahead", "behind",
                 "last_commit", "stack_on", "upstream_gone", "work_item", "evidence", "built_atlas", "errors", "counts",

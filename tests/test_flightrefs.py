@@ -99,3 +99,49 @@ def test_no_repository_means_no_file(tmp_path):
     from test_hearth import hearth
     ad, atlas, _g = hearth(tmp_path)
     assert flight.compute(ad, atlas) is None and not flight.path(atlas).exists()
+
+
+def test_a_built_branch_closes_the_break_by_its_build_and_an_older_build_says_so(tmp_path):
+    import shutil
+    from embarch_atlas.common import read_json, write_json
+    import pl1_fw
+    ad, atlas, _g, shas = fr.flight_atlas(tmp_path)
+    tip = shas["feature/log-sync"]
+    built = ad / "atlases" / f"pl1@{tip[:12]}"
+    shutil.copytree(atlas, built)
+    st = read_json(built / "atlas.json")
+    st.update({"id": built.name, "commit": tip, "flight_of": {"ref": "feature/log-sync", "base": atlas.name}})
+    write_json(built / "atlas.json", st)
+    pl1_fw.build(ad, built, "A")
+    doc = flight.compute(ad, atlas)
+    row = next(r for r in doc["refs"] if r["ref"] == "feature/log-sync")
+    assert row["evidence"] == "built" and row["built_atlas"] == built.name
+    close = next(c for c in row["closes"] if c["label"] == "store ⌿ send")
+    assert close["evidence"] == "built" and close["basis"].startswith(f"has the hop, built at {tip[:12]}: caller")
+    assert row["also_text"][0]["evidence"] == "link"
+    assert next(h for h in doc["hops"] if h["stage"] == 5)["evidence"] == "built"
+    st["commit"] = shas["backup/log-sync-pre-rebase"]
+    write_json(built / "atlas.json", st)
+    row = next(r for r in flight.compute(ad, atlas)["refs"] if r["ref"] == "feature/log-sync")
+    assert row["evidence"] == "text" and row["differ"][0].startswith(f"built at {shas['backup/log-sync-pre-rebase'][:12]}")
+
+
+def test_flight_build_is_opt_in_and_runs_the_ordinary_build_and_join(tmp_path):
+    ad, atlas, _g, shas = fr.flight_atlas(tmp_path)
+    tip, cmds = flight.build_commands(ad, atlas, "feature/log-sync")
+    assert tip == shas["feature/log-sync"]
+    assert cmds[0][-3:] == ["build", "pl1", tip] and cmds[1][-4:] == ["join", f"pl1@{tip[:12]}", "--base", atlas.name]
+
+
+def test_a_branch_build_is_never_taken_for_the_current_atlas(tmp_path):
+    import shutil, time as _t
+    from embarch_atlas import query
+    from embarch_atlas.common import read_json, write_json
+    ad, atlas, _g, shas = fr.flight_atlas(tmp_path)
+    built = ad / "atlases" / f"pl1@{shas['feature/log-sync'][:12]}"
+    shutil.copytree(atlas, built)
+    st = read_json(built / "atlas.json")
+    st.update({"id": built.name, "commit": shas["feature/log-sync"], "flight_of": {"ref": "feature/log-sync", "base": atlas.name}})
+    _t.sleep(0.01)
+    write_json(built / "atlas.json", st)
+    assert query.current_atlas(ad) == atlas

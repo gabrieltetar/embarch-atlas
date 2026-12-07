@@ -2580,7 +2580,12 @@ invisible. New addresses: `flight:<slug>` for a ref (`/` turned to `-`), `kconfi
 at most four includes or calls through modules the ref adds and no side holds; a side is the stage's feature's modules,
 devicetree nodes and peripherals, sub-features included, the set the organizer's own hop rule uses, plus the ref's
 modules homed in it) or `both-sides` (it changes product modules on both sides and no link was read). `both-sides` is listed and never drawn.
-`built` is the rung of a branch build, which is not built yet.
+`built`: `embarch-atlas flight --build <ref>` (opt-in, never automatic, `--dry-run` prints it) runs the ordinary `build`
+at the ref's tip in its own worktree and `join --base <this atlas>`, and stamps the new atlas `flight_of {ref, base}`.
+While that atlas's commit is the ref's tip, the row's evidence is `built`, its closes come from that atlas's
+`organize.json` ("has the hop, built at `<tip>`"), the text closes stay beside them in `also_text`, and a text link the
+build does not confirm is listed in `differ` as `flight-text-built-differ`; after a rebase the row falls back to its text
+facts and says "built at `<old tip>`, N commits behind the branch". A branch build is never taken for the current atlas.
 
 **The question round.** A G5 question whose break has a `link` candidate carries `flight[]`, gains one fact sentence
 ("Branch `feature/log-sync` (2 commits, last 2026-11-30, not built): log_sync.c includes logstore.h and ble_svc.h.") and

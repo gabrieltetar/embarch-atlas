@@ -70,7 +70,8 @@ def current_atlas(atlas_dir: Path, atlas: str | None = None) -> Path | None:
     stamps = sorted(root.glob("*/atlas.json"), key=lambda p: p.stat().st_mtime)
     for st in reversed(stamps):                  # an atlas a running bump has not joined yet is not the newest answer
         try:
-            if bump.joining(atlas_dir, st.parent, common.read_json(st)):
+            stamp = common.read_json(st)
+            if bump.joining(atlas_dir, st.parent, stamp) or stamp.get("flight_of"):
                 continue
         except (OSError, ValueError):
             pass

@@ -126,8 +126,10 @@ def compute(ad: Path, atlas: Path, fw: Path | None = None, all_refs: bool = Fals
         out_refs.append(_row(r, slug, rm, prev_rows.get(r.name), repo, cen))
     _also_on(out_refs)
     org = _json(atlas / "organize.json") or {}
+    builds = built_atlases(ad)
     for row in out_refs:
         row["closes"] = closes(row, org, feats, graph)
+        built_rung(row, builds.get(row["ref"]), org, repo)
     doc = {
         "schema": 1, "atlas": atlas.name, "commit": commit[:12], "commit_on_trunk": cen["on_trunk"],
         "commit_ref": cen["commit_ref"],
@@ -318,6 +320,56 @@ def _trail(row: dict, mine: dict, sa: set[str], sb: set[str]) -> list[str] | Non
                     nxt.append(y)
         frontier = nxt
     return None
+
+
+def built_atlases(ad: Path) -> dict[str, list[tuple[str, dict]]]:
+    out: dict[str, list[tuple[str, dict]]] = {}
+    for st in sorted(Path(ad).glob("atlases/*/atlas.json")):
+        stamp = _json(st) or {}
+        of = stamp.get("flight_of") or {}
+        if of.get("ref") and stamp.get("commit"):
+            out.setdefault(of["ref"], []).append((st.parent.name, {**stamp, "_dir": str(st.parent)}))
+    return out
+
+
+def built_rung(row: dict, builds: list[tuple[str, dict]] | None, org: dict, repo: Path) -> None:
+    if not builds:
+        return
+    now = [(aid, s) for aid, s in builds if s["commit"].startswith(row["tip"])]
+    if not now:
+        aid, s = max(builds, key=lambda b: (b[1].get("created") or "", b[0]))
+        try:
+            behind = flightrefs.counts(repo, s["commit"], row["tip"])[1]
+        except GitError:
+            behind = None
+        row["differ"] = row.get("differ", []) + [f"built at {s['commit'][:12]}" + (f", {behind} commits behind the branch" if behind is not None else "")
+                                                   + "; its text facts are shown"]
+        return
+    aid, s = now[0]
+    ref_org = _json(Path(s["_dir"]) / "organize.json")
+    row["built_atlas"] = aid
+    row["evidence"] = "built"
+    if ref_org is None:
+        return
+    hops = {(c["id"], k): s.get("hop") for c in ref_org.get("chains") or [] for k, s in enumerate(c.get("stages") or [])}
+    text = {(c["chain"], c["stage"]): c for c in row["closes"]}
+    out = []
+    for c in org.get("chains") or []:
+        for k, st in enumerate(c.get("stages") or []):
+            if not k or st.get("hop") is not None:
+                continue
+            hop = hops.get((c["id"], k))
+            t = text.get((c["id"], k))
+            if hop:
+                prev = c["stages"][k - 1]
+                out.append({"chain": c["id"], "stage": k, "from": prev.get("resolved") or prev["at"], "to": st.get("resolved") or st["at"],
+                            "label": f"{prev['label']} ⌿ {st['label']}", "evidence": "built",
+                            "basis": f"has the hop, built at {row['tip']}: {hop.get('kind')}: {hop.get('basis')}"})
+            elif t and t["evidence"] == "link":
+                row["differ"] = row.get("differ", []) + [f"flight-text-built-differ: the text reads {t['label']} closed ({t['basis']}); "
+                                                           f"the build at {row['tip']} has no hop there"]
+    row["also_text"] = [c for c in row["closes"] if c["evidence"] != "built"]
+    row["closes"] = out
 
 
 def answer_states(ad: Path, repo: Path, doc: dict, refs: list, trunk) -> dict:
@@ -590,11 +642,47 @@ def after_graph(ad: Path, atlas: Path, log=print) -> None:
     log(f"flight: {n} ref(s) in flight" + (f", {doc['more']} more" if doc["more"] else "") + " -> flight.json")
 
 
+def build_commands(ad: Path, atlas: Path, ref: str, fw: Path | None = None) -> tuple[str, list[list[str]]]:
+    repo = fw_of(ad, atlas, fw)
+    if repo is None:
+        raise GitError("no git checkout holding the atlas's commit")
+    tip = flightrefs.git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+    stamp = _json(Path(atlas) / "atlas.json") or {}
+    target = stamp.get("target") or Path(atlas).name.split("@")[0]
+    base = [sys.executable, "-m", "embarch_atlas.cli", "--atlas-dir", str(ad)]
+    return tip, [base + ["build", target, tip], base + ["join", f"{target}@{tip[:12]}", "--base", Path(atlas).name]]
+
+
+def build_ref(ad: Path, atlas: Path, ref: str, fw: Path | None = None, log=print) -> Path:
+    import subprocess
+    tip, cmds = build_commands(ad, atlas, ref, fw)
+    for c in cmds:
+        log("flight build: " + " ".join(c[3:]))
+        r = subprocess.run(c)
+        if r.returncode != 0:
+            raise GitError(f"{' '.join(c[5:7])} failed (exit {r.returncode}); the branch keeps its text facts")
+    built = Path(ad) / "atlases" / f"{cmds[0][-2]}@{tip[:12]}"
+    stamp = read_json(built / "atlas.json")
+    stamp["flight_of"] = {"ref": ref, "base": Path(atlas).name}
+    write_json(built / "atlas.json", stamp)
+    return built
+
+
 def cmd_flight(args) -> int:
     from .build import resolve_atlas, resolve_atlas_dir
     from . import flightq
     ad = resolve_atlas_dir(args)
     atlas = resolve_atlas(ad, args.atlas)
+    if args.build:
+        try:
+            if args.dry_run:
+                tip, cmds = build_commands(ad, atlas, args.build, Path(args.fw) if args.fw else None)
+                print("\n".join(" ".join(c[3:]) for c in cmds))
+                return 0
+            build_ref(ad, atlas, args.build, Path(args.fw) if args.fw else None)
+        except (GitError, OSError, ValueError) as e:
+            print(f"flight build: {e}", file=sys.stderr)
+            return 2
     try:
         doc = compute(ad, atlas, Path(args.fw) if args.fw else None, all_refs=False)
     except GitError as e:
@@ -623,4 +711,6 @@ def register(sub, groups) -> None:
     p.add_argument("--fw", help="the firmware git repository (default: atlas.toml [project] fw)")
     p.add_argument("--json", action="store_true", help="print the file")
     p.add_argument("--quiet", action="store_true", help="print nothing; exit 0 when there is no repository (the commit hooks)")
+    p.add_argument("--build", metavar="REF", help="build one branch at its tip in its own worktree (opt-in, never automatic): rung built")
+    p.add_argument("--dry-run", action="store_true", dest="dry_run", help="with --build: print the build and join it would run")
     p.set_defaults(func=cmd_flight)
