@@ -28,6 +28,7 @@ PSI = q("number", {"value": 10, "unit": "psi", "tol_pct": 0})
 US = q("number", {"value": 35, "unit": "us", "tol_pct": 0})
 STR = q("string", {"accept": ["^jedec,spi-nor$"], "reject": ["w25q"]})
 STR2 = q("string", {"accept": ["^&?flash0$", "^log-flash$"]})
+STR3 = q("string", {"accept": ["max17048(\\.c)?$"], "reject": ["bq27426"]})
 BYTES = q("bytes", {"bytes": ["0xEF", "0x40", "0x17"]})
 BOOL_F = q("bool", {"value": False})
 BOOL_T = q("bool", {"value": True})
@@ -95,7 +96,14 @@ CASES = [
     (STR, a("jedec,spi-nor"), "correct"),
     (STR, a("  JEDEC,SPI-NOR "), "correct"),
     (STR, a("", ["jedec,spi-nor"]), "correct"),
-    (STR, a("jedec,spi-nor", ["winbond,w25q64"]), "wrong"),
+    (STR, a("jedec,spi-nor", ["winbond,w25q64"]), "correct"),
+    (STR, a("jedec,spi-nor (not winbond,w25q64)"), "correct"),
+    (STR3, a("max17048.c (Zephyr's driver); bq27426.c is not compiled"), "correct"),
+    (STR3, a("Zephyr's max17048.c"), "correct"),
+    (STR3, a("x", ["zephyr/drivers/fuel_gauge/max17048/max17048.c"]), "correct"),
+    (STR3, a("bq27426.c"), "wrong"),
+    (STR3, a("bq27426.c and max17048.c"), "wrong"),
+    (STR3, a("max17048.c or bq27426.c"), "wrong"),
     (STR, a("winbond,w25q64"), "wrong"),
     (STR, a("compatible = jedec,spi-nor"), "wrong"),
     (STR2, a("&flash0"), "correct"),
@@ -154,6 +162,8 @@ CASES = [
     (MAP4, a("x", {"current_ua": 70, "voltage_uv": 4200000}), "wrong"),
     (MAP5, a("x", {"min_counts": 419431, "max_counts": 3774000}), "correct"),
     (MAP5, a("x", {"min_counts": 419430, "max_counts": 3700000}), "wrong"),
+    (MAP5, a("x", {"output_min_counts": 419430, "output_max_counts": 3774874}), "correct"),
+    (MAP5, a("x", {"min_counts_a": 419430, "b_min_counts": 419430, "max_counts": 3774874}), "wrong"),
     (MAP6, a("x", {"7": "P0.00", "outputs": "high impedance", "can_interrupt": "no", "set_by": "the Kconfig default"}), "correct"),
     (MAP6, a("x", {"7": "P0.01/RX", "outputs": "high-z", "can_interrupt": False, "set_by": "default"}), "wrong"),
     (MAP6, a("x", {"7": "P0.00", "outputs": "push-pull", "can_interrupt": False, "set_by": "default"}), "wrong"),

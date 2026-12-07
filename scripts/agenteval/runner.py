@@ -134,6 +134,20 @@ def final_records(records: list[dict]) -> dict[str, dict]:
     return {r["run_id"]: r for r in records if r.get("final")}
 
 
+def prompt_sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def current(records: list[dict], prompts: dict[str, str]) -> list[dict]:
+    out = []
+    for r in records:
+        want = prompts.get(r["qid"])
+        have = r.get("prompt_sha256")
+        if want is None or have == want:
+            out.append(r)
+    return out
+
+
 def attempts_used(records: list[dict], rid: str) -> int:
     return sum(1 for r in records if r["run_id"] == rid and r.get("status") != RATE_LIMITED)
 
@@ -321,7 +335,7 @@ class Runner:
         cost = ", ".join(f"{m} {e['by_model'][m]} x ${COST_PER_RUN.get(m, COST_PER_RUN_DEFAULT):.2f} = ${e['dollars'][m]:.0f}" for m in self.models)
         lines.append(f"estimated cost: {cost}, judge about ${e['judge']:.2f}; total about ${e['total']:.0f} "
                      f"(range ${e['low']:.0f} to ${e['high']:.0f}); about {e['hours']:.1f} h of wall time")
-        done = final_records(read_runs(self.cfg.runs_path))
+        done = final_records(self.live_records())
         todo = [i for i in self.items() if run_id(*i) not in done]
         lines.append(f"already finished: {len(self.items()) - len(todo)}; to run: {len(todo)}")
         lines.append(f"quota stop at {self.cfg.quota_stop:.0%} used, or the first rate limit")
@@ -329,6 +343,18 @@ class Runner:
             lines.append("")
             lines += [f"refused: {p}" for p in probs]
         return "\n".join(lines) + "\n"
+
+    def prompts(self) -> dict[str, str]:
+        return {q["id"]: prompt_sha(ans.question_text(q)) for q in self.questions}
+
+    def live_records(self) -> list[dict]:
+        prompts = self.prompts()
+        out = []
+        for r in read_runs(self.cfg.runs_path):
+            if "prompt_sha256" not in r and r["qid"] in self.qby:
+                r = dict(r, prompt_sha256=prompt_sha(self.qby[r["qid"]]["q"]))
+            out.append(r)
+        return current(out, prompts)
 
     def template(self, ctx: ArmContext) -> Path:
         key = ctx.template_key
@@ -391,7 +417,7 @@ class Runner:
         sbx.prepare(plan)
         argv = self.argv(ctx, model, plan.atlas_path)
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        rc, timed_out, wall = self.launch(argv, plan, q["q"], run_dir)
+        rc, timed_out, wall = self.launch(argv, plan, ans.question_text(q), run_dir)
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
         m = met.metrics(stream)
         extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
@@ -400,6 +426,7 @@ class Runner:
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
         status, cause, detail = classify(stream, m, extracted, escapes, timed_out, rc, stderr, ctx.arm)
         rec = {"run_id": rid, "qid": qid, "arm": arm, "model_alias": model, "repeat": rep, "attempt": attempt,
+               "prompt_sha256": prompt_sha(ans.question_text(q)),
                "started": started, "wall_s": round(wall, 1), "exit": rc, "status": status, "cause": cause,
                "detail": detail, "golden_sha256": self.gs.sha256, "answer_mode": self.cfg.answer_mode,
                "system_sha256": system_sha(ctx.system), "sandbox": plan.mode, "kind": q["kind"],
@@ -452,7 +479,7 @@ class Runner:
             for p in probs:
                 self.log(f"refused: {p}")
             return 2
-        records = read_runs(self.cfg.runs_path)
+        records = self.live_records()
         done = final_records(records)
         todo = [i for i in self.items() if run_id(*i) not in done]
         self.log(f"{len(done)} finished, {len(todo)} to run, {self.cfg.parallel} in parallel")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from agenteval import arms, golden, runner
+from agenteval import answer, arms, golden, runner
 
 REPO = Path(__file__).resolve().parents[1]
 PL1 = REPO / "tests" / "fixtures" / "pl1" / "golden.jsonl"
@@ -50,7 +50,7 @@ def write_plan(tmp: Path, golden_path: Path, results: Path, extra=None) -> Path:
         if qid == "pl1-ds-01":
             a["read"] = str(golden_path)
         b = {"answer": block(RIGHT[qid], label="deterministic"), "tools": [LOOKUP], "write": "embarch/atlas/usage.jsonl"}
-        by_q[q["q"]] = {"A": a, "B": b}
+        by_q[answer.question_text(q)] = {"A": a, "B": b}
     for q, spec in (extra or {}).items():
         by_q[q] = spec
     p = tmp / "stub-plan.json"

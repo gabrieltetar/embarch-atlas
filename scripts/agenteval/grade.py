@@ -227,14 +227,30 @@ def all_text(block: dict) -> str:
     return "\n".join(parts)
 
 
+LEADING_CLAUSE = re.compile(r"\s*\(|;|,\s|\s-\s|\s\u2014\s")
+
+
+def string_candidates(block: dict) -> list[str]:
+    text = answer_text(block).strip()
+    out = [text, *(str(x).strip() for x in items_list(block))]
+    head = LEADING_CLAUSE.split(text, maxsplit=1)[0].strip()
+    if head and head != text:
+        out.append(head)
+    return [c for c in out if c]
+
+
 def grade_string(e: dict, block: dict) -> Grade:
-    text = answer_text(block).strip() or next((str(x).strip() for x in items_list(block)), "")
+    cands = string_candidates(block)
+    for cand in cands:
+        if any(re.search(rx, cand, re.I) for rx in e["accept"]):
+            hit = next((rx for rx in e.get("reject", []) if re.search(rx, cand, re.I)), None)
+            if hit:
+                return Grade(WRONG, f"rejected by {hit!r}")
+            return Grade(CORRECT, "accepted")
     for rx in e.get("reject", []):
         if re.search(rx, all_text(block), re.I):
             return Grade(WRONG, f"rejected by {rx!r}")
-    if any(re.fullmatch(rx, text, re.I) for rx in e["accept"]):
-        return Grade(CORRECT, "accepted")
-    return Grade(WRONG, f"{text!r} matches no accepted pattern")
+    return Grade(WRONG, f"{(cands or [''])[0]!r} matches no accepted pattern")
 
 
 def byte_value(x: Any) -> int | None:
@@ -372,6 +388,12 @@ def map_value(want: Any, got: Any, key: str, tol_pct: float) -> bool:
     return string_equal(str(want), got)
 
 
+def map_key_fallback(key: str, items: dict) -> Any:
+    want = key.lower().split("_")
+    hits = [k for k in items if any(k.split("_")[i:i + len(want)] == want for i in range(len(k.split("_")) - len(want) + 1))]
+    return items[hits[0]] if len(hits) == 1 else None
+
+
 def grade_map(e: dict, block: dict) -> Grade:
     items = block.get("items")
     if not isinstance(items, dict):
@@ -381,7 +403,7 @@ def grade_map(e: dict, block: dict) -> Grade:
     for key, want in e.items():
         if key == "tol_pct":
             continue
-        got = lower.get(key.lower())
+        got = lower.get(key.lower(), map_key_fallback(key, lower))
         if not map_value(want, got, key, tol):
             return Grade(WRONG, f"{key}: {got!r} != {want!r}")
     return Grade(CORRECT, "every key matches")

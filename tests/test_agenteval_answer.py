@@ -82,3 +82,9 @@ def test_system_prompt_is_shared_and_the_atlas_part_is_appended():
 
 def test_the_answer_schema_names_every_field():
     assert set(A.answer_schema()["required"]) == set(A.FIELDS)
+
+
+def test_a_map_question_names_its_keys_to_the_agent():
+    q = {"q": "Which pin and level?", "type": "map", "expect": {"pin": "PA4", "active": "high", "tol_pct": 1}}
+    assert A.question_text(q) == "Which pin and level?\n\nGive `items` as an object with exactly these keys: `pin`, `active`."
+    assert A.question_text({"q": "Which pin?", "type": "pin", "expect": {"pins": ["PA4"]}}) == "Which pin?"

@@ -69,6 +69,14 @@ def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[s
     }
 
 
+def question_text(question: dict) -> str:
+    text = question["q"]
+    if question["type"] == "map":
+        keys = [k for k in question["expect"] if k != "tol_pct"]
+        text += "\n\nGive `items` as an object with exactly these keys: " + ", ".join(f"`{k}`" for k in keys) + "."
+    return text
+
+
 def system_prompt(docs_dir: str, atlas: dict | None = None) -> str:
     text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir)
     if atlas:

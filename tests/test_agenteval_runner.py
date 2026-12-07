@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import arms, golden, runner
+from agenteval import answer, arms, golden, runner
 from agenteval import sandbox as S
 from agenteval_plan import StubJudge, calls, golden_copy, make_config, write_plan
 from agenteval_project import make_project
@@ -153,7 +153,7 @@ def test_a_rate_limit_is_not_an_attempt_and_stops_the_run(tmp_path, monkeypatch)
     g = golden_copy(tmp_path)
     gs = golden.load(g)
     plan = write_plan(tmp_path, g, tmp_path / "results",
-                      extra={q["q"]: {"*": {"rate_limited": True}} for q in gs.questions})
+                      extra={answer.question_text(q): {"*": {"rate_limited": True}} for q in gs.questions})
     monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
     r = make(t, g, tmp_path / "results", parallel=1)
     assert r.run() == 3
@@ -259,3 +259,17 @@ def test_an_overlay_run_hides_the_golden_set_and_keeps_writes_in_the_layer(tmp_p
         assert not (t["atlas"] / "usage.jsonl").exists()
     finally:
         S.remove(root)
+
+
+def test_a_run_whose_prompt_changed_is_run_again(env, tmp_path):
+    t, g, results = env
+    assert make(t, g, results).run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    stale = [dict(r, prompt_sha256="0" * 64) if r["qid"] == "pl1-xb-01" else r for r in recs]
+    (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in stale))
+    n = len(calls(tmp_path))
+    logs = []
+    assert make(t, g, results, logs).run() == 0
+    assert len(calls(tmp_path)) == n + 2 and "22 finished, 2 to run" in logs[0]
+    f = finals(results)
+    assert f["pl1-xb-01.B.sonnet.r1"]["prompt_sha256"] != "0" * 64 and f["pl1-xb-01.B.sonnet.r1"]["attempt"] == 1
