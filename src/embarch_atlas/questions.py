@@ -184,22 +184,57 @@ def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
     return out
 
 
-def g5(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+def flight_candidates(flight: dict | None, chain: str, stage: int) -> list[dict]:
+    out = []
+    for r in (flight or {}).get("refs") or []:
+        for c in r.get("closes") or []:
+            if c["chain"] == chain and c["stage"] == stage:
+                out.append({"ref": r["ref"], "tip": r["tip"], "evidence": c["evidence"], "basis": c["basis"],
+                            "_row": r})
+    out.sort(key=lambda c: (c["evidence"] == "both-sides", c["_row"]["state"] != "in-flight", c["ref"]))
+    return out
+
+
+def _flight_sentence(c: dict) -> str:
+    r = c["_row"]
+    if r["state"] == "landed-unbuilt":
+        return f"The trunk `{r['ref']}` ({r['ahead']} commits this atlas lacks, not built) closes it by text: {c['basis']}."
+    built = "built" if c["evidence"] == "built" else "not built"
+    return f"Branch `{r['ref']}` ({r['ahead']} commits, last {r['last_commit']}, {built}): {c['basis']}."
+
+
+def g5(F: Facts, doc: dict | None, org: dict, flight: dict | None = None) -> list[dict]:
     out = []
     for c in org.get("chains") or []:
         for k in range(1, len(c["stages"])):
             a, b = c["stages"][k - 1], c["stages"][k]
             if b["hop"] is not None or b["missing"] or a["missing"]:
                 continue
-            out.append(question("G5", f"q:hop:{c['id']}:{b['label']}", [a["at"], b["at"]],
-                                f"Nothing in the atlas links {a['at']} to {b['at']}. Does the result pass from \"{a['label']}\" to \"{b['label']}\"?",
-                                f"The atlas found no shared net, no MCU pin, no devicetree link and no call in the call graph between {a['at']} and {b['at']}.",
-                                [{"search": "nets, mated connectors, MCU pins, devicetree uses, the call graph"}],
-                                [option(0, POINT, ["note exists"], True, "a link outside the atlas (a queue, a callback) is common",
-                                        revisit="a call or net between the two"),
-                                 option(0, f"No: drop the stage \"{b['label']}\" (prints the command)", [],
-                                        prints=[f"edit story.json: remove stage {b['at']} from {c['id']}"])],
-                                ["the break in the chain ribbon"], {"chain": c["id"], "from": a["at"], "to": b["at"]}))
+            fact = f"The atlas found no shared net, no MCU pin, no devicetree link and no call in the call graph between {a['at']} and {b['at']}."
+            cands = flight_candidates(flight, c["id"], k)
+            strong = [x for x in cands if x["evidence"] in ("link", "built")]
+            point = option(0, POINT, ["note exists"], not cands or not strong, "a link outside the atlas (a queue, a callback) is common",
+                           revisit="a call or net between the two")
+            drop = option(0, f"No: drop the stage \"{b['label']}\" (prints the command)", [],
+                          prints=[f"edit story.json: remove stage {b['at']} from {c['id']}"])
+            opts = [point, drop]
+            if cands:
+                top = strong[0] if strong else cands[0]
+                fact += " " + _flight_sentence(top)
+                fly = option(0, f"It is in flight on `{top['ref']}`", [f"flight {top['ref']} {top['tip']} {top['evidence']}"],
+                             bool(strong), "the branch names both sides" if strong else None,
+                             revisit="when a build has the hop, or the branch is gone")
+                if strong:
+                    opts = [fly, dict(point, recommended=False, why=None), drop]
+                else:
+                    opts = [point, fly, drop]
+            q = question("G5", f"q:hop:{c['id']}:{b['label']}", [a["at"], b["at"]],
+                         f"Nothing in the atlas links {a['at']} to {b['at']}. Does the result pass from \"{a['label']}\" to \"{b['label']}\"?",
+                         fact, [{"search": "nets, mated connectors, MCU pins, devicetree uses, the call graph"}], opts,
+                         ["the break in the chain ribbon"], {"chain": c["id"], "from": a["at"], "to": b["at"]})
+            if cands:
+                q["flight"] = [{k2: v for k2, v in x.items() if k2 != "_row"} for x in cands[:4]]
+            out.append(q)
     return out
 
 
@@ -323,13 +358,17 @@ def g17(F: Facts) -> list[dict]:
     return out
 
 
-def detect(F: Facts, doc: dict | None, org: dict, origin: dict | None, ad: Path) -> list[dict]:
-    qs = g1(F, doc, ad) + g10_g9(F, doc, org) + g2(F, doc, org) + g12(F) + g11(F, origin) + g3_g4(F, doc, ad) + g5(F, doc, org) \
+def detect(F: Facts, doc: dict | None, org: dict, origin: dict | None, ad: Path, flight: dict | None = None) -> list[dict]:
+    qs = g1(F, doc, ad) + g10_g9(F, doc, org) + g2(F, doc, org) + g12(F) + g11(F, origin) + g3_g4(F, doc, ad) + g5(F, doc, org, flight) \
         + g7(F, doc) + g6(F) + g8(F, doc) + g17(F)
-    return rank(qs, doc)
+    return rank(qs, doc, flight)
 
 
-def rank(qs: list[dict], doc: dict | None) -> list[dict]:
+LANDED_NOTE = "landed; update the atlas (`embarch-atlas update`)"
+GONE_NOTE = "the branch that answered this no longer exists"
+
+
+def rank(qs: list[dict], doc: dict | None, flight: dict | None = None) -> list[dict]:
     answers = (doc or {}).get("answers") or {}
     by_q = {a.get("question"): k for k, a in answers.items()}
     order = {g: k for k, g in enumerate(RANK)}
@@ -338,8 +377,14 @@ def rank(qs: list[dict], doc: dict | None) -> list[dict]:
     for k, q in enumerate(qs):
         q["rank"] = k + 1
         a = answers.get(q["key"])
-        if a:
+        fl = ((flight or {}).get("answers") or {}).get(q["key"]) if a and a.get("state") == "in-flight" else None
+        if a and fl and fl["state"] == "gone":
+            q["state"] = "reopened"
+            q["note"] = GONE_NOTE
+        elif a:
             q["state"] = "dont-know" if a.get("dont_know") else "answered"
+            if fl and fl["state"] == "landed":
+                q["note"] = LANDED_NOTE
         elif q["id"] in by_q:
             q["state"] = "reopened"
         if q["state"] in ("open", "reopened") and shown < ROUND_CAP:

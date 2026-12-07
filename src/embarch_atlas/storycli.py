@@ -334,7 +334,7 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
     basis = f"answer {q['id']}, {date}" + (f": {said}" if said else "")
     fdoc = features.load(ad) or features.empty(doc.get("product") or "product")
     docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
-    applied, intent = [], None
+    applied, intent, flight_ans = [], None, None
     claim = {"prov": prov, "status": "confirmed", "origin": "organizer", "drafted": None, "confirmed": date, "basis": basis}
     if opt and opt.get("prints"):
         intent = "; ".join(opt["prints"])
@@ -374,6 +374,10 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}
             b.setdefault("dt_intent", {})[node] = f"{why} ({basis})"
             write_json(_bindings(ad), b)
+        elif verb == "flight":
+            ref, _, rest2 = rest.partition(" ")
+            tip, _, ev = rest2.partition(" ")
+            flight_ans = {"ref": ref, "tip": tip or None, "evidence": ev or "text"}
         elif verb == "history":
             d, _, page = rest.rpartition(":")
             doc["history"].append({"doc": d, "p": int(page) if page.isdigit() else None, "sec": None, "answer": q["id"]})
@@ -385,7 +389,8 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
     for lab, d in docs.items():
         groupfile.save(ad, lab, d)
     rec = next((o["n"] for o in q["options"] if o["recommended"]), None)
-    return {"question": q["id"], "gap": q["gap"], "choice": opt["n"] if opt else None, "text": text, "recommended": rec,
+    extra = {"state": "in-flight", "flight": flight_ans} if flight_ans else {}
+    return {**extra, "question": q["id"], "gap": q["gap"], "choice": opt["n"] if opt else None, "text": text, "recommended": rec,
             "basis": said,
             "took_recommended": took, "prov": prov if not text or opt else "engineer-declared", "origin": "organizer",
             "date": date, "applied": applied, "intent": intent, "revisit": (opt or {}).get("revisit"),

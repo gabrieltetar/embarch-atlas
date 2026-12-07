@@ -374,7 +374,8 @@ def build(F: Facts, story: dict | None, atlas_id: str, key: str | None) -> dict:
            "tiers": dict(sorted(tiers.items())),
            "unused": sorted(idle + idle_f), "checks": [], "questions": [],
            "round": {"cap": ROUND_CAP, "open": 0, "shown": 0}, "core": sorted(core)}
-    doc["questions"] = questions.detect(F, story, doc, origin_hint(F, core), F.ad)
+    from . import flight as flightmod
+    doc["questions"] = questions.detect(F, story, doc, origin_hint(F, core), F.ad, flightmod.load(F.ad / "atlases" / atlas_id))
     doc["checks"] = questions.checks(F, story, doc) + questions.coverage(F, story, doc, F.ad)
     open_q = [q for q in doc["questions"] if q["state"] in ("open", "reopened")]
     doc["round"] = {"cap": ROUND_CAP, "open": len(open_q), "shown": sum(1 for q in open_q if q["in_round"])}
