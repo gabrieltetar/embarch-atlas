@@ -47,6 +47,13 @@ Current state:
                     `prov: llm-unverified`, `status: proposed`), then `embarch-atlas issues ingest <file>`. Ingest refuses
                     a subject the netlist does not hold; never invent a refdes. The next join marks each issue caught or
                     open, and an open electrical one is an `issue-not-caught` row: found by an engineer, not by the atlas
+- [ ] 6e reworks    for every exported issue or bring-up note that names a part: draft one rework in an answer file
+                    (`id` rw:<board>:<slug>, `name`, `base` the revision, `ops` from cut, wire, fit, dnp, swap, value,
+                    note, each with `expect` its pre-state; `issues`, `cites`), then `embarch-atlas rework ingest <file>`.
+                    Drafts are `proposed` and silence nothing. A second schematic PDF of a board: `rework draft
+                    --from-pdf <file> --board <b> --out <file>` prints the question (rework, revision or variant): relay
+                    it, never answer it. Ingest refuses a ref, pin or net the revision lacks and an `expect` that does
+                    not hold; never invent one. Only the engineer runs `declare-rework <id> --confirm --basis`
 - [ ] 7 report      diff-from-<previous>.md in the new atlas: what changed in firmware (pins, DT, drivers), in the
                     documents, in the board; new and resolved mismatch candidates; the backlog it did not batch
 ```

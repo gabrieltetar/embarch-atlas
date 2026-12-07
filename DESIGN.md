@@ -3268,6 +3268,22 @@ a fingerprint of what it touches in its base revision (per part its part number,
 map; per net a hash of its pins); `hw.rework_status` reads `confirmed-base-changed`, with `changed[{target, field, was,
 now}]`, when that differs.
 
+**The verbs (`rework.py`).** Every route ends in one answer file and one verb. `rework ingest <file>` validates each
+drafted rework (hardware.schema.json `reworks`), fills a draft's defaults (`proposed`, `llm-unverified` or
+`deterministic`, `order` the day), refuses by name an operation whose ref, pin or net the base revision lacks or whose
+`expect` fails and keeps the rest, refuses a claim on a rule that cannot be waived, and never lets a draft overwrite a
+rework the engineer confirmed. `rework draft --from-diff A B --board L` and `--from-pdf FILE --board L [--rev A]
+[--title-block-rev R]` turn a netlist difference (`boarddiff.diff_netlists`) into operations: a part only in A is a
+`dnp`, one only in B a `fit` of a new part on the nets of A that share its pins, a changed fit a `fit` or `dnp`, a
+changed value a `value` (with the part number when it moved too), a changed part number alone a `swap`, a pin on
+another net a `cut` and a `wire`; they are grouped into one rework per home circuit group, `deterministic`, and
+`--from-pdf` prints the question of a second PDF (a rework, a revision or a variant), recommending from the title
+block. `declare-rework <id> [--confirm --basis TEXT [--date D] | --drop | --edit | --carry --to REV]` prints the card
+first: the operations in words, what the rework fixes and introduces once a join has computed it, each claim as
+"silences, not checked", the confirmed group purposes it makes stale, and the units that carry it; `--confirm` takes
+the fingerprint and records the basis. `declare-variant <slug> --dnp B:REF.. [--fit B:REF..] [--default]` and
+`declare-config <slug> --expr E` (confirmed reworks only) write `boards/variants.json` and `boards/configs.json`.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

@@ -52,6 +52,7 @@ MODULES = [
     "hwissues",
     "drc",
     "waivers",
+    "rework",
     "refs",
     "mcp_server",
 ]

@@ -61,6 +61,7 @@
      "supersedes": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
      "fp": {"$ref": "#/$defs/fp"},
      "changed": {"type": "array", "items": {"type": "object"}},
+     "basis": {"description": "who confirmed it and where, said at --confirm", "type": ["string", "null"]},
      "revisions": {"type": "object", "additionalProperties": {"type": "object", "required": ["state"], "additionalProperties": false, "properties": {
       "state": {"enum": ["applies", "absorbed", "still-needed", "partly", "differs", "gone", "carried"]},
       "evidence": {"type": "array", "items": {"type": "object"}}, "checked": {"type": "string"}, "prov": {"$ref": "#/$defs/prov"}}}}}}}
