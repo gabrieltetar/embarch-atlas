@@ -77,6 +77,15 @@ SOURCE_X = 8.0
 OUTSIDE_NAME_MAX = 26
 OUTSIDE_LINES = 4
 SHORT_NAME_WORDS = 3
+IDLE_FOLD = "map:idle"
+BLOCK_CHAR_UNITS = 10
+BLOCK_PAD_UNITS = 24
+SIDE_NAMES = 3
+SIDE_ZONE = {"w": "west-core", "e": "transport", "n": "interface", "s": "platform"}
+BLOCK_FAMILIES = (("clock", r"CLOCK|OSC|GRTC|HFXO|LFXO|POWER|REGULATOR|RESET|RCC|PWR"), ("gpio", r"^P\d+$|^GPIO(?!TE)|^PORT"),
+                  ("bus", r"SPI|TWI|I2C|UART|USART|QSPI|I2S|PDM|CAN|USB|SDMMC|SAI"), ("timer", r"TIMER|PWM|RTC|WDT|LPTIM|^TIM\d"),
+                  ("analog", r"SAADC|ADC|COMP|DAC|OPAMP"), ("event", r"DPPI|PPI|EGU|GPIOTE|EXTI|DMA"),
+                  ("radio", r"RADIO|AAR|ECB|CCM|NFC"), ("security", r"CRACEN|KMU|TAMP|MPC|SPU|UICR|FICR|CRYP|RNG|HASH"))
 BLOCKS_PER_LINE = 4
 PERIPH_H = 56
 CARD_BODY = 40
@@ -226,6 +235,17 @@ def empty_inputs(boards: list[str]) -> dict:
 def ref_order(ref: str):
     m = re.fullmatch(r"([A-Za-z_]*)(\d+)(.*)", ref)
     return (m[1], int(m[2]), m[3]) if m else (ref, 0, "")
+
+
+def periph_name(label: str) -> str:
+    return re.sub(r"_(S|NS)$", "", re.sub(r"^GLOBAL_", "", str(label)))
+
+
+def block_order(name: str, key: str) -> tuple:
+    for rank, (_kind, pattern) in enumerate(BLOCK_FAMILIES):
+        if re.search(pattern, name):
+            return rank, name, key
+    return len(BLOCK_FAMILIES), name, key
 
 
 def short_label(label: str) -> str:
@@ -519,6 +539,7 @@ class Plan:
         self.heads: dict[str, float] = {}
         self.min_ws: dict[str, float] = {}
         self.outside_at: dict[str, dict] = {}
+        self.block_w: dict[str, float] = {}
         self.west_cap = 1.0
         self.snapped: set[str] = set()
         self.blocks: dict[str, dict] = {}
@@ -645,6 +666,7 @@ class Plan:
         self.block_side: dict[str, str] = {}
         derived = (self.inp.get("derived") or {}).get("peripherals") or []
         host = self.mcu_feature or ("map:origin" if self.origin else None)
+        idle = []
         for p in derived:
             pid = p["id"]
             if pid not in self.nodes:
@@ -654,12 +676,19 @@ class Plan:
                 parent = feats[0]
                 self.block_side[pid] = FACING.get(self.zone.get(feats[0], "untiered"), "t")
             elif host:
+                if p["scope"] == "none" and not p.get("warn") and not p.get("change"):
+                    idle.append(pid)
+                    continue
                 parent = host
                 self.block_side[pid] = self._origin_side(feats if p["scope"] != "none" else [])
             else:
                 continue
             self.blocks[pid] = {"id": pid, "kind": "periph", "of": pid, "aliases": []}
             self.block_parent[pid] = parent
+        if idle and host:
+            self.blocks[IDLE_FOLD] = {"id": IDLE_FOLD, "kind": "periph-fold", "of": None, "aliases": [], "members": sorted(idle)}
+            self.block_parent[IDLE_FOLD] = host
+            self.block_side[IDLE_FOLD] = "b"
         homed = {self.top_of[g["home"]["feature"]] for g in self.groups if g["home"]}
         for f in self.features:
             if f["parent"]:
@@ -1280,8 +1309,15 @@ class Plan:
         inner[fid] = at
         sizes[fid] = (grid_up(w), grid_up(h))
 
+    def _block_name(self, b: str) -> str:
+        blk = self.blocks.get(b) or {}
+        if blk.get("kind") == "periph-fold":
+            return f"{len(blk['members'])} with no feature"
+        of = blk.get("of") or b
+        return periph_name((self.nodes.get(of) or {}).get("label") or of.split(":", 1)[-1])
+
     def _block_size(self, b: str) -> tuple[float, float]:
-        return float(PERIPH_W), float(PERIPH_H)
+        return max(float(PERIPH_W), grid_up(len(self._block_name(b)) * BLOCK_CHAR_UNITS + BLOCK_PAD_UNITS)), float(PERIPH_H)
 
     def _name_px(self, fid: str) -> tuple[float, float]:
         one, two = name_chars(self.feature_by[fid]["name"])
@@ -1323,27 +1359,32 @@ class Plan:
         sides: dict[str, list[tuple]] = collections.defaultdict(list)
         for b in edge:
             sides[self.block_side.get(b[0], "t")].append(b)
-        per_col = max(BLOCKS_PER_LINE, int((ch + GROUP_GAP) // (PERIPH_H + GROUP_GAP)))
-        per_row = max(BLOCKS_PER_LINE, int((cw + GROUP_GAP) // (PERIPH_W + GROUP_GAP)))
+        cells = [w for k, w, _h in edge if k != IDLE_FOLD] or [float(PERIPH_W)]
+        bw = max(cells)
+        bh = max(h for _k, _w, h in edge)
+        own = {k: (max(bw, w) if k == IDLE_FOLD else bw) for k, w, _h in edge}
+        self.block_w.update(own)
+        per_col = max(BLOCKS_PER_LINE, int((ch + GROUP_GAP) // (bh + GROUP_GAP)))
+        per_row = max(BLOCKS_PER_LINE, int((cw + GROUP_GAP) // (bw + GROUP_GAP)))
         cols = {s: math.ceil(len(sides.get(s, [])) / per_col) for s in ("l", "r")}
         rows = {s: math.ceil(len(sides.get(s, [])) / per_row) for s in ("t", "b")}
-        dx = cols["l"] * (PERIPH_W + GROUP_GAP)
-        dy = rows["t"] * (PERIPH_H + GROUP_GAP)
+        dx = cols["l"] * (bw + GROUP_GAP)
+        dy = rows["t"] * (bh + GROUP_GAP)
         out = {k: (x + dx, y + dy) for k, (x, y) in spots.items()}
         right = dx + cw + (GROUP_GAP if cw else 0.0)
         bottom = dy + ch + (GROUP_GAP if ch else 0.0)
         for side, items in sides.items():
-            for n, (k, w, h) in enumerate(sorted(items)):
+            for n, (k, _w, _h) in enumerate(sorted(items, key=lambda it: (it[0] == IDLE_FOLD, block_order(self._block_name(it[0]), it[0])))):
                 if side in ("l", "r"):
                     c, r = divmod(n, per_col)
-                    x = c * (w + GROUP_GAP) if side == "l" else right + c * (w + GROUP_GAP)
-                    out[k] = (x, dy + r * (h + GROUP_GAP))
+                    x = c * (bw + GROUP_GAP) if side == "l" else right + c * (bw + GROUP_GAP)
+                    out[k] = (x, dy + r * (bh + GROUP_GAP))
                 else:
                     r, c = divmod(n, per_row)
-                    y = r * (h + GROUP_GAP) if side == "t" else bottom + r * (h + GROUP_GAP)
-                    out[k] = (dx + c * (w + GROUP_GAP), y)
-        w = max([cw + dx] + [x + PERIPH_W for x, _y in out.values()])
-        h = max([ch + dy] + [y + PERIPH_H for _x, y in out.values()])
+                    y = r * (bh + GROUP_GAP) if side == "t" else bottom + r * (bh + GROUP_GAP)
+                    out[k] = (dx + c * (bw + GROUP_GAP), y)
+        w = max([cw + dx] + [out[k][0] + own.get(k, bw) for k in out if k in own] + [x for x, _y in out.values()])
+        h = max([ch + dy] + [out[k][1] + bh for k in out if k in own] + [y for _x, y in out.values()])
         return out, w, h
 
     def affinity(self) -> dict:
@@ -1647,7 +1688,7 @@ class Plan:
         self._bury()
 
     def _lay_origin_card(self, sizes: dict, inner: dict) -> None:
-        mine = [(b, float(PERIPH_W), float(PERIPH_H)) for b in sorted(self.blocks) if self.block_parent[b] == "map:origin"]
+        mine = [(b, *self._block_size(b)) for b in sorted(self.blocks) if self.block_parent[b] == "map:origin"]
         spots, cw, ch = self._edge_blocks("map:origin", {}, 0.0, 0.0, mine)
         least = (FEATURE_PAD, FEATURE_PAD + self.head)
         inner["map:origin"] = {k: (least[0] + x, least[1] + y) for k, (x, y) in spots.items()}
@@ -1895,8 +1936,11 @@ class Plan:
                 elif k in self.blocks:
                     b = self.blocks[k]
                     self.footprints[k] = {"id": k, "kind": b["kind"], "parent": fid, "board": None, "x": grid(x + dx),
-                                          "y": grid(y + dy), "w": sizes[k][0] if k in sizes else float(PERIPH_W),
-                                          "h": sizes[k][1] if k in sizes else float(PERIPH_H), "of": b["of"]}
+                                          "y": grid(y + dy), "w": self.block_w.get(k, self._block_size(k)[0]), "h": float(PERIPH_H)}
+                    if b["of"]:
+                        self.footprints[k]["of"] = b["of"]
+                    else:
+                        self.footprints[k].update({"members": b["members"], "name": self._block_name(k)})
                 else:
                     emit(k, x + dx, y + dy, fid)
 
@@ -2354,13 +2398,10 @@ class Plan:
         for b, parent in sorted(self.block_parent.items()):
             if b not in self.footprints or self.blocks[b]["kind"] != "periph":
                 continue
-            if parent == self.origin["tile"]:
+            if parent == self.origin["tile"] and self.footprints[b].get("scope") == "shared":
                 side = {"l": "w", "r": "e", "t": "n", "b": "s"}[self.block_side.get(b, "b")]
                 users = [f for f in self.features if any(x["id"] == b for x in f.get("peripherals") or [])]
                 faces.append((side, b, users[0]["id"] if users else None, b))
-            elif parent in self.zone:
-                side = ZONE_FACE.get(self.zone[parent], "s")
-                faces.append((side, b, parent, b))
         out = []
         for side in ("w", "e", "n", "s"):
             mine = [f for f in faces if f[0] == side]
@@ -2378,7 +2419,29 @@ class Plan:
                 out.append({"periph": pid, "side": sd, "x": round(x, 1), "y": round(y, 1), "to": to, "block": block, "order": k})
         unused = sum(1 for n in self.nodes.values() if n["kind"] == "periph" and n["id"] not in self.blocks)
         return {"x": fp["x"], "y": fp["y"], "entity": self.origin["entity"], "tile": tile, "rung": self.origin["rung"],
-                "reason": self.origin["reason"], "faces": out, "unused": unused}
+                "reason": self.origin["reason"], "faces": out, "unused": unused, "sides": self._origin_sides(out),
+                "folded": len((self.blocks.get(IDLE_FOLD) or {}).get("members") or [])}
+
+    def _origin_sides(self, faces: list[dict]) -> list[dict]:
+        staged = []
+        for c in self.chain_views:
+            for st in c["stages"]:
+                for k in (st.get("resolved"), st.get("at")):
+                    if k and k.startswith("periph:") and k not in staged:
+                        staged.append(k)
+        out = []
+        for side in ("w", "e", "n", "s"):
+            mine = [f for f in faces if f["side"] == side]
+            if not mine:
+                continue
+            first = sorted(mine, key=lambda f: (staged.index(f["periph"]) if f["periph"] in staged else len(staged),
+                                                block_order(self._block_name(f["block"]), f["block"])))
+            users = [u["id"] for f in mine for u in self.features if any(x["id"] == f["periph"] for x in u.get("peripherals") or [])]
+            zones = collections.Counter(z for z in (self.zone.get(self.top_of.get(u, u)) for u in users) if z and z != "origin")
+            zone = max(sorted(zones), key=lambda z: zones[z]) if zones else SIDE_ZONE[side]
+            out.append({"side": side, "zone": zone, "count": len(mine), "names": [self._block_name(f["block"]) for f in first[:SIDE_NAMES]],
+                        "ids": [f["periph"] for f in first[:SIDE_NAMES]]})
+        return out
 
     def _ribbons(self) -> list[dict]:
         from embarch_atlas import hearth as H
@@ -2601,6 +2664,9 @@ class Plan:
             elif fp["kind"] == "origin-card" and self.origin:
                 ent = self.origin["entity"]
                 fp["name"] = f"MCU · {ent.rsplit(':', 1)[-1]}"
+            elif fp["kind"] == "periph-fold":
+                fp["scope"] = "none"
+                fp["prov"] = "deterministic"
             elif fp["kind"] in ("periph", "periph-ref"):
                 d = derived.get(fp["of"]) or {}
                 mine = next((f for f in d.get("features") or [] if f["id"] == fp["parent"]), None)

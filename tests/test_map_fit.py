@@ -182,3 +182,28 @@ def test_modules_nodes_and_requirements_climb_to_their_feature(tmp_path):
         if a in rows:
             assert rows[a]["up"], a
     assert rows["product"]["down"][0][0] == "feat:ph-measurement"
+
+
+def test_the_origin_tile_faces_only_shared_peripherals_and_folds_the_idle_ones(tmp_path):
+    _ad, _atlas, g = hearth(tmp_path)
+    m, fp = g["map"], prints(g)
+    o = m["origin"]
+    blocks = [f for f in m["footprints"] if f["kind"] == "periph"]
+    shared = {f["of"] for f in blocks if f["parent"] == o["tile"] and f.get("scope") == "shared"}
+    assert {f["periph"] for f in o["faces"]} == shared and len(o["faces"]) == len(shared)
+    assert not any(fp[f["block"]]["parent"] != o["tile"] for f in o["faces"])
+    assert sum(s["count"] for s in o["sides"]) == len(o["faces"])
+    for s in o["sides"]:
+        assert 1 <= len(s["names"]) <= floorplan.SIDE_NAMES and len(s["names"]) == len(s["ids"])
+    idle = [f for f in m["footprints"] if f["kind"] == "periph-fold"]
+    assert all(f.get("scope") != "none" or f.get("warn") or f.get("change") for f in blocks if f["parent"] == o["tile"])
+    if idle:
+        assert idle[0]["id"] == floorplan.IDLE_FOLD and idle[0]["parent"] == o["tile"] and o["folded"] == len(idle[0]["members"])
+        assert not set(idle[0]["members"]) & {f["of"] for f in blocks}
+    assert not schema_errors(g)
+
+
+def test_blocks_on_an_edge_run_by_family_and_hold_their_names():
+    order = sorted(["SPIM00", "P1", "CLOCK", "TIMER10", "GPIOTE20", "CRACEN", "P0"], key=lambda n: floorplan.block_order(n, n))
+    assert order == ["CLOCK", "P0", "P1", "SPIM00", "TIMER10", "GPIOTE20", "CRACEN"]
+    assert floorplan.periph_name("GLOBAL_OSCILLATORS_S") == "OSCILLATORS"

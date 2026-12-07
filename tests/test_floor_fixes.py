@@ -39,7 +39,8 @@ def test_peripheral_blocks_sit_in_the_tile_of_their_feature(tmp_path):
     assert fp["periph:RADIO"]["parent"] == "feat:ble-link" and fp["periph:RADIO"]["kind"] == "periph"
     assert fp["periph:SPI1"]["parent"] == "feat:log-storage" and fp["periph:SPI1"]["of"] == "periph:SPI1"
     assert fp["periph:ADC1"]["parent"] == "feat:mcu-core"
-    assert {fp[p]["parent"] for p in ("periph:IWDG", "periph:RCC")} == {"feat:mcu-core"}
+    assert fp["periph:RCC"]["parent"] == "feat:mcu-core" and "periph:IWDG" not in fp
+    assert fp["map:idle"]["parent"] == "feat:mcu-core" and "periph:IWDG" in fp["map:idle"]["members"]
     tops = [f for f in g["features"] if not f["parent"]]
     for f in tops:
         fam = {f["id"], *f["children"]}

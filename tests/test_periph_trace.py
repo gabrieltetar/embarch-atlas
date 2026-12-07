@@ -174,7 +174,8 @@ def test_the_warning_is_a_mark_on_the_map_a_problem_and_a_question(tmp_path, cap
     assert run(ad, "story", "answer", "q:periph:TIM2=2") == 0
     assert "tim2" in read_json(ad / "boards" / "bindings.json")["dt_intent"]
     g = build(ad, atlas)
-    assert "warn" not in {f["id"]: f for f in g["map"]["footprints"]}["periph:TIM2"]
+    fps = {f["id"]: f for f in g["map"]["footprints"]}
+    assert "periph:TIM2" in fps["map:idle"]["members"] if "periph:TIM2" not in fps else "warn" not in fps["periph:TIM2"]
     assert "q:periph:TIM2" not in {q["id"] for q in organize.read(atlas)["questions"]}
     assert run(ad, "story", "answer", "--undo", "q:periph:TIM2") == 0
     assert list(read_json(ad / "boards" / "bindings.json")["dt_intent"]) == ["tim4"]

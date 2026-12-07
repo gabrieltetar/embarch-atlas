@@ -1734,10 +1734,13 @@ its parent exactly, with no rounding to argue about.
 - **A tile with no hardware is a card** (`card: true`): a top-level feature with no group, no
   sub-feature and no peripheral block is sized for its name and one line of purpose, never a tall
   empty column; it raises gap G12 in the question round.
-- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 120 by 56) are laid with
+- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 56 high and as wide as the widest name of the
+  tile's blocks at 10 units a letter plus 24, 120 at least) are laid with
   the groups inside the tile of the feature a peripheral is dedicated to (`chain.json`
-  `peripherals[]`); a shared one, and one in use by no feature, sit in the tile of the feature that
-  holds the MCU's group. A top-level feature with no group that reaches only shared peripherals
+  `peripherals[]`); a shared one sits in the tile of the feature that holds the MCU's group. The peripherals no feature
+  uses (scope `none`, no warning and no decided change) are one folded block there, `map:idle` (kind `periph-fold`,
+  `members[]`, named "<n> with no feature"), listed when it is selected. Blocks on an edge run by family (clocks and
+  power, GPIO ports, buses, timers, analog, events, radio, security, then the rest), then by name, the folded block last. A top-level feature with no group that reaches only shared peripherals
   gets a `periph-ref` block (`ref:<feature slug>:<peripheral>`, `of` the real block), the one
   stand-in left. The Hearth floor (below) moves the shared blocks to the origin tile's edges.
 - **The Hearth floor** (`hearth.py`; layout engine 3), once the story makes one feature core and an origin is known.
@@ -1771,8 +1774,11 @@ its parent exactly, with no rounding to argue about.
   core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin, wrapped four to a line or to
   the width (height) of the tile's groups, whichever is more; on the origin tile a shared
   block faces the zone holding most of its users (ties to the core), and one in use by no feature sits on the south
-  edge. `map.origin.faces[]` puts a face on the origin tile for every block, ordered along each edge by where its tile
-  is, so no two faces cross. `map.home` is the whole organized floor without the drawer, widened on one side when needed
+  edge. `map.origin.faces[]` puts a face on the origin tile for every shared block on it, ordered along each edge by where
+  its users are, so no two faces cross; a block homed in another feature's tile has no face (the link between the two tiles
+  says it). `map.origin.sides[]` gives, per edge with faces, the zone it faces (where most users sit, the origin's own
+  feature left out), the face count and up to three names, chain stages first, for the first screen; `folded` counts the
+  folded block's members. `map.home` is the whole organized floor without the drawer, widened on one side when needed
   so that its centre falls inside `map.core` (the core zone with the origin tile). `map.chains[]` draws each chain's chips
   on one line above the axis, over the tiles, groups and blocks its stages resolve to (`route` axis when the pivot is
   the MCU, above when it is not, with no chip over the origin tile); `breaks[]` are the stages with no hop. `map.panel` gives the purpose,

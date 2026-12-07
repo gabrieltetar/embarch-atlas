@@ -4,5 +4,5 @@ Log storage ? | 2 grp:main:log-flash SPI flash ? | 1 dt:spi1  ? | 2 code:fw:lib/
 BLE link ? | 2 grp:main:ant1 Antenna matching network ? | - | 2 code:fw:apps/pl1/src/ble_svc.c  ? | 1 req:PL-003  ?
 Charging | 4 grp:main:charge-sense Charge-current sense amplifier | 3 dt:adc1  ? | 4 code:fw:apps/pl1/src/power_mgr.c  | 1 req:PL-002  ?
 Power tree | 3 grp:main:battery connector | 3 dt:adc1  ? | 3 code:fw:apps/pl1/src/power_mgr.c  ? | -
-MCU core | 7 grp:main:hse-crystal 32 MHz crystal | - | - | -
+MCU core | 6 grp:main:hse-crystal 32 MHz crystal | - | - | -
 Storage and debug ? | 1 grp:main:swd header | - | - | -

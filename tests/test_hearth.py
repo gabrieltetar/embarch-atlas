@@ -78,14 +78,14 @@ def test_stage_groups_run_left_to_right_in_a_core_tile_and_blocks_face_the_origi
 def test_faces_on_the_origin_tile_never_cross(tmp_path):
     _ad, _atlas, g = hearth(tmp_path)
     fp, faces = prints(g), g["map"]["origin"]["faces"]
-    assert {"periph:RADIO", "periph:SPI1", "periph:ADC1"} <= {f["periph"] for f in faces}
+    assert "periph:ADC1" in {f["periph"] for f in faces} and not {"periph:RADIO", "periph:SPI1"} & {f["periph"] for f in faces}
+    assert fp["periph:RADIO"]["parent"] == "feat:ble-link" and fp["periph:SPI1"]["parent"] == "feat:log-storage"
     for side in ("w", "e", "n", "s"):
         mine = sorted((f for f in faces if f["side"] == side), key=lambda f: f["order"])
         axis = "y" if side in ("w", "e") else "x"
         along = [f[axis] for f in mine]
         target = [fp[f["to"] or f["block"]][axis] for f in mine]
         assert along == sorted(along) and target == sorted(target), side
-    assert next(f for f in faces if f["periph"] == "periph:RADIO")["block"] == "periph:RADIO"
 
 
 def test_a_part_added_west_moves_nothing_else_and_siblings_keep_their_corner(tmp_path):

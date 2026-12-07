@@ -1865,7 +1865,7 @@
       "properties": {
        "id": {
         "type": "string",
-        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|map:idle|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
        },
        "kind": {
         "enum": [
@@ -1877,8 +1877,14 @@
          "periph",
          "periph-ref",
          "origin-card",
-         "outside"
+         "outside",
+         "periph-fold"
         ]
+       },
+       "members": {
+        "type": "array",
+        "description": "a folded block: the peripherals no feature uses, one block on the origin tile, listed when it is selected",
+        "items": {"type": "string", "pattern": "^periph:"}
        },
        "outside": {
         "type": "object",
@@ -2656,6 +2662,26 @@
         "unused": {
          "type": "integer",
          "minimum": 0
+        },
+        "folded": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "sides": {
+         "type": "array",
+         "description": "per edge of the origin tile with faces: the zone it faces, the face count and up to three names, chain stages first, for the first screen",
+         "items": {
+          "type": "object",
+          "properties": {
+           "side": {"enum": ["n", "s", "e", "w"]},
+           "zone": {"type": ["string", "null"]},
+           "count": {"type": "integer", "minimum": 1},
+           "names": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+           "ids": {"type": "array", "items": {"type": "string", "pattern": "^periph:"}, "maxItems": 3}
+          },
+          "required": ["side", "zone", "count", "names", "ids"],
+          "additionalProperties": false
+         }
         }
        },
        "required": [
