@@ -3203,6 +3203,14 @@ MCP lookups `violations` and `rule` read the same rows; `why` ends with the viol
 rule, severity, state and waive command; `MAP.md` carries a short Rule check section, rendered again after the ledger
 is written. Not built: `changes.json` state transitions.
 
+**The severity gate.** No default rises outside it. A rule's findings on the real atlases are judged real, exception,
+wrong or unsure (unsure is left out of the count) in a local verdict file the owner can strike; a rule with five or more
+judged findings is `measured`, and one under 8 real in 10 drops to `info`. A rule with fewer stays at its designed
+severity and is marked `unmeasured` in the catalogue and the panel. `feature-no-code` on a core feature is outside the
+gate. Lowering is never gated: a built rule whose designed severity is under its migrated word takes the designed one,
+and a detector's generic `check` word follows the registry. The first gate (2026-12-07): 22 rules judged on two atlases,
+47 findings, 37 judged, none wrong; two rules measured, the rest unmeasured; no rule dropped.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

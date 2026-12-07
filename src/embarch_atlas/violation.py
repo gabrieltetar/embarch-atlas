@@ -93,6 +93,8 @@ class Ledger:
              basis: str | None = None, severity_reason: str | None = None, reads: list[str] | None = None,
              entity: str | None = None, planes: list[str] | None = None, source: str = "detector") -> dict | None:
         r = rules.require(rule)
+        if severity == "check" and r["severity"] in ORDER:
+            severity = r["severity"]
         sev = severity if severity in ORDER else rules.migrate(severity) if severity else r["severity"]
         subj = sorted({self.root.get(s, s) for s in subject})
         key = key_of(r["id"], variant, subj)
