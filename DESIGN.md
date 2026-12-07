@@ -3284,6 +3284,17 @@ first: the operations in words, what the rework fixes and introduces once a join
 the fingerprint and records the basis. `declare-variant <slug> --dnp B:REF.. [--fit B:REF..] [--default]` and
 `declare-config <slug> --expr E` (confirmed reworks only) write `boards/variants.json` and `boards/configs.json`.
 
+**The absorb check (`absorb.py`).** At every join, each rework is compared with every later revision of its board, per
+operation: does its result already hold there (a value or part number in force, a part absent or not fitted, a cut's
+pins sharing no net with the pins left behind, a wire's ends on one net, a part the rework fitted present as a fitted
+part of the same value on the same nets whatever its refdes), and does its pre-state still hold? Nets are matched by
+their pins, never their names. All results hold: `absorbed`; all pre-states: `still-needed`; a mix: `partly`; neither
+for an operation: `differs` (the later revision fixed it another way, a question for the engineer); nothing it touched
+is there: `gone`. The result is stored on the rework (`revisions.<rev> {state, evidence[{op, result, holds}], checked,
+prov: deterministic}`) and the file is written only when a state changes. `declare-rework <id> --carry --to <rev>`
+carries the needed operations into a new rework `<slug>-<rev>` of the later revision, with its fingerprint taken there,
+and marks the original `carried` on that revision.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

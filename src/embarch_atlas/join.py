@@ -1243,8 +1243,11 @@ def missing_boards(stamp: dict, boards: dict[str, Board]) -> list[str]:
 def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None = None,
         mcu_part: str | None = None, mcu_ref: str | None = None, log=print,
         straps_path: Path | None = None, bindings_path: Path | None = None, base: str | None = None) -> dict:
-    from embarch_atlas import dt as dtmod, graph, mapdata, mapgen, mismatch
+    from embarch_atlas import absorb, dt as dtmod, graph, mapdata, mapgen, mismatch
     stamp = read_json(atlas / "atlas.json")
+    if boards_dir is None:
+        for line in absorb.refresh(ad):
+            log(f"join: absorb check: {line}")
     nb = no_build(stamp)
     if nb:                                        # no Zephyr board yet: no dt.json or in_use.json is written, ever
         dt, in_use = {"uses": [], "nodes": {}}, {"peripherals": {}}
