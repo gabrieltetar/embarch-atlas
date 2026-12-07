@@ -11,11 +11,12 @@ FILE = "near.json"
 MOVES = ("up", "down", "above", "below", "next", "prev", "beside", "flags")
 PAIRS = (("up", "down"), ("above", "below"), ("next", "prev"))
 BESIDE_NET_CAP = 6
+UP_LATE = 5
 DRAFT = ("deterministic", "llm-unverified")
 ROW_OF_ZONE = {"interface": -1, "auxiliary": -1, "west-core": 0, "origin": 0, "east-core": 0, "transport": 0, "platform": 1,
                "power": 1, "service": 1, "dormant": 1, "untiered": 2, "drawer": 3}
 PLANE = {"hw": "sch", "net": "sch", "grp": "sch", "feat": "feat", "periph": "bind", "pin": "bind", "dt": "bind", "code": "code",
-         "req": "prod", "prob": None}
+         "req": "prod", "prob": None, "ext": "feat"}
 
 
 def path(atlas: Path) -> Path:
@@ -97,6 +98,20 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
             T.link("up", a, n["group"], "deterministic")
     for e in entities.values():
         note(e["id"], e.get("label") or e["id"], e["kind"])
+    for f in fps.values():
+        if f["kind"] == "outside":
+            note(f["id"], f.get("name") or f["id"], "outside")
+            T.link("up", f["id"], "product", "deterministic", (UP_LATE,))
+    for i, n in nodes.items():
+        if n["kind"] == "module":
+            for l in n.get("features") or []:
+                if l["id"] in feats:
+                    T.link("up", i, l["id"], l.get("prov"), (UP_LATE,))
+    for e in entities.values():
+        for fid in e.get("features") or []:
+            if fid in feats:
+                T.link("up", e["id"], fid, next((l["prov"] for l in feats[fid].get("dt", []) + feats[fid].get("requirements", [])
+                                                 if l["id"] == e["id"]), "deterministic"), (UP_LATE,))
     for f in feats.values():
         for k in ("dt", "modules", "requirements"):
             for l in f.get(k) or []:
@@ -123,12 +138,32 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
     for e in graph.get("edges") or []:
         if e["kind"] == "periph" and e["a"] in nodes and e["b"] in nodes:
             T.link("above", e["b"], e["a"], "deterministic")
+    block_parent = {f["of"]: f["parent"] for f in fps.values() if f["kind"] == "periph"}
+
+    def tile_of(a: str) -> str:
+        if a in feats:
+            return top.get(a, a)
+        g = groups.get(a)
+        if g and g["home"] and not g["home"].get("missing") and g["home"]["feature"] in feats:
+            return top.get(g["home"]["feature"], g["home"]["feature"])
+        if block_parent.get(a) in feats:
+            return top.get(block_parent[a], block_parent[a])
+        return a
+
     for c in (organize or {}).get("chains") or []:
         stages = [s.get("resolved") for s in c["stages"]]
         for k in range(1, len(stages)):
             a, b = stages[k - 1], stages[k]
-            if a and b and c["stages"][k].get("hop") and _known(a, label) and _known(b, label):
-                T.link("next", a, b, "llm-unverified", (0, k))
+            if not (a and b and _known(a, label) and _known(b, label)):
+                continue
+            hop = bool(c["stages"][k].get("hop"))
+            T.link("next", a, b, "llm-unverified", (0 if hop else 1, k))
+            ta, tb = tile_of(a), tile_of(b)
+            if ta != tb:
+                if ta != a and _known(ta, label):
+                    T.link("next", ta, b, "llm-unverified", (2, k))
+                if tb != b and _known(tb, label):
+                    T.link("next", a, tb, "llm-unverified", (2, k))
     for s in supplies or []:
         if s.get("source") in groups:
             for c in s.get("consumers") or []:

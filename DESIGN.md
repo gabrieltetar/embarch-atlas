@@ -2452,16 +2452,20 @@ carrying the layout key and the content keys of what it was built from) and copi
 person and an agent move the same way and the tab computes no neighbour.
 
 - **Rows**: parts, nets other than grounds, groups, features, peripherals, MCU pins, devicetree nodes, modules,
-  requirements, the problems and open questions that flag them, `product` (the root) and `origin` (a copy of the origin
-  tile's row). A row is `{label, mark, kind, at, up, down, above, below, next, prev, beside, flags, w, e, n, s}`.
+  requirements, the outside source and sink tiles, the problems and open questions that flag them, `product` (the root)
+  and `origin` (a copy of the origin tile's row). A row is `{label, mark, kind, at, up, down, above, below, next, prev, beside, flags, w, e, n, s}`.
 - **A pointer** is `[address, label, mark]`. Its mark is the weaker of the target's own state and the link's provenance
   (RT-12): `?` a draft, `!` a problem, empty when confirmed and clean (`~` and `Δ` come with the changed-since unit). A
   confirmed group behind a drafted home points up with `?`.
 - **Moves.** `up` is containment only: part to group, group to home feature, sub-feature to parent, top-level feature to
-  `product`, a peripheral to the tile its block sits in, a net internal to a group to that group; `down` is its inverse.
+  `product`, a peripheral to the tile its block sits in, a net internal to a group to that group, an outside tile to
+  `product`, and a module, devicetree node or requirement to every feature that links it (after the feature's own
+  members, so `Esc` from any of them reaches a container); `down` is its inverse.
   `above` climbs the planes: a feature to its devicetree, module and requirement links, a group to the MCU pins its chain
   reaches, a pin to its devicetree nodes, a node to its driver, a driver to its callers, a peripheral to its driver;
-  `below` is the inverse. `next` follows the flow: a chain stage to the next stage that has a hop, a supply's source to its
+  `below` is the inverse. `next` follows the flow: a chain stage to the next stage (one with a hop first, one with no hop
+  after it, marked `?`), a top-level tile holding a stage to the stage after it and the stage before it to the tile, so `.`
+  and `,` work on the tile as on its stages, a supply's source to its
   consumers, a group's output to the groups that take it, a peripheral to and from the groups its pins' nets reach by
   pinctrl function; `prev` is the inverse. `beside` (groups and features only) holds siblings in one container and groups
   sharing a signal net (a net on more than six groups links none). Every pair mirrors by construction, and a suite check
@@ -2532,12 +2536,18 @@ chain ribbon runs on one line just above the axis, a chip above the tile, group 
 on a group's name tab, and `map.home` is widened to hold every chip while its centre stays inside `map.core`. The ribbon
 is drawn at the feature level too (`levels[1]` `by_tier.core` adds `chain-ribbon` and `chip-label`), so the core view the
 tab's `f` key opens still shows the chain. **A fan-in is drawn as lanes** (`map.lanes[]`, every point the backend's): one
-lane per primary chain, starting together at the outside source on the floor's west edge, through each stage's tile (lanes
-18 units apart), into the MCU's origin tile before the shared stage, merged from the first stage every chain passes, to
-the outside-sink tile (footprint kind `outside`, `outside {role, combines, note: "computed outside the product"}`) placed
-past the floor's east edge, level with the merge, and sized to the floor (12% of its width, at least 220 by 96 units,
-height 0.45 of width) so its name, note and combines stay readable at the zoom that shows the whole floor; `marks[]` name the stage at each point and `breaks[]` the segments
-ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
+lane per primary chain, starting together at the outside-source tile west of the floor (footprint kind `outside`,
+`outside {role: source, note, what}`, named by the input's `what` when it is 26 letters or fewer, else by the first
+stage's short name), through each stage's tile (lanes 18 units apart), into the MCU's origin tile before the shared stage,
+where the lanes meet on one point and one `MCU` mark, merged from there, to the outside-sink tile (`outside {role: sink,
+combines, note: "computed outside the product"}`) placed past the floor's east edge, level with the merge. Both outside
+tiles are wide enough for their name over two lines at the home zoom (at least 220 by 96 units, height 0.45 of width or
+four lines), and both are reserved while the floor is scored. A stage lands on the peripheral block that carries it when
+its feature has one: the block whose node is the feature's first devicetree link, else the feature's only block, else the
+tile's centre. `marks[]` name the stage at each point (`label` the story's words, `name` the short name: the label less a
+closing parenthesis, three words at most) and `breaks[]` the segments ending at a stage with no hop. `map.home` widens to
+hold both outside tiles, its centre kept inside the core, and `map.core` then covers every stage of the primary chains,
+the outside tiles included, so the core view shows the path from source to sink.
 
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 

@@ -1,5 +1,7 @@
 origin  MCU core   [origin · feat · platform / MCU core]
  up      product PL-1 pocket pH ?
  down    grp:main:hse-crystal 32 MHz crystal · grp:main:lse-crystal 32.768 kHz crystal · grp:main:mcu-core MCU decoupling and · periph:ADC1  ? · +3
- beside  feat:ble-link BLE link ? · feat:charging  ? · feat:debug Storage and debug ? · feat:log-storage Log storage ? · +2
+ next    feat:log-storage Log storage ?
+ prev    grp:main:gain-filter Gain and anti-alias ?
+ beside  feat:ble-link BLE link ? · feat:charging  ? · feat:debug Storage and debug ? · feat:ph-measurement pH measurement ? · +1
  read    why origin · map #atlas?focus=origin

@@ -2323,7 +2323,8 @@ class Plan:
         m["footprints"] = [f for f in m["footprints"] if f["kind"] != "outside"] + outside
         if outside and m.get("home"):
             h, core = m["home"], m.get("core")
-            x0, x1 = h["x"], max(h["x"] + h["w"], max(f["x"] + f["w"] for f in outside) + FEATURE_GAP / 2)
+            x0 = max(0.0, min(h["x"], min(f["x"] for f in outside) - FEATURE_GAP / 2))
+            x1 = max(h["x"] + h["w"], max(f["x"] + f["w"] for f in outside) + FEATURE_GAP / 2)
             y0 = min(h["y"], min(f["y"] for f in outside))
             y1 = max(h["y"] + h["h"], max(f["y"] + f["h"] for f in outside))
             if core and (x0 + x1) / 2 > core["x"] + core["w"] - PITCH_SLACK:
@@ -2333,6 +2334,8 @@ class Plan:
             self.w = max(self.w, grid_up(max(f["x"] + f["w"] for f in outside) + FEATURE_GAP))
             self.h = max(self.h, grid_up(max(f["y"] + f["h"] for f in outside) + FEATURE_GAP))
             m["w"], m["h"] = self.w, self.h
+        if m.get("core"):
+            m["core"] = self._signal_core(m)
         m["panel"] = self._panel(graph, tops, strips)
         m["levels"] = self._levels()
 
@@ -2430,6 +2433,29 @@ class Plan:
             fp = self.footprints.get(st["home"])
         return fp
 
+    def _landing(self, st: dict) -> dict | None:
+        box = self._stage_box(st)
+        fid = st.get("resolved") if st.get("resolved") in self.feature_by else st.get("home")
+        if box is None or fid not in self.feature_by:
+            return box
+        mine = [fp for fp in self.footprints.values() if fp["kind"] == "periph" and fp["parent"] in (fid, box["id"])]
+        by_node = {self.nodes[fp["of"]].get("node"): fp for fp in mine if fp["of"] in self.nodes and self.nodes[fp["of"]].get("node")}
+        via = {p["via"]: p["id"] for p in self.feature_by[fid].get("peripherals") or [] if p.get("via")}
+        for link in self.feature_by[fid]["dt"]:
+            e = self.entity_by.get(link["id"]) or {}
+            if e.get("node") in by_node:
+                return by_node[e["node"]]
+            fp = self.footprints.get(via.get(link["id"]) or "")
+            if fp in mine:
+                return fp
+        return mine[0] if len(mine) == 1 else box
+
+    def _outside_fp(self, eid: str, role: str, fallback: dict, extra: dict) -> dict:
+        slot = self.outside_at.get(eid) or fallback
+        note = "computed outside the product" if role == "sink" else "outside the product"
+        return {"id": eid, "kind": "outside", "parent": None, "board": None, "x": slot["x"], "y": slot["y"], "w": slot["w"],
+                "h": slot["h"], "name": slot["name"], "outside": {"role": role, "note": note, **extra}}
+
     def _lanes(self) -> tuple[list[dict], list[dict]]:
         from embarch_atlas.story import fanins, sinks, sources
         doc = self.inp.get("story") or {}
@@ -2441,54 +2467,63 @@ class Plan:
             return [], []
         right = max(f["x"] + f["w"] for f in tops)
         origin = self.footprints.get(self.origin["tile"]) if self.origin else None
-        lanes, outside = [], []
+        lanes, outside, made = [], [], {}
         for fan in fans:
             chains = [views[c] for c in fan["chains"] if c in views]
+            if not chains:
+                continue
             merge_box = next((self._stage_box(s) for s in chains[0]["stages"] if s["at"] == fan["merge"]), None) if fan["merge"] else None
             starts = [self._stage_box(c["stages"][1]) for c in chains if len(c["stages"]) > 1]
             starts = [b for b in starts if b]
             src_y = sum(b["y"] + b["h"] / 2 for b in starts) / len(starts) if starts else float(FEATURE_GAP)
             sink_cy = (merge_box["y"] + merge_box["h"] / 2) if merge_box else src_y
-            slot = self.outside_at.get(fan["sink"])
-            if slot:
-                sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": slot["x"], "y": slot["y"],
-                        "w": slot["w"], "h": slot["h"], "name": slot["name"],
-                        "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
-            else:
-                sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
-                sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
-                sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": round(right + 2 * FEATURE_GAP, 1),
-                        "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
-                        "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:],
-                        "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
-            outside.append(sink)
+            sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
+            sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
+            fallback = {"x": round(right + 2 * FEATURE_GAP, 1), "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
+                        "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:]}
+            if fan["sink"] not in made:
+                made[fan["sink"]] = self._outside_fp(fan["sink"], "sink", fallback, {"combines": fan["combines"]})
+                outside.append(made[fan["sink"]])
+            sink = made[fan["sink"]]
+            src = None
+            if fan["source"] and fan["source"] in self.outside_at:
+                if fan["source"] not in made:
+                    what = (sources(doc).get(fan["source"]) or {}).get("what")
+                    made[fan["source"]] = self._outside_fp(fan["source"], "source", {}, {"what": what} if what else {})
+                    outside.append(made[fan["source"]])
+                src = made[fan["source"]]
+            start = [src["x"] + src["w"], round(src["y"] + src["h"] / 2, 1)] if src else [SOURCE_X, round(src_y, 1)]
             end = [sink["x"], round(sink["y"] + sink["h"] / 2, 1)]
             n = len(chains)
             for k, c in enumerate(chains):
                 off = (k - (n - 1) / 2) * LANE_GAP
-                pts = [[SOURCE_X, round(src_y, 1)]]
-                marks = [{"i": 0, "at": c["stages"][0]["at"], "label": (sources(doc).get(c["stages"][0]["at"]) or {}).get("what")
-                          or c["stages"][0]["label"], "hop": None}]
+                pts = [list(start)]
+                first = c["stages"][0]
+                marks = [{"i": 0, "at": first["at"], "label": (sources(doc).get(first["at"]) or {}).get("what") or first["label"],
+                          "name": short_label(first["label"]), "hop": None}]
                 breaks, merged, through = [], None, False
-                for si, st in enumerate(c["stages"][1:-1], start=1):
-                    box = self._stage_box(st)
+                for st in c["stages"][1:-1]:
+                    box = self._landing(st)
                     if box is None:
                         continue
                     at_merge = merged is not None or st["at"] == fan["merge"]
-                    if at_merge and not through and origin is not None and box["id"] != origin["id"]:
-                        pts.append([round(origin["x"] + origin["w"] / 2, 1), round(origin["y"] + origin["h"] / 2 + off, 1)])
-                        marks.append({"i": len(pts) - 1, "at": origin["id"], "label": "MCU", "hop": None})
+                    if at_merge and not through and origin is not None and box["id"] != origin["id"] and box.get("parent") != origin["id"]:
+                        pts.append([round(origin["x"] + origin["w"] / 2, 1), round(origin["y"] + origin["h"] / 2, 1)])
+                        marks.append({"i": len(pts) - 1, "at": origin["id"], "label": "MCU", "name": "MCU", "hop": None})
+                        merged = len(pts) - 1
                     through = through or at_merge or (origin is not None and box["id"] == origin["id"])
                     dy = 0.0 if at_merge else off
                     pts.append([round(box["x"] + box["w"] / 2, 1), round(box["y"] + box["h"] / 2 + dy, 1)])
-                    marks.append({"i": len(pts) - 1, "at": st["at"], "label": st["label"], "hop": st.get("hop")})
+                    marks.append({"i": len(pts) - 1, "at": st["at"], "label": st["label"], "name": short_label(st["label"]),
+                                  "hop": st.get("hop")})
                     if st.get("hop") is None:
                         breaks.append(len(pts) - 2)
-                    if st["at"] == fan["merge"]:
+                    if st["at"] == fan["merge"] and merged is None:
                         merged = len(pts) - 1
                 pts.append(end)
                 last = c["stages"][-1]
-                marks.append({"i": len(pts) - 1, "at": last["at"], "label": last["label"], "hop": last.get("hop")})
+                marks.append({"i": len(pts) - 1, "at": last["at"], "label": last["label"], "name": short_label(last["label"]),
+                              "hop": last.get("hop")})
                 if last.get("hop") is None:
                     breaks.append(len(pts) - 2)
                 claim = claims.get(c["id"]) or {}
@@ -2496,6 +2531,26 @@ class Plan:
                               "sink": fan["sink"], "merge": merged, "status": claim.get("status") or "proposed",
                               "prov": claim.get("prov") or "llm-unverified", "pts": pts, "marks": marks, "breaks": breaks})
         return lanes, outside
+
+    def _signal_core(self, m: dict) -> dict:
+        doc = self.inp.get("story") or {}
+        primary = {c["id"] for c in doc.get("chains") or [] if c.get("primacy", "primary") == "primary"}
+        boxes = [m["core"]]
+        for c in self.chain_views:
+            if primary and c["id"] not in primary:
+                continue
+            for st in c["stages"]:
+                box = self._stage_box(st)
+                while box is not None and box.get("parent"):
+                    box = self.footprints.get(box["parent"])
+                if box is not None:
+                    boxes.append(box)
+        outs = {f["id"]: f for f in m["footprints"] if f["kind"] == "outside"}
+        for lane in m.get("lanes") or []:
+            boxes += [outs[i] for i in (lane["source"], lane["sink"]) if i in outs]
+        x0, y0 = min(b["x"] for b in boxes), min(b["y"] for b in boxes)
+        x1, y1 = max(b["x"] + b["w"] for b in boxes), max(b["y"] + b["h"] for b in boxes)
+        return {"x": round(x0, 1), "y": round(y0, 1), "w": round(x1 - x0, 1), "h": round(y1 - y0, 1)}
 
     def _panel(self, graph: dict, tops: list[str], strips: list[str]) -> list[dict]:
         from embarch_atlas.story import PANEL_ORDER

@@ -146,7 +146,7 @@ def full_matrix(rows: dict) -> list[str]:
         cells = []
         for pick in (lambda p: p[0].startswith(("grp:", "feat:", "periph:")), lambda p: p[0].startswith(("dt:", "pin:")),
                      lambda p: p[0].startswith("code:"), lambda p: p[0].startswith("req:")):
-            items = [p for p in (r["down"] + r["above"]) if pick(p)]
+            items = list({p[0]: p for p in (r["above"] + r["down"]) if pick(p)}.values())
             cells.append(f"{len(items)} {pointer(items[0])}" if items else "-")
         out.append(f"{r['label']}{' ' + r['mark'] if r['mark'] else ''} | " + " | ".join(cells))
     return out

@@ -1882,8 +1882,9 @@
        },
        "outside": {
         "type": "object",
-        "description": "an outside sink past the product's east edge: where the fan-in's chains are combined",
-        "properties": {"role": {"enum": ["sink", "source"]}, "combines": {"type": ["string", "null"]}, "note": {"type": "string"}},
+        "description": "an outside source west of the product (where the quantity is) or an outside sink past its east edge (where the fan-in's chains are combined)",
+        "properties": {"role": {"enum": ["sink", "source"]}, "combines": {"type": ["string", "null"]}, "note": {"type": "string"},
+                       "what": {"type": "string"}},
         "required": ["role"],
         "additionalProperties": false
        },
@@ -2871,7 +2872,8 @@
        "prov": {"type": "string"},
        "pts": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "minItems": 2},
        "marks": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer", "minimum": 0}, "at": {"type": "string"},
-                                                                             "label": {"type": "string"}, "hop": {"type": ["object", "null"]}},
+                                                                             "label": {"type": "string"}, "name": {"type": "string"},
+                                                                             "hop": {"type": ["object", "null"]}},
                                                "required": ["i", "at", "label", "hop"], "additionalProperties": false}},
        "breaks": {"type": "array", "items": {"type": "integer", "minimum": 0}}
       },
