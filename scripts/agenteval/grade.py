@@ -277,7 +277,10 @@ def grade_bytes(e: dict, block: dict) -> Grade:
 def bool_of(x: Any) -> bool | None:
     if isinstance(x, bool):
         return x
-    words = {w.lower() for w in WORD.findall(str(x))}
+    first = re.findall(r"[a-z]+", str(x).lower())[:1]
+    if first and first[0] in YES | NO:
+        return first[0] in YES
+    words = words_in(str(x))
     yes, no = bool(words & YES), bool(words & NO)
     return None if yes == no else yes
 
@@ -290,7 +293,7 @@ def grade_bool(e: dict, block: dict) -> Grade:
 
 
 def words_in(text: str) -> set[str]:
-    return {w.lower() for w in WORD.findall(text)}
+    return {w.lower().rstrip(".") for w in WORD.findall(text)}
 
 
 def grade_choice(e: dict, block: dict) -> Grade:
@@ -382,7 +385,11 @@ def map_value(want: Any, got: Any, key: str, tol_pct: float) -> bool:
         a, b = keys_for(values, [str(x) for x in want])
         return a == b
     if HEX.match(str(want).strip()):
-        return byte_value(got) == int(str(want).strip(), 16)
+        g = byte_value(got)
+        if g is None and isinstance(got, str):
+            hexes = HEX_TOKEN.findall(got)
+            g = int(hexes[0], 16) if len(hexes) == 1 else None
+        return g == int(str(want).strip(), 16)
     if PIN_HEAD.match(str(want)):
         return pin_key(str(got)) == pin_key(str(want))
     return string_equal(str(want), got)
