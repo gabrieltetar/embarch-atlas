@@ -183,7 +183,7 @@ def connected(ad: Path, a: str, b: str, config: str | None = None, unit_id: str 
 PROV_ORDER = ["llm-unverified", "engineer-declared", "deterministic", "engineer-confirmed", ""]
 
 
-def map_block(ad: Path, target: str | None) -> list[str]:
+def map_block(ad: Path, target: str | None, compact: bool = False) -> list[str]:
     ad = real_ad(ad)
     if not hw.declared(ad):
         return []
@@ -191,21 +191,14 @@ def map_block(ad: Path, target: str | None) -> list[str]:
         e, info = hw.resolve(ad, None, target)
     except hw.ConfigError as err:
         return ["## Hardware configuration", str(err)]
-    L = ["## Hardware configuration", config_line(ad, e, info, target)]
-    for lab in boardfiles.labels(ad):
-        rs = boardfiles.revisions(ad, lab)
-        if len(rs) > 1:
-            L.append(f"- {lab} revisions: {', '.join(rs)}")
-    on = set(e.reworks())
-    rws = hw.reworks(ad)
-    if rws:
-        L.append("- reworks: " + ", ".join(f"{r['id'].split(':', 1)[1]} ({'on' if r['id'] in on else 'off'}, {r['status']})" for r in rws[:12]))
-    vs = hw.variants_doc(ad).get("variants") or []
-    if vs:
-        L.append("- variants: " + ", ".join(v["id"] for v in vs))
-    us = hw.units(ad)
-    if us:
-        L.append("- units: " + ", ".join(f"{u['id']} on {u['config']}" for u in us[:6]))
-    L += ["Every answer below is for this configuration; pass `--config` (CLI) or `config` (MCP) for another, "
-          "and `embarch-atlas q hardware` lists them."]
-    return L[:7] + L[-1:] if len(L) > 8 else L
+    multi = [f"{lab} {'/'.join(boardfiles.revisions(ad, lab))}" for lab in boardfiles.labels(ad) if len(boardfiles.revisions(ad, lab)) > 1]
+    on, rws = set(e.reworks()), hw.reworks(ad)
+    bits = [f"{len(rws)} reworks ({sum(1 for r in rws if r['id'] in on)} on)" if rws else None,
+            f"{len(hw.variants_doc(ad).get('variants') or [])} variants" if hw.variants_doc(ad).get("variants") else None,
+            f"{len(hw.units(ad))} units" if hw.units(ad) else None, ("revisions " + ", ".join(multi)) if multi else None]
+    if compact:
+        return ["## Hardware configuration", config_line(ad, e, info, target) + "; `embarch-atlas q hardware` lists the others."]
+    L = ["## Hardware configuration", config_line(ad, e, info, target),
+         "; ".join(b for b in bits if b) + ". Answers are for this configuration: `--config` (CLI) or `config` (MCP) for "
+         "another, `embarch-atlas q hardware` lists them."]
+    return L

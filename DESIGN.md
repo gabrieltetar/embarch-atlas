@@ -3395,9 +3395,10 @@ measured) and `connected <a> <b> [--config C | --unit U]` (one net or not, the r
 and provenance, the answer without the reworks, and the weakest provenance in the chain). A `near` row whose entity
 differs in another computed configuration carries `varies [[who, what, ""]]` (who is the rework of a single-switch
 configuration, else the configuration's id; what is the value, part number or fit that differs, or `absent`, `only
-here`); `near.schema.json` row gains `varies`. `MAP.md` gains a "Hardware configuration" block of at most eight lines
-(the primary, the boards with several revisions, the reworks on and off, the variants, the units, and the sentence that
-every answer is for the primary). Not built: rows for `rev:`, `rw:`, `var:`, `cfg:`, `unit:` and `issue:` addresses in
+here`); `near.schema.json` row gains `varies`. `MAP.md` gains a "Hardware configuration" block of three lines
+(the primary's `config:` line, one line counting the reworks on and off, the variants, the units and the boards with
+several revisions, and the sentence that every answer is for the primary), only the `config:` line when `MAP.md` must
+shrink to stay under its budget. Not built: rows for `rev:`, `rw:`, `var:`, `cfg:`, `unit:` and `issue:` addresses in
 the neighbour table, and a `config` parameter on each MCP hardware tool (the MCP tools answer for the primary).
 
 ## Not yet built (deliberately)
