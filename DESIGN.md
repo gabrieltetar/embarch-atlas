@@ -3112,6 +3112,23 @@ holds the report's not-run checks and every check that found nothing to compare.
 from the ledger when the graph is (unit 24 of the build). A key never holds a feature: `problem_nodes` reads both port
 spellings, so a Nordic atlas's problems carry their pin marks.
 
+**Electrical rules on the schematic (`eerules.py`).** Run by the mismatch report, so they run on an atlas with no build.
+They read a `roles.BoardView` per board (part kinds, values, BOM descriptions), the datasheet pin records first, the
+schematic's pin name where a part has no document (`basis: pin-name`, one level lower), and `chain.json`'s supplies.
+Test points and not-fitted parts are never drivers, sources, loads or pulls; a not-fitted connector is still a way off
+the board; a connector's mate is followed. A pin the symbol calls NC, or whose symbol name contradicts its record, is
+never judged by the record.
+
+| Rule | Raises | Severity |
+|---|---|---|
+| `bom-part-mismatch` | one row per distinct (printed, ordered) pair of the netlist's `issues`, every refdes in its subject; a printed value or a string that contains the other is skipped. Every other `issues` line is a `netlist-issue` at `info`, so none is silent | error |
+| `supply-pin-unpowered` | a supply input pin (a record of type supply or dir power, not a source, not ground) whose net holds no other fitted part | error; info when the record says it may float |
+| `supply-pin-no-decoupling` | a supply input with a source and no fitted capacitor to ground on its net or across a ferrite, an inductor or a resistor of 1 Ω or less, **only** when a rule or figure record of the part names the pin and a capacitor | warning; info when the record states a condition |
+| `power-input-through-resistor` | a part's power input (its only supply pin, or a sink) on a net every feed of which is a resistor of 100 Ω or more, with no inductor, diode, connector, fuse, source pin or power transistor; a supply the tree calls a divider counts no transistor as a feed. A record that names the pin and a resistor (the datasheet's own application circuit) passes it. One row per part | error from 1 kΩ, warning from 100 Ω |
+| `input-undriven` | a: a logic input whose net has no output, MCU pin, connector or pull. b: its only way to a driver is a connector that mates with nothing in the product, and no pull (an internal pull by the record passes). Nets with an inductor and pins that are not logic (switch, boot, compensation, soft-start, feedback, reference, or a record of type analog or power, or one that may float) are skipped | a error, b warning |
+| `diode-or-leakage` | each of two or more two-pin diodes sharing a cathode net whose reverse current (from the BOM description, or unknown on a Schottky) is 100 µA or more, and whose anode net's resistance to ground exceeds 0.3 V over that current; a rectifier (anode on an inductor) is skipped. The settle is a measurement | warning |
+| `net-not-crossing-mate` | a named net (not ground, not a rail, not auto-named) on both boards of a mated pair, on no mated contact, driven on one side only | error |
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

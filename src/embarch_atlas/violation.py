@@ -226,7 +226,11 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
         L.from_candidate(c)
     for rid, raw in (report.get("evaluated") or {}).items():
         for k in raw:
-            L.seen(rid, subject_of({"key": k, "class": rid}, boards, L.root))
+            if k.startswith("["):
+                variant, subj = json.loads(k)
+                L.seen(rid, subj, variant)
+            else:
+                L.seen(rid, subject_of({"key": k, "class": rid}, boards, L.root))
     org = read_json(atlas / "organize.json") if (atlas / "organize.json").is_file() else {}
     for c in org.get("checks") or []:
         L.from_candidate(c, source="organizer")

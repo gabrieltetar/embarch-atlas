@@ -116,6 +116,7 @@ BUILT = [
     _row("requirement-link-missing", "documentation", "a feature's requirement link resolves", (FEAT, REQ), "info", ("feat",), ORG, designed="warning"),
     _row("requirement-no-feature", "documentation", "a firmware-relevant requirement has a feature", (REQ, FEAT), "info", ("req",), MAP),
     _row("activity-no-requirement", "documentation", "an activity traces to a requirement", (FLOW, REQ), "info", ("act",), FLW),
+    _row("netlist-issue", "documentation", "the schematic ingest left no note on the netlist", (NET,), "info", ("issue-line",), EE),
     _row("placement-netlist-differ", "documentation", "the placement file and the netlist agree", (NET,), "info", ("hw",), MAP),
     _row("part-not-grouped", "map", "every part is in a circuit group", (NET,), "info", ("hw",), MAP),
     _row("group-unassigned", "map", "every circuit group has a feature", (NET, FEAT), "info", ("grp",), MAP),
@@ -209,6 +210,8 @@ def doc_checks() -> list[tuple[str, str]]:
             out.append((m[1], " ".join(m[2].split())))
     return out
 
+IMPLEMENTED = ("bom-part-mismatch", "supply-pin-unpowered", "supply-pin-no-decoupling", "power-input-through-resistor",
+               "input-undriven", "diode-or-leakage", "net-not-crossing-mate")
 TABLE: dict[str, dict] = {}
 ALIASES: dict[str, str] = {}
 
@@ -221,7 +224,7 @@ def _load() -> None:
     for rid, cls, title, needs, sev, subject, src in PROPOSED:
         if rid in TABLE:
             continue
-        TABLE[rid] = _row(rid, cls, title, needs, sev, subject, EE, state=P, src=src, measured="unmeasured")
+        TABLE[rid] = _row(rid, cls, title, needs, sev, subject, EE, state=B if rid in IMPLEMENTED else P, src=src, measured="unmeasured")
     for r in TABLE.values():
         for a in r["aliases"]:
             ALIASES[a] = r["id"]

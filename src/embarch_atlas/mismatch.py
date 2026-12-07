@@ -20,6 +20,7 @@ from `fwcheck.py`; this report runs all three.
 from __future__ import annotations
 
 import collections
+import json
 import re
 from typing import Any
 
@@ -237,9 +238,9 @@ class Report:
         self.sections: list[dict] = []
         self.evaluated: dict[str, set[str]] = collections.defaultdict(set)
 
-    def seen(self, rule: str, key: str) -> None:
+    def seen(self, rule: str, key: str | list[str], variant: str | None = None) -> None:
         rules.require(rule)
-        self.evaluated[rule].add(key)
+        self.evaluated[rule].add(key if isinstance(key, str) else json.dumps([variant, sorted(key)]))
 
     def check(self, name: str, sources: str, ran: int = 0, passed: int = 0):
         c = self.checks.setdefault(name, {"check": name, "sources": sources, "ran": 0, "passed": 0, "candidates": 0})
@@ -248,10 +249,11 @@ class Report:
         return c
 
     def cand(self, cls: str, key: str, summary: str, evidence: list[str], check: str | None = None,
-             severity: str = "check", settle: str | None = None):
+             severity: str = "check", settle: str | None = None, **extra):
         rules.require(cls)
         self.candidates.append({"class": cls, "key": key, "summary": summary, "evidence": [e for e in evidence if e],
-                                "settle": settle or SETTLE.get(cls), "severity": severity})
+                                "settle": settle or SETTLE.get(cls), "severity": severity,
+                                **{k: v for k, v in extra.items() if v is not None}})
         if check and check in self.checks:
             self.checks[check]["candidates"] += 1
 
@@ -708,6 +710,8 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         R.not_run += fc["not_run"]
         if fc["section"]:
             R.sections.append(fc["section"])
+    from embarch_atlas import eerules
+    eerules.run(J, R)
     sl = None if netlist_only else J.atlas / "second_look.jsonl"
     if sl is not None and sl.is_file():
         R.check("second look agrees with the first pass", "second_look.jsonl")
