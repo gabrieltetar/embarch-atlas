@@ -3237,7 +3237,9 @@ the waiver is applied after the comparison and the rule configuration: `waived` 
 (counted at full severity, with the reason and the fields that changed) when what it covered changed, when the
 violation rose above the severity it was waived at, or when a bring-up waiver meets a production build. `waive --prune`
 drops every waiver whose key no computed configuration raises (the primary and every `config/<key12>/violations.json`).
-Not built: declared `reads[]` under the recording test, a record's fingerprint by the fields read.
+What a waiver covered also holds the violation's `values` (the numbers its rule read from records and the netlist),
+never its wording, so a re-translation that rewords a record lapses nothing and a changed limit lapses it. Not built:
+declared `reads[]` under the recording test.
 
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,

@@ -92,3 +92,12 @@ def test_prune_drops_a_waiver_no_configuration_raises_and_keeps_the_rest(tmp_pat
     found(ad, atlas)
     assert cli.main(["--atlas-dir", str(ad), "waive", "--prune", "--atlas", str(atlas)]) == 0
     assert waivers.load(ad)["waivers"] == [] and "pruned wv:" in capsys.readouterr().out
+
+
+def test_rewording_a_finding_lapses_nothing_and_a_changed_value_does(tmp_path):
+    ad, atlas = project(tmp_path)
+    v = {"rule": "requirement-limit-vs-part-range", "variant": None, "subject": ["req:PL-002"], "summary": "asks 500 mA",
+         "values": {"limit_ma": 500}}
+    fp = waivers.fingerprint(waivers.covered(ad, atlas, v))
+    assert waivers.fingerprint(waivers.covered(ad, atlas, {**v, "summary": "the requirement asks for 500 mA"})) == fp
+    assert waivers.fingerprint(waivers.covered(ad, atlas, {**v, "values": {"limit_ma": 600}})) != fp

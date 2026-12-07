@@ -71,7 +71,8 @@ def covered(ad: Path, atlas: Path, v: dict) -> dict:
             f = next((x for x in (read_json(fp).get("features") or []) if x["id"] == s), {}) if fp.is_file() else {}
             out[f"links:{s}"] = {k: sorted(l["id"] for l in f.get(k) or []) for k in ("modules", "dt", "requirements")}
         else:
-            out[f"says:{s}"] = {"values": v.get("values") or {}, "summary": v["summary"]}
+            out[f"says:{s}"] = {"rule": v["rule"], "variant": v.get("variant")}
+    out["values"] = v.get("values") or {}
     return out
 
 
