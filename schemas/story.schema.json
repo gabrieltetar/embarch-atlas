@@ -344,7 +344,7 @@
    "properties": {
     "at": {
      "type": "string",
-     "pattern": "^(feat:[a-z0-9][a-z0-9-]*|grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|periph:[A-Za-z0-9_]+|dt:[A-Za-z_/][A-Za-z0-9_,./@+-]*|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
+     "pattern": "^(feat:[a-z0-9][a-z0-9-]*|grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|periph:[A-Za-z0-9_]+|dt:[A-Za-z_/][A-Za-z0-9_,./@+-]*|ext:[A-Za-z0-9][A-Za-z0-9_.-]*|portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+)$"
     },
     "label": {
      "type": "string",
@@ -480,6 +480,13 @@
     },
     "loop": {
      "type": "boolean"
+    },
+    "held": {
+     "description": "fields of a drafted chain the engineer declared on their own (pivot, made_at): kept through later ingests while the rest of the chain stays a draft",
+     "type": "object",
+     "propertyNames": {"enum": ["pivot", "made_at"]},
+     "additionalProperties": {"type": "object", "properties": {"value": {"type": "string"}, "prov": {"type": "string"},
+       "basis": {"type": ["string", "null"]}, "confirmed": {"type": ["string", "null"]}}, "required": ["value", "prov"]}
     }
    },
    "required": [

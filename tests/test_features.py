@@ -183,3 +183,72 @@ def test_groups_rules_runs_with_and_without_an_atlas(project, tmp_path, capsys):
     assert cli.main(["--atlas-dir", str(bare), "groups", "rules"]) == 0
     validate(read_json(bare / "boards" / "main" / "groups.json"), "groups")
     validate(read_json(bare / "boards" / "main" / "roles.json"), "roles")
+
+
+def _bind_fixture(identities: list[dict]):
+    from types import SimpleNamespace
+    from embarch_atlas.join import Board
+    comps = {r: {"mpn": "ABC701XYZ", "pins": {}} for r in ("U1", "U2", "U3")}
+    comps["U9"] = {"mpn": "QRS2201", "pins": {}}
+    node = {"compats": [], "okay": True, "labels": [], "refs": [], "parent": "/"}
+    dt = {"nodes": {"/i2c/mon@40": {**node, "compats": ["acme,abc701"], "labels": ["mon_in"]},
+                    "/i2c/mon@41": {**node, "compats": ["acme,abc701"], "labels": ["mon_out"]},
+                    "/spare-mon": {**node, "compats": ["acme,abc701"], "labels": ["mon_spare"]},
+                    "/gauge": {**node, "compats": ["acme,qrs2201"], "labels": ["gauge0"]}},
+          "drivers": {}, "drivers_not_built": {}}
+    J = SimpleNamespace(dt=dt, boards={"M": Board("M", {"components": comps, "nets": {}})}, bindings={},
+                        mcu_ports_of=lambda board, net: [])
+    return J, {"pins": [], "i2c": {"identity": identities}}
+
+
+def test_an_identified_part_takes_no_bind_by_compatible_and_a_repeated_part_takes_none():
+    J, pins = _bind_fixture([{"part": "M:U1", "node": "/i2c/mon@40", "status": "identified"},
+                             {"part": "M:U2", "node": "/i2c/mon@41", "status": "identified"}])
+    binds = lambda g: {(l["from"], l["to"]) for l in features.chain(J, pins, None, "M", g, set()) if l["kind"] == "bind"}
+    assert binds({"anchors": ["U1"], "ports": []}) == {("hw:M:U1", "dt:mon_in")}
+    assert binds({"anchors": ["U2"], "ports": []}) == {("hw:M:U2", "dt:mon_out")}
+    assert binds({"anchors": ["U3"], "ports": []}) == {("hw:M:U3", "dt:mon_spare")}
+    assert binds({"anchors": ["U9"], "ports": []}) == {("hw:M:U9", "dt:gauge0")}
+    J, pins = _bind_fixture([])
+    assert binds({"anchors": ["U1"], "ports": []}) == set()
+    assert binds({"anchors": ["U9"], "ports": []}) == {("hw:M:U9", "dt:gauge0")}
+
+
+def test_a_net_on_an_mcu_pin_takes_no_second_pin_through_a_resistor():
+    J, pins = _bind_fixture([])
+    J.mcu_ports_of = lambda board, net: {"LAMP_EN": [("PC0", []), ("PC8", ["M:R4(10k)"])],
+                                         "FAR": [("PA1", ["M:J1-2->S:J1-2", "S:R2(33)"]), ("PA2", ["M:R7(0)", "M:Q2(FET stage)"])]}.get(net, [])
+    pin_links = lambda net: {l["to"] for l in features.chain(J, pins, None, "M", {"anchors": ["U9"], "ports": [{"net": net, "dir": "out"}]}, set())
+                             if l["kind"] == "pin"}
+    assert pin_links("LAMP_EN") == {"pin:PC0"}
+    assert pin_links("FAR") == {"pin:PA1"}
+
+
+def test_a_feature_driven_by_another_app_and_a_variant_reach_the_graph(project, capsys):
+    ad, atlas = project
+    rebuild(ad, atlas)
+    answer = {"features": [
+        {"id": "screen", "name": "Status screen", "kind": "product", "cites": [{"t": "doc", "doc": "prd@A", "p": 3}],
+         "elsewhere": [{"target": "apps/bench_test", "board": "devkit_x1", "commit": "0123456789ab", "what": "the panel driver and its node",
+                        "cites": [{"t": "code", "root": "fw", "path": "apps/bench_test/boards/devkit_x1.overlay", "line": 12}],
+                        "basis": "found by reading the repository"},
+                       {"target": "apps/no_cite"}]},
+        {"id": "radio", "name": "Radio", "kind": "product", "cites": [{"t": "doc", "doc": "prd@A", "p": 4}]}]}
+    p = ad / "answer.json"
+    p.write_text(json.dumps(answer))
+    cli.main(["--atlas-dir", str(ad), "features", "ingest", str(p)])
+    assert "elsewhere needs a target and a code cite" in capsys.readouterr().out
+    assert cli.main(["--atlas-dir", str(ad), "declare-feature", "radio", "--variant", "fitted on the long-range build only",
+                     "--basis", "the engineer, in review", "--date", "2026-01-05"]) == 0
+    fdoc = features.load(ad)
+    validate(fdoc, "features")
+    screen = features.find(fdoc, "screen")
+    assert [(e["target"], e["board"], e["prov"]) for e in screen["elsewhere"]] == [("apps/bench_test", "devkit_x1", "llm-unverified")]
+    assert features.find(fdoc, "radio")["variant"] == {"text": "fitted on the long-range build only", "prov": "engineer-declared",
+                                                      "basis": "the engineer, in review", "confirmed": "2026-01-05"}
+    run_join(ad, atlas)
+    g = read_json(atlas / "graph.json")
+    validate(g, "graph")
+    gf = {f["id"]: f for f in g["features"]}
+    assert gf["feat:screen"]["elsewhere"][0]["target"] == "apps/bench_test"
+    assert gf["feat:radio"]["variant"]["text"] == "fitted on the long-range build only"

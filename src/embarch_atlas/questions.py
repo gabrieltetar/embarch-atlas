@@ -184,12 +184,40 @@ def g3_g4(F: Facts, doc: dict | None, ad: Path) -> list[dict]:
     return out
 
 
+def _power_gap(F: Facts, c: dict, a: dict, b: dict) -> dict:
+    ga, gb = set(F.stage_groups(a["resolved"])), set(F.stage_groups(b["resolved"]))
+    rails = [s for s in F.chain.get("supplies") or [] if not s.get("source") and not s.get("bus")
+             and set(s.get("consumers") or []) & ga
+             and set(s.get("consumers") or []) & gb - set(s.get("one_way") or [])]
+    names = [s["net"][4:] for s in rails]
+    fact = f"The atlas found no supply net that a group of {a['at']} drives and a group of {b['at']} takes" + (
+        f"; {', '.join(names)} {'joins' if len(names) == 1 else 'join'} them but"
+        f" {'has' if len(names) == 1 else 'have'} no proven source." if names else ".")
+    opts = [option(0, f"Yes, through {s['net'][4:]}: its source closes this hop (answer q:supply:{s['net']})", ["note exists"],
+                   k == 0, "a rail with no proven source leaves the hop open" if k == 0 else None,
+                   revisit=f"the source of {s['net'][4:]}")
+            for k, s in enumerate(rails[:2])]
+    if not opts:
+        opts = [option(0, "Yes, through a rail the atlas does not see; I will name it", ["note exists"], True,
+                       "a power path through a part with no datasheet is common", revisit="a supply between the two")]
+    opts.append(option(0, f"No: drop the stage \"{b['label']}\" (prints the command)", [],
+                       prints=[f"edit story.json: remove stage {b['at']} from {c['id']}"]))
+    return question("G5", f"q:hop:{c['id']}:{b['label']}", [a["at"], b["at"]],
+                    f"No supply the atlas proves runs from {a['at']} to {b['at']}. Does power pass from \"{a['label']}\" to \"{b['label']}\"?",
+                    fact, [{"search": "supply nets: sources, drivers, consumers; containment"}, {"rails": names}], opts,
+                    ["the break in the chain ribbon"], {"chain": c["id"], "from": a["at"], "to": b["at"]})
+
+
 def g5(F: Facts, doc: dict | None, org: dict) -> list[dict]:
     out = []
+    kinds = {c["id"]: c.get("kind") for c in (doc or {}).get("chains") or []}
     for c in org.get("chains") or []:
         for k in range(1, len(c["stages"])):
             a, b = c["stages"][k - 1], c["stages"][k]
             if b["hop"] is not None or b["missing"] or a["missing"]:
+                continue
+            if kinds.get(c["id"]) == "power":
+                out.append(_power_gap(F, c, a, b))
                 continue
             out.append(question("G5", f"q:hop:{c['id']}:{b['label']}", [a["at"], b["at"]],
                                 f"Nothing in the atlas links {a['at']} to {b['at']}. Does the result pass from \"{a['label']}\" to \"{b['label']}\"?",
@@ -258,15 +286,44 @@ def g6(F: Facts) -> list[dict]:
                             [{"search": "devicetree uses of its MCU pins, the features' links"}, {"pins": pins}], opts[:4],
                             ["where it is drawn", "its tier"], {"members": sorted(m["ref"] for m in g["members"]), "nets": nets}))
     for s in F.chain.get("supplies") or []:
-        if s.get("source"):
+        if s.get("source") or s.get("bus") or s.get("fed_from") or s.get("off_board"):
             continue
-        out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], f"{s['net'][4:]} has no proven source. Which part makes it?",
-                            "No pin on it is a supply output by a datasheet record or by its name, and power_feeds does not name it.",
-                            [{"search": "datasheet pin records, pin names, boards/system.json power_feeds"}],
-                            [option(0, "A connector feeds it (prints the power_feeds entry to add)", [],
-                                    prints=[f"boards/system.json power_feeds: {{\"net\": \"{s['net'].split(':', 2)[2]}\", \"from\": \"<connector>\"}}"])],
-                            ["the enables edges it carries"], {"net": s["net"], "consumers": s.get("consumers")}))
+        drivers = s.get("drivers") or []
+        if s.get("onboard") is False:
+            name = s["net"][4:]
+            out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], f"{name} has no on-board source. Is that intended?",
+                                f"Only pass-through switches touch it ({', '.join(s['pass_through'])}), and their other sides leave the board; "
+                                "no rail of this board and no power_feeds entry reaches it.",
+                                [{"search": "datasheet pin records, power inductors, diodes and switches from this board's rails, power_feeds"},
+                                 {"pass_through": s["pass_through"]}],
+                                [option(0, "Intended: energy only enters from off the board (a neighbour), and nothing here drives it",
+                                        [f"offboard {s['net']}"]),
+                                 option(0, "Not intended: a part of this board should drive it (a design gap to track)", ["note gap"],
+                                        revisit="a part of this board that drives it")],
+                                ["the enables edges it carries", "whether the map shows it as a gap"], {"net": s["net"], "consumers": s.get("consumers")}))
+            continue
+        opts = []
+        if len(drivers) > 1:
+            opts.append(option(0, "Each of them drives it in turn: a shared bus with no single source", [f"bus {s['net']}"], True,
+                               f"{len(drivers)} groups have a supply output on it"))
+        opts += [option(0, f"{_group_name(F, gid)} ({gid}) makes it", [f"feed {s['net']}={gid}"]) for gid in s.get("candidates") or []]
+        if not drivers:
+            opts.append(option(0, "A connector feeds it (prints the power_feeds entry to add)", [],
+                               prints=[f"boards/system.json power_feeds: {{\"net\": \"{s['net'].split(':', 2)[2]}\", \"from\": \"<connector>\"}}"]))
+        fact = (f"{len(drivers)} groups have a supply output on it: {', '.join(drivers)}." if drivers else
+                "No pin on it is a supply output by a datasheet record, by its name or past a power inductor, and power_feeds does not name it.")
+        ask = (f"{s['net'][4:]} has several sources. Which one makes it?" if drivers else
+               f"{s['net'][4:]} has no proven source. Which part makes it?")
+        out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], ask, fact,
+                            [{"search": "datasheet pin records, pin names, power inductors, boards/system.json power_feeds"},
+                             {"candidates": s.get("candidates") or []}],
+                            opts[:4], ["the enables edges it carries"], {"net": s["net"], "consumers": s.get("consumers")}))
     return out
+
+
+def _group_name(F: Facts, gid: str) -> str:
+    hit = F.groups.get(gid)
+    return (hit[1].get("name") if hit else None) or gid
 
 
 def g8(F: Facts, doc: dict | None) -> list[dict]:

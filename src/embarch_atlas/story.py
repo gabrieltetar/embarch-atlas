@@ -9,7 +9,7 @@ from .common import read_json
 SCHEMA = 1
 FILE = "story.json"
 DESIGNATOR_SLUG = re.compile(r"^[a-z]{1,3}\d+[a-z]?(-\d+)?$")
-STAGE_KINDS = ("feat", "grp", "periph", "dt", "ext")
+STAGE_KINDS = ("feat", "grp", "periph", "dt", "ext", "portal")
 TIERS = ("dormant", "service", "core", "transport", "interface", "auxiliary", "power", "platform")
 TIER_ORDER = {t: k + 1 for k, t in enumerate(TIERS)}
 MEDIA = ("optical", "pneumatic", "thermal", "mechanical", "electrical-contact")
@@ -22,7 +22,7 @@ def path(ad: Path) -> Path:
 def stage_problem(at: str) -> str | None:
     kind, _, key = at.partition(":")
     if kind == "code":
-        return f"{at} is a module path: a stage is a feature, a named-slug group, a peripheral, a devicetree label or an external"
+        return f"{at} is a module path: a stage is a feature, a named-slug group, a peripheral, a devicetree label, an external or a portal"
     if kind not in STAGE_KINDS:
         return f"{at} is not a stage address ({', '.join(k + ':' for k in STAGE_KINDS)})"
     if kind == "grp" and DESIGNATOR_SLUG.match(key.rsplit(":", 1)[-1]):
@@ -217,11 +217,15 @@ def ingest(ad: Path, doc: dict, answer: dict, hints: dict[str, list[dict]], know
         if c.get("made_at") and not made_at:
             rep["warnings"].append(f"{cid}: made_at {c.get('made_at')!r} is not a stage label; left empty (gap G10)")
         pivot = c.get("pivot") if c.get("pivot") in [s["at"] for s in stages] else None
+        kept = {k: v for k, v in ((have or {}).get("held") or {}).items()
+                if v.get("value") in ([s["at"] for s in stages] if k == "pivot" else labels)}
+        pivot = kept["pivot"]["value"] if "pivot" in kept else pivot
+        made_at = kept["made_at"]["value"] if "made_at" in kept else made_at
         doc["chains"] = [x for x in doc["chains"] if x["id"] != cid] + [{
             "id": cid, "name": str(c.get("name") or cid[6:]), "kind": c.get("kind") if c.get("kind") in ("signal", "power", "control") else "signal",
             "primacy": "primary" if c.get("primacy", "primary") == "primary" else "support", **draft, "cites": cites,
             "stages": [_stage(s, held_media) for s in stages], "pivot": pivot, "made_at": made_at,
-            "loop": bool(c.get("loop"))}]
+            "loop": bool(c.get("loop")), **({"held": kept} if kept else {})}]
         rep["applied"].append(cid)
     for fid, t in (answer.get("tiers") or {}).items():
         if not isinstance(t, dict):

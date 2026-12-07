@@ -4,6 +4,8 @@ import copy
 import json
 from pathlib import Path
 
+import jsonschema
+
 from embarch_atlas import organize, story as storymod
 from embarch_atlas.common import read_json, write_json
 
@@ -269,6 +271,40 @@ def test_an_outside_source_and_sink_make_a_fan_in_and_the_hops_from_the_source_a
     capsys.readouterr()
 
 
+def test_a_power_chain_hops_only_along_a_supply_and_never_through_a_shared_bus_wire():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    groups = {"feat:ports": ["grp:m:psw"], "feat:charger": ["grp:m:sel", "grp:m:chg"], "feat:pack": ["grp:m:gauge"],
+              "feat:link": ["grp:m:lsw"]}
+    F = SimpleNamespace(
+        stage_groups=lambda at: groups.get(at, []), top={"feat:charger": "feat:charger"},
+        chain={"supplies": [
+            {"net": "net:m:BUS", "source": None, "drivers": ["grp:m:psw", "grp:m:sel", "grp:m:lsw"], "one_way": ["grp:m:psw"],
+             "consumers": ["grp:m:psw", "grp:m:sel", "grp:m:lsw"]},
+            {"net": "net:m:CHG_IN", "source": "grp:m:sel", "consumers": ["grp:m:chg"]}]},
+        port_nets=lambda gids: {"m:I2C_SDA": gids[0]} if gids else {})
+    h = organize.hop(F, "feat:ports", "feat:charger", "feat:ports", "feat:charger", set(), "power")
+    assert h["kind"] == "supply" and h["via"] == ["grp:m:psw", "grp:m:sel"] and "BUS" in h["basis"]
+    hop_schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "organize.schema.json").read_text())
+    for key in ("properties", "chains", "items", "properties", "stages", "items", "properties", "hop"):
+        hop_schema = hop_schema[key]
+    jsonschema.Draft202012Validator({"anyOf": hop_schema["anyOf"]} if "anyOf" in hop_schema else hop_schema).validate(h)
+    assert organize.hop(F, "feat:charger", "feat:ports", "feat:charger", "feat:ports", set(), "power") is None
+    assert organize.hop(F, "feat:pack", "feat:ports", "feat:pack", "feat:ports", set(), "power") is None
+    assert organize.hop(F, "feat:link", "feat:charger", "feat:link", "feat:charger", set(), "power")["kind"] == "supply"
+
+
+def test_power_entering_through_a_connector_is_an_electrical_contact_and_a_signal_chain_is_not_told_so():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    F = SimpleNamespace(stage_groups=lambda at: ["grp:m:jack"] if at == "feat:ports" else [],
+                        groups={"grp:m:jack": ("m", {"anchors": ["J3"], "members": [{"ref": "J3"}]})}, roles={})
+    stage = {"at": "feat:ports", "label": "sink"}
+    h = organize.physical(F, "ext:wall", stage, "feat:ports", power=True)
+    assert h["medium"] == "electrical-contact" and "J3" in h["basis"]
+    assert "medium" not in organize.physical(F, "ext:wall", stage, "feat:ports")
+
+
 def test_the_branches_of_a_fan_in_are_checked_for_one_shared_clock(tmp_path, capsys):
     from embarch_atlas import mapcheck
 
@@ -332,3 +368,64 @@ def test_a_fan_in_is_drawn_as_lanes_from_the_source_to_the_outside_sink(tmp_path
     home = g["map"]["home"]
     assert home["x"] + home["w"] >= sink["x"] + sink["w"]
     capsys.readouterr()
+
+
+def test_a_broken_power_hop_names_the_unproven_rail_between_its_stages():
+    from types import SimpleNamespace
+    from embarch_atlas import questions
+    groups = {"feat:pack": ["grp:m:chg"], "feat:lamp": ["grp:m:drv"]}
+    F = SimpleNamespace(stage_groups=lambda at: groups.get(at, []),
+                        chain={"supplies": [{"net": "net:m:SYS_RAIL", "source": None, "consumers": ["grp:m:chg", "grp:m:drv"]}]})
+    stage = lambda at, label, hop: {"at": at, "label": label, "resolved": at, "missing": False, "hop": hop}
+    org = {"chains": [{"id": "chain:light", "stages": [stage("feat:pack", "pack", None), stage("feat:lamp", "light", None)]}]}
+    doc = {"chains": [{"id": "chain:light", "kind": "power"}]}
+    q = questions.g5(F, doc, org)[0]
+    assert q["ask"].startswith("No supply the atlas proves runs from feat:pack to feat:lamp")
+    assert "SYS_RAIL joins them but has no proven source" in q["fact"]
+    assert "q:supply:net:m:SYS_RAIL" in q["options"][0]["text"] and q["options"][0]["recommended"]
+    doc["chains"][0]["kind"] = "signal"
+    assert "no call in the call graph" in questions.g5(F, doc, org)[0]["fact"]
+
+
+def test_a_declared_pivot_holds_that_field_and_leaves_the_drafted_chain_a_draft(tmp_path, capsys):
+    from embarch_atlas import cli
+    ad, atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0, capsys.readouterr().out
+    doc = storymod.load(ad)
+    chain = next(c for c in doc["chains"] if c["prov"] in storymod.DRAFT and len(c["stages"]) > 2)
+    at = chain["stages"][1]["at"]
+    assert cli.main(["--atlas-dir", str(ad), "declare-story", "--pivot", f"{chain['id']}={at}", "--basis", "the engineer, review",
+                     "--date", "2026-01-07"]) == 0
+    c = next(x for x in storymod.load(ad)["chains"] if x["id"] == chain["id"])
+    assert c["prov"] == chain["prov"] and c["pivot"] == at
+    assert c["held"]["pivot"] == {"value": at, "prov": "engineer-declared", "basis": "the engineer, review", "confirmed": "2026-01-07"}
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    again = next(x for x in storymod.load(ad)["chains"] if x["id"] == chain["id"])
+    assert again["pivot"] == at and again["held"]["pivot"]["value"] == at and again["prov"] in storymod.DRAFT
+
+
+def test_two_chains_routed_above_the_core_take_rows_of_their_own(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def two(ans):
+        first = ans["chains"][0]
+        for c, (cid, name) in zip((first, copy.deepcopy(first)), (("chain:ph-a", "pH A"), ("chain:ph-b", "pH B"))):
+            c.update(id=cid, name=name, pivot=None)
+            c["stages"] = [s for s in c["stages"] if not s["at"].startswith("periph:")]
+        ans["chains"] = [first, c]
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, two))) == 0, capsys.readouterr().out
+    g = pl1_fw.build(ad, atlas)
+    above = [c for c in g["map"]["chains"] if c["route"] == "above"]
+    assert len(above) == 2
+    assert {ch["y"] for ch in above[0]["chips"]} != {ch["y"] for ch in above[1]["chips"]}
+
+
+def test_a_pass_through_switch_carries_power_from_off_the_board_onto_a_bus_in_a_power_chain():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    groups = {"feat:link": ["grp:m:psw"], "feat:charger": ["grp:m:sel"]}
+    F = SimpleNamespace(stage_groups=lambda at: groups.get(at, []), top={},
+                        chain={"supplies": [{"net": "net:m:LINK_BUS", "source": None, "pass_through": ["grp:m:psw"], "onboard": False,
+                                             "consumers": ["grp:m:psw", "grp:m:sel"]}]})
+    h = organize.hop(F, "feat:link", "feat:charger", "feat:link", "feat:charger", set(), "power")
+    assert h["kind"] == "supply" and h["via"] == ["grp:m:psw", "grp:m:sel"]

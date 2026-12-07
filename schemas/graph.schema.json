@@ -37,6 +37,35 @@
    "type": "string",
    "minLength": 1
   },
+  "portals": {
+   "description": "each side of a mated connector pair: a board-to-board interface (the far side on another board of this product) or a unit-to-unit one (the far side on another module of the same design)",
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {"type": "string", "pattern": "^portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+$"},
+     "board": {"type": "string"},
+     "refs": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+     "kind": {"enum": ["board", "module"]},
+     "mate": {"type": "string", "pattern": "^portal:"},
+     "far": {"type": "object", "properties": {"board": {"type": "string"}, "refs": {"type": "array", "items": {"type": "string"}},
+             "unit": {"enum": ["same", "another"]}}, "required": ["board", "refs", "unit"], "additionalProperties": false},
+     "label": {"type": "string"},
+     "nets": {"type": "array", "items": {"type": "object", "properties": {"net": {"type": "string"}, "far": {"type": ["string", "null"]}},
+              "required": ["net", "far"], "additionalProperties": false}},
+     "groups": {"type": "array", "items": {"type": "string"}},
+     "claims": {"type": "array", "items": {"type": "string"}},
+     "interface": {"type": ["string", "null"]},
+     "prov": {"type": "string"},
+     "status": {"enum": ["proposed", "confirmed"]},
+     "note": {"type": ["string", "null"]},
+     "confirm_cmd": {"type": ["string", "null"],
+                     "description": "null for a unit-to-unit portal: no verb confirms that interface yet (a board-to-board entry would join the nets of one module's two sides)"}
+    },
+    "required": ["id", "board", "refs", "kind", "mate", "far", "label", "nets", "groups", "prov", "status"],
+    "additionalProperties": false
+   }
+  },
   "product": {
    "type": "object",
    "properties": {
@@ -1589,6 +1618,21 @@
      "unused": {
       "type": "boolean"
      },
+     "variant": {
+      "anyOf": [
+       {"type": "null"},
+       {"type": "object", "properties": {"text": {"type": "string"}, "prov": {"type": "string"},
+         "basis": {"type": ["string", "null"]}, "confirmed": {"type": ["string", "null"]}},
+        "additionalProperties": false, "required": ["text", "prov"]}
+      ]
+     },
+     "elsewhere": {
+      "type": "array",
+      "items": {"type": "object", "properties": {"target": {"type": "string"}, "board": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"]}, "what": {"type": ["string", "null"]}, "cites": {"type": "array"},
+        "prov": {"type": "string"}, "basis": {"type": ["string", "null"]}},
+       "additionalProperties": false, "required": ["target", "cites", "prov"]}
+     },
      "peripherals": {
       "type": "array",
       "items": {
@@ -1865,7 +1909,7 @@
       "properties": {
        "id": {
         "type": "string",
-        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|map:idle|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*)$"
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|map:idle|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*|portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+)$"
        },
        "kind": {
         "enum": [
@@ -1878,13 +1922,18 @@
          "periph-ref",
          "origin-card",
          "outside",
-         "periph-fold"
+         "periph-fold",
+         "portal"
         ]
        },
        "members": {
         "type": "array",
         "description": "a folded block: the peripherals no feature uses, one block on the origin tile, listed when it is selected",
         "items": {"type": "string", "pattern": "^periph:"}
+       },
+       "mate": {
+        "type": "string",
+        "description": "a portal's mate, the portal on the far side"
        },
        "outside": {
         "type": "object",
@@ -1898,7 +1947,7 @@
         "anyOf": [
          {
           "type": "string",
-          "pattern": "^(feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:origin)$"
+          "pattern": "^(feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:origin|portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+)$"
          },
          {
           "type": "null"

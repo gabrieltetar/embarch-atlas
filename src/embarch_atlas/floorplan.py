@@ -91,6 +91,9 @@ PERIPH_H = 56
 CARD_BODY = 40
 CHIP_W = 220
 CHIP_H = 60
+PORTAL_W = 440
+RIBBON_ROW_GAP = 8
+PORTAL_H = 120
 STRIPS = ("map:unassigned", "map:no-home")
 FACING = {"west-core": "r", "east-core": "l", "transport": "l", "interface": "b", "auxiliary": "b", "platform": "t",
           "power": "t", "service": "t", "dormant": "t", "untiered": "t", "origin": "t"}
@@ -209,6 +212,9 @@ def read_inputs(ad: Path, boards: list[str], log=print) -> dict:
         out["roles"][b] = load(d / "roles.json")
         out["groups"][b] = load(d / "groups.json")
         out["keys"][b] = {"groups": key(d / "groups.json"), "roles": key(d / "roles.json")}
+    from embarch_atlas import portals as portals_mod
+    out["portals"] = portals_mod.build(ad, out["groups"])
+    out["portal_claims"] = portals_mod.claimed_groups(out["portals"], out["groups"])
     prev = ad / LAYOUT_FILE
     if prev.is_file():
         try:
@@ -516,6 +522,9 @@ class Plan:
         self.parts = {i: n for i, n in self.nodes.items() if n["kind"] == "part"}
         self.nets = graph["nets"]
         self.boards = [b["board"] for b in graph["layout"].get("bands", [])] or sorted({n["board"] for n in self.parts.values()})
+        self.portals = [p for p in inputs.get("portals") or [] if p["board"] in self.boards]
+        self.portal_by = {p["id"]: p for p in self.portals}
+        self.portal_claim = {g: p for g, p in (inputs.get("portal_claims") or {}).items() if p in self.portal_by}
         self.mcu = next((i for i, n in self.parts.items() if n.get("mcu")), None)
         self.net_parts: dict[str, list[str]] = {}
         for nid, n in self.nets.items():
@@ -756,7 +765,8 @@ class Plan:
             parent = parent if parent in ids and parent != f["id"] else None
             item = {"id": f["id"], "aliases": list(f.get("aliases", [])), "name": f.get("name") or f["id"],
                     "purpose": f.get("purpose"), "kind": f.get("kind") if f.get("kind") in ("product", "commons") else "product",
-                    "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": []}
+                    "parent": parent, "children": [], **self._state(f), "groups": [], "served_by": [],
+                    "variant": f.get("variant") or None, "elsewhere": list(f.get("elsewhere") or [])}
             for kind in ("modules", "dt", "requirements", "externals"):
                 item[kind] = [{"id": l["id"], "prov": l.get("prov", "deterministic"), "basis": l.get("basis"),
                                "cite": l.get("cite"), "missing": bool(l.get("missing")),
@@ -1853,17 +1863,26 @@ class Plan:
                 best = (score, spots)
         return best[1] if best else {}
 
+    def _portal_ids(self) -> list[str]:
+        order = {b: k for k, b in enumerate(self.boards)}
+        return [p["id"] for p in sorted(self.portals, key=lambda p: (order.get(p["board"], 99), p["kind"] != "board", p["id"]))]
+
+    def _strip_ids(self) -> list[str]:
+        return list(STRIPS) + [f"map:not-grouped:{b}" for b in self.boards] + self._portal_ids()
+
     def _strip_groups(self, sizes: dict) -> dict[str, list[tuple]]:
-        out: dict[str, list[tuple]] = {k: [] for k in STRIPS}
+        out: dict[str, list[tuple]] = {k: [] for k in list(STRIPS) + self._portal_ids()}
         for g in self.groups:
-            if not g["home"]:
+            if g["id"] in self.portal_claim:
+                out[self.portal_claim[g["id"]]].append((g["id"], *sizes[g["id"]]))
+            elif not g["home"]:
                 out["map:no-home" if g["serves"] else "map:unassigned"].append((g["id"], *sizes[g["id"]]))
         return out
 
     def _lay_strips(self, tops: list[str], sizes: dict, inner: dict, place: dict) -> None:
-        strips = list(STRIPS) + [f"map:not-grouped:{b}" for b in self.boards]
+        strips = self._strip_ids()
         held = self._strip_groups(sizes)
-        orphans = [x for k in STRIPS for x in held[k]]
+        orphans = [x for k in list(STRIPS) + self._portal_ids() for x in held[k]]
         feats = [k for k in tops if k in self.feature_by]
         left = min((place[k][0] for k in feats), default=float(FEATURE_GAP))
         right = max((place[k][0] + sizes[k][0] for k in feats), default=0.0)
@@ -1872,8 +1891,12 @@ class Plan:
         if not width:
             width = self._free_strip_width(orphans)
         self.chips: set[str] = set()
-        for sid in STRIPS:
+        for sid in list(STRIPS) + self._portal_ids():
             items = held[sid]
+            if not items and sid in self.portal_by:
+                sizes[sid] = (float(PORTAL_W), float(PORTAL_H))
+                inner[sid] = {}
+                continue
             if not items:
                 sizes[sid] = (float(CHIP_W), float(CHIP_H))
                 inner[sid] = {}
@@ -1881,7 +1904,8 @@ class Plan:
                 continue
             spots, ow, oh = shelf_pack(items, max(width - 2 * FEATURE_PAD, max(w for _k, w, _h in items)), GROUP_GAP)
             inner[sid] = {k: (FEATURE_PAD + x, FEATURE_PAD + self.head + yy) for k, (x, yy) in spots.items()}
-            sizes[sid] = (grid_up(max(ow, max(STRIP_MIN_W, self.min_w) - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
+            floor_w = PORTAL_W if sid in self.portal_by else max(STRIP_MIN_W, self.min_w)
+            sizes[sid] = (grid_up(max(ow, floor_w - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
                           grid_up(oh + self.head + 2 * FEATURE_PAD))
         for b in self.boards:
             sid = f"map:not-grouped:{b}"
@@ -1915,11 +1939,12 @@ class Plan:
         return best[1]
 
     def _emit(self, tops: list[str], sizes: dict, inner: dict, place: dict) -> None:
-        strips = list(STRIPS) + [f"map:not-grouped:{b}" for b in self.boards]
+        strips = self._strip_ids()
 
         def emit(fid: str, x: float, y: float, parent: str | None) -> None:
-            kind = "feature" if fid in self.feature_by else ("origin-card" if fid == "map:origin" else STRIP_KIND.get(fid, "not-grouped"))
-            board = fid.rsplit(":", 1)[1] if kind == "not-grouped" else None
+            kind = "feature" if fid in self.feature_by else ("origin-card" if fid == "map:origin" else (
+                "portal" if fid in self.portal_by else STRIP_KIND.get(fid, "not-grouped")))
+            board = fid.rsplit(":", 1)[1] if kind == "not-grouped" else (self.portal_by[fid]["board"] if kind == "portal" else None)
             fp = {"id": fid, "kind": kind, "parent": parent, "board": board, "x": grid(x), "y": grid(y),
                   "w": sizes[fid][0], "h": sizes[fid][1]}
             if kind == "feature":
@@ -2113,7 +2138,7 @@ class Plan:
                  "note": "drafts no engineer has confirmed"},
                 {"id": "not-grouped", "name": "Not grouped", "on": False, "marks": loose, "count": len(loose),
                  "note": "parts in no group, and groups no feature has taken"},
-                {"id": "test-points", "name": "Test points", "on": False, "marks": dots, "count": len(dots), "note": None}]
+                {"id": "test-points", "name": "Test points", "on": False, "marks": dots, "count": len(dots), "note": "hidden by default; turn the lens on to draw each as a labelled dot in its net's group"}]
 
     def why(self) -> dict:
         def rung(kind, text, detail=None, prov=None, basis=None, cite=None, target=None, empty=False):
@@ -2311,7 +2336,7 @@ class Plan:
             pr.setdefault("tier", None)
         m = graph["map"]
         tops = [f["id"] for f in self.features if not f["parent"]]
-        strips = [k for k in self.footprints if self.footprints[k]["parent"] is None and k.startswith("map:") and k != "map:origin"]
+        strips = [k for k in self.footprints if self.footprints[k]["parent"] is None and k.startswith(("map:", "portal:")) and k != "map:origin"]
         drawer = self._bbox(strips)
         pad = float(FEATURE_GAP)
         m["drawer"] = drawer
@@ -2452,16 +2477,19 @@ class Plan:
         doc = self.inp.get("story") or {}
         claims = {c["id"]: c for c in doc.get("chains") or []}
         out = []
+        above = 0
         for c in self.chain_views:
             claim = claims.get(c["id"]) or {}
             pivot = c.get("pivot")
             mcu_stage = bool(pivot) and (pivot.startswith("periph:") or pivot in (self.mcu_feature, self.origin and self.origin["entity"]))
             route = "axis" if mcu_stage else "above"
+            row = above if route == "above" else 0
+            above += route == "above"
             chips, used = [], collections.Counter()
             axis = [f for f in self.footprints.values() if f["parent"] is None and not f["id"].startswith("map:")
                     and (not self.hearth or self.zone.get(f["id"]) in ("west-core", "origin", "east-core", "transport"))]
             top_y = min((f["y"] for f in axis), default=float(FEATURE_GAP))
-            line_y = max(0.0, top_y - H.CHIP_H - 11)
+            line_y = max(0.0, top_y - H.CHIP_H - 11 - row * (H.CHIP_H + RIBBON_ROW_GAP))
             for k, st in enumerate(c["stages"]):
                 r = st.get("resolved")
                 fp = self.footprints.get(r) if r else None
@@ -2690,6 +2718,10 @@ class Plan:
                 fp["name"] = names[fid]
             elif fp["kind"] == "not-grouped":
                 fp["name"] = f"Not grouped · board {fp['board']}"
+            elif fp["kind"] == "portal":
+                p = self.portal_by[fid]
+                fp["name"] = f"Board {p['board']} {', '.join(p['refs'])} {p['label']}"
+                fp["mate"] = p["mate"]
             elif fp["kind"] == "origin-card" and self.origin:
                 ent = self.origin["entity"]
                 fp["name"] = f"MCU · {ent.rsplit(':', 1)[-1]}"
@@ -2799,6 +2831,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     graph["schema"] = SCHEMA
     graph["product"] = {"name": (inputs.get("features") or {}).get("product") or stamp.get("target") or graph.get("target") or graph["atlas"]}
     graph["clusters_use"] = "draft-hint"
+    graph["portals"] = [dict(p, claims=sorted(g for g, q in plan.portal_claim.items() if q == p["id"])) for p in plan.portals]
     graph["vocab"].update({
         "prov": PROV_VOCAB, "item_status": ITEM_STATUS, "roles": roles, "port_dirs": PORT_DIRS,
         "entity_kinds": {k: {"name": v[0], "prefix": v[1], "in": v[2]} for k, v in ENTITY_KINDS.items()},

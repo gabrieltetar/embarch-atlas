@@ -251,3 +251,188 @@ def test_a_declared_feed_names_its_group_as_the_source_and_a_proven_one_says_whe
     assert "power_feeds declares the same, grp:main:ldo-3v3" in got["net:main:VDD_3V3"]["basis"]
     assert got["net:main:VREF_RAW"]["source"] == "grp:main:u5"
     assert "power_feeds declares grp:main:charger instead" in got["net:main:VREF_RAW"]["basis"]
+
+
+def test_a_buck_with_no_datasheet_sources_the_net_past_its_inductor_and_a_boost_input_is_never_its_output(monkeypatch):
+    def part(key, name=None):
+        return {"kind": "part", "key": key, "ref": key.split("-")[0], "pin_name": name, "rec": None}
+
+    def series(key, ref, to_net, value="10uH"):
+        return {"kind": "series", "key": key, "ref": ref, "to_net": to_net, "to_ground": False, "value": value}
+
+    pins = {"VDD_3V3": [series("L3-2", "L3", "BUCK_SW"), part("U7-4", "VDD")],
+            "BUCK_SW": [part("U4-8", "PH"), {"kind": "part", "key": "D10-1", "ref": "D10", "rec": None}, series("L3-1", "L3", "VDD_3V3")],
+            "LAMP_RAIL": [part("U8-1", "OUT"), part("U9-7", "VIN"), series("L5-1", "L5", "LAMP_SW")],
+            "LAMP_SW": [part("U9-1", "SW"), series("L5-2", "L5", "LAMP_RAIL")],
+            "BB_SW2": [part("U2-9", "SW2"), part("Q4-5"), series("L1-2", "L1", "BB_SW1")],
+            "BB_SW1": [part("U2-8", "SW1"), part("Q3-5"), series("L1-1", "L1", "BB_SW2")]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    got = supply._switcher_output(None, "main", "VDD_3V3")
+    assert [k for k, _w in got] == ["U4-8"] and "power inductor L3" in got[0][1]
+    assert supply._switcher_output(None, "main", "LAMP_RAIL") == []
+    assert supply._switcher_output(None, "main", "LAMP_SW") == []
+    assert supply._switcher_output(None, "main", "BB_SW2") == []
+
+
+def test_a_connector_group_brings_only_a_net_one_of_its_connectors_is_on(monkeypatch):
+    pins = {"PACK_SENSE": [{"kind": "series", "key": "R1-1", "ref": "R1", "to_net": "PACK_P", "to_ground": False, "value": "1"},
+                           {"kind": "part", "key": "U1-5", "ref": "U1", "rec": None}],
+            "PACK_P": [{"kind": "connector", "key": "J6-1", "ref": "J6"}],
+            "DRV_VCC": [{"kind": "part", "key": "U39-5", "ref": "U39", "rec": None}, {"kind": "cap", "key": "C114-2", "ref": "C114"}]}
+    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
+    assert supply._connector_on(None, "main", "PACK_SENSE")
+    assert not supply._connector_on(None, "main", "DRV_VCC")
+
+
+def test_a_supply_question_offers_the_groups_that_may_make_it_and_the_answer_writes_the_feed(tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions, storycli
+    groups = {"grp:main:chg": ("main", {"id": "grp:main:chg", "name": "Battery charger", "members": []}),
+              "grp:main:sw1": ("main", {"id": "grp:main:sw1", "name": "Input switch one", "members": []}),
+              "grp:main:sw2": ("main", {"id": "grp:main:sw2", "name": "Input switch two", "members": []})}
+    chain = {"supplies": [{"net": "net:main:VSYS", "source": None, "candidates": ["grp:main:chg"], "consumers": []},
+                          {"net": "net:main:VBUS_SHARED", "source": None, "drivers": ["grp:main:sw1", "grp:main:sw2"],
+                           "candidates": ["grp:main:sw1", "grp:main:sw2"], "consumers": []}]}
+    F = SimpleNamespace(groups=groups, feats={}, chain=chain)
+    qs = {q["id"]: q for q in questions.g6(F)}
+    vsys = qs["q:supply:net:main:VSYS"]
+    assert vsys["options"][0]["text"].startswith("Battery charger (grp:main:chg)")
+    assert vsys["options"][0]["applies"] == ["feed net:main:VSYS=grp:main:chg"] and not vsys["options"][0]["recommended"]
+    bus = qs["q:supply:net:main:VBUS_SHARED"]
+    assert "several sources" in bus["ask"] and "grp:main:sw1, grp:main:sw2" in bus["fact"]
+    assert any("shared bus" in o["text"] for o in bus["options"])
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    write_json(ad / "boards" / "system.json", {"interfaces": [], "power_feeds": [{"net": "VSYS", "from": "grp:main:old"}]})
+    entry = storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, vsys, vsys["options"][0], None, "2026-01-02")
+    feeds = read_json(ad / "boards" / "system.json")["power_feeds"]
+    assert feeds == [{"board": "main", "net": "VSYS", "from": "grp:main:chg", "prov": "engineer-declared",
+                      "basis": "answer q:supply:net:main:VSYS, 2026-01-02"}]
+    assert entry["applied"] == ["feed net:main:VSYS=grp:main:chg"]
+    assert read_json(ad / "boards" / "system.json")["interfaces"] == []
+
+
+def _switch_board(far_fed: bool):
+    from types import SimpleNamespace
+    from embarch_atlas.join import Board
+    parts = {"U7": {"A1": "LINK_BUS", "B2": "CONTACT_A"}, "U20": {"A1": "LINK_BUS", "B2": "CONTACT_B"},
+             "U11": {"B2": "LINK_BUS", "A1": "CHG_IN"}, "J1": {"1": "CONTACT_A"}, "J6": {"1": "CONTACT_B"}}
+    if far_fed:
+        parts["U5"] = {"1": "CONTACT_A"}
+    comps = {r: {"pins": {n: {"net": net, "name": None} for n, net in p.items()}} for r, p in parts.items()}
+    J = SimpleNamespace(boards={"main": Board("main", {"components": comps, "nets": {}})}, is_ground=lambda n: n == "GND")
+    rec = {("U7", "A1"): ("bidir", "VSYS"), ("U7", "B2"): ("bidir", "VBUS"), ("U20", "A1"): ("bidir", "VSYS"),
+           ("U20", "B2"): ("bidir", "VBUS"), ("U11", "B2"): ("sink", "IN"), ("U11", "A1"): ("source", "OUT"), ("U5", "1"): ("source", "OUT")}
+
+    def members(_J, board, net):
+        B = J.boards[board]
+        out = []
+        for key, n in B.pin_net.items():
+            if n != net:
+                continue
+            ref, num = key.rsplit("-", 1)
+            if ref.startswith("J"):
+                out.append({"key": key, "ref": ref, "kind": "connector"})
+                continue
+            flow, name = rec[(ref, num)]
+            out.append({"key": key, "ref": ref, "kind": "part", "pin_name": name,
+                        "rec": {"flow": flow, "dir": "power", "type": "power", "name": name}})
+        return out
+    return J, members
+
+
+def test_a_bus_only_pass_through_switches_and_a_one_way_sink_touch_has_no_on_board_source(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions
+    J, members = _switch_board(far_fed=False)
+    monkeypatch.setattr(supply, "members", members)
+    assert supply._bidir_pins(J, "main", "LINK_BUS", {}) == []
+    assert supply._pass_through(J, "main", "LINK_BUS", {}) == ["U7-A1", "U20-A1"]
+    assert supply._source_pins(J, "main", "LINK_BUS") == []
+    rec = {"net": "net:main:LINK_BUS", "source": None, "pass_through": ["grp:main:u20", "grp:main:u7"], "onboard": False,
+           "candidates": [], "consumers": []}
+    q = questions.g6(SimpleNamespace(groups={}, feats={}, chain={"supplies": [rec]}))[0]
+    assert q["ask"] == "main:LINK_BUS has no on-board source. Is that intended?"
+    assert "pass-through switches" in q["fact"] and not any(o["applies"] and o["applies"][0].startswith("feed") for o in q["options"])
+    assert questions.g6(SimpleNamespace(groups={}, feats={}, chain={"supplies": [dict(rec, off_board="engineer-declared")]})) == []
+    from embarch_atlas import storycli
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, q, q["options"][0], None, "2026-01-04")
+    assert read_json(ad / "boards" / "system.json")["power_feeds"][0]["from"] == "off-board"
+    J, members = _switch_board(far_fed=True)
+    monkeypatch.setattr(supply, "members", members)
+    assert [k for k, _w in supply._bidir_pins(J, "main", "LINK_BUS", {})] == ["U7-A1"]
+    assert supply._pass_through(J, "main", "LINK_BUS", {}) == ["U20-A1"]
+
+
+def test_a_shared_bus_answer_is_recorded_and_the_bus_is_not_asked_again(tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions, storycli
+    groups = {g: ("main", {"id": g, "name": g, "members": []}) for g in ("grp:main:sw1", "grp:main:sw2")}
+    bus = {"net": "net:main:VBUS_SHARED", "source": None, "drivers": ["grp:main:sw1", "grp:main:sw2"],
+           "candidates": ["grp:main:sw1", "grp:main:sw2"], "consumers": []}
+    F = SimpleNamespace(groups=groups, feats={}, chain={"supplies": [bus]})
+    q = questions.g6(F)[0]
+    assert q["options"][0]["recommended"] and "shared bus" in q["options"][0]["text"]
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, q, q["options"][0], None, "2026-01-03")
+    assert read_json(ad / "boards" / "system.json")["power_feeds"][0]["from"] == "bus"
+    F.chain["supplies"] = [dict(bus, bus="engineer-confirmed")]
+    assert questions.g6(F) == []
+
+
+def _passive_board(parts: dict[str, dict[str, str]], names: dict[str, str] | None = None):
+    from types import SimpleNamespace
+    from embarch_atlas.join import Board
+    comps = {ref: {"pins": {num: {"net": net, "name": (names or {}).get(f"{ref}-{num}")} for num, net in pins.items()}}
+             for ref, pins in parts.items()}
+    return SimpleNamespace(boards={"main": Board("main", {"components": comps, "nets": {}})}, is_ground=lambda n: n == "GND")
+
+
+def _members_of(J):
+    def members(_J, board, net):
+        B = J.boards[board]
+        out = []
+        for key, n in B.pin_net.items():
+            if n != net:
+                continue
+            ref = key.rsplit("-", 1)[0]
+            two = len(B.pins(ref)) == 2 and ref[0] in "RCL"
+            other = next((B.net(k) for k in B.pins(ref) if k != key), None) if two else None
+            out.append({"key": key, "ref": ref, "kind": "series" if two and ref[0] in "RL" else "part",
+                        "to_net": other, "to_ground": other == "GND", "value": {"R5": "47k", "R6": "100k"}.get(ref),
+                        "pin_name": B.pin_name.get(key), "rec": None})
+        return out
+    return members
+
+
+def test_a_rail_fed_through_a_diode_or_a_pass_switch_and_a_divided_sense_are_traced(monkeypatch):
+    J = _passive_board({"D4": {"1": "BUCK_IN", "2": "SYS_RAIL"}, "D7": {"1": "OR_RAIL", "2": "JACK_VBUS"},
+                        "Q3": {"1": "OR_RAIL", "2": "OR_RAIL", "3": "GATE_N", "4": "BUCK_IN", "7": "BUCK_IN"},
+                        "R5": {"1": "LAMP_FEED", "2": "BUCK_IN"}, "R6": {"1": "GND", "2": "LAMP_FEED"},
+                        "U9": {"1": "SYS_RAIL", "2": "GND"}}, names={"U9-1": "VOUT"})
+    monkeypatch.setattr(supply, "members", _members_of(J))
+    fed = supply._fed_from(J, "main", "BUCK_IN", {})
+    assert {(e["kind"], e["net"], e["through"]) for e in fed} == {("diode", "net:main:SYS_RAIL", "main:D4"),
+                                                                    ("switch", "net:main:OR_RAIL", "main:Q3")}
+    assert supply._fed_from(J, "main", "SYS_RAIL", {}) == []
+    sense = supply._fed_from(J, "main", "LAMP_FEED", {})
+    assert sense == [{"net": "net:main:BUCK_IN", "through": "main:R5", "kind": "divider", "to_ground": "main:R6", "ratio": 0.68}]
+    assert "a sense of that rail, not a supply of its own" in supply._fed_text(sense[0])
+
+
+def test_a_rail_made_through_a_gate_driven_fet_has_its_driver_as_the_source_and_a_converter_input_does_not(monkeypatch):
+    J = _passive_board({"U2": {"24": "HD2", "22": "SYS_RAIL", "23": "SW_OUT"},
+                        "Q2": {"1": "SW_OUT", "2": "SW_OUT", "4": "HD2", "5": "SYS_RAIL", "6": "SYS_RAIL"},
+                        "U30": {"3": "SYS_RAIL", "8": "DR1", "2": "SW_IN"},
+                        "Q10": {"1": "SW_IN", "4": "DR1", "5": "SYS_RAIL", "6": "SYS_RAIL"}},
+                       names={"U2-24": "HDRV2", "U2-22": "VSYS", "U2-23": "SW2", "U30-3": "VIN", "U30-8": "DR1H", "U30-2": "SW1"})
+    monkeypatch.setattr(supply, "members", _members_of(J))
+    got = supply._gate_driven(J, "main", "SYS_RAIL")
+    assert [k for k, _w in got] == ["U2-24"] and "drives Q2 onto it" in got[0][1]
+    J2 = _passive_board({"U30": {"3": "SYS_RAIL", "8": "DR1"}, "Q10": {"1": "SW_IN", "4": "DR1", "5": "SYS_RAIL", "6": "SYS_RAIL"}},
+                        names={"U30-3": "VIN", "U30-8": "DR1H"})
+    monkeypatch.setattr(supply, "members", _members_of(J2))
+    assert supply._gate_driven(J2, "main", "SYS_RAIL") == []

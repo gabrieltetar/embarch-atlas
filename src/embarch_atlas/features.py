@@ -141,7 +141,7 @@ def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[s
         if p.get("dir") == "power":
             continue
         net = p["net"]
-        for port, via in J.mcu_ports_of(board, net):
+        for port, via in _nearest_ports(J.mcu_ports_of(board, net)):
             add(f"net:{board}:{net}", f"pin:{port}", "pin", f"{net} reaches MCU pin {port}" + (f" via {', '.join(via)}" if via else ""))
             for u in (by_port.get(port) or {}).get("dt") or []:
                 node = u.get("node") or u.get("owner")
@@ -153,22 +153,53 @@ def chain(J, pins: dict, code: dict | None, board: str, group: dict, hubs: set[s
                     files = _node_files(dt, node)
                 node_down(node, dt_id, files)
     B = J.boards.get(board)
-    for ident in (pins.get("i2c") or {}).get("identity") or []:
+    identities = (pins.get("i2c") or {}).get("identity") or []
+    for ident in identities:
         part = (ident.get("part") or "")
         if part.startswith(f"{board}:") and part.split(":", 1)[1] in anchors:
             dt_id = label_of(ident.get("node"))
             add(f"hw:{part}", dt_id, "bind", f"I2C identity {ident.get('status')}")
             node_down(ident["node"], dt_id, _node_files(dt, ident["node"]))
+    claimed_parts = {i.get("part") for i in identities if i.get("part") and i.get("node")}
+    claimed_nodes = {i.get("node") for i in identities if i.get("part") and i.get("node")}
     for node_path, n in sorted(nodes.items()):
-        if not n.get("okay", True):
+        if not n.get("okay", True) or node_path in claimed_nodes:
             continue
+        compats = n.get("compats") or []
         for a in anchors:
+            if f"{board}:{a}" in claimed_parts:
+                continue
             mpn = B.mpn(a) if B else None
-            if any(compat_matches(J, c, mpn) for c in n.get("compats") or []):
+            if any(compat_matches(J, c, mpn) for c in compats) and _sole_part_of(J, compats, claimed_parts):
                 dt_id = label_of(node_path)
                 add(f"hw:{board}:{a}", dt_id, "bind", f"{dt_id[3:]} compatible matches {mpn}")
                 node_down(node_path, dt_id, _node_files(dt, node_path))
     return out
+
+
+def _part_hops(via: list[str]) -> int:
+    return sum(1 for step in via if "->" not in step)
+
+
+def _nearest_ports(ports: list[tuple[str, list]]) -> list[tuple[str, list]]:
+    if not ports:
+        return ports
+    least = min(_part_hops(via) for _p, via in ports)
+    return [(p, via) for p, via in ports if _part_hops(via) == least]
+
+
+def _sole_part_of(J, compats: list[str], claimed_parts: set[str]) -> bool:
+    from .join import compat_matches
+    hits = 0
+    for bname, B in (J.boards or {}).items():
+        for ref in getattr(B, "comps", {}) or {}:
+            if f"{bname}:{ref}" in claimed_parts:
+                continue
+            if any(compat_matches(J, c, B.mpn(ref)) for c in compats):
+                hits += 1
+                if hits > 1:
+                    return False
+    return hits == 1
 
 
 def _node_files(dt: dict, node_path: str | None) -> list[str]:

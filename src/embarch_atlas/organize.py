@@ -60,6 +60,8 @@ class Facts:
         self.falias = {a: f["id"] for f in self.fdoc["features"] for a in f.get("aliases") or []}
         self.top = storymod_top(self.fdoc)
         self.periphs = {p["id"]: p for p in chain.get("peripherals") or []}
+        from .portals import build as build_portals
+        self.portals = {p["id"]: p for p in build_portals(self.ad, docs)}
         self.links = chain.get("groups") or {}
 
     def group_chain(self, gid: str) -> list[dict]:
@@ -79,6 +81,8 @@ class Facts:
             return at if key in self.label_path or key in self.dt_nodes else None
         if kind == "ext":
             return at if at in externals else None
+        if kind == "portal":
+            return at if at in self.portals else None
         return None
 
     def feature_groups(self, fid: str) -> list[str]:
@@ -92,6 +96,8 @@ class Facts:
             return [at]
         if at.startswith("feat:"):
             return self.feature_groups(at)
+        if at.startswith("portal:") and at in self.portals:
+            return list(self.portals[at]["groups"])
         return []
 
     def periph_modules(self, pid: str) -> set[str]:
@@ -161,9 +167,37 @@ def storymod_top(fdoc: dict | None) -> dict[str, str]:
     return _top(fdoc)
 
 
-def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: set[str]) -> dict | None:
+def supply_hop(F: Facts, ga: list[str], gb: list[str]) -> dict | None:
+    for s in F.chain.get("supplies") or []:
+        makers = ([s["source"]] if s.get("source") else list(s.get("drivers") or [])) + list(s.get("pass_through") or [])
+        for m in makers:
+            if m not in ga:
+                continue
+            hit = next((g for g in s.get("consumers") or [] if g in gb and g != m and g not in (s.get("one_way") or [])), None)
+            if hit:
+                return {"kind": "supply", "basis": f"{m} drives {s['net'][4:]}, which {hit} takes", "via": [m, hit]}
+    return None
+
+
+def portal_hop(F: Facts, a: str, b: str, a_at: str) -> dict | None:
+    p_at, other = (a, b) if a_at.startswith("portal:") else (b, a)
+    p = F.portals.get(p_at)
+    if not p:
+        return None
+    hit = sorted(set(p["groups"]) & set(F.stage_groups(other)))
+    if hit:
+        return {"kind": "portal", "basis": f"{p_at} ({p['label']}) holds the contacts of {hit[0]}, which {other} holds",
+                "via": [p_at, hit[0]]}
+    if other.startswith("portal:") and other == p.get("mate"):
+        return {"kind": "portal", "basis": f"{p_at} mates with {other}", "via": [p_at, other]}
+    return None
+
+
+def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: set[str], kind: str | None = None) -> dict | None:
     if not a or not b:
         return None
+    if a_at.startswith("portal:") or b_at.startswith("portal:"):
+        return portal_hop(F, a, b, a_at)
     if a_at.startswith("ext:"):
         for gid in F.stage_groups(b):
             _board, g = F.groups[gid]
@@ -176,6 +210,10 @@ def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: s
             return {"kind": "declared", "basis": f"outputs[] names {b} as a receiver"}
         return None
     ga, gb = F.stage_groups(a), F.stage_groups(b)
+    if kind == "power":
+        if a.startswith("feat:") and F.top.get(b) == a or b.startswith("feat:") and F.top.get(a) == b:
+            return {"kind": "contains", "basis": f"{a} holds {b}" if F.top.get(b) == a else f"{b} holds {a}"}
+        return supply_hop(F, ga, gb)
     na, nb = F.port_nets(ga), F.port_nets(gb)
     for net in sorted(set(na) & set(nb)):
         if na[net] != nb[net]:
@@ -210,7 +248,7 @@ def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: s
     return None
 
 
-def physical(F: Facts, source: str, stage: dict, resolved: str | None) -> dict:
+def physical(F: Facts, source: str, stage: dict, resolved: str | None, power: bool = False) -> dict:
     m = stage.get("medium") or {}
     kind, why = m.get("kind"), ("the engineer names it" if m.get("prov") in ENGINEER_PROV else "drafted") if m.get("kind") else None
     if not kind:
@@ -219,6 +257,13 @@ def physical(F: Facts, source: str, stage: dict, resolved: str | None) -> dict:
             roles = F.roles.get(board) or {}
             if any(((mm.get("role") or roles.get(mm["ref"]) or {}).get("kind")) == "temperature-sense" for mm in g["members"]):
                 kind, why = "thermal", f"a temperature-sense part in {gid}"
+                break
+    if not kind and power:
+        for gid in F.stage_groups(resolved):
+            _board, g = F.groups[gid]
+            ref = next((r for r in g.get("anchors") or [] if CONNECTOR_REF.match(r)), None)
+            if ref:
+                kind, why = "electrical-contact", f"power enters through the connector {ref} of {gid}"
                 break
     out = {"kind": "physical", "basis": f"{source} is the outside source; the quantity reaches {stage['at']} "
                                          + (f"{kind} ({why})" if kind else "by a medium no record names yet")}
@@ -271,9 +316,9 @@ def chains_view(F: Facts, story: dict | None) -> list[dict]:
         source = c["stages"][0]["at"] if c["stages"][0]["at"].startswith("ext:") else None
         for k, s in enumerate(c["stages"]):
             if k == 1 and source and not s["at"].startswith("ext:"):
-                h = physical(F, source, s, resolved[k])
+                h = physical(F, source, s, resolved[k], c.get("kind") == "power")
             else:
-                h = hop(F, resolved[k - 1], resolved[k], c["stages"][k - 1]["at"], s["at"], outputs) if k else None
+                h = hop(F, resolved[k - 1], resolved[k], c["stages"][k - 1]["at"], s["at"], outputs, c.get("kind")) if k else None
             stages.append({"at": s["at"], "label": s["label"], "resolved": resolved[k], "missing": resolved[k] is None,
                            "home": stage_feature(F, resolved[k]), "hop": h})
         pivot = pivot_of(F, c, resolved)

@@ -219,6 +219,13 @@
       "$ref": "#/$defs/pointer"
      }
     },
+    "across": {
+     "description": "a portal's mate: the connector on the far side of a mated pair (another board, or another module of the same design)",
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pointer"
+     }
+    },
     "flags": {
      "type": "array",
      "items": {
@@ -281,6 +288,7 @@
     "next",
     "prev",
     "beside",
+    "across",
     "flags",
     "w",
     "e",

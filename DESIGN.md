@@ -1704,7 +1704,9 @@ its parent exactly, with no rounding to argue about.
   sizes nothing**: a pin's firmware use is drawn beside its net name as an overlay, and `map_layout.json`
   `fw_slots{<board>:<net>: width}` keeps the widest firmware text any build has given that net (it never
   shrinks), for the tab to clip to. A firmware-only commit therefore moves no footprint. A test point is a
-  dot: a square of radius 5 with room for its refdes, which is shown only under the test-points lens.
+  dot: a square of radius 5 with room for its refdes. Test points are hidden by default: the tab draws the dots and
+  their refdes only while the test-points lens is on (its chip is the toggle; the lens note says so), because on a
+  board where four parts in ten are test points the dots crowd every group.
 - **Inside a group.** `page`: when at least 70 % of the group's parts (test points aside) have a
   pin box on one schematic page, each part goes where the page has it, scaled by one factor per
   group (the 40th percentile of the scale each part needs to clear its neighbours, kept between 1
@@ -1865,7 +1867,7 @@ The formats the map is built from, fixed before the code that fills them: `schem
 |---|---|---|
 | `boards/<label>/roles.json` | derived, rewritten whole | One role per small part: `{kind, of, net, text, prov, basis, cite}`. `prov` is always `deterministic`. `source` names the netlist hash and rules version it came from |
 | `boards/<label>/groups.json` | engineer, beside `pin_names.json` | `{schema, board, revision, merged, groups[]}`. A group: `id`, `aliases`, `name`, `purpose`, state (below), `basis[]`, `cites[]`, `anchors[]`, `members[{ref, prov, basis, missing, role}]`, `ports[{net, dir, prov}]`, `template`, `instance`, `home {feature, prov, basis}` or `null`, `serves[]` |
-| `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}` |
+| `features.json` (atlas root) | engineer | `{schema, product, features[]}`. A feature: `id`, `aliases`, `name`, `purpose`, `kind` (`product`, `commons`), `parent` (one sub-level), state, `basis[]`, `cites[]`, and links `modules[]`, `dt[]`, `requirements[]`, `externals[]`, each `{id, prov, basis, cite, missing}`; `variant` (`{text, prov, basis, confirmed}`, the engineer's word that the feature is fitted on some builds only, `declare-feature --variant TEXT --basis --date`) and `elsewhere[]` (`{target, board, commit, what, cites[] (code), prov, basis}`: another firmware target of the same repository that drives the feature when this build does not, drafted in `features ingest` with a code cite) |
 | `atlases/<id>/graph.json` | derived | Schema 2: every schema-1 field, plus the map |
 | `map_layout.json` (atlas root) | derived, kept | The last build's `map.footprints` and `map.pos`, and each group's `layout` and `page`. Only `graph` reads it |
 
@@ -2072,7 +2074,7 @@ never a tier's name.
 | `map.origin` | `{x, y (the origin tile's top-left, absolute), entity, tile, rung (1 to 3), reason, faces[{periph, side, x, y, to, block, order}], unused}`, or null (rung 4: no MCU known) |
 | `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` (the origin zone is named "Platform · origin", the word the panel uses with the place it holds) for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
 | `map.home`, `map.core`, `map.drawer` | rectangles: the whole organized floor without the drawer (the first view), the core zone with the origin tile (the second stop of `f`), the drawer row |
-| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}` |
+| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}`; each chain routed above the core takes a row of its own, stacked upward, so several primary chains through the same tiles do not draw over each other |
 | `map.panel[]` | ordered sections `{kind (purpose, tier, untiered, drawer), tier, title, text, prov, ids[]}`, the purpose first |
 | `map.moved` | `{mode (none, inside, floor, refloor, all), ids[], reason}` |
 | `map.levels[].planes.<plane>.by_tier` | `{<tier>: {draw[], label[]}}`, overriding the plane's lists for tiles of that tier |
@@ -2183,7 +2185,9 @@ computes the chain, recomputes the `deterministic` homes and links, and writes `
 `join` computes the code model once and hands it to both steps.
 
 **The chain** (D4, deterministic). Per group, from what the join already holds: each signal port → the MCU pins its net
-reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage) → each devicetree use of
+reaches (`Join.mcu_ports_of`: across connector mates, series R or ferrite, a grounded FET stage; only the pins with the
+fewest part hops on the way, so a net already on an MCU pin takes no second pin through a pull-up or a feedback resistor
+to another net) → each devicetree use of
 that pin (`pins.json`: a GPIO property or a pinctrl function, keyed by the node's label) → the driver that implements the
 node (the use's driver files, else the node's compatible in `dt.json`, else its parent's) → the modules that call into that
 driver and the modules that take the node's device (`DEVICE_DT_GET`, from the ELF). From each node reached, the chain also climbs to the nodes that name it in a
@@ -2191,7 +2195,9 @@ phandle property (`dt.json` `refs`: a controller node naming its PWM, its supply
 most, and takes their drivers the same way; pinctrl, clock, interrupt-parent and GPIO references are not followed.
 Two more links start at the part:
 an I2C identity by address strap, and a devicetree node whose compatible matches an anchor's part number
-(`join.compat_matches`). Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
+(`join.compat_matches`). The second applies only to a part and a node that no I2C identity claims, and only when exactly one
+unclaimed part on the boards matches that compatible: a board with seven monitors of one part number binds each monitor to
+its own node by address, never every monitor to every node. Each link is `{from, to, kind (pin, dt, driver, caller, user, ref, bind), prov: deterministic, basis}`;
 the MCU's own group has no chain. `chain.json` is per atlas (it depends on the firmware commit), holds every group's links,
 the build's modules and the okay devicetree labels, and is read by the lookups, the worklists and `graph`, which adds each group's driver, device-user and caller links
 to its `read-by` rungs after the ones its ports give.
@@ -2223,11 +2229,37 @@ into the root file as `engineer-confirmed`.
 it (a datasheet pin record with `flow` source and a supply `type`, or a pin named `OUT`, `VOUT`, `VREG` and the like on a
 part that is not an amplifier, on a net whose name has no signal word; the schematic's pin name counts too, and alone when
 the datasheet record calls the pin a ground on a net that is not one, a record for another package, as a real two-board
-atlas showed on three regulators), when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
-connector has a `power` port on it and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
+atlas showed on three regulators), when a power inductor joins it to a switch node that exactly one IC drives and that IC has
+no pin on the net itself (a buck converter with no translated datasheet sources its output past its inductor; a boost's
+input, which the IC also reaches through its `VIN` pin, and a buck-boost's inductor between two of its own switch nodes
+prove nothing), when it is a `power` port of two or more groups and a transistor with two or more pins on it is driven by an
+IC's gate-drive pin (a record whose description says gate driver, else a name such as `HIDRV`, `BATDRV`, `DR1H`) while that
+IC takes no power from the net (no supply-sink record, no input name; a charger's `VSYS` is a sense pin): a charger's
+output-side FET and its battery FET make the system rail, while a converter's input FET, whose IC has `VIN` there, does
+not; when `boards/system.json` `power_feeds` names it, when exactly one group that holds a
+connector has a `power` port on it, one of its connectors is on the net (directly, past a two-pin series part, or past a
+transistor of three pins or fewer) and some part takes power from it (a supply-sink pin record, else a pin named `VIN`,
 `VDD`, `VCC` and the like): the connector brings it onto the board (a USB socket's VBUS, a battery connector behind its
 protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
-signal word; with no proven driver it is listed with `source: null`. A `power_feeds` entry whose `from` is a group
+signal word; with no proven driver it is listed with `source: null`. When pins of two or more groups drive it (a bus that
+each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. A
+bidirectional switch's power pin (`flow` bidir) is not a source of its bus by itself: it drives the bus only when the
+switch's far side (its other bidirectional pins) sits on a net this board feeds (a source pin, a power inductor, a diode
+feed, or a `power_feeds` entry that is not `bus` or `off-board`). A switch whose far side leaves the board (a contact to
+the next module) is a pass-through (`pass_through[]`): it can carry what a neighbour puts on the bus, and nothing this board
+makes. A bus that only pass-through switches and sinks touch has **no on-board source** (`onboard: false`; the basis says
+so, and G6 asks "no on-board source. Is that intended?", whose "intended" answer writes a `power_feeds` entry from
+`off-board`, `off_board` in the record, never asked again); a real design gap reads as one instead of a choice between
+drivers. `one_way[]` names the drivers whose pins there are one-way outputs. In a power chain a pass-through switch still
+carries energy from its far side onto the bus, so the supply hop counts it with the drivers. A net with no source, driver, feed or inlet is then
+traced through parts with no datasheet (`fed_from[]`, each `{net, through, kind}`, deterministic): a two-pin diode whose
+cathode (a pin named K or cathode, else pin 1, the schematic convention the drawing already uses) is on it, from the
+net on its anode (`diode`, an OR-ing or power-path diode); a transistor with two or more pins on it and two or more on one
+other power net that has a feed of its own (`switch`, a pass FET); else a resistor of 1 kOhm or more from a fed rail with
+a resistor to ground on the net (`divider`, with `to_ground` and `ratio`): a sense of that rail, not a supply of its own.
+A traced net is never asked in G6. An
+entry with no source also carries `candidates[]`: the drivers, else up to three groups with a part pin on its nets, those
+whose pin there is named as an input last, so the G6 question can offer them. A `power_feeds` entry whose `from` is a group
 makes that group the source of a net no pin proves; on a net a pin proves, the rule's source stands and the basis says
 whether the declared feed agrees ("power_feeds declares the same" or "declares X instead"), so an engineer's statement
 checks the rule instead of hiding it. From the source net the walk crosses mated connector pins of declared interfaces and two-pin series
@@ -2265,7 +2297,10 @@ rules above are followed by a trace, in this order, each hit naming its evidence
 | inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
 
 The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
-feature. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
+feature. A driver module that serves several instances of a peripheral (one UART driver for three UARTs, one I2C driver
+for two buses) proves nothing about any one of them: its register access, its interrupt and the earlier rule's module
+link attribute an instance only when no other rule did, so a debug UART is not tied to the module link that a
+neighbour-link UART's feature holds through the same driver. A peripheral still with no feature and **enabled in the devicetree** (`okay`) is a warning, unless
 `boards/bindings.json` `dt_intent` names it (the reason it stays on): `warn: true` in its record, with `enabled_at` (the
 file and line that set its status), `touched` (code touches its registers), `bench` (shell commands or unreached code that
 use it). One with no feature that is only touched by code stays `none` at info. The warning is the mismatch class
@@ -2347,13 +2382,31 @@ session, from `story worklist`, the claims (`story ingest`); a claim with no cit
 with a plausible sentence. The engineer confirms (`story confirm`) or declares (`declare-story --purpose`, `--tier F=T`,
 `--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). When the engineer's own words are the source, relayed
 from a review or a message, `--basis` says who said it and where and `--date` the day it was said; both land in the claim's
-`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `join` never writes `story.json`.
+`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `--made-at` or `--pivot` on a drafted
+chain (or an answer that sets one) holds that field only, in the chain's `held` (`{value, prov, basis, confirmed}`): the
+chain's stages stay a draft, and a later ingest keeps the held value while the stage still exists. A `join` never writes
+`story.json`.
 
 **The core can never be empty (RT-2).** Each primary chain names `made_at`, the label of the stage after which the result
 only travels. The core test is "a stage of a primary chain at or before `made_at`", asked third, after `dormant` and
 `service` and before `transport`: a radio after `made_at` is transport, a key matrix before it is core although a finger
 meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
 (`organize.json` `core[]` lists the features the test says yes for in this build).
+
+**Portals: another board, or another module of the same boards** (`portals.py`, `graph.json` `portals[]`). Each side of a
+mated connector pair is a portal: a declared board-to-board interface (`boards/system.json` `interfaces`, kind
+`board-to-board`) gives `portal:<board>:<ref>` on each side, labelled with the far side ("→ board B J9"); a unit-to-unit
+interface (the interfaces pass proposes one when the contacts on one side of a board meet those on another side of the next
+module, a stack of identical modules; an engineer entry of that kind takes its place) gives one portal per side, keyed by
+its first connector and labelled "→ another module, board B J2, J3". A portal carries `kind` (board, module), `mate` (the
+portal on the far side), `far {board, refs, unit: same | another}`, the nets that cross (`nets[] {net, far}`), the groups
+holding its connectors, `claims` (the groups it stands in for: no home, no serves, every anchor one of its connectors, so an
+interconnect is no longer drawn as an unassigned group), `prov` and `status` (proposed until an engineer declares the
+interface; a unit-to-unit portal prints no confirm command, since a board-to-board entry would join the nets of one
+module's two sides, and carries the proposal's `note`). On the map a portal is a tile in the drawer row at the floor's
+south edge, grouped by board, as wide as the groups it claims; the neighbour table gains `across` (a portal to its mate), and `focus=` takes a portal id. A chain stage
+can be a portal (`portal:<board>:<ref>`): the hop between a portal and a stage whose groups hold its contacts is `portal`,
+so a module-to-module chain starts or ends at the portal to another module instead of an outside external.
 
 **Outside sources and sinks, and the fan-in.** An external is a `source` (the measured site a chain starts at) or a `sink`
 (where a chain's result is consumed or combined, with `combines`, what it is combined into); the engineer declares them
@@ -2362,7 +2415,17 @@ that end at one sink are a **fan-in** (`organize.json` `fanin[]`: the sink, the 
 first inner stage every chain passes, and `combines`). **The hop from an outside source into the first stage is
 `physical`**: never a question, never a broken-hop check, drawn unbroken. Its `medium` (optical, pneumatic, thermal,
 mechanical, electrical-contact) is the one the engineer names (`declare-story --medium CHAIN=STAGE:KIND`, kept through
-later ingests), else thermal when a group of the stage holds a temperature-sense part, else left unnamed.
+later ingests), else thermal when a group of the stage holds a temperature-sense part, else, in a chain of kind `power`,
+electrical-contact when a group of the stage has a connector anchor (power enters through a jack or a spring contact), else left
+unnamed.
+
+**Power chains hop along supplies.** In a chain of kind `power` (energy from a charger or a pack to a load, not a signal),
+a shared signal wire proves nothing: two stages on one I2C bus or one alert line do not pass energy. Between two such
+stages the hop is `contains` when one feature holds the other, else `supply` when a group of the first stage is the
+source of a supply net (`chain.json` `supplies[]`), or one of its `drivers`, that a group of the second stage consumes; a
+driver whose pins on the net are all one-way outputs (`one_way[]`, a unidirectional switch's `OUT`) never takes power
+from the bus. Nothing else proves a power hop: with no such supply the hop is null and G5 asks, which on a rail with no
+proven source is the honest answer until the engineer names the source.
 
 **The shared-timebase check** (mapcheck, per fan-in). `flow.json` `clocks[]` lists every direct call from a module's
 function to a clock read (the kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's
@@ -2401,7 +2464,10 @@ aliases), `missing`, and `home` (its top-level feature); each chain its `pivot` 
 group or its feature), `loop`, and the side of the pivot each feature's stages fall on (`side`, for the floor).
 
 **Unused** (per build, a tag, never a tier): a group whose signal ports reach MCU pins and no devicetree use reaches; a
-feature whose groups are all such and whose own module and devicetree links are all missing.
+feature whose groups are all such and whose own module and devicetree links are all missing. A feature whose `elsewhere[]`
+names another target of the repository keeps its tier; the tag then reads "driven by <target>, not this build" (the `feature`
+lookup, the tab's tile), so a build gap is not mistaken for a part nobody uses. A feature's `variant` is drawn as a tag on its
+tile and printed by the lookup; it changes no tier and no check.
 
 **Views, never states.** `graph.json` `story` (contract table) is computed: a confirmed claim whose cited document's key
 changed shows `confirmed-source-changed` while `story.json` keeps `confirmed`; `features[].tier` comes from the top-level
@@ -2425,9 +2491,9 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G9 | a primary chain crosses no MCU stage and names no pivot |
 | G3 | a `quirk` record of class `provenance` or `doc-artefact`, in a product document (one that holds requirement records, or of kind `prd`, `design` or `spec`), says a section describes another build: its text says "describes" and, in the same clause, earlier, previous, existing, first, another, a prototype or a proof of concept (a missing title, a page offset or an outline gap is not one). Quirks naming the same pages make one question, and taking it writes `history` for every page they name |
 | G4 | a `conflict` record touches a requirement of a core or transport feature |
-| G5 | two consecutive stages have no hop (phrased with what the atlas searched) |
+| G5 | two consecutive stages have no hop (phrased with what the atlas searched; in a chain of kind `power`, the supply nets, and the rail with no proven source that joins the two stages, whose own G6 answer closes the hop, is the recommended option) |
 | G7 | a drafted tier records a later test in `also` |
-| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source |
+| G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers leads with "a shared bus", recommended, which writes a `power_feeds` entry from `bus`: the supply then carries `bus` and is not asked again) |
 | G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the

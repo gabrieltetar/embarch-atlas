@@ -99,7 +99,9 @@
               "contains",
               "periph",
               "module",
-              "physical"
+              "physical",
+              "supply",
+              "portal"
              ]
             },
             "basis": {

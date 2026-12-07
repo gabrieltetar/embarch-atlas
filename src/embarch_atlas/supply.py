@@ -20,6 +20,14 @@ GPIO_PORT_NUM = re.compile(r"^P(\d+)\.\d+$")
 GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
 SOC_LAYER = ("zephyr:soc/",)
+MAYBE_SOURCES = 3
+OFF_BOARD = "off-board"
+GATE_DRIVE_DESC = re.compile(r"gate driv", re.I)
+GATE_DRIVE_NAME = re.compile(r"^(HI?DRV|LO?DRV|BATDRV|GDRV|GATE|DR\d*[HL])\w*", re.I)
+DIVIDER_MIN_OHMS = 1000.0
+CATHODE_NAME = re.compile(r"^(K|KA|C|CATHODE)$", re.I)
+TRANSISTOR = re.compile(r"^Q\d+", re.I)
+SWITCH_NODE_PASSIVE = re.compile(r"^D\d+", re.I)
 IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
 SECURE_SUFFIX = re.compile(r"_(S|NS)$")
 REACH_CLASSES = ("product", "init")
@@ -63,6 +71,111 @@ def _source_pins(J, board: str, net: str) -> list[tuple[str, str]]:
                 " (the schematic's pin name: its datasheet pin record, a ground on a supply net, is for another package)"
                 if other_package else "")))
     return out
+
+
+def _gate_driver(it: dict, name: str) -> bool:
+    desc = str((it.get("rec") or {}).get("desc") or "")
+    return bool(GATE_DRIVE_DESC.search(desc) or GATE_DRIVE_NAME.match(name))
+
+
+def _gate_driven(J, board: str, net: str) -> list[tuple[str, str]]:
+    if signal_named(net):
+        return []
+    B = J.boards[board]
+    here = members(J, board, net)
+    takers = set()
+    for it in here:
+        rec = it.get("rec") or {}
+        name = str(it.get("pin_name") or B.pin_name.get(it["key"]) or "")
+        if it["kind"] == "part" and (rec.get("flow") == "sink" or (not rec and IN_NAME.match(name) and name.upper() != "VSYS")):
+            takers.add(it["ref"])
+    out, seen = [], set()
+    for it in here:
+        ref = it["ref"]
+        if it["kind"] != "part" or not TRANSISTOR.match(ref) or ref in seen:
+            continue
+        seen.add(ref)
+        if sum(1 for k in B.pins(ref) if B.net(k) == net) < 2:
+            continue
+        for k in B.pins(ref):
+            gate_net = B.net(k)
+            if not gate_net or gate_net == net or J.is_ground(gate_net) or sum(1 for q in B.pins(ref) if B.net(q) == gate_net) != 1:
+                continue
+            for d in members(J, board, gate_net):
+                dname = str(d.get("pin_name") or B.pin_name.get(d["key"]) or "")
+                if d["kind"] == "part" and not TRANSISTOR.match(d["ref"]) and d["ref"] not in takers and _gate_driver(d, dname):
+                    out.append((d["key"], f"{d['key']} {dname} drives {ref} onto it (a gate driver, and its IC takes no power from it)"))
+    return out
+
+
+def _switch_pins(J, board: str, net: str) -> list[dict]:
+    if signal_named(net):
+        return []
+    out = []
+    for it in members(J, board, net):
+        rec = it.get("rec") or {}
+        if it["kind"] == "part" and rec.get("flow") == "bidir" and str(rec.get("type") or rec.get("dir") or "").lower() in SUPPLY_TYPES:
+            out.append(it)
+    return out
+
+
+def _far_sides(J, board: str, it: dict, net: str) -> list[str]:
+    B = J.boards[board]
+    return sorted({B.net(k) for k in B.pins(it["ref"]) if B.net(k) and B.net(k) != net and not J.is_ground(B.net(k))
+                   and any(m["key"] == k for m in _switch_pins(J, board, B.net(k)))})
+
+
+def _fed_here(J, board: str, net: str, feeds: dict) -> bool:
+    feed = feeds.get((board, net)) or feeds.get(("", net))
+    if feed and feed.get("from") not in ("bus", OFF_BOARD):
+        return True
+    return bool(_source_pins(J, board, net) or _switcher_output(J, board, net) or _diode_feeds(J, board, net))
+
+
+def _bidir_pins(J, board: str, net: str, feeds: dict | None = None) -> list[tuple[str, str]]:
+    out = []
+    for it in _switch_pins(J, board, net):
+        fed = [n for n in _far_sides(J, board, it, net) if _fed_here(J, board, n, feeds or {})]
+        if fed:
+            out.append((it["key"], f"{it['key']} switches it in either direction from {fed[0]}, which this board feeds"))
+    return out
+
+
+def _pass_through(J, board: str, net: str, feeds: dict | None = None) -> list[str]:
+    driving = {k for k, _w in _bidir_pins(J, board, net, feeds)}
+    return [it["key"] for it in _switch_pins(J, board, net) if it["key"] not in driving]
+
+
+def _switcher_output(J, board: str, net: str) -> list[tuple[str, str]]:
+    if signal_named(net):
+        return []
+    here = {it["ref"] for it in members(J, board, net) if it["kind"] == "part"}
+    out = []
+    for it in members(J, board, net):
+        if it["kind"] != "series" or not it["ref"].startswith("L") or not it.get("to_net") or it.get("to_ground"):
+            continue
+        node = [m for m in members(J, board, it["to_net"]) if m["kind"] == "part" and not SWITCH_NODE_PASSIVE.match(m["ref"])]
+        ics = {m["ref"] for m in node}
+        if len(ics) == 1 and not ics & here:
+            key = node[0]["key"]
+            out.append((key, f"{key} switches it through the power inductor {it['ref']} (a switching regulator's output)"))
+    return out
+
+
+def _connector_on(J, board: str, net: str) -> bool:
+    def has_connector(n: str | None) -> bool:
+        return bool(n) and any(m["kind"] in ("connector", "mate") for m in members(J, board, n))
+
+    if has_connector(net):
+        return True
+    for it in members(J, board, net):
+        if it["kind"] == "series" and it.get("to_net") and not it.get("to_ground") and has_connector(it["to_net"]):
+            return True
+        if it["kind"] == "part" and TRANSISTOR.match(it["ref"]) and J is not None:
+            B = J.boards[board]
+            if len(B.pins(it["ref"])) <= 3 and any(has_connector(B.net(q)) for q in B.pins(it["ref"]) if B.net(q) != net):
+                return True
+    return False
 
 
 def _takes_power(J, board: str, net: str) -> bool:
@@ -129,15 +242,19 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         for net in sorted(B.nets):
             if J.is_ground(net):
                 continue
-            src = _source_pins(J, board, net)
+            src = _source_pins(J, board, net) or _switcher_output(J, board, net)
+            if not src and len(ports.get((board, net), ())) >= 2:
+                src = _gate_driven(J, board, net)
             feed = feeds.get((board, net)) or feeds.get(("", net))
             inlet = inlets.get((board, net)) or []
             if src:
                 candidates[(board, net)] = {"pins": src, "proof": "deterministic", "feed": feed}
             elif feed:
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
-            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net):
+            elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net) and _connector_on(J, board, net):
                 candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
+            elif _bidir_pins(J, board, net, feeds):
+                candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
             elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
     reached: dict[tuple[str, str], tuple[str, str]] = {}
@@ -149,10 +266,26 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         for k in nets:
             reached.setdefault(k, (board, net))
         source = None
-        if cand["pins"]:
-            key = cand["pins"][0][0]
-            g = owner.get((board, split_key(key)[0]))
-            source = g[0]["id"] if g else None
+        drivers: list[str] = []
+        driving = [(board, key, False) for key, _w in cand["pins"]]
+        for b, n in nets:
+            driving += [(b, key, False) for key, _w in ([] if (b, n) == (board, net) else _source_pins(J, b, n))]
+            driving += [(b, key, True) for key, _w in _bidir_pins(J, b, n, feeds)]
+        passing = sorted({owner[(b, split_key(k)[0])][0]["id"] for b, n in nets for k in _pass_through(J, b, n, feeds)
+                          if (b, split_key(k)[0]) in owner})
+        bidir_only = not cand["pins"]
+        either_way: set[str] = set()
+        for b, key, both in driving:
+            g = owner.get((b, split_key(key)[0]))
+            if g and g[0]["id"] not in drivers:
+                drivers.append(g[0]["id"])
+            if g and both:
+                either_way.add(g[0]["id"])
+        declared = cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:")
+        if len(drivers) > 1 or (drivers and bidir_only and not declared and not cand.get("inlet")):
+            source = cand["feed"]["from"] if declared else None
+        elif cand["pins"]:
+            source = drivers[0] if drivers else None
         elif cand["feed"] and str(cand["feed"].get("from") or "").startswith("grp:"):
             source = cand["feed"]["from"]
         elif cand.get("inlet"):
@@ -194,16 +327,138 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             said = cand["feed"].get("from")
             agree = (f"; power_feeds declares the same, {said}" if said in (source, split_key(cand["pins"][0][0])[0])
                      else f"; power_feeds declares {said} instead")
-        why = cand["pins"][0][1] + agree if cand["pins"] else (
+        several = f"several groups drive it ({', '.join(drivers)}): a bus with no single source" if len(drivers) > 1 else (
+            f"only {drivers[0]}'s bidirectional switch drives it: a bus end with no proven source"
+            if drivers and source is None and bidir_only else None)
+        if several and source:
+            several = f"fed from {source} by power_feeds; {several}"
+        if cand["feed"] and cand["feed"].get("from") == "bus":
+            several = f"{several}; power_feeds declares it a shared bus" if several else "power_feeds declares it a shared bus"
+        fed = _fed_from(J, board, net, feeds) if source is None and not drivers and not cand["feed"] and not cand.get("inlet") else []
+        fed_text = "; ".join(_fed_text(e) for e in fed)
+        off_board = bool(cand["feed"]) and cand["feed"].get("from") == OFF_BOARD
+        alone = source is None and not drivers and not fed and not cand["pins"] and not cand.get("inlet") and passing
+        if off_board:
+            several = "power_feeds declares it fed only from off the board" + (
+                f" (pass-through switches: {', '.join(passing)})" if passing else "")
+        elif alone and not cand["feed"]:
+            several = (f"no on-board source: only pass-through switches touch it ({', '.join(passing)}), and their other sides "
+                       "leave the board; no rail of this board and no power_feeds entry reaches it")
+        why = several or (cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
-                if cand.get("inlet") else "no pin of this net is known to drive it"))
+                if cand.get("inlet") else (fed_text or "no pin of this net is known to drive it"))))
         basis = f"{why}; {len(consumers)} consumer groups in {len(feats)} top-level features" + (
             f"; unknown: {', '.join(sorted(set(unknown))[:3])}" if unknown and scope != "shared" else "")
-        out.append({"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
-                    "source_pin": cand["pins"][0][0] if cand["pins"] else None, "consumers": sorted(consumers),
-                    "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis})
+        rec = {"net": f"net:{board}:{net}", "nets": [f"net:{b}:{n}" for b, n in sorted(nets)], "source": source,
+                    "source_pin": cand["pins"][0][0] if cand["pins"] and len(drivers) <= 1 else None, "consumers": sorted(consumers),
+                    "scope": scope, "to": to, "prov": weakest(*provs) or "deterministic", "basis": basis}
+        if len(drivers) > 1 or (drivers and source is None):
+            rec["drivers"] = drivers
+            rec["one_way"] = [g for g in drivers if g not in either_way]
+        if cand["feed"] and cand["feed"].get("from") == "bus":
+            rec["bus"] = cand["feed"].get("prov") or "engineer-declared"
+        if fed:
+            rec["fed_from"] = fed
+        if passing:
+            rec["pass_through"] = passing
+        if alone:
+            rec["onboard"] = False
+        if off_board:
+            rec["off_board"] = cand["feed"].get("prov") or "engineer-declared"
+        if source is None:
+            rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
+        out.append(rec)
     return out
+
+
+def _cathode(J, board: str, ref: str) -> str | None:
+    B = J.boards[board]
+    keys = B.pins(ref)
+    named = [k for k in keys if CATHODE_NAME.match(str(B.pin_name.get(k) or ""))]
+    if named:
+        return named[0]
+    return next((k for k in keys if k.endswith("-1")), None)
+
+
+def _diode_feeds(J, board: str, net: str) -> list[dict]:
+    B = J.boards[board]
+    out = []
+    for it in members(J, board, net):
+        ref = it["ref"]
+        if not SWITCH_NODE_PASSIVE.match(ref) or len(B.pins(ref)) != 2 or _cathode(J, board, ref) != it["key"]:
+            continue
+        other = next((B.net(k) for k in B.pins(ref) if k != it["key"]), None)
+        if other and not J.is_ground(other) and not signal_named(other) and other != net:
+            out.append({"net": f"net:{board}:{other}", "through": f"{board}:{ref}", "kind": "diode"})
+    return out
+
+
+def _fed_from(J, board: str, net: str, feeds: dict) -> list[dict]:
+    if signal_named(net):
+        return []
+    B = J.boards[board]
+    out = _diode_feeds(J, board, net)
+    for it in members(J, board, net):
+        ref = it["ref"]
+        if not TRANSISTOR.match(ref) or ref in {e["through"].split(":", 1)[1] for e in out}:
+            continue
+        here = [k for k in B.pins(ref) if B.net(k) == net]
+        others = collections.Counter(B.net(k) for k in B.pins(ref) if B.net(k) not in (net, None))
+        power = [n for n, c in others.items() if c >= 2 and not J.is_ground(n) and not signal_named(n)]
+        if len(here) >= 2 and len(power) == 1:
+            up = power[0]
+            if _source_pins(J, board, up) or _diode_feeds(J, board, up) or (board, up) in feeds or ("", up) in feeds:
+                out.append({"net": f"net:{board}:{up}", "through": f"{board}:{ref}", "kind": "switch"})
+    if out:
+        return out
+    for it in members(J, board, net):
+        if it["kind"] != "series" or not it["ref"].startswith("R") or it.get("to_ground") or not it.get("to_net"):
+            continue
+        top = ohms(it.get("value"))
+        up = it["to_net"]
+        if top is None or top < DIVIDER_MIN_OHMS or signal_named(up) or J.is_ground(up):
+            continue
+        lows = [m for m in members(J, board, net) if m["kind"] == "series" and m.get("to_ground") and m["ref"].startswith("R")]
+        if not lows or not (_source_pins(J, board, up) or _diode_feeds(J, board, up) or _fed_from_switch_or_diode(J, board, up, feeds)):
+            continue
+        bottom = ohms(lows[0].get("value"))
+        out.append({"net": f"net:{board}:{up}", "through": f"{board}:{it['ref']}", "kind": "divider",
+                    "to_ground": f"{board}:{lows[0]['ref']}",
+                    "ratio": round(bottom / (top + bottom), 3) if bottom else None})
+    return out
+
+
+def _fed_from_switch_or_diode(J, board: str, net: str, feeds: dict) -> bool:
+    return any(e["kind"] in ("diode", "switch") for e in _fed_from(J, board, net, feeds))
+
+
+def _fed_text(e: dict) -> str:
+    up, part = e["net"].split(":", 2)[2], e["through"].split(":", 1)[1]
+    if e["kind"] == "diode":
+        return f"fed from {up} through the diode {part}"
+    if e["kind"] == "switch":
+        return f"fed from {up} through the transistor switch {part}"
+    ratio = f", ratio {e['ratio']}" if e.get("ratio") else ""
+    return f"{up} divided by {part} and {e['to_ground'].split(':', 1)[1]} to ground{ratio}: a sense of that rail, not a supply of its own"
+
+
+def _maybe_sources(J, nets, owner: dict, crossed: set) -> list[str]:
+    score: collections.Counter = collections.Counter()
+    takes: set[str] = set()
+    for b, n in nets:
+        for it in members(J, b, n):
+            if it["kind"] != "part" or (b, it["ref"]) in crossed or SWITCH_NODE_PASSIVE.match(it["ref"]):
+                continue
+            hit = owner.get((b, it["ref"]))
+            if not hit:
+                continue
+            gid = hit[0]["id"]
+            score[gid] += 1
+            name = str(it.get("pin_name") or J.boards[b].pin_name.get(it["key"]) or "")
+            if IN_NAME.match(name):
+                takes.add(gid)
+    return sorted(score, key=lambda g: (g in takes, -score[g], g))[:MAYBE_SOURCES]
 
 
 def _walk(J, board: str, net: str, candidates: dict) -> tuple[list[tuple[str, str]], list[str], set[tuple[str, str]]]:
@@ -308,6 +563,8 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
         if node:
             mods = {module_for_file(f, names) for f in _node_files(dt, node)}
             driver_of[name] = {m for m in mods if m}
+    instances: collections.Counter = collections.Counter(m for mods in driver_of.values() for m in mods)
+    shared_hits: list[tuple[str, str, str, str]] = []
     for f in (fdoc or {}).get("features") or []:
         links = {k: [l for l in f.get(k) or [] if not l.get("missing") and not l.get("unresolved")] +
                  (derived_links.get(f["id"]) or {}).get(k, []) for k in ("dt", "modules")}
@@ -321,7 +578,9 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
                     hit(name, f["id"], l["id"], l["prov"])
         for l in links["modules"]:
             for name, mods in driver_of.items():
-                if l["id"] in mods:
+                if l["id"] in mods and instances[l["id"]] > 1:
+                    shared_hits.append((name, f["id"], l["id"], l["prov"]))
+                elif l["id"] in mods:
                     hit(name, f["id"], l["id"], l["prov"])
     node_periph = {p["node"]: n for n, p in sorted(in_use.items()) if p.get("node")}
     for board, doc in docs.items():
@@ -340,7 +599,16 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
                         name = _periph_at(node_periph, u.get("owner") or u.get("node"))
                     if name:
                         hit(name, home["feature"], l["to"], home["prov"])
-    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit)
+    unreached = {n for n in in_use if not reach.get(n)}
+    for name, feat, via, prov in shared_hits:
+        if name in unreached:
+            hit(name, feat, via, prov)
+    deferred: list[tuple[str, str, str, str]] = []
+    mod_feat = _trace(fdoc, derived_links, fl, nodes, label_path, in_use, node_periph, hit, deferred)
+    unreached = {n for n in in_use if not reach.get(n)}
+    for name, feat, via, prov in deferred:
+        if name in unreached:
+            hit(name, feat, via, prov)
     home = _mcu_home(J, docs, derived_homes)
     if home:
         for name in in_use:
@@ -399,7 +667,7 @@ def _label(nodes: dict, path: str | None) -> str | None:
 
 
 def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, nodes: dict, label_path: dict,
-           in_use: dict, node_periph: dict[str, str], hit) -> dict[str, list[tuple[str, str]]]:
+           in_use: dict, node_periph: dict[str, str], hit, deferred: list | None = None) -> dict[str, list[tuple[str, str]]]:
     mod_feat: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
     for f in (fdoc or {}).get("features") or []:
         dts = [l for l in f.get("dt") or [] if not l.get("missing") and not l.get("unresolved")] + \
@@ -426,11 +694,17 @@ def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, n
                             hit(second, f["id"], f"{via}>{_label(nodes, r.get('node')) or r.get('node')}.{r2.get('prop')}", l["prov"])
     if not fl:
         return mod_feat
+    deferred = deferred if deferred is not None else []
+    touches: collections.Counter = collections.Counter(m for r in fl.get("peripherals") or [] if r["periph"] in in_use
+                                                       for m in set(r.get("modules") or []))
     for r in fl.get("peripherals") or []:
         if r["periph"] in in_use:
             for m in r.get("modules") or []:
                 for f, pv in mod_feat.get(m, ()):
-                    hit(r["periph"], f, m, pv)
+                    if touches[m] > 1:
+                        deferred.append((r["periph"], f, m, pv))
+                    else:
+                        hit(r["periph"], f, m, pv)
     callers = _device_callers(fl)
     for name, p in sorted(in_use.items()):
         for m, scope in callers.get(f"dt:{_label(nodes, p.get('node'))}", []):
@@ -438,11 +712,18 @@ def _trace(fdoc: dict | None, derived_links: dict[str, dict], fl: dict | None, n
                 for f, pv in mod_feat.get(m, ()):
                     hit(name, f, f"api:{m}", pv)
     isr = {(e.get("detail") or {}).get("irq"): e for e in fl.get("entries") or [] if e["kind"] == "isr" and e.get("module")}
+    served: collections.Counter = collections.Counter()
+    for name, p in sorted(in_use.items()):
+        mods = {isr[q.get("irq")]["module"] for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or [] if q and isr.get(q.get("irq"))}
+        served.update(mods)
     for name, p in sorted(in_use.items()):
         for q in (nodes.get(p.get("node") or "") or {}).get("irqs") or []:
             e = isr.get((q or {}).get("irq"))
             for f, pv in (mod_feat.get(e["module"], ()) if e else ()):
-                hit(name, f, f"isr:{e['fn']}", pv)
+                if served[e["module"]] > 1 or touches[e["module"]] > 1:
+                    deferred.append((name, f, f"isr:{e['fn']}", pv))
+                else:
+                    hit(name, f, f"isr:{e['fn']}", pv)
     return mod_feat
 
 

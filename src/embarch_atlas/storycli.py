@@ -47,6 +47,7 @@ def context(ad: Path, atlas: Path | None) -> tuple[organize.Facts | None, set[st
     known = set(F.feats) | set(F.falias) | set(F.groups) | set(F.galias) | set(F.periphs)
     known |= {i for i in F.nodes if isinstance(i, str) and i.startswith("periph:")}
     known |= {f"dt:{lab}" for lab in F.label_path}
+    known |= set(F.portals)
     hints = {f["id"]: organize.hints(F, f["id"]) for f in F.fdoc["features"] if not f.get("parent")}
     homes = {}
     for a in known:
@@ -196,7 +197,8 @@ def cmd_declare(args) -> int:
                 raise ValueError(f"{key} must name one of {', '.join(ok)}")
             c[key] = value
             if c["prov"] in storymod.DRAFT:
-                c.update(storymod.declared(date, f"{key} declared by the engineer"))
+                d = storymod.declared(date, basis or f"{key} declared by the engineer")
+                c.setdefault("held", {})[key] = {"value": value, "prov": d["prov"], "basis": d.get("basis"), "confirmed": d.get("confirmed")}
                 c.pop("basis", None)
         for spec, key, role in [(s, "inputs", "source") for s in getattr(args, "source", None) or []] + \
                 [(s, "outputs", "sink") for s in getattr(args, "sink", None) or []]:
@@ -321,7 +323,7 @@ def _bindings(ad: Path) -> Path:
 
 
 def _files(ad: Path) -> list[Path]:
-    return [storymod.path(ad), features.path(ad), _bindings(ad)] + sorted(Path(ad).glob("boards/*/groups.json"))
+    return [storymod.path(ad), features.path(ad), _bindings(ad), Path(ad) / "boards" / "system.json"] + sorted(Path(ad).glob("boards/*/groups.json"))
 
 
 def _snapshot(ad: Path) -> dict[str, str | None]:
@@ -358,6 +360,8 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             for c in doc["chains"]:
                 if c["id"] == cid:
                     c[verb] = value
+                    if c["prov"] in storymod.DRAFT:
+                        c.setdefault("held", {})[verb] = {"value": value, "prov": prov, "basis": basis, "confirmed": date}
         elif verb == "link":
             fid, _, spec = rest.partition(" ")
             kind, _, target = spec.partition("=")
@@ -374,6 +378,16 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             b = common.read_json(_bindings(ad)) if _bindings(ad).is_file() else {}
             b.setdefault("dt_intent", {})[node] = f"{why} ({basis})"
             write_json(_bindings(ad), b)
+        elif verb in ("feed", "bus", "offboard"):
+            net, _, gid = rest.partition("=")
+            gid = {"feed": gid, "bus": "bus", "offboard": "off-board"}[verb]
+            _, board, name = net.split(":", 2)
+            sysp = Path(ad) / "boards" / "system.json"
+            sysdoc = common.read_json(sysp) if sysp.is_file() else {}
+            feeds = [f for f in sysdoc.get("power_feeds") or [] if not (f.get("net") == name and (f.get("board") or board) == board)]
+            feeds.append({"board": board, "net": name, "from": gid, "prov": prov, "basis": basis})
+            sysdoc["power_feeds"] = feeds
+            write_json(sysp, sysdoc)
         elif verb == "history":
             d, _, page = rest.rpartition(":")
             doc["history"].append({"doc": d, "p": int(page) if page.isdigit() else None, "sec": None, "answer": q["id"]})

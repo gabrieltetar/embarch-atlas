@@ -230,8 +230,13 @@ def cmd_declare_feature(args) -> int:
             f["cites"] = list(f.get("cites") or []) + [_parse_cite(c) for c in args.cite]
             groupfile.hold_field(f, "cites")
             edited = True
-        if args.basis and not args.link:
-            raise ValueError("--basis names the source of the links this call makes; give --link, or --feature-basis for the feature itself")
+        if args.basis and not args.link and args.variant is None:
+            raise ValueError("--basis names the source of the links this call makes, or of its --variant; give --link or --variant, or --feature-basis for the feature itself")
+        if args.variant is not None:
+            f["variant"] = None if args.variant == "none" else {
+                "text": args.variant, "prov": "engineer-declared",
+                "basis": args.basis or "declared by the engineer", "confirmed": args.date or groupfile.today()}
+            edited = True
         reqs = requirement_ids(ad) if any(_link_spec(x)[0] == "requirements" for x in args.link or []) else None
         for spec in args.link or []:
             kind, target = _link_spec(spec)
@@ -609,6 +614,15 @@ def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
             rep["applied"].append(f["id"])
         else:
             rep["kept"].append(f"{f['id']}: confirmed by the engineer, left as it is")
+        for spot in e.get("elsewhere") or []:
+            where = _elsewhere(spot)
+            if where is None:
+                rep["refused"].append(f"{f['id']}: elsewhere needs a target and a code cite")
+                continue
+            kept = [x for x in f.get("elsewhere") or [] if x["target"] != where["target"] or x["prov"] in groupfile.ENGINEER_PROV]
+            if any(x["target"] == where["target"] for x in kept):
+                continue
+            f["elsewhere"] = kept + [where]
         for kind in ("modules", "dt", "requirements", "externals"):
             for t in e.get(kind) or []:
                 have = {l["id"]: l for l in f.get(kind) or []}
@@ -639,6 +653,18 @@ def ingest_features(ad: Path, answer: dict) -> dict[str, list[str]]:
         groupfile.save(ad, lab, d)
     rep["warnings"] = [w["text"] for w in features.warnings(fdoc)]
     return rep
+
+
+def _elsewhere(spot: dict) -> dict | None:
+    target = str(spot.get("target") or "").strip()
+    cites = [{"t": "code", "root": str(c["root"]), "path": str(c["path"]),
+              "line": c.get("line") if isinstance(c.get("line"), int) else None}
+             for c in spot.get("cites") or [] if isinstance(c, dict) and c.get("t") == "code" and c.get("root") and c.get("path")]
+    if not target or not cites:
+        return None
+    return {"target": target, "board": spot.get("board") or None, "commit": spot.get("commit") or None,
+            "what": str(spot.get("what") or "").strip() or None, "cites": cites, "prov": "llm-unverified",
+            "basis": str(spot.get("basis") or "").strip() or "drafted by an LLM"}
 
 
 def cmd_ingest(args, which: str) -> int:
@@ -688,11 +714,13 @@ def register(sub, groups) -> None:
     f.add_argument("--rename", metavar="SLUG")
     f.add_argument("--link", nargs="+", metavar="KIND=ID", help="modules=code:fw:app/x, dt=dt:label, requirements=req:R1, externals=ext:J1")
     f.add_argument("--unlink", nargs="+", metavar="KIND=ID")
-    f.add_argument("--basis", metavar="TEXT", help="who says so and when, kept on every link this call makes")
+    f.add_argument("--basis", metavar="TEXT", help="who says so and when, kept on every link this call makes and on --variant")
     f.add_argument("--feature-basis", nargs="+", metavar="TEXT", dest="feature_basis",
                    help="lines added to the feature's own basis: the engineer's words, or a reading that says it is one")
     f.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
     f.add_argument("--product", help="the product's name (the map's root crumb)")
+    f.add_argument("--variant", metavar="TEXT", help="the feature is fitted on some builds only, and on which (`none` clears it)")
+    f.add_argument("--date", help="with --variant: the day it was said, YYYY-MM-DD (default: today)")
     f.set_defaults(func=cmd_declare_feature)
     g = common.verb_group(sub, groups, "groups", "circuit groups: the rule pass, the LLM naming worklist and its ingest")
     p = g.add_parser("rules", help="re-derive roles.json and the rule drafts in groups.json (join runs this too)")
