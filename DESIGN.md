@@ -2562,15 +2562,17 @@ kernel definition macros (`K_THREAD_DEFINE`, `SYS_INIT`, `DEVICE_DT_INST_DEFINE`
 `SHELL_CMD_REGISTER`, `K_WORK_DEFINE`, `K_TIMER_DEFINE`, `ZBUS_LISTENER_DEFINE`, `SMF_CREATE_STATE` and kin) as
 activities `act:flight:<ref slug>:<name>`, an address no built activity can take; and links: an include of another
 module's header, a call to a function the built `flow.json` places in exactly one module, `DT_NODELABEL` and
-`DT_ALIAS`. A module's feature is the one whose `features.json` or `graph.json` module links name it or a parent
+`DT_ALIAS`. A header maps to its module, or by its stem to the one built module of that name; a header that maps to
+neither (a top-level `include/` directory) links nothing. A module's feature is the one whose `features.json` or `graph.json` module links name it or a parent
 directory; otherwise none, and nothing guesses one from a file name. The file's `note` says what the text rung cannot
 see: a line under an `#if` that is off still counts, a macro outside the list is missed, a call through a pointer is
 invisible. New addresses: `flight:<slug>` for a ref (`/` turned to `-`), `kconfig:<SYMBOL>`.
 
 **Hops in flight** (`flight.closes`). For each break in `organize.json` and each mapped ref, the first rung that holds:
-`link` (the ref adds a module that links to both stages' features, or a link from one side to the other; a side is the
-feature's modules, devicetree nodes and peripherals, sub-features included, plus the ref's own modules homed in it) or
-`both-sides` (it changes product modules on both sides and no link was read). `both-sides` is listed and never drawn.
+`link` (the ref adds a module that links to both stages' features, or a link from one side to the other, or a trail of
+at most four includes or calls through modules the ref adds and no side holds; a side is the stage's feature's modules,
+devicetree nodes and peripherals, sub-features included, the set the organizer's own hop rule uses, plus the ref's
+modules homed in it) or `both-sides` (it changes product modules on both sides and no link was read). `both-sides` is listed and never drawn.
 `built` is the rung of a branch build, which is not built yet.
 
 **The question round.** A G5 question whose break has a `link` candidate carries `flight[]`, gains one fact sentence

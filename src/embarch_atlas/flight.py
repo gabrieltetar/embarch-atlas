@@ -18,6 +18,8 @@ NAME = "flight.json"
 TAG = "in flight, not in the built commit"
 GHOST_W, GHOST_H, GHOST_GAP = 96.0, 14.0, 4.0
 STRIP = "map:flight-unassigned"
+STRIP_MAX = 48
+KIND_ORDER = ("module", "dt", "activity", "kconfig")
 HOP_RISE = 12.0
 MARK = {"pointer": "⇡", "hop": "⇢"}
 VOCAB = {"states": ["in-flight", "landed-unbuilt"], "token": "flight", "hatch": "diagonal",
@@ -266,10 +268,16 @@ def closes(row: dict, org: dict, feats: dict, graph: dict) -> list[dict]:
                         hit = (l["from"], [l])
                         break
             label = f"{a['label']} ⌿ {b['label']}"
+            trail = None if hit else _trail(row, mine, sa, sb)
             base = {"chain": c["id"], "stage": k, "from": a.get("resolved") or a["at"], "to": b.get("resolved") or b["at"],
                     "label": label}
             if hit:
                 out.append({**base, "evidence": "link", "basis": _say(hit[0], hit[1])})
+                continue
+            if trail:
+                inner = ", ".join(_label(x) for x in trail[1:-1])
+                out.append({**base, "evidence": "link", "basis": f"adds {inner}, which link {_label(trail[0])} to "
+                            f"{_label(trail[-1])} by text ({len(trail) - 1} includes or calls)"})
                 continue
             touched_a = [e for e, v in mine.items() if v["kind"] == "module" and v["class"] == "product" and e in sa]
             touched_b = [e for e, v in mine.items() if v["kind"] == "module" and v["class"] == "product" and e in sb]
@@ -277,6 +285,37 @@ def closes(row: dict, org: dict, feats: dict, graph: dict) -> list[dict]:
                 out.append({**base, "evidence": "both-sides",
                             "basis": f"touches {_label(touched_a[0])} and {_label(touched_b[0])}; no link read"})
     return out
+
+
+TRAIL_HOPS = 4
+
+
+def _trail(row: dict, mine: dict, sa: set[str], sb: set[str]) -> list[str] | None:
+    inner = {e for e, v in mine.items() if v["kind"] == "module" and v["change"] == "added" and e not in sa and e not in sb}
+    nbr: dict[str, set[str]] = {}
+    for l in row["links"]:
+        if l["kind"] in ("include", "call") and l["from"] != l["to"]:
+            nbr.setdefault(l["from"], set()).add(l["to"])
+            nbr.setdefault(l["to"], set()).add(l["from"])
+    starts = sorted(x for x in nbr if x in sa)
+    prev: dict[str, str | None] = {s: None for s in starts}
+    frontier = list(starts)
+    for _depth in range(TRAIL_HOPS):
+        nxt = []
+        for x in frontier:
+            for y in sorted(nbr.get(x, ())):
+                if y in prev:
+                    continue
+                if y in sb and x in inner:
+                    path = [y, x]
+                    while prev[path[-1]] is not None:
+                        path.append(prev[path[-1]])
+                    return list(reversed(path))
+                if y in inner:
+                    prev[y] = x
+                    nxt.append(y)
+        frontier = nxt
+    return None
 
 
 def answer_states(ad: Path, repo: Path, doc: dict, refs: list, trunk) -> dict:
@@ -335,6 +374,7 @@ def layout(doc: dict, graph: dict) -> None:
     taken: dict[str, list[tuple]] = {}
     ghosts, marks, near = [], {}, {}
     strip_items: list[tuple] = []
+    placed: set[str] = set()
     flabel = {f["id"]: f.get("name") or f["id"] for f in graph.get("features") or []}
     drawn = doc["refs"]
     for row in drawn:
@@ -346,6 +386,10 @@ def layout(doc: dict, graph: dict) -> None:
                 marks.setdefault(e["id"], []).append(row["id"])
                 near.setdefault(e["id"], {"flight": []})["flight"].append([row["id"], f"{row['ref']} ({e['change']})", MARK["pointer"]])
                 continue
+            if e["id"] in placed:
+                _near_ghost(near, e, row, flabel)
+                continue
+            placed.add(e["id"])
             tile = by.get(e["feature"] or "")
             gate = "off by default" if (e.get("gate") or {}).get("off_by_default") else None
             if tile is None:
@@ -368,9 +412,12 @@ def layout(doc: dict, graph: dict) -> None:
                                "w": GHOST_W, "h": GHOST_H, "name": e["name"], "ref": row["id"], "chip": chip, "gate": gate})
             _near_ghost(near, e, row, flabel)
     if strip_items:
+        strip_items.sort(key=lambda t: KIND_ORDER.index(t[0]["kind"]))
+        over = strip_items[STRIP_MAX:]
+        strip_items = strip_items[:STRIP_MAX]
         width = max(GHOST_W + 2 * GHOST_GAP, min(float(m.get("w") or 1200.0), 1200.0))
         per = max(1, int((width - GHOST_GAP) // (GHOST_W + GHOST_GAP)))
-        rows_n = (len(strip_items) + per - 1) // per
+        rows_n = (len(strip_items) + bool(over) + per - 1) // per
         sy = float(m.get("h") or 0.0) + 40.0
         strip = {"id": STRIP, "name": "in flight, no feature", "x": 0.0, "y": sy, "w": width,
                  "h": rows_n * (GHOST_H + GHOST_GAP) + GHOST_GAP + 18.0}
@@ -381,6 +428,15 @@ def layout(doc: dict, graph: dict) -> None:
             ghosts.append({"id": e["id"], "kind": e["kind"], "in": STRIP, "x": cx, "y": cy, "w": GHOST_W, "h": GHOST_H,
                            "name": e["name"], "ref": row["id"], "chip": chip, "gate": gate})
             _near_ghost(near, e, row, flabel)
+        if over:
+            k = len(strip_items)
+            cx = strip["x"] + GHOST_GAP + (k % per) * (GHOST_W + GHOST_GAP)
+            cy = strip["y"] + 18.0 + (k // per) * (GHOST_H + GHOST_GAP)
+            ghosts.append({"id": f"more:{STRIP}", "kind": "more", "in": STRIP, "x": cx, "y": cy, "w": GHOST_W / 2,
+                           "h": GHOST_H, "name": f"+{len(over)}", "ref": over[0][1]["id"], "chip": over[0][2], "gate": None,
+                           "count": len(over)})
+            for e, row, _chip, _gate in over:
+                _near_ghost(near, e, row, flabel)
     for row in drawn:
         if not row["entities"]:
             continue
@@ -412,6 +468,10 @@ def _is_built(graph: dict, e: dict) -> bool:
 
 def _near_ghost(near: dict, e: dict, row: dict, flabel: dict) -> None:
     f = e["feature"]
+    cur = near.get(e["id"])
+    if cur and "label" in cur:
+        cur["flight"].append([row["id"], row["ref"], MARK["pointer"]])
+        return
     near[e["id"]] = {"label": e["name"], "kind": e["kind"], "feature": f,
                      "up": [[f, flabel.get(f, f), ""]] if f else [],
                      "flight": [[row["id"], row["ref"], MARK["pointer"]]]}

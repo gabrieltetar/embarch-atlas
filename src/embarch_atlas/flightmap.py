@@ -336,14 +336,17 @@ def _module(ctx: Ctx, path: str) -> dict | None:
     m = module_of("fw", path, {})
     if not m:
         return None
-    if m["id"] in ctx.modules:
+    header = bool(re.search(r"\.(h|hpp)$", path))
+    generic = m["id"].count("/") == 0 and m["id"].startswith("code:fw:")
+    if m["id"] in ctx.modules and not (header and generic):
         return m
-    if path.startswith("include/") or "/include/" in path:
+    if header and (generic or path.startswith("include/") or "/include/" in path):
         stem = re.sub(r"\.(h|hpp)$", "", posixpath.basename(path))
         hits = [mid for mid in ctx.modules if mid.startswith("code:fw:") and
                 (mid.endswith("/" + stem) or mid.endswith("/" + stem + ".c"))]
         if len(hits) == 1:
             return {**ctx.modules[hits[0]], "id": hits[0]}
+        return None
     return m
 
 

@@ -74,3 +74,16 @@ def test_the_text_readers_on_their_own():
     assert gates == {"apps/a/src/x.c": "X", "apps/a/src/y.c": None}
     nodes = flightmap.dt_nodes('&i2c1 { status = "okay"; /* x */ t: tmp@48 { status = "disabled"; }; };')
     assert nodes["i2c1"]["props"]["status"] == '"okay"' and nodes["t"]["defined"] and nodes["t"]["props"]["status"] == '"disabled"'
+
+
+def test_a_chain_of_added_modules_closes_a_break_by_text(tmp_path):
+    ad, atlas, _g, shas = fr.flight_atlas(tmp_path, link=False)
+    repo = fr.Repo(tmp_path / "fw")
+    files = {"apps/pl1/src/bridge.c": '#include "logstore.h"\n#include "relay.h"\n',
+             "apps/pl1/src/relay.h": "int relay_push(void);\n",
+             "apps/pl1/src/relay.c": '#include "relay.h"\n#include "ble_svc.h"\n'}
+    repo.ref("feature/relay", repo.commit(shas["C"], files, "Relay the log", "2026-12-02"))
+    doc = flight.compute(ad, atlas)
+    relay = rows(doc)["feature/relay"]
+    close = next(c for c in relay["closes"] if c["label"] == "store ⌿ send")
+    assert close["evidence"] == "link" and "adds bridge.c, relay.c" in close["basis"] and "by text" in close["basis"]
