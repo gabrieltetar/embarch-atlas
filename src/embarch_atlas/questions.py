@@ -191,7 +191,8 @@ def flight_candidates(flight: dict | None, chain: str, stage: int) -> list[dict]
             if c["chain"] == chain and c["stage"] == stage:
                 out.append({"ref": r["ref"], "tip": r["tip"], "evidence": c["evidence"], "basis": c["basis"],
                             "_row": r})
-    out.sort(key=lambda c: (c["evidence"] == "both-sides", c["_row"]["state"] != "in-flight", c["ref"]))
+    out.sort(key=lambda c: (c["evidence"] == "both-sides", c["_row"]["state"] != "in-flight",
+                            "".join(chr(255 - ord(ch)) for ch in c["_row"]["last_commit"]), c["ref"]))
     return out
 
 
