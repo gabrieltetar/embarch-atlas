@@ -113,7 +113,11 @@ def test_an_overflow_moves_the_outward_zones_by_one_vector_and_says_so(tmp_path)
     second = pl1_fw.build(ad, atlas)
     before, after = rel(first), rel(second)
     moved = {t: (after[t][0] - before[t][0], after[t][1] - before[t][1]) for t in before if after[t] != before[t] and t != "feat:ph-measurement"}
-    assert moved and len(set(moved.values())) == 1
+    assert moved
+    for z in second["map"]["zones"]:
+        mine = {moved[t] for t in z["tiles"] if t in moved}
+        assert len(mine) <= 1, z["id"]
+        assert not mine or all(t in moved for t in z["tiles"]), z["id"]
     assert set(moved) <= set(second["map"]["moved"]["ids"]) and second["map"]["moved"]["mode"] in ("floor", "refloor")
     assert after[ORIGIN] == (0.0, 0.0)
 

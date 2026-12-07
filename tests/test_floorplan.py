@@ -331,15 +331,20 @@ def test_a_feature_that_outgrows_its_tile_pushes_and_keeps_the_order(pl1):
 def test_a_tile_keeps_room_for_its_name_at_the_fitted_zoom(pl1):
     ad, atlas, g = pl1
     kept = read_json(ad / floorplan.LAYOUT_FILE)
-    units_per_px = g["map"]["w"] / floorplan.FIT_VIEW_PX
+    home = g["map"]["home"]
+    upp = floorplan.Plan.upp_for(home["w"], home["h"])
+    assert kept["upp"] >= 0.9 * upp
     assert floorplan.FEATURE_HEAD <= kept["head"] <= floorplan.FEATURE_HEAD_MAX
-    assert kept["head"] >= 0.6 * floorplan.HEAD_TEXT_PX * units_per_px
+    names = {f["id"]: f["name"] for f in g["features"]}
     by = {f["id"]: f for f in g["map"]["footprints"]}
     for f in by.values():
         if f["kind"] == "feature":
-            assert f["w"] >= kept["min_w"]
+            _one, two = floorplan.name_chars(names[f["id"]])
+            need = (two * floorplan.NAME_CHAR_PX + floorplan.NAME_PAD_PX) * kept["upp"]
+            assert f["w"] - 2 * floorplan.FEATURE_PAD >= min(need, floorplan.FEATURE_MIN_W_MAX) - 1, f["id"]
+            assert f["head"] == kept["heads"][f["id"]] >= floorplan.FEATURE_HEAD
             first = min((c["y"] for c in by.values() if c["parent"] == f["id"]), default=None)
-            assert first is None or first - f["y"] >= kept["head"]
+            assert first is None or first - f["y"] >= f["head"]
     again = run_graph(ad, atlas)
     assert read_json(ad / floorplan.LAYOUT_FILE)["head"] == kept["head"]
     assert again["map"]["footprints"] == g["map"]["footprints"]

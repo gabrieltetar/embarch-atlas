@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import itertools
 import math
 import re
 from pathlib import Path
@@ -10,7 +11,7 @@ from embarch_atlas.common import read_json, sha256_file
 from embarch_atlas.prov import weakest
 
 SCHEMA = 3
-LAYOUT_ENGINE = 2
+LAYOUT_ENGINE = 3
 LAYOUT_FILE = "map_layout.json"
 INPUT_SCHEMA = 1
 
@@ -25,9 +26,17 @@ FEATURE_GAP = 46
 FEATURE_MIN_W = 220
 FEATURE_MIN_H = 120
 FEATURE_MIN_SHARE = 0.08
-FIT_VIEW_PX = 800
-HEAD_TEXT_PX = 22
-NAME_TEXT_PX = 84
+REF_VIEW_W = 1076
+REF_VIEW_H = 704
+NAME_CHAR_PX = 7.2
+NAME_PAD_PX = 24
+HEAD_LINE_PX = 17
+HEAD_PAD_PX = 12
+GENERIC_NAME_CHARS = 12
+LABEL_ROUNDS = 3
+UPP_SETTLE = 0.04
+WEST_CAPS = (1.0, 2.0, 3.0)
+TILE_ASPECTS = (0.6, 0.8, 1.0, 1.3, 1.7, 2.2, 2.8, 3.4, 4.2, 5.0, 6.5, 8.0)
 FEATURE_HEAD_MAX = 260
 FEATURE_MIN_W_MAX = 720
 STRIP_MIN_W = 220
@@ -65,6 +74,9 @@ OUTSIDE_H = 96.0
 OUTSIDE_SHARE = 0.12
 OUTSIDE_ASPECT = 0.45
 SOURCE_X = 8.0
+OUTSIDE_NAME_MAX = 26
+OUTSIDE_LINES = 4
+SHORT_NAME_WORDS = 3
 BLOCKS_PER_LINE = 4
 PERIPH_H = 56
 CARD_BODY = 40
@@ -143,21 +155,22 @@ def _level(draw: list[str], label: list[str]) -> dict:
 
 LEVELS = [
     {"id": "Z0", "name": "Product", "container": "floor", "fill": FILL_WIDE, "budget": BUDGET_FEATURES, "planes": {
-        "sch": _level(["feature-outline", "group-block", "periph-block", "feature-link", "strip"], ["feature-name", "feature-roll"]),
+        "sch": _level(["feature-outline", "group-block", "periph-block", "feature-link", "strip"], ["feature-name", "feature-roll", "periph-name"]),
         "feat": _level(["feature-tile", "feature-link", "strip"],
                        ["feature-name", "feature-purpose", "feature-prov", "feature-roll"])}},
     {"id": "Z1", "name": "Feature", "container": "feature", "fill": FILL_WIDE, "budget": BUDGET_BLOCKS, "planes": {
         "sch": _level(["feature-outline", "group-block", "periph-block", "group-port", "test-point-dot", "strip"],
-                      ["feature-name", "group-name", "group-purpose", "group-roll", "port-net"]),
+                      ["feature-name", "group-name", "group-purpose", "group-roll", "port-net", "periph-name"]),
         "feat": _level(["feature-tile", "feature-link", "group-outline", "periph-block"],
-                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll", "group-name", "periph-name"])}},
+                       ["feature-name", "feature-purpose", "feature-prov", "feature-roll", "group-name", "group-purpose", "group-roll",
+                        "periph-name"])}},
     {"id": "Z2", "name": "Group", "container": "group", "fill": FILL_WIDE, "budget": BUDGET_PARTS, "planes": {
         "sch": _level(["feature-outline", "group-outline", "periph-block", "group-port", "part-symbol", "test-point-dot"],
                       ["group-name", "port-net", "refdes", "value", "role", "net-name", "periph-name"]),
         "feat": _level(["feature-tile", "group-outline", "periph-block"], ["feature-name", "group-name", "group-purpose", "periph-name"])}},
     {"id": "Z3", "name": "Part", "container": "part", "fill": FILL_PART, "budget": None, "planes": {
         "sch": _level(["group-outline", "periph-block", "part-symbol", "test-point-dot", "pin-stub"],
-                      ["refdes", "value", "role", "net-name", "pin-name", "pin-net", "pin-fw", "cite"]),
+                      ["refdes", "value", "role", "net-name", "pin-name", "pin-net", "pin-fw", "cite", "periph-name"]),
         "feat": _level(["feature-tile", "group-outline"], ["feature-name", "group-name"])}},
 ]
 
@@ -213,6 +226,19 @@ def empty_inputs(boards: list[str]) -> dict:
 def ref_order(ref: str):
     m = re.fullmatch(r"([A-Za-z_]*)(\d+)(.*)", ref)
     return (m[1], int(m[2]), m[3]) if m else (ref, 0, "")
+
+
+def short_label(label: str) -> str:
+    text = re.sub(r"\s*\([^)]*\)\s*$", "", str(label)).strip() or str(label)
+    return " ".join(text.split()[:SHORT_NAME_WORDS])
+
+
+def name_chars(name: str) -> tuple[int, int]:
+    words = str(name).split()
+    best = len(name)
+    for k in range(1, len(words)):
+        best = min(best, max(len(" ".join(words[:k])), len(" ".join(words[k:]))))
+    return len(name), best
 
 
 def grid(v: float) -> float:
@@ -489,6 +515,11 @@ class Plan:
         self.page: dict[str, dict | None] = {}
         self.fresh = True
         self.head, self.min_w = float(FEATURE_HEAD), float(FEATURE_MIN_W)
+        self.upp: float | None = None
+        self.heads: dict[str, float] = {}
+        self.min_ws: dict[str, float] = {}
+        self.outside_at: dict[str, dict] = {}
+        self.west_cap = 1.0
         self.snapped: set[str] = set()
         self.blocks: dict[str, dict] = {}
         self.block_parent: dict[str, str] = {}
@@ -1195,15 +1226,16 @@ class Plan:
             return None
         return c["x"] - p["x"], c["y"] - p["y"]
 
-    def lay_feature(self, fid: str, cap: float | None, sizes: dict, inner: dict) -> None:
+    def lay_feature(self, fid: str, cap: float | None, sizes: dict, inner: dict, aspect: float = FEATURE_ASPECT) -> None:
         f = self.feature_by[fid]
         children = [(g["id"], *sizes[g["id"]]) for g in self.groups if g["home"] and g["home"]["feature"] == fid]
-        children += [(b, float(PERIPH_W), float(PERIPH_H)) for b in sorted(self.blocks) if self.block_parent[b] == fid]
+        children += [(b, *self._block_size(b)) for b in sorted(self.blocks) if self.block_parent[b] == fid]
         for c in f["children"]:
-            self.lay_feature(c, None, sizes, inner)
+            self.lay_feature(c, None, sizes, inner, aspect)
             children.append((c, *sizes[c]))
         old = self._previous_id(f)
-        least = (FEATURE_PAD, FEATURE_PAD + self.head)
+        head = self.heads.get(fid, self.head)
+        least = (FEATURE_PAD, FEATURE_PAD + head)
         repack = cap is None and old and (any(k in self.snapped for k, _w, _h in children) or fid in self.restage)
         if old and cap is None and not repack:
             was = self.prev_fp[old]
@@ -1216,8 +1248,8 @@ class Plan:
                 if rel:
                     prev_w = self.prev_fp[child_old]["w"]
                     kept[k] = (was["w"] - rel[0] - prev_w, rel[1]) if mirror else rel
-            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - self.head - 2 * FEATURE_PAD), GROUP_GAP)
-            content_w = max([self.min_w + 2 * FEATURE_PAD] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
+            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - head - 2 * FEATURE_PAD), GROUP_GAP)
+            content_w = max([self._min_w(fid) + 2 * FEATURE_PAD] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
             content_h = max([FEATURE_MIN_H] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
             repack = self._oversized(old, grid_up(content_w), grid_up(content_h))
             w, h = max(was["w"], content_w), max(was["h"], content_h)
@@ -1233,17 +1265,41 @@ class Plan:
             edge = [c for c in children if c[0] in self.blocks]
             area = sum((cw + GROUP_GAP) * (ch + GROUP_GAP) for _k, cw, ch in body)
             widest = max((cw for _k, cw, _h in body), default=0.0)
-            room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * FEATURE_ASPECT))
+            room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * aspect))
             self.caps[fid] = grid_up(room + 2 * FEATURE_PAD)
             spots, cw, ch = self._stage_pack(fid, body, room)
             spots, cw, ch = self._edge_blocks(fid, spots, cw, ch, edge)
-            at = {k: (least[0] + x, least[1] + y) for k, (x, y) in spots.items()}
-            w = max(cw, self.min_w) + 2 * FEATURE_PAD
-            h = max(ch + self.head + 2 * FEATURE_PAD, FEATURE_MIN_H)
+            inner_w = max(cw, self._min_w(fid))
+            head = self._head_for(fid, inner_w)
+            at = {k: (FEATURE_PAD + x, FEATURE_PAD + head + y) for k, (x, y) in spots.items()}
+            w = inner_w + 2 * FEATURE_PAD
+            h = max(ch + head + 2 * FEATURE_PAD, FEATURE_MIN_H)
             if f.get("_card"):
-                h = self.head + 2 * FEATURE_PAD + CARD_BODY
+                h = head + 2 * FEATURE_PAD + CARD_BODY
+        self.heads[fid] = head
         inner[fid] = at
         sizes[fid] = (grid_up(w), grid_up(h))
+
+    def _block_size(self, b: str) -> tuple[float, float]:
+        return float(PERIPH_W), float(PERIPH_H)
+
+    def _name_px(self, fid: str) -> tuple[float, float]:
+        one, two = name_chars(self.feature_by[fid]["name"])
+        return one * NAME_CHAR_PX + NAME_PAD_PX, two * NAME_CHAR_PX + NAME_PAD_PX
+
+    def _min_w(self, fid: str) -> float:
+        if fid in self.min_ws:
+            return self.min_ws[fid]
+        if self.upp is None or fid not in self.feature_by:
+            return self.min_w
+        self.min_ws[fid] = grid_up(min(FEATURE_MIN_W_MAX, max(FEATURE_MIN_W, self._name_px(fid)[1] * self.upp)))
+        return self.min_ws[fid]
+
+    def _head_for(self, fid: str, inner_w: float) -> float:
+        if self.upp is None or fid not in self.feature_by:
+            return self.head
+        lines = 1 if inner_w >= self._name_px(fid)[0] * self.upp else 2
+        return grid_up(min(FEATURE_HEAD_MAX, max(FEATURE_HEAD, (lines * HEAD_LINE_PX + HEAD_PAD_PX) * self.upp)))
 
     def _stage_pack(self, fid: str, body: list[tuple], room: float) -> tuple[dict, float, float]:
         stages = [k for k in self.stage_groups.get(fid, []) if any(c[0] == k for c in body)] if self.tier.get(fid) == "core" else []
@@ -1388,21 +1444,119 @@ class Plan:
             y += row_h + FEATURE_GAP
         height = y - FEATURE_GAP
         score = width * height * (1 + FLOOR_ASPECT_WEIGHT * abs(math.log((width / height) / FLOOR_ASPECT))) if rows else 0.0
-        return score, width, y, place, sizes, inner
+        laid = [k for f in place for k in self._family(f)]
+        memo = ({k: self.caps.get(k) for k in laid}, {k: self.heads[k] for k in laid if k in self.heads})
+        return score, width, y, place, sizes, inner, memo
 
     def size_labels(self, kept: dict, sizes: dict) -> None:
         if kept:
             self.head, self.min_w = kept.get("head", FEATURE_HEAD), kept.get("min_w", FEATURE_MIN_W)
+            self.upp = kept.get("upp")
+            self.west_cap = float(kept.get("west_cap") or 1.0)
+            self.heads = {k: float(v) for k, v in (kept.get("heads") or {}).items()}
+            self.min_ws = {k: float(v) for k, v in (kept.get("min_ws") or {}).items()}
             return
         ground = sum((w + GROUP_GAP) * (h + GROUP_GAP) for w, h in sizes.values())
-        self.fit_labels(math.sqrt(FLOOR_ASPECT * FLOOR_SLACK * ground))
+        width = math.sqrt(FLOOR_ASPECT * FLOOR_SLACK * ground)
+        self.fit_labels(width, width / FLOOR_ASPECT)
 
-    def fit_labels(self, floor_w: float) -> bool:
-        units_per_px = floor_w / FIT_VIEW_PX
-        was = (self.head, self.min_w)
-        self.head = grid_up(min(FEATURE_HEAD_MAX, max(FEATURE_HEAD, HEAD_TEXT_PX * units_per_px)))
-        self.min_w = grid_up(min(FEATURE_MIN_W_MAX, max(FEATURE_MIN_W, NAME_TEXT_PX * units_per_px)))
-        return (self.head, self.min_w) != was
+    @staticmethod
+    def upp_for(w: float, h: float) -> float:
+        return max(w / REF_VIEW_W, h / REF_VIEW_H, 1e-6)
+
+    def fit_labels(self, w: float, h: float) -> bool:
+        upp = self.upp_for(w, h)
+        if self.upp is not None and abs(upp - self.upp) <= UPP_SETTLE * self.upp:
+            return False
+        self.upp = upp
+        self.min_ws, self.heads = {}, {}
+        self.head = grid_up(min(FEATURE_HEAD_MAX, max(FEATURE_HEAD, (HEAD_LINE_PX + HEAD_PAD_PX) * upp)))
+        self.min_w = grid_up(min(FEATURE_MIN_W_MAX, max(FEATURE_MIN_W, (GENERIC_NAME_CHARS * NAME_CHAR_PX + NAME_PAD_PX) * upp)))
+        return True
+
+    def _row_class(self, t: str) -> str:
+        if self.origin and t == self.origin["tile"]:
+            return "origin"
+        from embarch_atlas import hearth as H
+        zone = "west-core" if self.zone.get(t) == "origin" else self.zone.get(t, "untiered")
+        return H.ROW.get(zone, "untiered")
+
+    def _family(self, t: str) -> list[str]:
+        return [t] + list(self.feature_by[t]["children"]) if t in self.feature_by else [t]
+
+    def _hearth_search(self, tops: list[str], group_sizes: dict) -> tuple[dict, dict]:
+        cls = {t: self._row_class(t) for t in tops}
+        classes = sorted({c for c in cls.values() if c != "origin"})
+        shapes: dict[str, list[tuple]] = {}
+        for t in tops:
+            seen = set()
+            for a in (TILE_ASPECTS if cls[t] != "origin" else (FEATURE_ASPECT,)):
+                s, i = dict(group_sizes), {}
+                if t == "map:origin":
+                    self._lay_origin_card(s, i)
+                else:
+                    self.lay_feature(t, None, s, i, a)
+                if s[t] in seen:
+                    continue
+                seen.add(s[t])
+                fam = self._family(t)
+                shapes.setdefault(t, []).append((s[t][0], s[t][1], {k: s[k] for k in fam}, {k: i[k] for k in fam if k in i},
+                                                 {k: self.caps.get(k) for k in fam}, {k: self.heads.get(k) for k in fam if k in self.heads}))
+        options: dict[str, list[dict]] = {}
+        for c in classes:
+            mine = [t for t in tops if cls[t] == c]
+            targets = sorted({sh[1] for t in mine for sh in shapes[t]})
+            found: dict[tuple, tuple] = {}
+            for tau in targets:
+                pick = {}
+                for t in mine:
+                    fit = [sh for sh in shapes[t] if sh[1] <= tau]
+                    pick[t] = min(fit, key=lambda sh: (sh[0], sh[1])) if fit else min(shapes[t], key=lambda sh: (sh[1], sh[0]))
+                key = tuple((t, pick[t][0], pick[t][1]) for t in mine)
+                found[key] = (sum(pick[t][0] for t in mine), max(pick[t][1] for t in mine), pick)
+            front = [v for v in found.values() if not any(o[0] <= v[0] and o[1] <= v[1] and (o[0], o[1]) != (v[0], v[1]) for o in found.values())]
+            options[c] = sorted(front, key=lambda v: (v[0], v[1]))
+        fixed = {t: shapes[t][0] for t in tops if cls[t] == "origin"}
+        caps = WEST_CAPS if len(self._west_rows(tops)) > 1 else WEST_CAPS[:1]
+        best = None
+        n = 0
+        for west_cap in caps:
+            for combo in itertools.product(*(options[c] for c in classes)):
+                n += 1
+                pick = dict(fixed)
+                for opt in combo:
+                    pick.update(opt[2])
+                sizes = dict(group_sizes)
+                for t in tops:
+                    sizes.update(pick[t][2])
+                self._hearth(tops, sizes, keyed=False, west_cap=west_cap)
+                home = self.home_rect
+                zoom = min(REF_VIEW_W / max(home["w"], 1.0), REF_VIEW_H / max(home["h"], 1.0))
+                score = (-round(zoom, 6), round(home["w"] * home["h"]), n)
+                if best is None or score < best[0]:
+                    best = (score, pick, west_cap)
+        pick, self.west_cap = best[1], best[2]
+        sizes, inner = dict(group_sizes), {}
+        for t in tops:
+            _w, _h, s, i, c, h = pick[t]
+            sizes.update(s)
+            inner.update(i)
+            self.caps.update(c)
+            self.heads.update(h)
+        return sizes, inner
+
+    def _hearth_fresh(self, tops: list[str], group_sizes: dict) -> tuple[dict, dict, dict]:
+        sizes, inner, place = dict(group_sizes), {}, {}
+        for rnd in range(LABEL_ROUNDS):
+            self.caps, self.heads, self.min_ws = {}, {}, {}
+            sizes, inner = self._hearth_search(tops, group_sizes)
+            place = self._hearth(tops, sizes)
+            chosen = (self.upp, self.head, self.min_w, dict(self.heads), dict(self.min_ws), dict(self.caps))
+            home = self.home_rect
+            if rnd == LABEL_ROUNDS - 1 or not self.fit_labels(home["w"], home["h"]):
+                self.upp, self.head, self.min_w, self.heads, self.min_ws, self.caps = chosen
+                break
+        return sizes, inner, place
 
     def lay_floor(self) -> None:
         prev = self.inp.get("previous") or {}
@@ -1436,19 +1590,15 @@ class Plan:
         if self.origin and self.origin["tile"] == "map:origin":
             tops = tops + ["map:origin"]
         if self.hearth:
-            group_sizes = dict(sizes)
-            for last in (False, True):
-                if self.fresh:
-                    sizes, inner = dict(group_sizes), {}
+            if self.fresh:
+                sizes, inner, place = self._hearth_fresh(tops, dict(sizes))
+            else:
                 for f in tops:
                     if f == "map:origin":
                         self._lay_origin_card(sizes, inner)
                     else:
                         self.lay_feature(f, None, sizes, inner)
                 place = self._hearth(tops, sizes)
-                width = max(x + sizes[k][0] for k, (x, _y) in place.items()) if place else 0.0
-                if not self.fresh or last or not self.fit_labels(width + FEATURE_GAP):
-                    break
             self._moved_tiles(prev, tops)
         elif self.fresh:
             group_sizes = dict(sizes)
@@ -1461,10 +1611,12 @@ class Plan:
                 total = sum(area.values())
                 target = math.sqrt(FLOOR_ASPECT * total * FLOOR_SLACK) if total else 0.0
                 tries = [self._try_floor(rows, target * k, area, sizes) for rows in self.bands(feats, area) for k in FLOOR_WIDTHS]
-                width = 0.0
+                width, height = 0.0, 0.0
                 if tries:
-                    _score, width, _y, place, sizes, inner = min(tries, key=lambda t: t[0])
-                if last or not self.fit_labels(width + 2 * FEATURE_GAP):
+                    _score, width, height, place, sizes, inner, memo = min(tries, key=lambda t: t[0])
+                    self.caps.update(memo[0])
+                    self.heads.update(memo[1])
+                if last or not self.fit_labels(width + 2 * FEATURE_GAP, height + FEATURE_GAP):
                     break
             if "map:origin" in tops:
                 self._lay_origin_card(sizes, inner)
@@ -1502,28 +1654,26 @@ class Plan:
         sizes["map:origin"] = (grid_up(max(cw, self.min_w) + 2 * FEATURE_PAD),
                                grid_up(max(ch + self.head + 2 * FEATURE_PAD, self.head + 2 * FEATURE_PAD + CARD_BODY)))
 
-    def _hearth(self, tops: list[str], sizes: dict) -> dict[str, tuple]:
+    def _hearth(self, tops: list[str], sizes: dict, keyed: bool = True, west_cap: float | None = None) -> dict[str, tuple]:
         from embarch_atlas import hearth as H
         origin = self.origin["tile"]
         tiles = {t: sizes[t] for t in tops if t != origin}
         zone = {t: ("west-core" if self.zone.get(t) == "origin" else self.zone.get(t, "untiered")) for t in tiles}
         order = {t: self.stage_rank.get(t, (1 << 20) + k) for k, t in enumerate(tops)}
-        west = [t for t in tiles if zone[t] == "west-core"]
-        rows, seen = [], set()
-        for row in self.chain_rows:
-            mine = [t for t in row if t in west and t not in seen]
-            if mine:
-                rows.append(mine)
-                seen.update(mine)
-        rest = sorted((t for t in west if t not in seen), key=lambda t: order[t])
-        if rest:
-            rows.append(rest)
-        rel, zones = H.arrange(origin, sizes[origin], tiles, zone, rows, order)
+        rows = self._west_rows(tops)
+        if west_cap is not None:
+            self.west_cap = west_cap
+        rel, zones = H.arrange(origin, sizes[origin], tiles, zone, rows, order, self.west_cap)
         core_ids = [t for t in rel if t == origin or zone.get(t) in ("west-core", "east-core")]
         bx0 = min(rel[t][0] for t in rel)
         by0 = min(rel[t][1] for t in rel)
         bx1 = max(rel[t][0] + sizes[t][0] for t in rel)
         by1 = max(rel[t][1] + sizes[t][1] for t in rel)
+        axis_h = max(z["h"] for k, z in zones.items() if H.ROW[k] == "axis")
+        outside = self._outside_rel(rel, sizes, (bx0, bx1), axis_h)
+        for box in outside.values():
+            bx0, bx1 = min(bx0, box["x"]), max(bx1, box["x"] + box["w"])
+            by0, by1 = min(by0, box["y"]), max(by1, box["y"] + box["h"])
         cx0 = min(rel[t][0] for t in core_ids)
         cy0 = min(rel[t][1] for t in core_ids)
         cx1 = max(rel[t][0] + sizes[t][0] for t in core_ids)
@@ -1542,16 +1692,86 @@ class Plan:
         sy = float(FEATURE_GAP) - min(by0 - H.CHIP_H - FEATURE_GAP, home[1])
         sx, sy = grid(sx), grid(sy)
         self.rel = {t: (grid(x), grid(y)) for t, (x, y) in rel.items()}
+        self.outside_at = {k: {**b, "x": grid(b["x"] + sx), "y": grid(b["y"] + sy)} for k, b in outside.items()}
         self.zone_rects = {z: {**r, "x": r["x"] + sx, "y": r["y"] + sy} for z, r in zones.items()}
         self.home_rect = {"x": home[0] + sx, "y": home[1] + sy, "w": home[2], "h": home[3]}
         self.core_rect = {"x": cx0 + sx, "y": cy0 + sy, "w": cx1 - cx0, "h": cy1 - cy0}
         def canon(i: str) -> str:
             item = self.feature_by.get(i) or self.group_by.get(i)
             return (item["aliases"] or [i])[0] if item else i
-        tiers = {canon(t): self.tier.get(t) for t in sorted(tiles)}
-        orders = [[canon(s.get("resolved") or s["at"]) for s in c["stages"]] for c in self.chain_views]
-        self.key = H.layout_key(tiers, orders)
+        if keyed:
+            tiers = {canon(t): self.tier.get(t) for t in sorted(tiles)}
+            orders = [[canon(s.get("resolved") or s["at"]) for s in c["stages"]] for c in self.chain_views]
+            self.key = H.layout_key(tiers, orders)
         return {t: (grid(x + sx), grid(y + sy)) for t, (x, y) in rel.items()}
+
+    def _west_rows(self, tops: list[str]) -> list[list[str]]:
+        origin = self.origin["tile"]
+        order = {t: self.stage_rank.get(t, (1 << 20) + k) for k, t in enumerate(tops)}
+        west = [t for t in tops if t != origin and (self.zone.get(t) in ("origin", "west-core"))]
+        rows, seen = [], set()
+        for row in self.chain_rows:
+            mine = [t for t in row if t in west and t not in seen]
+            if mine:
+                rows.append(mine)
+                seen.update(mine)
+        rest = sorted((t for t in west if t not in seen), key=lambda t: order[t])
+        if rest:
+            rows.append(rest)
+        return rows
+
+    def _outside_specs(self) -> list[dict]:
+        from embarch_atlas.story import fanins, sinks, sources
+        doc = self.inp.get("story") or {}
+        upp = self.upp or 1.0
+        views = {c["id"]: c for c in self.chain_views}
+        out, seen = [], set()
+        for fan in fanins(doc):
+            chains = [views[c] for c in fan["chains"] if c in views]
+            if not chains:
+                continue
+            for role, eid, stage, said in (("source", fan["source"], chains[0]["stages"][0], sources(doc)),
+                                           ("sink", fan["sink"], chains[0]["stages"][-1], sinks(doc))):
+                if not eid or eid in seen:
+                    continue
+                seen.add(eid)
+                what = (said.get(eid) or {}).get("what")
+                name = what if what and len(what) <= OUTSIDE_NAME_MAX else short_label(stage["label"])
+                one, two = name_chars(name)
+                w = grid_up(max(OUTSIDE_W, (two * NAME_CHAR_PX + NAME_PAD_PX) * upp))
+                h = grid_up(max(OUTSIDE_H, w * OUTSIDE_ASPECT, OUTSIDE_LINES * HEAD_LINE_PX * upp))
+                out.append({"id": eid, "role": role, "name": name, "what": what, "w": w, "h": h, "fan": fan, "chains": chains})
+        return out
+
+    def _top_box(self, at: str | None, rel: dict, sizes: dict) -> tuple | None:
+        home = None
+        if at in self.feature_by:
+            home = at
+        elif at in self.group_by and self.group_by[at]["home"]:
+            home = self.group_by[at]["home"]["feature"]
+        elif at in self.block_parent:
+            home = self.block_parent[at]
+        top = self.top_of.get(home, home) if home else None
+        if top not in rel:
+            return None
+        return rel[top][0], rel[top][1], sizes[top][0], sizes[top][1]
+
+    def _outside_rel(self, rel: dict, sizes: dict, xs: tuple, axis_h: float) -> dict[str, dict]:
+        out = {}
+        for spec in self._outside_specs():
+            fan, chains = spec["fan"], spec["chains"]
+            if spec["role"] == "source":
+                boxes = [self._top_box(c["stages"][1].get("home") or c["stages"][1]["at"], rel, sizes) for c in chains if len(c["stages"]) > 2]
+            else:
+                st = next((s for s in chains[0]["stages"] if s["at"] == fan["merge"]), None) if fan["merge"] else None
+                boxes = [self._top_box((st.get("home") or st["at"]) if st else None, rel, sizes)]
+            boxes = [b for b in boxes if b]
+            cy = sum(b[1] + b[3] / 2 for b in boxes) / len(boxes) if boxes else axis_h / 2
+            y = min(max(cy - spec["h"] / 2, 0.0), max(axis_h - spec["h"], 0.0))
+            x = xs[0] - 2 * FEATURE_GAP - spec["w"] if spec["role"] == "source" else xs[1] + 2 * FEATURE_GAP
+            out[spec["id"]] = {"x": x, "y": y, "w": spec["w"], "h": spec["h"], "role": spec["role"], "name": spec["name"],
+                               "what": spec["what"]}
+        return out
 
     def _moved_tiles(self, prev: dict, tops: list[str]) -> None:
         if self.fresh:
@@ -2229,12 +2449,18 @@ class Plan:
             starts = [b for b in starts if b]
             src_y = sum(b["y"] + b["h"] / 2 for b in starts) / len(starts) if starts else float(FEATURE_GAP)
             sink_cy = (merge_box["y"] + merge_box["h"] / 2) if merge_box else src_y
-            sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
-            sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
-            sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": round(right + 2 * FEATURE_GAP, 1),
-                    "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
-                    "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:],
-                    "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
+            slot = self.outside_at.get(fan["sink"])
+            if slot:
+                sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": slot["x"], "y": slot["y"],
+                        "w": slot["w"], "h": slot["h"], "name": slot["name"],
+                        "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
+            else:
+                sw = grid_up(max(OUTSIDE_W, right * OUTSIDE_SHARE))
+                sh = grid_up(max(OUTSIDE_H, sw * OUTSIDE_ASPECT))
+                sink = {"id": fan["sink"], "kind": "outside", "parent": None, "board": None, "x": round(right + 2 * FEATURE_GAP, 1),
+                        "y": round(max(0.0, sink_cy - sh / 2), 1), "w": sw, "h": sh,
+                        "name": (sinks(doc).get(fan["sink"]) or {}).get("what") or fan["sink"][4:],
+                        "outside": {"role": "sink", "combines": fan["combines"], "note": "computed outside the product"}}
             outside.append(sink)
             end = [sink["x"], round(sink["y"] + sink["h"] / 2, 1)]
             n = len(chains)
@@ -2297,10 +2523,10 @@ class Plan:
         z0 = levels[0]["planes"]
         core_draw = ["feature-tile", "group-block", "periph-block", "chain-ribbon", "feature-link"] if core_groups <= BUDGET_FEATURES \
             else ["feature-tile", "feature-outline", "periph-block", "chain-ribbon", "feature-link"]
-        z0["feat"]["by_tier"] = {t: ({"draw": core_draw, "label": ["feature-name", "group-name", "tier-tag", "chip-label"]} if t == "core"
-                                     else {"draw": ["feature-tile", "feature-link"], "label": ["feature-name", "feature-roll", "tier-tag"]})
+        z0["feat"]["by_tier"] = {t: ({"draw": core_draw, "label": ["feature-name", "group-name", "tier-tag", "chip-label", "periph-name"]} if t == "core"
+                                     else {"draw": ["feature-tile", "feature-link"], "label": ["feature-name", "feature-purpose", "feature-roll", "tier-tag"]})
                                  for t in TIERS}
-        z0["sch"]["by_tier"] = {t: ({"draw": ["feature-outline", "group-block", "periph-block", "feature-link"], "label": ["feature-name", "group-name"]}
+        z0["sch"]["by_tier"] = {t: ({"draw": ["feature-outline", "group-block", "periph-block", "feature-link"], "label": ["feature-name", "group-name", "periph-name"]}
                                     if t == "core" else {"draw": ["feature-outline", "feature-link"], "label": ["feature-name", "feature-roll"]})
                                 for t in TIERS}
         z1 = levels[1]["planes"]["feat"]
@@ -2311,8 +2537,8 @@ class Plan:
         derived = {p["id"]: p for p in (self.inp.get("derived") or {}).get("peripherals") or []}
         names = {"map:unassigned": "Used by no feature", "map:no-home": "No home, serves features"}
         for fid, fp in self.footprints.items():
-            if fp["kind"] == "feature" and fp["parent"] is None:
-                fp["head"] = float(self.head)
+            if fp["kind"] == "feature":
+                fp["head"] = float(self.heads.get(fid, self.head))
             elif fid in names:
                 fp["name"] = names[fid]
             elif fp["kind"] == "not-grouped":
@@ -2369,6 +2595,8 @@ class Plan:
 
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,
+                "upp": self.upp, "west_cap": self.west_cap, "heads": {k: v for k, v in sorted(self.heads.items()) if k in self.feature_by},
+                "min_ws": {k: v for k, v in sorted(self.min_ws.items()) if k in self.feature_by},
                 "footprints": list(self.footprints.values()), "pos": {"sch": self.pos}, "tombstones": self.tombs,
                 "caps": {k: v for k, v in sorted(self.caps.items()) if v},
                 "rel": {k: list(v) for k, v in sorted(self.rel.items())}, "key": self.key if self.hearth else "packed",

@@ -1740,16 +1740,26 @@ its parent exactly, with no rounding to argue about.
   holds the MCU's group. A top-level feature with no group that reaches only shared peripherals
   gets a `periph-ref` block (`ref:<feature slug>:<peripheral>`, `of` the real block), the one
   stand-in left. The Hearth floor (below) moves the shared blocks to the origin tile's edges.
-- **The Hearth floor** (`hearth.py`; layout engine 2), once the story makes one feature core and an origin is known.
+- **The Hearth floor** (`hearth.py`; layout engine 3), once the story makes one feature core and an origin is known.
   **The origin ladder**: rung 1, the MCU's group is homed in a top-level feature that is not core, whose tile is the
   origin tile; rung 2, it is homed in a core feature, and an origin card (`map:origin`, kind `origin-card`) stands at the
   origin, with gap G11; rung 3, no group holds the MCU, its group has no feature, or two parts carry the MCU's part number
   and `atlas.toml` `[mcu]` names neither, and an origin card says why; rung 4, no MCU known: `map.origin` null and the
   packed floor. **The origin is the origin tile's top-left corner**, and stability is measured origin-relative
-  (`map_layout.json` `rel`). **Rows**: the axis holds the west core column (one row per chain, tiles laid right to left
-  from the origin, anchored top-right), the origin tile, the east core tiles and the transport tiles (anchored top-left);
-  the north row (`interface`, `auxiliary`, bottom-aligned) sits above it, the south row (`platform`, `power`, `service`,
-  `dormant`, in that fixed order) below it, then the "no tier yet" row and the drawer. A core tile goes west when any of
+  (`map_layout.json` `rel`). **Rows**: the axis holds the west core column (one row per chain, the chain's last stage
+  nearest the origin, anchored top-right; a row under half the widest row's width sits beside the short row before it,
+  under the first row, when the two fit in the widest row's width, and the fresh search may widen that room to two or
+  three times the widest row, kept in `map_layout.json` `west_cap`), the origin tile, the east core tiles and the transport
+  tiles (anchored top-left); the north row (`interface`, `auxiliary`, bottom-aligned) sits above it, the south row
+  (`platform`, `power`, `service`, `dormant`, in that fixed order) below it, then the "no tier yet" row and the drawer.
+  The north, south and "no tier yet" rows are centred on the core (the west core column, the origin tile and the east
+  core tiles), kept inside the axis's span when they are narrower than it. A south zone rises to the lowest bottom of
+  the axis tiles above it, never above the origin tile's bottom, so it does not sit under empty floor; a growth that
+  moves zones translates each zone by one vector of its own. **The fresh floor is laid to the reference
+  canvas**: each tile is packed at twelve aspects (0.6 to 8), each row class (axis, north, south, no tier yet) keeps the
+  packings that are narrowest for each row height, and the combination whose home rectangle gives the largest zoom on
+  the 1076 by 704 px reference canvas wins (then the smaller area, then the first found). The outside source and sink
+  are reserved in the home rectangle while it is scored. A kept layout is not searched again. A core tile goes west when any of
   its stages comes before the pivot on a chain, east when all come after; with no pivot it goes west. **Zones** are rounded
   up to a 100-unit module, which is their slack: a growth inside the slack moves nothing; past it, every zone outward of
   the grown one is translated by one vector and `map.moved` lists the tiles that moved. The floor is a function of the
@@ -1769,7 +1779,9 @@ its parent exactly, with no rounding to argue about.
   then the tiers in the order core, transport, interface, auxiliary, power, platform, service, dormant (the core in chain
   order), the untiered tiles and the drawer. `levels[0]` `by_tier` draws a core tile's groups, blocks and ribbon at the
   first screen and only the tile for every other tier (the core's sub-feature tiles instead of its groups past 12 core
-  groups). Before the first core feature, the packed floor stands and the origin is only reported; the first core lays
+  groups), labelled with its name and its purpose sentence, which has the room its hidden groups leave. A level that
+  draws `periph-block` on any plane labels it with `periph-name`, and the features plane's feature level labels a
+  group with its purpose and counts (`group-purpose`, `group-roll`), as the schematic plane does. Before the first core feature, the packed floor stands and the origin is only reported; the first core lays
   the Hearth once, as a `refloor`.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
@@ -1799,10 +1811,14 @@ its parent exactly, with no rounding to argue about.
   which happened (`mode` `none`, `inside`, `floor` or `all`, the re-packed `ids`, a `reason`). A footprint whose kept
   record carries `pinned: true` (nothing writes it yet; it is reserved for a place an engineer set) is never re-packed.
   **A removed part or group leaves a tombstone** in `map_layout.json` `tombstones` (its container and place) for 5
-  builds; a part that comes back into the same container in that time returns to its place. The strip a tile keeps for its
-  name above its first group, and the least width of a tile, grow with the floor: they are sized so that a name of
-  about 22 px by 84 px fits when the whole floor is fitted into an 800 px view (34 and 220 units at least, 260 and 720
-  at most; the floor is laid once to learn its width, then once more with these), and `map_layout.json` keeps both so a kept layout does not shift. One
+  builds; a part that comes back into the same container in that time returns to its place. **A tile's name room is
+  its own name's**: the reference canvas is the tab's map at 1920 by 1080 less its fit margins, 1076 by 704 px, and
+  `upp` (units per px at the home zoom) is the larger of the home rectangle's width over 1076 and height over 704. A
+  feature tile's least width holds its name over two lines (split at the word that makes the longer line shortest) at
+  7.2 px a letter plus 24 px; its head holds one line of 17 px plus 12 when the laid tile is wide enough for the name on
+  one line, two otherwise (220 and 34 units at least, 720 and 260 at most). The floor is laid, its home rectangle read,
+  and laid again until `upp` moves by 4 % or less (three rounds at most); `map_layout.json` keeps `upp`, `heads` and
+  `min_ws` so a kept layout does not shift, and `graph.json` gives every feature footprint its `head`. One
   that has to grow pushes what it now overlaps straight down, so order is kept even then.
   Below half, or with `graph --relayout`, the map is laid out afresh.
 - **An emptied group** (no member left on the board) is kept with `empty: true` in `graph.json`, has no `confirm_cmd`,
