@@ -30,6 +30,14 @@ def unvaried(b: bytes) -> bytes:
     for row in (g.get("near") or {}).values():
         if isinstance(row, dict):
             row.pop("varies", None)
+    g.pop("hardware", None)
+    g["map"].pop("marks", None)
+    g["map"]["lenses"] = [x for x in g["map"]["lenses"] if x["id"] != "reworks"]
+    for v in g["violations"]["rows"]:
+        for k in ("in_configs", "fix", "introduced_by"):
+            v.pop(k, None)
+    g["violations"].pop("config", None)
+    g["violations"].pop("judged_against", None)
     return json.dumps(g, sort_keys=True).encode()
 
 

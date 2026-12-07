@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from embarch_atlas import boardfiles, graphpatch, hw, hwview, overlay, rules
+from embarch_atlas import boardfiles, graph4, graphpatch, hw, hwview, overlay, rules
 from embarch_atlas.common import read_json, write_json
 from embarch_atlas.overlay import Expr
 
@@ -270,22 +270,25 @@ def after_primary(ad: Path, atlas: Path, primary: Expr, eff: dict, config: dict,
         costs.append(sec)
     by_expr = {r["eff"]["expr"]: r for r in rows}
     compared = violation.compare_all(ad, rows, results, by_expr, primary_expr=eff["expr"])
-    vary = varies(rows, {r["eff"]["expr"]: results[r["eff"]["key"]][0] for r in rows}, eff["expr"])
-    graphs = {r["eff"]["key"]: decorate(results[r["eff"]["key"]][0], vary) for r in rows}
-    primary_graph = graphs[eff["key"]]
-    write_json(atlas / "graph.json", primary_graph)
+    compared[eff["key"]]["skipped"] = list(skipped)
     index_rows = []
     for row in rows:
-        g = graphs[row["eff"]["key"]]
-        v = compared[row["eff"]["key"]]
-        if row["why"] == "primary":
-            v["skipped"] = list(skipped)
-            write_json(atlas / "violations.json", v)
-        d = write_files(atlas, row, primary_graph, g, v, eff["expr"], full)
         b = hw.base(row["expr"])
         index_rows.append({"id": row["id"], "expr": row["eff"]["expr"], "name": row.get("name"), "key": row["eff"]["key"],
-                           "dir": d, "base": overlay.canon(b) if b else None, "why": row["why"]})
+                           "dir": f"config/{row['eff']['key'][:12]}", "base": overlay.canon(b) if b else None, "why": row["why"]})
     index = {"schema": 1, "atlas": atlas.name, "primary": config["id"], "configs": index_rows, "skipped": skipped}
+    docs = {r["eff"]["expr"]: compared[r["eff"]["key"]] for r in rows}
+    vary = varies(rows, {r["eff"]["expr"]: results[r["eff"]["key"]][0] for r in rows}, eff["expr"])
+    graphs = {}
+    for row in rows:
+        k = row["eff"]["key"]
+        bar = graph4.hardware_bar(ad, row["expr"], config_ref(row), index, docs, eff["expr"])
+        graphs[k] = decorate(graph4.upgrade(results[k][0], compared[k], bar), vary)
+    primary_graph = graphs[eff["key"]]
+    write_json(atlas / "graph.json", primary_graph)
+    write_json(atlas / "violations.json", compared[eff["key"]])
+    for row in rows:
+        write_files(atlas, row, primary_graph, graphs[row["eff"]["key"]], compared[row["eff"]["key"]], eff["expr"], full)
     write_json(atlas / "config" / "index.json", index)
     if log:
         n = len(costs)

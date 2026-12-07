@@ -3245,6 +3245,16 @@
       "additionalProperties": false
      }
     },
+    "marks": {
+     "description": "schema 4: the rework marks of the configuration drawn: one per operation of every rework of the drawn revision, on or off, with the world points the tab draws at",
+     "type": "array",
+     "items": {"type": "object", "required": ["id", "kind", "rw", "state", "at", "pts", "text"], "additionalProperties": false,
+               "properties": {"id": {"type": "string"}, "kind": {"enum": ["cut", "wire", "fit", "dnp", "swap", "value", "note"]},
+                              "rw": {"type": "string"}, "prov": {"type": ["string", "null"]}, "status": {"type": "string"},
+                              "state": {"enum": ["on", "off", "absorbed"]}, "at": {"type": "string"},
+                              "pts": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
+                              "text": {"type": "string"}}}
+    },
     "ghosts": {
      "type": "array",
      "items": {

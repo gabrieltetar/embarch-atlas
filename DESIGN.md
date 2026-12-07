@@ -3228,7 +3228,27 @@ by the fields read.
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
-info, fixed, waived}`, and the lenses `violations`, `firmware-coverage`, `reworks` and `fixed`.
+info, fixed, waived}`, `map.marks[]` (the rework marks), and the lenses `violations`, `firmware-coverage`, `reworks` and
+`fixed`.
+
+**The tab's data (`graph4.py`).** Every join writes `graph.json` at schema 4: after the ledger, `graph4.upgrade` adds
+the build kind; the panel (`violations`: the counts, the configuration and what it is judged against, the live rows
+grouped by severity then rule with the collapsed mark past ten and the `measured` mark, the folds fixed, waived,
+excepted, not evaluated and built for another configuration, and every row with its `focus` resolved to something the
+map draws: the address itself, a pad's part, or the MCU for a port); `rules[]` for the rules the rows name; per footprint
+`viol`, the live rows by severity plus the fixed and waived ones of every part it holds, its group and its feature; and
+the lenses `violations`, `firmware-coverage` and `fixed` (off by default). An atlas with hardware configurations gets,
+in every configuration's graph, the configuration bar `hardware` (the configuration drawn, with `built_for` the primary
+when it is another; every board's revisions; every rework of the drawn revisions with `on`, its state, its operations
+in words, what it touches, the keys it fixes and introduces across the computed configurations, and the confirm command
+of a draft; the variants; every computed configuration with its patch file, and each named one not computed with its
+build command; the units; the issues' states; the reworks-by-revision table and one row per configuration with its live
+and fixed counts), the `reworks` lens (on when a rework is on) and `map.marks[]`, one per operation of every rework of
+the drawn revision, `on`, `off` or `absorbed`, with the part it sits on and the world points to draw (a wire's two ends).
+The configurations' graphs are upgraded before they are diffed, so each patch carries its own panel and bar. **Schema 4
+is open for the map builder's planned fields** (address defs, the strip, `map.rows`, `flow_cover`, `vocab.reach`): they
+join this same schema 4 additively, as optional properties beside these, with their own entries in
+`graphpatch.SECTION_KIND` when they are top-level; nothing here reads them.
 
 ## Hardware configurations
 

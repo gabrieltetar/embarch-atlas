@@ -1333,6 +1333,8 @@ def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_pa
     from embarch_atlas import violation
     led = violation.build(ad, atlas, report, set(J.boards), stamp, config=config)
     violation.write(atlas, led)
+    from embarch_atlas import graph4
+    write_json(atlas / "graph.json", graph4.upgrade(read_json(atlas / "graph.json"), led))
     for r in led["not_run"]:
         if r["rule"] == "atlas.toml":
             log(f"join: rule configuration refused: {r['why']}")
