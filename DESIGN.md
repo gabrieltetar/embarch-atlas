@@ -2523,6 +2523,72 @@ past the floor's east edge, level with the merge, and sized to the floor (12% of
 height 0.45 of width) so its name, note and combines stay readable at the zoom that shows the whole floor; `marks[]` name the stage at each point and `breaks[]` the segments
 ending at a stage with no hop. `map.home` widens to hold the sink, its centre kept inside the core.
 
+## Work in flight (`flightrefs.py`, `flightmap.py`, `flight.py`)
+
+An atlas reads one built commit, so a chain hop that only an unmerged branch adds is a break, and the question round
+used to ask about it as if the code did not exist. `atlases/<id>/flight.json` (`schemas/flight.schema.json`) holds the
+third kind of fact beside a build fact and a product claim: **a ref fact, which never enters `graph.json`, `near.json`,
+`chain.json` or `flow.json`**. The file is derived, rewritten whole by `flight` and at the end of every `graph` (so
+`join`), and the readers overlay it; remove it and the atlas is exactly what it was. `graph.json` carries only the
+constant `vocab.flight` (states, the hatch, the marks `⇡` pointer and `⇢` hop), so its bytes never depend on a ref.
+
+**Which refs count** (`flightrefs.census`). `git for-each-ref refs/heads refs/remotes` in the firmware repository: local
+refs only, never a fetch, a forge or the network. The trunk is `atlas.toml` `[flight] trunk`, else `origin/HEAD`, else
+`origin/main`, `origin/master`, `main`, `master`. Each ref gets one state, tested in this order: `built` (its tip is in
+the atlas's commit), `landed-unbuilt` (the trunk holds commits the atlas lacks and the ref is the trunk or merged into
+it: one entry named after the trunk, the rest listed), `landed` (every path it changed since its merge base with the
+trunk has the trunk's blob: a squash or rebase merge), `skipped` (`[flight] exclude`, default `backup/*`, `*backup*`,
+`*pre-rebase*`, `*-pre-*`, `wip/*`, `tmp/*`), `duplicate` (same tip, or the same blob on every changed path, as another
+counted ref: an alias, a local branch winning over its remote-tracking ref, else the newer), `dormant` (last commit
+more than `[flight] dormant_days`, default 60, before the atlas's commit) and `in-flight`. An atlas built off the trunk
+says so (`commit_on_trunk: false`, `commit_ref`) and every ref is still judged against both. A ref whose upstream the
+last fetch marked gone keeps `upstream_gone` and is never treated as landed for that alone. **Stacks**: a ref whose
+history holds another in-flight ref's tip has `stack_on` and only its own delta; the entities of the lower ref list the
+refs above it in `also_on`. At most `[flight] max_refs` (12) in-flight refs are mapped, newest first; `more` counts and
+`more_refs` names the rest, and `flight --all` lifts the cap for a lookup.
+
+**From a diff to entities, without a build** (`flightmap.py`, git objects only). A ref's in-flight set is the paths it
+changed since its merge base with the atlas's commit (since its stack parent's tip when stacked) whose blob also differs
+from the atlas's commit. Each path gets a class: `product` (under a firmware root the built image compiled from),
+`test` (under `tests/` or a directory with a `testcase.yaml`), `host` (outside every firmware root), `doc`, `build`, or
+`other-target` (a devicetree file that is neither an input of this target's build, `atlas.json`
+`build.from_worktree.dts_inputs_in_worktree`, nor beside one). Only `product` is drawn; the rest are listed in `files[]`
+with `counts`. Every entity carries the rung that proved it: `path` (the file exists on the ref; a source file maps to
+a module with the code plane's own `module_of`, so it has the address it will have once built) or `text` (a closed list
+of tokens read on the lines the ref adds): devicetree labels added and `status` moved to `okay` or `disabled`; Kconfig
+symbols defined, with `default` and `depends on`, and `CONFIG_*` lines set; the CMake `*_ifdef` gate of a new source
+file, with the symbol's default and whether the build or a config file of the ref sets it (`gate.off_by_default`); the
+kernel definition macros (`K_THREAD_DEFINE`, `SYS_INIT`, `DEVICE_DT_INST_DEFINE`, `BT_GATT_SERVICE_DEFINE`,
+`SHELL_CMD_REGISTER`, `K_WORK_DEFINE`, `K_TIMER_DEFINE`, `ZBUS_LISTENER_DEFINE`, `SMF_CREATE_STATE` and kin) as
+activities `act:flight:<ref slug>:<name>`, an address no built activity can take; and links: an include of another
+module's header, a call to a function the built `flow.json` places in exactly one module, `DT_NODELABEL` and
+`DT_ALIAS`. A module's feature is the one whose `features.json` or `graph.json` module links name it or a parent
+directory; otherwise none, and nothing guesses one from a file name. The file's `note` says what the text rung cannot
+see: a line under an `#if` that is off still counts, a macro outside the list is missed, a call through a pointer is
+invisible. New addresses: `flight:<slug>` for a ref (`/` turned to `-`), `kconfig:<SYMBOL>`.
+
+**Hops in flight** (`flight.closes`). For each break in `organize.json` and each mapped ref, the first rung that holds:
+`link` (the ref adds a module that links to both stages' features, or a link from one side to the other; a side is the
+feature's modules, devicetree nodes and peripherals, sub-features included, plus the ref's own modules homed in it) or
+`both-sides` (it changes product modules on both sides and no link was read). `both-sides` is listed and never drawn.
+`built` is the rung of a branch build, which is not built yet.
+
+**The question round.** A G5 question whose break has a `link` candidate carries `flight[]`, gains one fact sentence
+("Branch `feature/log-sync` (2 commits, last 2026-11-30, not built): log_sync.c includes logstore.h and ble_svc.h.") and
+offers **"It is in flight on `<ref>`"** first and recommended, with "It exists, I will point to it" second; with only a
+`both-sides` candidate the option comes second and is not recommended. Taking it writes `story.json` `answers{<key>}`
+with `state: in-flight`, `flight {ref, tip, evidence}` and the revisit "when a build has the hop, or the branch is gone";
+the question leaves the round and **the break stays in `map.chains[].breaks[]`**. The key still hashes no firmware fact,
+so the answer survives a `join`. Three later events are computed, never written: a build with the hop drops the question
+as before; the ref gone (or landed) with its content on the trunk prints the note "landed; update the atlas"; the ref
+gone and its content not on the trunk shows the question `reopened` with "the branch that answered this no longer
+exists". `flight.json` `answers{}` holds each in-flight answer's ref state (`present`, `landed`, `gone`).
+
+**Staleness.** `refs_key` hashes the atlas's commit, the trunk's tip, the settings and every `(ref, tip)` pair; one
+`for-each-ref` recomputes it. `flight.fresh` rebuilds a stale ledger (diffs only) before any reader prints and says so in
+one line. A ref is keyed by its name: after a rebase the row keeps `was_tip` for one generation and `rebased: true`; a
+deleted ref leaves on the next read. A ref whose blobs fail to read keeps its path facts with `errors[]`.
+
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 
 The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the

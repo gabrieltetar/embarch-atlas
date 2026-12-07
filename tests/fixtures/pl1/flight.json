@@ -1,0 +1,851 @@
+{
+ "schema": 1,
+ "atlas": "pl1@a1b2c3d4e5f6",
+ "commit": "84ae2e07ad3f",
+ "commit_on_trunk": true,
+ "commit_ref": null,
+ "trunk": {
+  "ref": "origin/main",
+  "tip": "c8e09a99d365",
+  "ahead": 3,
+  "behind": 0
+ },
+ "refs_key": "sha256:c35e939b06df3ff2fcefa246e366cb3a9003052a642831755f7c6e5606eccac1",
+ "read": "2026-12-06T14:02:11Z",
+ "note": "read from text, not from a build, unless evidence is built: a line under an #if that is off still counts, a macro outside the list is missed, a call through a function pointer is invisible",
+ "config": {
+  "exclude": [
+   "backup/*",
+   "*backup*",
+   "*pre-rebase*",
+   "*-pre-*",
+   "wip/*",
+   "tmp/*"
+  ],
+  "dormant_days": 60,
+  "max_refs": 12
+ },
+ "counts": {
+  "refs": 9,
+  "built": 0,
+  "landed-unbuilt": 2,
+  "landed": 1,
+  "skipped": 1,
+  "duplicate": 1,
+  "dormant": 1,
+  "in-flight": 3
+ },
+ "refs": [
+  {
+   "id": "flight:origin-main",
+   "ref": "origin/main",
+   "aliases": [
+    "main"
+   ],
+   "state": "landed-unbuilt",
+   "local": false,
+   "tip": "c8e09a99d365",
+   "was_tip": null,
+   "rebased": false,
+   "base": "84ae2e07ad3f",
+   "ahead": 3,
+   "behind": 0,
+   "last_commit": "2026-11-26",
+   "subject": "Cap the charge current",
+   "stack_on": null,
+   "upstream_gone": false,
+   "work_item": null,
+   "evidence": "path",
+   "built_atlas": null,
+   "errors": [],
+   "counts": {
+    "doc": 1,
+    "product": 2
+   },
+   "files": [
+    {
+     "path": "drivers/adc_afe/adc_afe.c",
+     "class": "product",
+     "change": "changed"
+    },
+    {
+     "path": "drivers/charger/charger.c",
+     "class": "product",
+     "change": "changed"
+    },
+    {
+     "path": "README.md",
+     "class": "doc",
+     "change": "changed"
+    }
+   ],
+   "files_more": 0,
+   "entities": [
+    {
+     "id": "code:fw:drivers/adc_afe",
+     "kind": "module",
+     "name": "adc_afe",
+     "change": "changed",
+     "class": "product",
+     "feature": null,
+     "evidence": "path",
+     "gate": null,
+     "basis": "drivers/adc_afe/adc_afe.c at c8e09a99d365",
+     "also_on": []
+    },
+    {
+     "id": "code:fw:drivers/charger",
+     "kind": "module",
+     "name": "charger",
+     "change": "changed",
+     "class": "product",
+     "feature": "feat:charging",
+     "evidence": "path",
+     "gate": null,
+     "basis": "drivers/charger/charger.c at c8e09a99d365",
+     "also_on": []
+    }
+   ],
+   "links": [],
+   "closes": []
+  },
+  {
+   "id": "flight:feature-log-sync-cbor",
+   "ref": "feature/log-sync-cbor",
+   "aliases": [],
+   "state": "in-flight",
+   "local": true,
+   "tip": "5d38a9119103",
+   "was_tip": null,
+   "rebased": false,
+   "base": "84ae2e07ad3f",
+   "ahead": 3,
+   "behind": 0,
+   "last_commit": "2026-12-01",
+   "subject": "Encode the log as CBOR",
+   "stack_on": "flight:feature-log-sync",
+   "upstream_gone": false,
+   "work_item": null,
+   "evidence": "text",
+   "built_atlas": null,
+   "errors": [],
+   "counts": {
+    "doc": 1,
+    "product": 1
+   },
+   "files": [
+    {
+     "path": "apps/pl1/src/log_cbor.c",
+     "class": "product",
+     "change": "added"
+    },
+    {
+     "path": "apps/pl1/CMakeLists.txt",
+     "class": "doc",
+     "change": "changed"
+    }
+   ],
+   "files_more": 0,
+   "entities": [
+    {
+     "id": "code:fw:apps/pl1/src/log_cbor.c",
+     "kind": "module",
+     "name": "log_cbor.c",
+     "change": "added",
+     "class": "product",
+     "feature": null,
+     "evidence": "path",
+     "gate": {
+      "symbol": "kconfig:APP_LOG_SYNC",
+      "default": null,
+      "set_in_build": false,
+      "off_by_default": true,
+      "basis": "built only when CONFIG_APP_LOG_SYNC is set (no default)"
+     },
+     "basis": "apps/pl1/src/log_cbor.c at 5d38a9119103",
+     "also_on": []
+    }
+   ],
+   "links": [
+    {
+     "from": "code:fw:apps/pl1/src/log_cbor.c",
+     "to": "code:fw:lib/logstore",
+     "kind": "include",
+     "file": "apps/pl1/src/log_cbor.c",
+     "line": 2,
+     "text": "#include \"logstore.h\"",
+     "evidence": "text"
+    }
+   ],
+   "closes": []
+  },
+  {
+   "id": "flight:feature-log-sync",
+   "ref": "feature/log-sync",
+   "aliases": [
+    "origin/feature/log-sync"
+   ],
+   "state": "in-flight",
+   "local": true,
+   "tip": "f7f3a0fb157e",
+   "was_tip": null,
+   "rebased": false,
+   "base": "84ae2e07ad3f",
+   "ahead": 2,
+   "behind": 0,
+   "last_commit": "2026-11-30",
+   "subject": "Notify from the BLE service",
+   "stack_on": null,
+   "upstream_gone": false,
+   "work_item": null,
+   "evidence": "text",
+   "built_atlas": null,
+   "errors": [],
+   "counts": {
+    "doc": 1,
+    "product": 3,
+    "test": 2
+   },
+   "files": [
+    {
+     "path": "apps/pl1/Kconfig",
+     "class": "product",
+     "change": "changed"
+    },
+    {
+     "path": "apps/pl1/src/ble_svc.c",
+     "class": "product",
+     "change": "changed"
+    },
+    {
+     "path": "apps/pl1/src/log_sync.c",
+     "class": "product",
+     "change": "added"
+    },
+    {
+     "path": "apps/pl1/CMakeLists.txt",
+     "class": "doc",
+     "change": "changed"
+    },
+    {
+     "path": "tests/log_sync/src/main.c",
+     "class": "test",
+     "change": "added"
+    },
+    {
+     "path": "tests/log_sync/testcase.yaml",
+     "class": "test",
+     "change": "added"
+    }
+   ],
+   "files_more": 0,
+   "entities": [
+    {
+     "id": "act:flight:feature-log-sync:log_sync",
+     "kind": "activity",
+     "name": "log_sync",
+     "change": "added",
+     "class": "product",
+     "feature": "feat:log-storage",
+     "evidence": "text",
+     "gate": null,
+     "basis": "apps/pl1/src/log_sync.c:20: K_THREAD_DEFINE(log_sync, 1024, log_sync_main, NULL, NULL, NULL, 7, 0, 0);",
+     "also_on": [
+      "flight:feature-log-sync-cbor"
+     ],
+     "act_kind": "thread",
+     "module": "code:fw:apps/pl1/src/log_sync.c"
+    },
+    {
+     "id": "act:flight:feature-log-sync:log_sync_retry",
+     "kind": "activity",
+     "name": "log_sync_retry",
+     "change": "added",
+     "class": "product",
+     "feature": "feat:log-storage",
+     "evidence": "text",
+     "gate": null,
+     "basis": "apps/pl1/src/log_sync.c:22: K_WORK_DEFINE(log_sync_retry, NULL);",
+     "also_on": [
+      "flight:feature-log-sync-cbor"
+     ],
+     "act_kind": "work",
+     "module": "code:fw:apps/pl1/src/log_sync.c"
+    },
+    {
+     "id": "kconfig:APP_LOG_SYNC",
+     "kind": "kconfig",
+     "name": "APP_LOG_SYNC",
+     "change": "defined",
+     "class": "product",
+     "feature": "feat:log-storage",
+     "evidence": "text",
+     "gate": null,
+     "basis": "apps/pl1/Kconfig: config APP_LOG_SYNC, default n, depends on BT",
+     "also_on": [
+      "flight:feature-log-sync-cbor"
+     ]
+    },
+    {
+     "id": "code:fw:apps/pl1/src/ble_svc.c",
+     "kind": "module",
+     "name": "ble_svc.c",
+     "change": "changed",
+     "class": "product",
+     "feature": "feat:ble-link",
+     "evidence": "path",
+     "gate": null,
+     "basis": "apps/pl1/src/ble_svc.c at f7f3a0fb157e",
+     "also_on": [
+      "flight:feature-log-sync-cbor"
+     ]
+    },
+    {
+     "id": "code:fw:apps/pl1/src/log_sync.c",
+     "kind": "module",
+     "name": "log_sync.c",
+     "change": "added",
+     "class": "product",
+     "feature": "feat:log-storage",
+     "evidence": "path",
+     "gate": {
+      "symbol": "kconfig:APP_LOG_SYNC",
+      "default": "n",
+      "set_in_build": false,
+      "off_by_default": true,
+      "basis": "built only when CONFIG_APP_LOG_SYNC is set (default n)"
+     },
+     "basis": "apps/pl1/src/log_sync.c at f7f3a0fb157e",
+     "also_on": [
+      "flight:feature-log-sync-cbor"
+     ]
+    }
+   ],
+   "links": [
+    {
+     "from": "code:fw:apps/pl1/src/log_sync.c",
+     "to": "code:fw:lib/logstore",
+     "kind": "include",
+     "file": "apps/pl1/src/log_sync.c",
+     "line": 2,
+     "text": "#include \"logstore.h\"",
+     "evidence": "text"
+    },
+    {
+     "from": "code:fw:apps/pl1/src/log_sync.c",
+     "to": "code:fw:apps/pl1/src/ble_svc.c",
+     "kind": "include",
+     "file": "apps/pl1/src/log_sync.c",
+     "line": 3,
+     "text": "#include \"ble_svc.h\"",
+     "evidence": "text"
+    }
+   ],
+   "closes": [
+    {
+     "chain": "chain:ph",
+     "stage": 5,
+     "from": "feat:log-storage",
+     "to": "feat:ble-link",
+     "label": "store ⌿ send",
+     "evidence": "link",
+     "basis": "log_sync.c includes logstore.h and ble_svc.h"
+    }
+   ]
+  },
+  {
+   "id": "flight:feature-temp-comp-v2",
+   "ref": "feature/temp-comp-v2",
+   "aliases": [],
+   "state": "in-flight",
+   "local": true,
+   "tip": "5d6dd425f3f9",
+   "was_tip": null,
+   "rebased": false,
+   "base": "84ae2e07ad3f",
+   "ahead": 1,
+   "behind": 0,
+   "last_commit": "2026-11-25",
+   "subject": "Enable the temperature sensor",
+   "stack_on": null,
+   "upstream_gone": false,
+   "work_item": null,
+   "evidence": "text",
+   "built_atlas": null,
+   "errors": [],
+   "counts": {
+    "product": 1
+   },
+   "files": [
+    {
+     "path": "apps/pl1/boards/pl1.overlay",
+     "class": "product",
+     "change": "changed"
+    }
+   ],
+   "files_more": 0,
+   "entities": [
+    {
+     "id": "dt:i2c1",
+     "kind": "dt",
+     "name": "i2c1",
+     "change": "enabled",
+     "class": "product",
+     "feature": null,
+     "evidence": "text",
+     "gate": null,
+     "basis": "apps/pl1/boards/pl1.overlay: i2c1 status disabled -> okay",
+     "also_on": []
+    },
+    {
+     "id": "dt:temp_sensor",
+     "kind": "dt",
+     "name": "temp_sensor",
+     "change": "enabled",
+     "class": "product",
+     "feature": null,
+     "evidence": "text",
+     "gate": null,
+     "basis": "apps/pl1/boards/pl1.overlay: temp_sensor status disabled -> okay",
+     "also_on": []
+    }
+   ],
+   "links": [],
+   "closes": []
+  }
+ ],
+ "landed_unbuilt": [
+  {
+   "ref": "main",
+   "tip": "c8e09a99d365",
+   "reason": "on the trunk, not built",
+   "of": "origin/main"
+  }
+ ],
+ "skipped": [
+  {
+   "ref": "backup/log-sync-pre-rebase",
+   "tip": "cc8ca4c9495b",
+   "reason": "name matches backup/*",
+   "pattern": "backup/*"
+  }
+ ],
+ "dormant": [
+  {
+   "ref": "feature/usb-msc",
+   "tip": "a31ae740e41c",
+   "reason": "last commit more than 60 days before the atlas's commit",
+   "last_commit": "2026-07-03"
+  }
+ ],
+ "landed": [
+  {
+   "ref": "fix/adc-settle",
+   "tip": "2a7854b8d5dc",
+   "reason": "content is on the trunk"
+  }
+ ],
+ "more": 0,
+ "more_refs": [],
+ "answers": {},
+ "lens": {
+  "on": true,
+  "count": 3,
+  "marks": [
+   "act:flight:feature-log-sync:log_sync",
+   "act:flight:feature-log-sync:log_sync_retry",
+   "code:fw:apps/pl1/src/ble_svc.c",
+   "code:fw:apps/pl1/src/log_cbor.c",
+   "code:fw:apps/pl1/src/log_sync.c",
+   "code:fw:drivers/adc_afe",
+   "code:fw:drivers/charger",
+   "dt:i2c1",
+   "dt:temp_sensor",
+   "kconfig:APP_LOG_SYNC"
+  ],
+  "reason": "a branch would close a break in a chain"
+ },
+ "strips": [
+  {
+   "id": "map:flight-unassigned",
+   "name": "in flight, no feature",
+   "x": 0.0,
+   "y": 2586.0,
+   "w": 1200.0,
+   "h": 40.0
+  }
+ ],
+ "ghosts": [
+  {
+   "id": "act:flight:feature-log-sync:log_sync",
+   "kind": "activity",
+   "in": "feat:log-storage",
+   "x": 1839.0,
+   "y": 506.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "log_sync",
+   "ref": "flight:feature-log-sync",
+   "chip": "log-sync",
+   "gate": null
+  },
+  {
+   "id": "act:flight:feature-log-sync:log_sync_retry",
+   "kind": "activity",
+   "in": "feat:log-storage",
+   "x": 1839.0,
+   "y": 488.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "log_sync_retry",
+   "ref": "flight:feature-log-sync",
+   "chip": "log-sync",
+   "gate": null
+  },
+  {
+   "id": "kconfig:APP_LOG_SYNC",
+   "kind": "kconfig",
+   "in": "feat:log-storage",
+   "x": 1839.0,
+   "y": 470.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "APP_LOG_SYNC",
+   "ref": "flight:feature-log-sync",
+   "chip": "log-sync",
+   "gate": null
+  },
+  {
+   "id": "code:fw:apps/pl1/src/log_sync.c",
+   "kind": "module",
+   "in": "feat:log-storage",
+   "x": 1839.0,
+   "y": 452.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "log_sync.c",
+   "ref": "flight:feature-log-sync",
+   "chip": "log-sync",
+   "gate": "off by default"
+  },
+  {
+   "id": "code:fw:apps/pl1/src/log_cbor.c",
+   "kind": "module",
+   "in": "map:flight-unassigned",
+   "x": 4.0,
+   "y": 2604.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "log_cbor.c",
+   "ref": "flight:feature-log-sync-cbor",
+   "chip": "log-sync-cbor",
+   "gate": "off by default"
+  },
+  {
+   "id": "dt:temp_sensor",
+   "kind": "dt",
+   "in": "map:flight-unassigned",
+   "x": 104.0,
+   "y": 2604.0,
+   "w": 96.0,
+   "h": 14.0,
+   "name": "temp_sensor",
+   "ref": "flight:feature-temp-comp-v2",
+   "chip": "temp-comp-v2",
+   "gate": null
+  }
+ ],
+ "marks": [
+  {
+   "id": "code:fw:apps/pl1/src/ble_svc.c",
+   "refs": [
+    "flight:feature-log-sync"
+   ]
+  },
+  {
+   "id": "code:fw:drivers/adc_afe",
+   "refs": [
+    "flight:origin-main"
+   ]
+  },
+  {
+   "id": "code:fw:drivers/charger",
+   "refs": [
+    "flight:origin-main"
+   ]
+  },
+  {
+   "id": "dt:i2c1",
+   "refs": [
+    "flight:feature-temp-comp-v2"
+   ]
+  }
+ ],
+ "hops": [
+  {
+   "chain": "chain:ph",
+   "stage": 5,
+   "ref": "flight:feature-log-sync",
+   "chip": "log-sync",
+   "evidence": "link",
+   "answered": false,
+   "pts": [
+    [
+     2190.0,
+     69.0
+    ],
+    [
+     2766.5,
+     69.0
+    ]
+   ],
+   "mid": [
+    2478.25,
+    69.0
+   ]
+  }
+ ],
+ "near": {
+  "code:fw:drivers/adc_afe": {
+   "flight": [
+    [
+     "flight:origin-main",
+     "origin/main (changed)",
+     "⇡"
+    ]
+   ]
+  },
+  "code:fw:drivers/charger": {
+   "flight": [
+    [
+     "flight:origin-main",
+     "origin/main (changed)",
+     "⇡"
+    ]
+   ]
+  },
+  "act:flight:feature-log-sync:log_sync": {
+   "label": "log_sync",
+   "kind": "activity",
+   "feature": "feat:log-storage",
+   "up": [
+    [
+     "feat:log-storage",
+     "Log storage",
+     ""
+    ]
+   ],
+   "flight": [
+    [
+     "flight:feature-log-sync",
+     "feature/log-sync",
+     "⇡"
+    ]
+   ]
+  },
+  "feat:log-storage": {
+   "flight": [
+    [
+     "act:flight:feature-log-sync:log_sync",
+     "log_sync (feature/log-sync)",
+     "⇡"
+    ],
+    [
+     "act:flight:feature-log-sync:log_sync_retry",
+     "log_sync_retry (feature/log-sync)",
+     "⇡"
+    ],
+    [
+     "kconfig:APP_LOG_SYNC",
+     "APP_LOG_SYNC (feature/log-sync)",
+     "⇡"
+    ],
+    [
+     "code:fw:apps/pl1/src/log_sync.c",
+     "log_sync.c (feature/log-sync)",
+     "⇡"
+    ]
+   ]
+  },
+  "act:flight:feature-log-sync:log_sync_retry": {
+   "label": "log_sync_retry",
+   "kind": "activity",
+   "feature": "feat:log-storage",
+   "up": [
+    [
+     "feat:log-storage",
+     "Log storage",
+     ""
+    ]
+   ],
+   "flight": [
+    [
+     "flight:feature-log-sync",
+     "feature/log-sync",
+     "⇡"
+    ]
+   ]
+  },
+  "kconfig:APP_LOG_SYNC": {
+   "label": "APP_LOG_SYNC",
+   "kind": "kconfig",
+   "feature": "feat:log-storage",
+   "up": [
+    [
+     "feat:log-storage",
+     "Log storage",
+     ""
+    ]
+   ],
+   "flight": [
+    [
+     "flight:feature-log-sync",
+     "feature/log-sync",
+     "⇡"
+    ]
+   ]
+  },
+  "code:fw:apps/pl1/src/ble_svc.c": {
+   "flight": [
+    [
+     "flight:feature-log-sync",
+     "feature/log-sync (changed)",
+     "⇡"
+    ]
+   ]
+  },
+  "code:fw:apps/pl1/src/log_sync.c": {
+   "label": "log_sync.c",
+   "kind": "module",
+   "feature": "feat:log-storage",
+   "up": [
+    [
+     "feat:log-storage",
+     "Log storage",
+     ""
+    ]
+   ],
+   "flight": [
+    [
+     "flight:feature-log-sync",
+     "feature/log-sync",
+     "⇡"
+    ]
+   ]
+  },
+  "dt:i2c1": {
+   "flight": [
+    [
+     "flight:feature-temp-comp-v2",
+     "feature/temp-comp-v2 (enabled)",
+     "⇡"
+    ]
+   ]
+  },
+  "code:fw:apps/pl1/src/log_cbor.c": {
+   "label": "log_cbor.c",
+   "kind": "module",
+   "feature": null,
+   "up": [],
+   "flight": [
+    [
+     "flight:feature-log-sync-cbor",
+     "feature/log-sync-cbor",
+     "⇡"
+    ]
+   ]
+  },
+  "dt:temp_sensor": {
+   "label": "temp_sensor",
+   "kind": "dt",
+   "feature": null,
+   "up": [],
+   "flight": [
+    [
+     "flight:feature-temp-comp-v2",
+     "feature/temp-comp-v2",
+     "⇡"
+    ]
+   ]
+  },
+  "flight:origin-main": {
+   "label": "origin/main",
+   "kind": "flight",
+   "feature": null,
+   "flight": [
+    [
+     "code:fw:drivers/adc_afe",
+     "adc_afe",
+     "⇡"
+    ],
+    [
+     "code:fw:drivers/charger",
+     "charger",
+     "⇡"
+    ]
+   ]
+  },
+  "flight:feature-log-sync-cbor": {
+   "label": "feature/log-sync-cbor",
+   "kind": "flight",
+   "feature": null,
+   "flight": [
+    [
+     "code:fw:apps/pl1/src/log_cbor.c",
+     "log_cbor.c",
+     "⇡"
+    ]
+   ]
+  },
+  "flight:feature-log-sync": {
+   "label": "feature/log-sync",
+   "kind": "flight",
+   "feature": null,
+   "flight": [
+    [
+     "act:flight:feature-log-sync:log_sync",
+     "log_sync",
+     "⇡"
+    ],
+    [
+     "act:flight:feature-log-sync:log_sync_retry",
+     "log_sync_retry",
+     "⇡"
+    ],
+    [
+     "kconfig:APP_LOG_SYNC",
+     "APP_LOG_SYNC",
+     "⇡"
+    ],
+    [
+     "code:fw:apps/pl1/src/ble_svc.c",
+     "ble_svc.c",
+     "⇡"
+    ],
+    [
+     "code:fw:apps/pl1/src/log_sync.c",
+     "log_sync.c",
+     "⇡"
+    ]
+   ]
+  },
+  "flight:feature-temp-comp-v2": {
+   "label": "feature/temp-comp-v2",
+   "kind": "flight",
+   "feature": null,
+   "flight": [
+    [
+     "dt:i2c1",
+     "i2c1",
+     "⇡"
+    ],
+    [
+     "dt:temp_sensor",
+     "temp_sensor",
+     "⇡"
+    ]
+   ]
+  }
+ },
+ "errors": []
+}
