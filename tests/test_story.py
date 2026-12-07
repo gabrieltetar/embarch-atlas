@@ -402,3 +402,19 @@ def test_a_declared_pivot_holds_that_field_and_leaves_the_drafted_chain_a_draft(
     assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
     again = next(x for x in storymod.load(ad)["chains"] if x["id"] == chain["id"])
     assert again["pivot"] == at and again["held"]["pivot"]["value"] == at and again["prov"] in storymod.DRAFT
+
+
+def test_two_chains_routed_above_the_core_take_rows_of_their_own(tmp_path, capsys):
+    ad, atlas = atlas_with_docs(tmp_path)
+
+    def two(ans):
+        first = ans["chains"][0]
+        for c, (cid, name) in zip((first, copy.deepcopy(first)), (("chain:ph-a", "pH A"), ("chain:ph-b", "pH B"))):
+            c.update(id=cid, name=name, pivot=None)
+            c["stages"] = [s for s in c["stages"] if not s["at"].startswith("periph:")]
+        ans["chains"] = [first, c]
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path, two))) == 0, capsys.readouterr().out
+    g = pl1_fw.build(ad, atlas)
+    above = [c for c in g["map"]["chains"] if c["route"] == "above"]
+    assert len(above) == 2
+    assert {ch["y"] for ch in above[0]["chips"]} != {ch["y"] for ch in above[1]["chips"]}

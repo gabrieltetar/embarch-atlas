@@ -58,7 +58,9 @@
      "interface": {"type": ["string", "null"]},
      "prov": {"type": "string"},
      "status": {"enum": ["proposed", "confirmed"]},
-     "confirm_cmd": {"type": ["string", "null"]}
+     "note": {"type": ["string", "null"]},
+     "confirm_cmd": {"type": ["string", "null"],
+                     "description": "null for a unit-to-unit portal: no verb confirms that interface yet (a board-to-board entry would join the nets of one module's two sides)"}
     },
     "required": ["id", "board", "refs", "kind", "mate", "far", "label", "nets", "groups", "prov", "status"],
     "additionalProperties": false

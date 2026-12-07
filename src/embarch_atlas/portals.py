@@ -41,7 +41,8 @@ def _side(board: str, refs: list[str], far_board: str, far_refs: list[str], unit
             "groups": sorted({owners[(board, r)] for r in refs if (board, r) in owners}),
             "interface": e.get("id"), "prov": prov,
             "status": "confirmed" if prov in ENGINEER_PROV else "proposed",
-            "confirm_cmd": None if prov in ENGINEER_PROV else
+            "note": e.get("note") or None,
+            "confirm_cmd": None if prov in ENGINEER_PROV or unit != "same" else
             f"embarch-atlas declare-interface {board}:{refs[0]} {far_board}:{far_refs[0]} --pin-map <contact:contact>"}
 
 

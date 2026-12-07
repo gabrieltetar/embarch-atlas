@@ -71,6 +71,7 @@ CARD_BODY = 40
 CHIP_W = 220
 CHIP_H = 60
 PORTAL_W = 440
+RIBBON_ROW_GAP = 8
 PORTAL_H = 120
 STRIPS = ("map:unassigned", "map:no-home")
 FACING = {"west-core": "r", "east-core": "l", "transport": "l", "interface": "b", "auxiliary": "b", "platform": "t",
@@ -1642,7 +1643,8 @@ class Plan:
                 continue
             spots, ow, oh = shelf_pack(items, max(width - 2 * FEATURE_PAD, max(w for _k, w, _h in items)), GROUP_GAP)
             inner[sid] = {k: (FEATURE_PAD + x, FEATURE_PAD + self.head + yy) for k, (x, yy) in spots.items()}
-            sizes[sid] = (grid_up(max(ow, max(STRIP_MIN_W, self.min_w) - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
+            floor_w = PORTAL_W if sid in self.portal_by else max(STRIP_MIN_W, self.min_w)
+            sizes[sid] = (grid_up(max(ow, floor_w - 2 * FEATURE_PAD) + 2 * FEATURE_PAD),
                           grid_up(oh + self.head + 2 * FEATURE_PAD))
         for b in self.boards:
             sid = f"map:not-grouped:{b}"
@@ -2185,16 +2187,19 @@ class Plan:
         doc = self.inp.get("story") or {}
         claims = {c["id"]: c for c in doc.get("chains") or []}
         out = []
+        above = 0
         for c in self.chain_views:
             claim = claims.get(c["id"]) or {}
             pivot = c.get("pivot")
             mcu_stage = bool(pivot) and (pivot.startswith("periph:") or pivot in (self.mcu_feature, self.origin and self.origin["entity"]))
             route = "axis" if mcu_stage else "above"
+            row = above if route == "above" else 0
+            above += route == "above"
             chips, used = [], collections.Counter()
             axis = [f for f in self.footprints.values() if f["parent"] is None and not f["id"].startswith("map:")
                     and (not self.hearth or self.zone.get(f["id"]) in ("west-core", "origin", "east-core", "transport"))]
             top_y = min((f["y"] for f in axis), default=float(FEATURE_GAP))
-            line_y = max(0.0, top_y - H.CHIP_H - 11)
+            line_y = max(0.0, top_y - H.CHIP_H - 11 - row * (H.CHIP_H + RIBBON_ROW_GAP))
             for k, st in enumerate(c["stages"]):
                 r = st.get("resolved")
                 fp = self.footprints.get(r) if r else None

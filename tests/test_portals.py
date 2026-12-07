@@ -47,6 +47,7 @@ def test_a_mated_pair_is_two_portals_on_the_floor_and_a_stacking_pair_reaches_an
     assert {"net": "net:M:BUS0_SCL", "far": "net:S:BUS0_SCL"} in ps["portal:M:J1"]["nets"]
     assert ps["portal:M:J7"]["label"] == "→ another module, board M J8" and ps["portal:M:J7"]["far"]["unit"] == "another"
     assert ps["portal:M:J7"]["mate"] == "portal:M:J8" and ps["portal:M:J7"]["status"] == "proposed"
+    assert ps["portal:M:J7"]["confirm_cmd"] is None
     fps = {f["id"]: f for f in g["map"]["footprints"]}
     for pid in ps:
         assert fps[pid]["kind"] == "portal" and fps[pid]["parent"] is None and fps[pid]["mate"] == ps[pid]["mate"]

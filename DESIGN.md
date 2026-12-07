@@ -2051,7 +2051,7 @@ never a tier's name.
 | `map.origin` | `{x, y (the origin tile's top-left, absolute), entity, tile, rung (1 to 3), reason, faces[{periph, side, x, y, to, block, order}], unused}`, or null (rung 4: no MCU known) |
 | `map.zones[]` | `{id, tier, row, x, y, w, h, anchor (tl, tr, bl, br: the corner nearest the origin), tiles[], drafted, name}` for `interface`, `auxiliary`, `west-core`, `origin`, `east-core`, `transport`, `platform`, `power`, `service`, `dormant`, `untiered`, `drawer`; an empty zone has `w` and `h` 0 |
 | `map.home`, `map.core`, `map.drawer` | rectangles: the whole organized floor without the drawer (the first view), the core zone with the origin tile (the second stop of `f`), the drawer row |
-| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}` |
+| `map.chains[]` | `{id, name, primacy, status, prov, route (axis, above), breaks[] (stage indexes with no hop), chips[{stage, at, label, x, y, w, h, in, hop}], pts}`; each chain routed above the core takes a row of its own, stacked upward, so several primary chains through the same tiles do not draw over each other |
 | `map.panel[]` | ordered sections `{kind (purpose, tier, untiered, drawer), tier, title, text, prov, ids[]}`, the purpose first |
 | `map.moved` | `{mode (none, inside, floor, refloor, all), ids[], reason}` |
 | `map.levels[].planes.<plane>.by_tier` | `{<tier>: {draw[], label[]}}`, overriding the plane's lists for tiles of that tier |
@@ -2373,8 +2373,9 @@ its first connector and labelled "→ another module, board B J2, J3". A portal 
 portal on the far side), `far {board, refs, unit: same | another}`, the nets that cross (`nets[] {net, far}`), the groups
 holding its connectors, `claims` (the groups it stands in for: no home, no serves, every anchor one of its connectors, so an
 interconnect is no longer drawn as an unassigned group), `prov` and `status` (proposed until an engineer declares the
-interface). On the map a portal is a tile in the drawer row at the floor's south edge, grouped by board, holding the
-groups it claims; the neighbour table gains `across` (a portal to its mate), and `focus=` takes a portal id. A chain stage
+interface; a unit-to-unit portal prints no confirm command, since a board-to-board entry would join the nets of one
+module's two sides, and carries the proposal's `note`). On the map a portal is a tile in the drawer row at the floor's
+south edge, grouped by board, as wide as the groups it claims; the neighbour table gains `across` (a portal to its mate), and `focus=` takes a portal id. A chain stage
 can be a portal (`portal:<board>:<ref>`): the hop between a portal and a stage whose groups hold its contacts is `portal`,
 so a module-to-module chain starts or ends at the portal to another module instead of an outside external.
 
