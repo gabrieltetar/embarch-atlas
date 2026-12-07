@@ -49,7 +49,8 @@ def parse_capacitance(text: Any) -> float | None:
     """`100nF`, `0.1uF`, `4.7 µF` or `10p` as farads; None when it is not a plain value."""
     m = re.fullmatch(_NUM + r"\s*([pnuµmPNUM]?)\s*F?", str(text or "").strip(), flags=re.I)
     if not m:
-        return None
+        rkm = re.fullmatch(r"(\d+)([pnuµPNU])(\d+)\s*F?", str(text or "").strip())
+        return float(f"{rkm.group(1)}.{rkm.group(3)}") * _C_UNITS[rkm.group(2).upper() if rkm.group(2) != "µ" else "µ"] if rkm else None
     return float(m.group(1)) * _C_UNITS[m.group(2).upper() if m.group(2) != "µ" else "µ"]
 
 
