@@ -340,20 +340,59 @@ def _candidates(name: str, inp: dict, cwd: str) -> tuple[list[str], bool]:
         if name == "Glob" and str(inp.get("pattern", "")).startswith("/"):
             out.append(inp["pattern"])
         return out, False
-    if name == "Bash":
-        cmd = str(inp.get("command", ""))
-        try:
-            return shlex.split(cmd), True
-        except ValueError:
-            return cmd.split(), True
     return [s for s in _strings(inp) if s.startswith(("/", "~/"))], False
+
+
+def _shell_tokens(cmd: str) -> list[str]:
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        return list(lex)
+    except ValueError:
+        return cmd.split()
+
+
+def _bash_paths(cmd: str, cur: str, home: str) -> tuple[list[str], str]:
+    out: list[str] = []
+    toks = _shell_tokens(cmd)
+    start = True
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t and set(t) <= set(";&|()\n"):
+            start = True
+            i += 1
+            continue
+        if start and t in ("cd", "pushd"):
+            has_arg = i + 1 < len(toks) and not set(toks[i + 1]) <= set(";&|()\n")
+            nxt = toks[i + 1] if has_arg else "~"
+            if nxt != "-":
+                target = _expand(nxt, cur, home, False)
+                if target:
+                    out.append(target)
+                    cur = target
+            i += 2 if has_arg else 1
+            start = False
+            continue
+        start = False
+        p = _expand(t, cur, home, True)
+        if p:
+            out.append(p)
+        i += 1
+    return out, cur
 
 
 def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) -> list[str]:
     cwd, home = str(cwd), str(home or Path.home())
+    shell_cwd = cwd
     out: list[str] = []
     for tu in tool_uses:
-        cands, loose = _candidates(tu.name, tu.input if isinstance(tu.input, dict) else {}, cwd)
+        inp = tu.input if isinstance(tu.input, dict) else {}
+        if tu.name == "Bash":
+            paths, shell_cwd = _bash_paths(str(inp.get("command", "")), shell_cwd, home)
+            out += paths
+            continue
+        cands, loose = _candidates(tu.name, inp, cwd)
         for c in cands:
             p = _expand(c, cwd, home, loose)
             if p:

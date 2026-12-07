@@ -169,6 +169,9 @@ def test_a_stub_that_reads_a_hidden_path_is_marked_escaped(tmp_path):
     ("Glob", {"pattern": "**/*.dts"}, False),
     ("mcp__embarch-atlas__config", {"symbol": "CONFIG_SPI", "build": "/elsewhere/build"}, True),
     ("Read", {"file_path": "boards/pl1/pl1.dts"}, False),
+    ("Bash", {"command": "cd embarch/hardware; pdftotext x.pdf /tmp/m.txt && grep -rn mpr ../../boards ../../src"}, False),
+    ("Bash", {"command": "cd embarch/hardware && cd ../../.. && cat fw-feature/boards/pl1/pl1.dts"}, True),
+    ("Bash", {"command": "cd / && ls"}, True),
 ])
 def test_audit_cases(tmp_path, tool, inp, escaped):
     t = make_project(tmp_path)
@@ -216,3 +219,12 @@ def test_remove_clears_an_overlay_work_dir(tmp_path):
     os.chmod(w, 0)
     S.remove(tmp_path / "w")
     assert not (tmp_path / "w").exists()
+
+
+def test_a_cd_carries_to_the_next_shell_call(tmp_path):
+    t = make_project(tmp_path)
+    plan = S.make_plan(_project(t), tmp_path / "tpl", tmp_path / "results" / "r", False, [t["cfg"]])
+    uses = [ToolUse("1", "Bash", {"command": f"cd {t['hw']}"}), ToolUse("2", "Bash", {"command": "grep -n x ../../boards/pl1/pl1.dts"})]
+    paths = S.touched_paths(uses, plan.cwd)
+    assert str(t["fw"] / "boards" / "pl1" / "pl1.dts") in paths
+    assert S.audit(paths, plan.allowed_roots(), plan.forbidden_roots()) == []
