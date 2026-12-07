@@ -80,7 +80,21 @@ CLOCK_READS = {
     "sensor_clock_get_cycles": ("sensor-clock", "the sensor subsystem's clock"),
 }
 COUNTER_APIS = ("api:counter_driver_api",)
-CLASS_ORDER = ("product", "bench-only", "init-only", "unreached")
+CLASS_ORDER = ("product", "bench-only", "init-only", "possible", "self-driven", "start-not-traced", "unreached")
+WALK_CLASS = {"product": "product", "bench": "bench-only", "init": "init-only", "possible": "possible"}
+CLAIM_RANK = {"product": 0, "bench": 1, "init": 2, "possible": 3}
+DISPLAY_RANK = {"product": 0, "possible": 1, "start-not-traced": 2, "bench-only": 3, "init-only": 4, "self-driven": 5, "unreached": 6}
+INFRA_MODULE = re.compile(r"^code:zephyr:(subsys/logging|lib/os/(printk|cbprintf\w*|assert|fdtable)|lib/libc|lib/utils/(hex|utf8)"
+                          r"|drivers/timer|kernel/(fatal|timeout))(/|$)")
+INFRA_FN = re.compile(r"^(z_log_|log_|z_impl_z_log|printk$|vprintk$|z_shell_fprintf|shell_v?fprintf|shell_print|shell_error|shell_warn"
+                      r"|shell_info|shell_hexdump|z_cbprintf|cbv?printf|assert_post_action|__assert|z_fatal|k_panic|k_oops|sys_clock_"
+                      r"|z_impl_k_uptime|k_uptime_|k_cycle_get|arch_k_cycle_get|mem(cpy|set|move|cmp|chr)$"
+                      r"|str(len|nlen|cmp|ncmp|cpy|ncpy|chr|rchr|str|tol|toul|casecmp)$|v?sn?printf$)")
+PERIOD_WORD = re.compile(r"period|rate|interval|poll", re.I)
+NOT_PERIOD = re.compile(r"debounce|delay|timeout|startup|settle|residency|switching", re.I)
+SHORT_NAME_MAX = 24
+REPORTS = re.compile(r"^(input_report|sensor_|k_event_post|k_sem_give|z_impl_k_sem_give|k_msgq_put|z_impl_k_msgq_put|k_work_submit"
+                     r"|k_fifo_put|zbus_chan_pub|gpio_pin_set|z_impl_gpio_pin_set|gpio_port_set)")
 INIT_LEVELS = ("PRE_KERNEL_1", "PRE_KERNEL_2", "POST_KERNEL", "APPLICATION", "SMP")
 TRIGGER = {"thread": "⟳", "isr": "⚡", "work": "✉", "timer": "⏱", "callback": "☎", "state": "⚑", "shell": "⌨",
            "init": "⏻"}
@@ -205,7 +219,7 @@ class Fw:
                     self.call_sites.setdefault(f, []).append((pc, g))
             fref, dref = [], []
             for w in body["words"]:
-                if (w & ~1) in self.funcs and (w & ~1) != f:
+                if (w & ~1) in self.funcs and (w & ~1) != f and (w & ~1) and self.funcs[w & ~1]["size"]:
                     if (w & ~1) not in calls and (w & ~1) not in fref:
                         fref.append(w & ~1)
                     continue
@@ -1071,8 +1085,11 @@ class Graph:
         while todo and len(seen) < MAX_WALK:
             f = todo.pop()
             c = seen[f]
-            for g, kind, _x in self.edges.get(f, []):
-                gc = "product" if (kind in DEFERRED and c == "init") else c
+            for g, kind, x in self.edges.get(f, []):
+                if kind == "ref" or (kind == "api" and isinstance(x, dict) and x.get("scope") == "class"):
+                    gc = "possible"
+                else:
+                    gc = "product" if (kind in DEFERRED and c == "init") else c
                 if stop and g in stop:
                     continue
                 if g not in seen or (seen[g] != gc and _rank(gc) < _rank(seen[g])):
@@ -1082,7 +1099,35 @@ class Graph:
 
 
 def _rank(cls: str) -> int:
-    return {"product": 0, "bench": 1, "init": 2}.get(cls, 3)
+    return {"product": 0, "bench": 1, "init": 2, "possible": 3}.get(cls, 4)
+
+
+def infra_fns(fw: Fw) -> set[int]:
+    return {f for f, r in fw.funcs.items() if INFRA_FN.match(r["name"] or "") or INFRA_MODULE.match(r["module"] or "")}
+
+
+def weakest_reach(*classes: str | None) -> str:
+    have = [c for c in classes if c]
+    return max(have, key=lambda c: DISPLAY_RANK.get(c, len(DISPLAY_RANK))) if have else "unreached"
+
+
+def short_name(e0: dict, thr_by: dict) -> str:
+    k, d = e0["kind"], e0["detail"]
+    if k == "thread":
+        t = thr_by.get(d.get("thread")) or {}
+        text = f"{t.get('name') or d.get('thread', '')[4:]} thread"
+    elif k == "state":
+        text = f"state {d.get('state', '').split(':')[-1]}"
+    elif k == "shell":
+        text = f"bench: {d.get('root')}"
+    elif k in ("work", "timer"):
+        text = f"{k} {d.get('object', '').split(':')[-1]}"
+    elif k == "isr":
+        text = f"irq {d.get('irq')}"
+    else:
+        text = re.sub(r"_(cb|callback|handler|fn|func|entry)$", "", e0["fn"] or k).replace("_", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= SHORT_NAME_MAX else text[:SHORT_NAME_MAX - 1].rstrip() + "…"
 
 
 def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | None = None, atlas_id: str | None = None,
@@ -1108,8 +1153,16 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     reach, walks = _reach(fw, G, entries)
     rates = _rates(fw, dt or {}, kconfig, devs)
     fmods = _feature_modules(fdoc)
-    acts = _activities(fw, G, entries, walks, sms, objs, thr, devs, rates, fmods, calls)
-    _gate(fw, G, sms, acts, objs)
+    infra = infra_fns(fw)
+    skipped = [0]
+    acts = _activities(fw, G, entries, walks, sms, objs, thr, devs, rates, fmods, calls, infra, skipped)
+    _gate(fw, G, sms, acts, objs, infra)
+    for a in acts:
+        drv = reach.get(a["module"]) if (fw.mod_meta.get(a["module"]) or {}).get("layer") == "drv" else None
+        gate = "start-not-traced" if a["gated"] == "unreached" else a["gated"]
+        a["reach"] = weakest_reach(a["reach"], gate, drv["class"] if drv else None)
+    for m in sms:
+        m["note"] = None if m["transitions"] else "transitions not read"
     unresolved = _unresolved(fw, calls)
     for mid, rec in reach.items():
         rec["unresolved_indirect"] = unresolved.get(mid, 0)
@@ -1119,7 +1172,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     stats = {"inline_records": len(fw.dw.inlines), "api_wrapper_records": resolved,
              "api_calls": len(calls), "api_exact": sum(1 for c in calls if c["scope"] == "exact"),
              "api_class": sum(1 for c in calls if c["scope"] == "class"), "devices": len(devs),
-             "functions": len(fw.funcs), "cus": fw.dw.cus}
+             "functions": len(fw.funcs), "cus": fw.dw.cus, "infra_calls": skipped[0]}
     out = {"schema": SCHEMA, "atlas": atlas_id, "elf_sha256": d.image.sha16, "stats": stats,
            "apis": sorted(api_types.values(), key=lambda a: a["id"]),
            "devices": [{"dt": v["dt"], "name": v["name"], "driver": v["driver"], "api": f"api:{v['api_type']}" if v["api_type"] else None}
@@ -1135,7 +1188,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
            "flows": flows, "rates": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rates],
            "reach": dict(sorted(reach.items())),
            "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts],
-           "peripherals": periphs, "clocks": clocks}
+           "peripherals": periphs, "clocks": clocks, "cover": _cover(entries, reach, calls, fmods)}
     built = {a["id"] for a in out["activities"]}
     out["absent_claims"] = sorted(c["id"] for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []
                                   if c["id"] not in built)
@@ -1157,6 +1210,8 @@ def _entries(fw: Fw, thr, inits, sms, shells, isrs, cbs, works, timers) -> list[
 
     for t in thr:
         add("thread", t.get("_entry"), t["static"], t.get("created_in"), thread=t["id"], prio=t["prio"])
+        if out and out[-1]["kind"] == "thread" and out[-1]["detail"].get("thread") == t["id"]:
+            out[-1]["_creator"] = t.get("_created_at")
     for i in inits:
         add("init", i["fn"], True, None, level=i["level"], order=i["order"], device=i["device"], symbol=i["symbol"])
     for m in sms:
@@ -1181,16 +1236,46 @@ def _entries(fw: Fw, thr, inits, sms, shells, isrs, cbs, works, timers) -> list[
     return out
 
 
+def _thread_class(fw: Fw, G: Graph, e: dict, walks: dict) -> str | None:
+    creator = e.get("_creator")
+    if creator in fw.funcs and (fw.fmod(creator) or "code:zephyr:kernel").startswith(("code:zephyr:kernel", "code:zephyr:arch")):
+        return "product"
+    c = _derived_class(G, creator, walks)
+    if c != "none":
+        return "product" if c in ("product", "init") else c
+    return None
+
+
 def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
     walks: dict[str, dict[int, str]] = {}
     by_fn: dict[int, list[tuple[str, str, str]]] = collections.defaultdict(list)
+    pending = []
     for e in entries:
         cls = ROOT_CLASS.get(e["kind"])
         if cls is None or e["_f"] is None:
             continue
-        w = G.walk(e["_f"], cls)
-        walks[e["id"]] = w
-        for f, c in w.items():
+        if e["kind"] == "thread" and not e["static"] and e.get("_creator") is not None:
+            pending.append(e)
+            continue
+        e["_class"] = cls
+        walks[e["id"]] = G.walk(e["_f"], cls)
+    for _round in range(len(pending) + 1):
+        left = []
+        for e in pending:
+            cls = _thread_class(fw, G, e, walks)
+            if cls is None:
+                left.append(e)
+                continue
+            e["_class"] = cls
+            walks[e["id"]] = G.walk(e["_f"], cls)
+        if len(left) == len(pending):
+            break
+        pending = left
+    for e in pending:
+        e["_class"] = "possible"
+        walks[e["id"]] = G.walk(e["_f"], "possible")
+    for e in entries:
+        for f, c in walks.get(e["id"], {}).items():
             by_fn[f].append((e["id"], c, e["module"] or ""))
     kinds = {e["id"]: e["kind"] for e in entries}
     mods: dict[str, dict] = {}
@@ -1206,16 +1291,34 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
             r["classes"].add(c)
             if eid not in [b for b in r["by"]] and len(r["by"]) < MAX_BY * 4:
                 r["by"].append(eid)
+    own_entries: dict[str, list[str]] = collections.defaultdict(list)
+    for e in entries:
+        if e["module"] and e["kind"] != "shell" and e["id"] in walks:
+            own_entries[e["module"]].append(e["id"])
     out = {}
     for m, r in mods.items():
         cs = r["classes"]
         cls = ("product" if "product" in cs else "bench-only" if "bench" in cs else "init-only" if "init" in cs
-               else "unreached")
-        by = sorted(r["by"], key=lambda e: (ROOT_CLASS.get(kinds[e]) != {"product": "product", "bench-only": "bench",
-                                                                          "init-only": "init"}.get(cls), e))[:MAX_BY]
+               else "possible" if "possible" in cs else "unreached")
         meta = fw.mod_meta.get(m) or {}
+        if cls == "unreached" and meta.get("layer") == "drv" and any(
+                any(REPORTS.match(fw.fname(f) or "") for f in walks[eid]) for eid in own_entries.get(m, [])):
+            cls = "self-driven"
+            r["by"] = own_entries[m][:MAX_BY]
+        want = {"product": "product", "bench-only": "bench", "init-only": "init"}.get(cls)
+        by = sorted(r["by"], key=lambda e: (ROOT_CLASS.get(kinds[e]) != want, e))[:MAX_BY]
         out[m] = {"class": cls, "by": by, "layer": meta.get("layer")}
     return out, walks
+
+
+def _cover(entries: list[dict], reach: dict, calls: list[dict], fmods: dict[str, str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for m, fid in sorted(fmods.items()):
+        c = out.setdefault(fid, {"entries": 0, "unresolved_indirect": 0, "bounded": 0})
+        c["entries"] += sum(1 for e in entries if e["module"] == m)
+        c["unresolved_indirect"] += (reach.get(m) or {}).get("unresolved_indirect", 0)
+        c["bounded"] += sum(1 for x in calls if x["from"][0] == m and x["scope"] == "class")
+    return dict(sorted(out.items()))
 
 
 def _clocks(fw: Fw, calls: list[dict]) -> list[dict]:
@@ -1396,8 +1499,8 @@ OP_WORD = {"msgq": ("put", "get"), "queue": ("put", "get"), "fifo": ("put", "get
            "work": ("submit", "run"), "timer": ("start", "expire"), "mbox": ("put", "get"), "condvar": ("signal", "wait")}
 
 
-def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: dict[int, list], stop: set[int]
-           ) -> tuple[list[dict], list[str], list[str], int]:
+def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: dict[int, list], stop: set[int],
+           infra: set[int] = frozenset(), skipped: list | None = None) -> tuple[list[dict], list[str], list[str], int]:
     steps: list[dict] = []
     sinks: list[str] = []
     mods: list[str] = []
@@ -1424,6 +1527,10 @@ def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: 
             if kind == "api":
                 devs_ = [t["dt"] for t in x["targets"]]
                 tm = next((t["to"][0] for t in x["targets"] if t["to"]), None)
+                if tm and INFRA_MODULE.match(tm):
+                    if skipped is not None:
+                        skipped[0] += 1
+                    continue
                 emit({"module": tm, "fn": x["targets"][0]["to"][1] if x["targets"] and x["targets"][0]["to"] else None,
                       "via": "api", "api": x["api"], "slot": x["slot"], "scope": x["scope"], "devices": devs_})
                 for d in devs_:
@@ -1440,6 +1547,10 @@ def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: 
             if g in stop or g in done_calls:
                 continue
             done_calls.add(g)
+            if g in infra:
+                if skipped is not None:
+                    skipped[0] += 1
+                continue
             name = fw.fname(g)
             hit = [(o, op) for o, op, names in ops.get(f, []) if name in names]
             if hit:
@@ -1472,7 +1583,8 @@ def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: 
 
 
 def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[dict], objs: list[dict], thr: list[dict],
-                devs: dict, rates: list[dict], fmods: dict[str, str], calls: list[dict]) -> list[dict]:
+                devs: dict, rates: list[dict], fmods: dict[str, str], calls: list[dict], infra: set[int] = frozenset(),
+                skipped: list | None = None) -> list[dict]:
     thr_by = {t["id"]: t for t in thr}
     sm_by = {m["id"]: m for m in sms}
     ops = _obj_ops(objs)
@@ -1502,7 +1614,7 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
     for aid, es in groups.items():
         e0 = es[0]
         fns = [e["_f"] for e in es]
-        steps, sinks, mods, more = _steps(fw, fns, api_by_fn, ops, state_fns - set(fns))
+        steps, sinks, mods, more = _steps(fw, fns, api_by_fn, ops, state_fns - set(fns), infra, skipped)
         thread = None
         if e0["kind"] == "thread":
             thread = e0["detail"]["thread"]
@@ -1525,35 +1637,35 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
             thread = ts[0] if len(ts) == 1 else None
         rate = None
         periodic = e0["kind"] in ("thread", "work", "timer")
-        devset = {t["dt"] for c in calls if c["_f"] in walks.get(e0["id"], {}) for t in c["targets"] if c["scope"] == "exact"}
+        devset = {v["dt"] for v in devs.values() if v.get("driver") and v["driver"] == e0["module"]}
+        devset |= {t["dt"] for c in calls if c["_f"] in fns and c["scope"] == "exact" for t in c["targets"]}
         devset |= {devs[d]["dt"] for f in fns for d in fw.refs_data.get(f, []) if d in devs}
-        own = [v["dt"] for v in devs.values() if v.get("driver") and v["driver"] == e0["module"]]
-        if len(own) == 1:
-            devset.add(own[0])
         for r in (rates if periodic else []):
+            word = r["prop"] or r["on"][4:]
+            if not PERIOD_WORD.search(word) or NOT_PERIOD.search(word):
+                continue
             if r["on"] in devset or (r["on"].startswith("cfg:") and set(r["applies_to"]) & {fw.fmod(f) for f in fns}):
                 rate = {"value": r["value"], "unit": r["unit"], "on": r["on"], "prop": r["prop"], "loc": r["loc"]}
                 break
         cls = None
         for e in es:
-            rc = ROOT_CLASS.get(e["kind"])
+            rc = e.get("_class") or ROOT_CLASS.get(e["kind"])
             if rc is None:
                 rc = _derived_class(G, e["_f"], walks)
-            cls = rc if cls is None or _rank(rc) < _rank(cls) else cls
+            cls = rc if cls is None or CLAIM_RANK.get(rc, 9) < CLAIM_RANK.get(cls, 9) else cls
         feature = fmods.get(e0["module"])
         outside = [m for m in mods if m != e0["module"] and m.startswith("code:")]
         act = {"id": f"act:{aid}", "kind": e0["kind"], "entries": [e["id"] for e in es],
                "fns": [[e["module"], e["fn"]] for e in es], "module": e0["module"], "feature": feature,
                "trigger": _trigger(e0, thr_by, sm_by), "mark": TRIGGER.get(e0["kind"], ""), "thread": thread,
                "steps": steps, "more_steps": more, "sinks": sinks, "rate": rate, "states": [], "touches": [],
-               "reach": {"product": "product", "bench": "bench-only", "init": "init-only"}.get(cls or "", "unreached"),
+               "reach": WALK_CLASS.get(cls or "", "unreached"), "name": short_name(e0, thr_by),
                "calls_out": bool(outside), "at": e0["at"], "sentence": "", "_fs": fns, "modules": mods}
         waits = []
         for o in objs:
             if o["kind"] in ("sem", "msgq", "event", "queue", "fifo", "lifo", "condvar", "pipe") and set(o["_r"]) & set(fns):
                 classes = {_derived_class(G, w, walks) for w in o["_w"] if w not in fns}
-                waits.append({"object": o["id"], "writers": sorted({"product": "product", "bench": "bench-only",
-                                                                    "init": "init-only"}.get(c, "unreached") for c in classes)})
+                waits.append({"object": o["id"], "writers": sorted(WALK_CLASS.get(c, "unreached") for c in classes)})
         act["waits_on"] = waits
         if waits and all(w["writers"] and set(w["writers"]) <= {"bench-only"} for w in waits):
             act["gated"] = "bench-only"
@@ -1579,7 +1691,7 @@ def _derived_class(G: Graph, f: int, walks: dict) -> str:
     best = None
     for w in walks.values():
         c = w.get(f)
-        if c is not None and (best is None or _rank(c) < _rank(best)):
+        if c is not None and (best is None or CLAIM_RANK.get(c, 9) < CLAIM_RANK.get(best, 9)):
             best = c
     return best or "none"
 
@@ -1604,7 +1716,7 @@ def _sentence(act: dict) -> str:
     return f"{act['trigger']}: {body}{rate}"
 
 
-def _gate(fw: Fw, G: Graph, sms: list[dict], acts: list[dict], objs: list[dict]) -> None:
+def _gate(fw: Fw, G: Graph, sms: list[dict], acts: list[dict], objs: list[dict], infra: set[int] = frozenset()) -> None:
     state_fns = {f for m in sms for s in m["states"] for f in list(s["_fns"].values()) + list(s["_extra"].values())
                  if f is not None}
     entry_fn = {}
@@ -1626,11 +1738,11 @@ def _gate(fw: Fw, G: Graph, sms: list[dict], acts: list[dict], objs: list[dict])
             for role, f in roles:
                 if f is None:
                     continue
-                w = G.walk(f, "product", stop=state_fns - {f})
+                w = G.walk(f, "product", stop=(state_fns - {f}) | infra)
                 exact, verbs = [], []
                 for g in sorted(w):
                     gm = fw.fmod(g)
-                    if gm and gm not in own:
+                    if gm and gm not in own and not INFRA_MODULE.match(gm) and w[g] != "possible":
                         reaches_out = True
                     if role == "run":
                         continue
@@ -1699,6 +1811,8 @@ def findings(flow: dict) -> list[dict]:
                         "summary": f"{mid} is built and no entry point outside it reaches it",
                         "evidence": [f"devices {', '.join(d['dt'] for d in flow['devices'] if d['driver'] == mid)}"]})
     for m in flow["machines"]:
+        if not (m.get("module") or "").startswith("code:fw:"):
+            continue
         for s in m["states"]:
             if not any(s.get(k) for k in ("entry", "run", "exit")):
                 continue

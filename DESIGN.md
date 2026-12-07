@@ -2626,21 +2626,35 @@ it, the get side reads it (co-occurrence, said in the basis); zbus listeners rea
 publisher's thread. `flows[]` pairs writers with readers (`msg`), and records a function holding another module's
 function address as a `callback` registration.
 
-**Reach.** A walk from every entry point over direct calls, API calls (to every candidate of a bounded call),
-function addresses held, zbus publication to listeners, work submission to handlers, timer starts to expiry functions
-and thread creation to the entry. Roots: threads, interrupts, table callbacks and state functions are `product`,
-shell commands `bench`, init entries `init`; work items, timers and registered callbacks have no class of their own
-and take their starter's, and an `init` crossing one of those deferred hops becomes `product` (an init that starts a
-periodic work item hands over to running code). A module's class is `product`, else `bench-only`, else `init-only`,
-else `unreached`. **A driver's own entries other than its shell commands do not count for its own class**: its
-interrupt, its thread and its device init run whether or not anything uses it. `reach{}` also keeps up to four of
-the entries that reached it and the indirect calls in it that no API record explains.
+**Reach.** A walk from every entry point over direct calls, API calls, function addresses held, zbus publication to
+listeners, work submission to handlers, timer starts to expiry functions and thread creation to the entry. **A bounded
+API call (scope `class`) and a function address held are not routes**: what only they reach is `possible`, never
+`product`. Roots: a static thread, interrupts, table callbacks and state functions are `product`, shell commands
+`bench`, init entries `init`; **a thread created at run time takes the class of the function that creates it**
+(`product` when that function is reached from a product or init entry, or is the kernel's own; `bench` when only a
+shell command reaches it; `possible` when no walk reaches it). Work items, timers and registered callbacks have no class
+of their own and take their starter's, and an `init` crossing one of those deferred hops becomes `product`. A module's
+class is `product`, else `bench-only`, else `init-only`, else `possible`, else `unreached`; a driver that no outside
+entry reaches but whose own interrupt, work, timer, init or callback entry reaches a report function (input, sensor,
+event, semaphore, queue, work submission, bus publication, a pin set) is `self-driven`, which raises no finding.
+**A driver's own entries other than its shell commands do not count for its own class**: its interrupt, its thread
+and its device init run whether or not anything uses it. `reach{}` also keeps up to four of the entries that reached
+it and the indirect calls in it that no API record explains. A function address counts only when it is a sized
+function at a non-zero address, so no flow ends at the image's first symbol.
+
+**Infrastructure is not the path** (`flow.INFRA_MODULE`, `flow.INFRA_FN`, one closed list): logging, the shell's print
+functions, `printk` and `cbprintf`, the kernel's clock reads and timer driver, assert and fatal handlers, and string and
+memory helpers. A call into it is never a step, never a touch, never makes a state reach out or a handler call out, and
+never ends a plane link or closes a hop; `stats.infra_calls` counts the calls skipped. `cover{<feature>}` gives each
+feature the entries in its modules, the indirect calls in them no API record explains and their bounded API calls.
 
 **Periods** are declared values, never measured ones: a devicetree property of an okay node whose name ends in a
 unit (`-hz`, `-ms`, `-us`, `-s`), and a Kconfig symbol defined in the firmware's own tree whose name says period,
-rate, interval or frequency and ends in a unit. A property applies to a thread, work or timer activity that reaches
-the node's device by an exact API call, holds its address, or is that device's driver's own thread; a symbol to the
-modules whose file stem it names. The map prints "declares 10 s", never "runs every 10 s".
+rate, interval or frequency and ends in a unit. A rate attaches to a thread, work or timer activity only when its name
+holds `period`, `rate`, `interval` or `poll` (and not debounce, delay, timeout, startup, settle, residency or
+switching), and it sits on the activity's own device: one its entry functions call by an exact API call or hold the
+address of, or one its module drives; a symbol to the modules whose file stem it names. Every other rate stays in
+`rates[]` as a binding-plane property. The map prints "declares 10 s", never "runs every 10 s".
 
 **What a state starts** (`machines[].states[].starts[]`): from a state's entry and exit functions (and extra roles),
 walking without entering other states' functions, an activity's entry function it reaches, or a write to an object
@@ -2681,7 +2695,7 @@ the last two); they are per-atlas facts and are never written into an engineer-o
 | Class | Gap | Fires for |
 |---|---|---|
 | `driver-bench-only` | G13 | a firmware or Zephyr driver with a device in the image, reached from shell commands only |
-| `state-starts-nothing` | G14 | a state whose functions reach no module outside the machine's own |
+| `state-starts-nothing` | G14 | a state of a machine in the firmware's own tree whose functions reach no module outside the machine's own (infrastructure excluded); a machine of the SDK raises nothing, and one with no transition read carries `note: "transitions not read"` |
 | `handler-calls-nothing` | G15 | a callback activity (a GATT handler, a bus listener) that reaches no other module |
 | `driver-unreached` | G16 | a driver with a device in the image that no entry point outside it reaches |
 | `api-ambiguous` | | an API call with several candidate devices |
@@ -2698,8 +2712,12 @@ queue, semaphore, event or bus that crosses modules or lacks a side, each work s
 subsystems are a step and are not entered. It also carries its home feature (the feature linking the entry's
 module), its thread (the thread's own; the system work queue for work submitted to it; the thread that runs the
 state machine's module for a state; the shell's for a command; the publisher's for a bus listener), its sinks, the
-states that start it, the features it touches, its reach (its roots' class, or its starters'), what its entry waits
-on and, when every writer of what it waits on is bench-only, `gated: bench-only`. The rules write a mechanical
+states that start it, the features it touches, its reach, what its entry waits on and, when every writer of what it
+waits on is bench-only, `gated: bench-only` (`unreached` when nothing writes it). **Its reach is the weakest of** its
+roots' class (or its starters'), its gate (`start-not-traced` when nothing the image shows writes what it waits on) and,
+when its entry sits in a driver, that driver's class, so a row never says more than its driver's card; `product`
+displays as "reached from a product entry". Its rule-written `name` is the humanised entry ("ph_sample thread",
+"state LOGGING", "bench: charger"), at most 24 characters. The rules write a mechanical
 sentence from these, `<trigger>: <steps>; declares <period>`, so the plane reads before any LLM step. The home
 feature and the touches read the module links as every reader of the features does: `features.json` with this
 atlas's rule-derived links from `chain.json` overlaid (`flow.feature_view`). `flow.json` is written before the rule

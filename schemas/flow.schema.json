@@ -98,10 +98,14 @@
       ]
     },
     "reach_class": {
+      "description": "product: reached from a product entry; possible: reached only through a bounded API call or a function address held in code; self-driven: a driver no outside entry reaches whose own entry reports up or sets a pin; start-not-traced: the activity waits on an object the image shows no writer for",
       "enum": [
         "product",
         "bench-only",
         "init-only",
+        "possible",
+        "self-driven",
+        "start-not-traced",
         "unreached"
       ]
     },
@@ -493,6 +497,10 @@
               }
             }
           },
+          "note": {
+            "type": ["string", "null"],
+            "description": "\"transitions not read\" when the image shows no transition"
+          },
           "transitions": {
             "type": "array",
             "items": {
@@ -880,6 +888,11 @@
           },
           "sentence": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 24,
+            "description": "the rule-written short name, the humanised entry"
           }
         }
       }
@@ -927,6 +940,13 @@
       },
       "description": "activity claims in features.json whose activity this build does not have"
     },
+    "cover": {
+      "type": "object",
+      "description": "per feature: entries in its modules, indirect calls not followed, bounded API calls",
+      "additionalProperties": {"type": "object", "required": ["entries", "unresolved_indirect", "bounded"], "additionalProperties": false,
+                               "properties": {"entries": {"type": "integer", "minimum": 0}, "unresolved_indirect": {"type": "integer", "minimum": 0},
+                                              "bounded": {"type": "integer", "minimum": 0}}}
+    },
     "clocks": {
       "type": "array",
       "description": "every direct call from a module's function to a clock read (kernel uptime or cycle counter, a GRTC or RTC counter read directly, the sensor subsystem's clock) and every counter API read: where a sample can be stamped",
@@ -966,7 +986,7 @@
               "properties": {
                 "module": {"type": ["string", "null"]},
                 "kind": {"type": "string"},
-                "class": {"enum": ["product", "bench", "init"]},
+                "class": {"enum": ["product", "bench", "init", "possible"]},
                 "n": {"type": "integer", "minimum": 1},
                 "activities": {"type": "array", "items": {"type": "string", "pattern": "^act:"}}
               }
