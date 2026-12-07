@@ -1746,6 +1746,8 @@ def register(sub, groups) -> None:
         for a_ in args:
             p.add_argument(*a_[0], **a_[1])
         p.add_argument("--atlas", help="atlas id (default: current)")
+        if name != "connected":
+            p.add_argument("--config", dest="hw_config", help="a hardware configuration: an expression, cfg:, unit: (default: the primary)")
         p.set_defaults(func=lambda ns, fn=fn: _run(ns, fn))
 
     add("part_card", part_card, (["part"], {}), (["--board"], {"nargs": "?", "const": "all"}), (["--offset"], {"type": int, "default": 0}))
@@ -1825,12 +1827,43 @@ def register(sub, groups) -> None:
     add("rule", rule, (["rule_id"], {}), (["--offset"], {"type": int, "default": 0}))
     add("waive", waive, (["rule"], {}), (["entity"], {}), (["--reason"], {"required": True}), (["--basis"], {}),
         (["--offset"], {"type": int, "default": 0}))
+    add("hardware", hardware, (["ident"], {"nargs": "?", "help": "a configuration id, expression, cfg: or unit: (none: every one)"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("rework", rework, (["rid"], {"help": "rw:<board>:<slug>"}), (["--offset"], {"type": int, "default": 0}))
+    add("unit", unit, (["uid"], {"help": "unit:<slug> or its hardware id"}), (["--offset"], {"type": int, "default": 0}))
+    add("connected", connected, (["pin_a"], {"metavar": "A", "help": "a pin (<ref>-<pin>) or a net"}), (["pin_b"], {"metavar": "B"}), (["--config"], {}),
+        (["--unit"], {"dest": "unit_id"}), (["--board"], {}), (["--offset"], {"type": int, "default": 0}))
+
+
+WRITES = ("story_answer", "waive")
+NAMES_ITS_CONFIG = ("connected", "hardware", "unit", "rework")
 
 
 def _run(ns, fn) -> int:
     a = Atlas(common.atlas_dir(ns.atlas_dir), getattr(ns, "atlas", None))
+    cfg = getattr(ns, "hw_config", None)
+    if cfg:
+        from . import hw, hwq
+        try:
+            view, line = hwq.view_for(a.dir, a.atlas, cfg)
+        except hw.ConfigError as e:
+            print(f"config: {e}")
+            return 2
+        print(line)
+        a = Atlas(view, a.atlas.name if a.atlas else None)
+    elif fn.__name__ not in WRITES:
+        from . import hw, hwq, hwview
+        if hw.declared(a.dir) and (hwview.primary_dir(a.dir) / hwview.MARK).is_file():
+            target = (common.read_json(a.atlas / "atlas.json") if a.atlas else {}).get("target")
+            try:
+                e, info = hw.resolve(a.dir, None, target)
+                if fn.__name__ not in NAMES_ITS_CONFIG:
+                    print(hwq.config_line(a.dir, e, info, target))
+            except hw.ConfigError:
+                pass
+            a = Atlas(hwview.primary_dir(a.dir), a.atlas.name if a.atlas else None)
     kwargs = {k: v for k, v in vars(ns).items()
-              if k not in ("func", "verb", "q_verb", "atlas", "atlas_dir") and v is not None}
+              if k not in ("func", "verb", "q_verb", "atlas", "atlas_dir", "hw_config") and v is not None}
     if isinstance(kwargs.get("data"), list):
         kwargs["data"] = " ".join(kwargs["data"])
     if isinstance(kwargs.get("query"), list):
@@ -2264,3 +2297,44 @@ def waive(a: Atlas, rule: str, entity: str, reason: str, basis: str | None = Non
 
 
 TOOLS.update({"waive": waive})
+
+
+BUDGET.update({"hardware": 2500, "rework": 1500, "unit": 800, "connected": 900})
+
+
+def hardware(a: Atlas, ident: str | None = None, offset: int = 0) -> str:
+    """The hardware configurations this atlas computed, one line each with live and fixed counts; with an id, expression,
+    cfg: or unit:, that configuration: its reworks with state and provenance, its counts and its differences from the
+    primary, or the command that computes it."""
+    from . import hw, hwq
+    try:
+        return _cap(hwq.hardware(a.dir, a.atlas, ident), "hardware", offset)
+    except hw.ConfigError as e:
+        return _missing(f"configuration {ident!r}", str(e))
+
+
+def rework(a: Atlas, rid: str, offset: int = 0) -> str:
+    """One rework: its operations in words, the source, its status, what it fixes and introduces where the join computed
+    it, the units that carry it, its state on each later revision and the confirm command of a draft."""
+    from . import hwq
+    return _cap(hwq.rework(a.dir, a.atlas, rid), "rework", offset)
+
+
+def unit(a: Atlas, uid: str, offset: int = 0) -> str:
+    """One physical unit: its configuration and the dated history of its reworks, as declared."""
+    from . import hwq
+    return _cap(hwq.unit(a.dir, uid), "unit", offset)
+
+
+def connected(a: Atlas, pin_a: str, pin_b: str, config: str | None = None, unit_id: str | None = None,
+              board: str | None = None, offset: int = 0) -> str:
+    """Whether two pins (<ref>-<pin>) or nets are one net in a hardware configuration (default: the primary; a unit's
+    with --unit), which rework made it so, the answer without the reworks, and the weakest provenance in the chain."""
+    from . import hw, hwq
+    try:
+        return _cap(hwq.connected(a.dir, pin_a, pin_b, config, unit_id, board), "connected", offset)
+    except hw.ConfigError as e:
+        return _missing("configuration", str(e))
+
+
+TOOLS.update({"hardware": hardware, "connected": connected, "rework": rework, "unit": unit})

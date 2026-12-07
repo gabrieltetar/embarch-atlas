@@ -48,14 +48,13 @@ def test_the_star_holds_the_primary_names_units_switches_variants_bases_and_revi
 
 def test_applying_each_file_to_the_primary_gives_the_full_graph_bytes(tmp_path):
     ad, atlas = project(tmp_path)
+    join.run(ad, atlas, full_configs=True, **QUIET)
     primary = read_json(atlas / "graph.json")
-    rows, _ = configs.plan(ad, hw.resolve(ad, None, "pl1")[0], {"id": "cfg:a-lab"})
-    for row in rows[1:]:
-        full, _v, _s = configs.join_config(ad, atlas, row, None)
-        full = configs.pin_layout(primary, full)
-        ov = read_json(atlas / "config" / row["eff"]["key"][:12] / "overlay.json")
-        got = graphpatch.apply(primary, ov)
-        assert json.dumps(got, sort_keys=False) == json.dumps(full, sort_keys=False), row["eff"]["expr"]
+    idx = read_json(atlas / "config" / "index.json")
+    for c in idx["configs"][1:]:
+        full = (atlas / c["dir"] / "graph.full.json").read_text()
+        got = graphpatch.apply(primary, read_json(atlas / c["dir"] / "overlay.json"))
+        assert json.dumps(got, indent=2, sort_keys=True, ensure_ascii=False) + "\n" == full, c["expr"]
 
 
 def test_positions_are_equal_across_every_pair_of_configurations(tmp_path):

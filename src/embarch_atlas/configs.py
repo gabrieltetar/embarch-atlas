@@ -192,23 +192,62 @@ def pin_layout(primary: dict, g: dict) -> dict:
     return g
 
 
+VARY_FIELDS = ("value", "mpn", "dni")
+
+
+def varies(rows: list[dict], graphs: dict[str, dict], primary_expr: str) -> dict[str, list[list[str]]]:
+    """Per entity the configurations in which its node differs from the primary's: [who, what, cite]. A single-switch
+    configuration names its rework; any other names itself."""
+    base = {n["id"]: n for n in graphs[primary_expr].get("nodes") or []}
+    out: dict[str, list[list[str]]] = {}
+    pe = next(r["expr"] for r in rows if r["eff"]["expr"] == primary_expr)
+    for row in rows:
+        expr = row["eff"]["expr"]
+        if expr == primary_expr:
+            continue
+        flip = sorted(set(row["expr"].reworks()) ^ set(pe.reworks()))
+        who = flip[0] if row["why"] == "switch" and len(flip) == 1 else row["id"]
+        nodes = {n["id"]: n for n in graphs[expr].get("nodes") or []}
+        for i in sorted(set(base) | set(nodes)):
+            a, b = base.get(i), nodes.get(i)
+            if a is None or b is None:
+                what = "absent" if b is None else "only here"
+            else:
+                diffs = [f"{f} {a.get(f)} -> {b.get(f)}" for f in VARY_FIELDS if a.get(f) != b.get(f)]
+                if not diffs:
+                    continue
+                what = "; ".join(diffs)
+            out.setdefault(i, []).append([who, what, ""])
+    return out
+
+
+def decorate(g: dict, vary: dict[str, list[list[str]]]) -> dict:
+    for i, row in (g.get("near") or {}).items():
+        if isinstance(row, dict) and i in vary:
+            row["varies"] = vary[i]
+    return g
+
+
 def config_ref(row: dict) -> dict:
     eff = row["eff"]
     return {"id": row["id"], "expr": eff["expr"], "name": row.get("name"), "key": eff["key"], "primary": row["why"] == "primary",
             "preview": eff["preview"]}
 
 
-def write_files(atlas: Path, row: dict, primary_graph: dict, full: dict, viol: dict, primary_expr: str) -> str:
+def write_files(atlas: Path, row: dict, primary_graph: dict, full: dict, viol: dict, primary_expr: str,
+                with_full: bool = False) -> str:
     key12 = row["eff"]["key"][:12]
     out = atlas / "config" / key12
     p = graphpatch.diff(primary_graph, full)
+    if with_full:
+        write_json(out / "graph.full.json", full)
     write_json(out / "overlay.json", {"schema": 1, "atlas": atlas.name, "config": config_ref(row), "vs": primary_expr, **p})
     write_json(out / "violations.json", viol)
     return f"config/{key12}"
 
 
 def after_primary(ad: Path, atlas: Path, primary: Expr, eff: dict, config: dict, code: dict, log=print,
-                  asked: list[str] | None = None) -> dict:
+                  asked: list[str] | None = None, full: bool = False) -> dict:
     """Compute the star and write `config/index.json`, each configuration's `overlay.json` and `violations.json`."""
     from embarch_atlas import violation
     info = {"id": config["id"], "name": config.get("name")}
@@ -231,14 +270,18 @@ def after_primary(ad: Path, atlas: Path, primary: Expr, eff: dict, config: dict,
         costs.append(sec)
     by_expr = {r["eff"]["expr"]: r for r in rows}
     compared = violation.compare_all(ad, rows, results, by_expr, primary_expr=eff["expr"])
+    vary = varies(rows, {r["eff"]["expr"]: results[r["eff"]["key"]][0] for r in rows}, eff["expr"])
+    graphs = {r["eff"]["key"]: decorate(results[r["eff"]["key"]][0], vary) for r in rows}
+    primary_graph = graphs[eff["key"]]
+    write_json(atlas / "graph.json", primary_graph)
     index_rows = []
     for row in rows:
-        g, _v = results[row["eff"]["key"]]
+        g = graphs[row["eff"]["key"]]
         v = compared[row["eff"]["key"]]
         if row["why"] == "primary":
             v["skipped"] = list(skipped)
             write_json(atlas / "violations.json", v)
-        d = write_files(atlas, row, primary_graph, g if row["why"] != "primary" else primary_graph, v, eff["expr"])
+        d = write_files(atlas, row, primary_graph, g, v, eff["expr"], full)
         b = hw.base(row["expr"])
         index_rows.append({"id": row["id"], "expr": row["eff"]["expr"], "name": row.get("name"), "key": row["eff"]["key"],
                            "dir": d, "base": overlay.canon(b) if b else None, "why": row["why"]})
@@ -308,7 +351,7 @@ def cmd_config(args) -> int:
     try:
         if args.action == "build":
             from embarch_atlas import join
-            join.run(ad, atlas, log=print, asked=list(args.expr or []))
+            join.run(ad, atlas, log=print, asked=list(args.expr or []), full_configs=args.full)
             return 0
         if args.action == "diff":
             if len(args.expr or []) != 2:
@@ -336,4 +379,5 @@ def register(sub, groups) -> None:
     p.add_argument("action", nargs="?", choices=["list", "build", "diff"], default="list")
     p.add_argument("expr", nargs="*", help="build: configurations to compute beside the star; diff: the two to compare")
     p.add_argument("--atlas", help="atlas id or dir (default: the current target's)")
+    p.add_argument("--full", action="store_true", help="build: also write each configuration's whole graph.full.json")
     p.set_defaults(func=cmd_config)

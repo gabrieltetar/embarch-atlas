@@ -48,7 +48,11 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
 
     def view() -> query.Atlas:
         # Re-read per call: an atlas rebuilt while the server runs is picked up.
-        return query.Atlas(atlas_dir, atlas)
+        from embarch_atlas import hw, hwview
+        a = query.Atlas(atlas_dir, atlas)
+        if hw.declared(a.dir) and (hwview.primary_dir(a.dir) / hwview.MARK).is_file():
+            return query.Atlas(hwview.primary_dir(a.dir), a.atlas.name if a.atlas else None)
+        return a
 
     @server.tool(annotations=READ_ONLY)  # appends to the atlas's usage log; changes no answer
     def part_card(part: str, board: str | None = None, offset: int = 0) -> str:
@@ -320,7 +324,7 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         """Record the engineer's answers to story questions, exactly as the engineer gave them: `Q1=2` (an option number)
         or `Q3=a sentence`, or `undo` a question id to restore the files as they were before its answer. Only for answers the
         engineer gave you: an LLM agent relays questions and never answers them."""
-        return query.story_answer(view(), answers, undo, offset)
+        return query.story_answer(query.Atlas(atlas_dir, atlas), answers, undo, offset)
 
     @server.tool(annotations=READ_ONLY)
     def activity(name: str | None = None, offset: int = 0) -> str:
@@ -353,6 +357,33 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         return query.violations(view(), rule, cls, severity, entity, state, offset)
 
     @server.tool(annotations=READ_ONLY)
+    def hardware(ident: str | None = None, offset: int = 0) -> str:
+        """The hardware configurations this atlas computed (revisions, reworks, variants, units), one line each with live
+        and fixed counts; with an id, expression, cfg: or unit:, that configuration and its differences from the primary.
+        Every hardware answer is for the primary configuration unless it says otherwise."""
+        return query.hardware(view(), ident, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def rework(rid: str, offset: int = 0) -> str:
+        """One rework (rw:<board>:<slug>): its operations in words, the source, its status and provenance, what it fixes and
+        introduces where the join computed it, the units that carry it and its state on each later revision."""
+        return query.rework(view(), rid, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def unit(uid: str, offset: int = 0) -> str:
+        """One physical unit (unit:<slug> or its hardware id): its configuration and the dated history of its reworks, as
+        declared, never measured."""
+        return query.unit(view(), uid, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def connected(pin_a: str, pin_b: str, config: str | None = None, unit_id: str | None = None, board: str | None = None,
+                  offset: int = 0) -> str:
+        """Whether two pins (<ref>-<pin>) or nets are one net in a hardware configuration (default: the primary; a unit's
+        with unit_id), which rework made it so, the answer without the reworks, and the weakest provenance. Connectivity
+        is declared by the schematic and the reworks, never measured."""
+        return query.connected(view(), pin_a, pin_b, config, unit_id, board, offset)
+
+    @server.tool(annotations=READ_ONLY)
     def rule(rule_id: str, offset: int = 0) -> str:
         """One rule of the rule check's catalogue: its passing condition, what it reads, its severity, how to settle it and
         the exceptions it honours."""
@@ -363,7 +394,7 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         """Record your engineer's waiver of one violation: the rule, the entity it names, the engineer's reason, and the basis
         (who said it and where). Refused without a basis. Only for a waiver the engineer gave you: never waive a violation on
         your own judgment. It lapses when what it covered changes, or when the violation rises in severity."""
-        return query.waive(view(), rule, entity, reason, basis, offset)
+        return query.waive(query.Atlas(atlas_dir, atlas), rule, entity, reason, basis, offset)
 
     if live is None:
         live = live_mod.available(atlas_dir) is None

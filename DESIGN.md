@@ -3362,6 +3362,24 @@ schematic as revision A and the later one drafted as four reworks of A (`rework 
 gives exactly the later PDF's connectivity and fit): six findings of the earlier revision read fixed in the primary,
 none not-evaluated.
 
+**Lookups and `near` for configurations (`hwq.py`).** Every answer names the configuration it is for. In an atlas that
+declares configurations, every `q` lookup and MCP tool reads the primary's view and opens with `config: <board> rev <r>
++ <reworks> · variant <v> · primary of <target>`; `--config <expr | cfg: | unit:>` on any `q` lookup answers it on that
+configuration's view (its effective netlists, and its computed graph and violations when the join computed it; otherwise
+the line says the map's answers are the primary's and prints `config build`). Lookups that write (`story_answer`,
+`waive`) always use the atlas itself. New lookups, `q` verbs and MCP tools: `hardware [id]` (every computed
+configuration with live and fixed counts, or one with its reworks' status and provenance, its counts and its
+differences from the primary), `rework <id>` (the card, with what it fixes and introduces across the computed
+configurations and its state per later revision), `unit <id>` (configuration and dated history, declared, never
+measured) and `connected <a> <b> [--config C | --unit U]` (one net or not, the rework that made it so with its status
+and provenance, the answer without the reworks, and the weakest provenance in the chain). A `near` row whose entity
+differs in another computed configuration carries `varies [[who, what, ""]]` (who is the rework of a single-switch
+configuration, else the configuration's id; what is the value, part number or fit that differs, or `absent`, `only
+here`); `near.schema.json` row gains `varies`. `MAP.md` gains a "Hardware configuration" block of at most eight lines
+(the primary, the boards with several revisions, the reworks on and off, the variants, the units, and the sentence that
+every answer is for the primary). Not built: rows for `rev:`, `rw:`, `var:`, `cfg:`, `unit:` and `issue:` addresses in
+the neighbour table, and a `config` parameter on each MCP hardware tool (the MCP tools answer for the primary).
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

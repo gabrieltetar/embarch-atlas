@@ -105,6 +105,11 @@
     "label": {
      "type": "string"
     },
+    "varies": {
+     "description": "the configurations in which this entity differs from the one drawn: [overlay or configuration id, what differs, cite]",
+     "type": "array",
+     "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}
+    },
     "mark": {
      "enum": [
       "",

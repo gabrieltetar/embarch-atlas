@@ -25,6 +25,14 @@ def project(tmp_path: Path, hardware: str | None, install: bool = True, revision
     return ad, atlas
 
 
+def unvaried(b: bytes) -> bytes:
+    g = json.loads(b)
+    for row in (g.get("near") or {}).values():
+        if isinstance(row, dict):
+            row.pop("varies", None)
+    return json.dumps(g, sort_keys=True).encode()
+
+
 def outputs(atlas: Path) -> dict[str, bytes]:
     root = str(atlas.parents[3]).encode()
     return {str(p.relative_to(atlas)): p.read_bytes().replace(root, b"<tmp>") for p in sorted(atlas.rglob("*"))
@@ -50,7 +58,12 @@ def test_a_declared_configuration_with_no_overlay_joins_to_the_same_bytes(tmp_pa
     join.run(ad1, atlas1, **QUIET)
     ad2, atlas2 = project(tmp_path / "declared", "main@A")
     join.run(ad2, atlas2, **QUIET)
-    assert outputs(atlas1) == outputs(atlas2)
+    o1, o2 = outputs(atlas1), outputs(atlas2)
+    o1["graph.json"], o2["graph.json"] = unvaried(o1["graph.json"]), unvaried(o2["graph.json"])
+    head, _, rest = o2["MAP.md"].partition(b"\n## Hardware configuration\n")
+    assert rest and o1["MAP.md"] == head + b"\n" + rest.partition(b"\n\n")[2]
+    o1.pop("MAP.md"), o2.pop("MAP.md")
+    assert o1 == o2
     for rel in ("features.json", "map_layout.json", "boards/main/groups.json", "boards/main/roles.json"):
         assert (ad1 / rel).read_bytes() == (ad2 / rel).read_bytes(), rel
     v1, v2 = read_json(atlas1 / "violations.json"), read_json(atlas2 / "violations.json")

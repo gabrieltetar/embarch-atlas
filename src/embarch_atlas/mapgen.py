@@ -192,7 +192,10 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
               "; ".join(f"{r['mpn']} ({', '.join(r['refs'][:3])}{'...' if len(r['refs']) > 3 else ''})" for r in show)
               + ("; ..." if len(show) < len(without) else ""), "",
               "`inventory/missing.md` lists them with the schematic's datasheet links."]
-    from embarch_atlas import drc, violation
+    from embarch_atlas import drc, hwq, violation
+    blk = hwq.map_block(ad, stamp.get("target"))
+    if blk:
+        L += [""] + blk
     rc = drc.map_section(violation.load(atlas))
     if rc:
         L += [""] + rc
