@@ -2351,7 +2351,10 @@ session, from `story worklist`, the claims (`story ingest`); a claim with no cit
 with a plausible sentence. The engineer confirms (`story confirm`) or declares (`declare-story --purpose`, `--tier F=T`,
 `--made-at CHAIN=LABEL`, `--pivot CHAIN=AT`, `--history DOC[:PAGE]`). When the engineer's own words are the source, relayed
 from a review or a message, `--basis` says who said it and where and `--date` the day it was said; both land in the claim's
-`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `join` never writes `story.json`.
+`basis` and `confirmed` fields (the defaults: "declared by the engineer", today). A `--made-at` or `--pivot` on a drafted
+chain (or an answer that sets one) holds that field only, in the chain's `held` (`{value, prov, basis, confirmed}`): the
+chain's stages stay a draft, and a later ingest keeps the held value while the stage still exists. A `join` never writes
+`story.json`.
 
 **The core can never be empty (RT-2).** Each primary chain names `made_at`, the label of the stage after which the result
 only travels. The core test is "a stage of a primary chain at or before `made_at`", asked third, after `dormant` and

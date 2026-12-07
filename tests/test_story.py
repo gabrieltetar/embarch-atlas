@@ -385,3 +385,20 @@ def test_a_broken_power_hop_names_the_unproven_rail_between_its_stages():
     assert "q:supply:net:m:SYS_RAIL" in q["options"][0]["text"] and q["options"][0]["recommended"]
     doc["chains"][0]["kind"] = "signal"
     assert "no call in the call graph" in questions.g5(F, doc, org)[0]["fact"]
+
+
+def test_a_declared_pivot_holds_that_field_and_leaves_the_drafted_chain_a_draft(tmp_path, capsys):
+    from embarch_atlas import cli
+    ad, atlas = atlas_with_docs(tmp_path)
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0, capsys.readouterr().out
+    doc = storymod.load(ad)
+    chain = next(c for c in doc["chains"] if c["prov"] in storymod.DRAFT and len(c["stages"]) > 2)
+    at = chain["stages"][1]["at"]
+    assert cli.main(["--atlas-dir", str(ad), "declare-story", "--pivot", f"{chain['id']}={at}", "--basis", "the engineer, review",
+                     "--date", "2026-01-07"]) == 0
+    c = next(x for x in storymod.load(ad)["chains"] if x["id"] == chain["id"])
+    assert c["prov"] == chain["prov"] and c["pivot"] == at
+    assert c["held"]["pivot"] == {"value": at, "prov": "engineer-declared", "basis": "the engineer, review", "confirmed": "2026-01-07"}
+    assert run(ad, "story", "ingest", str(answer_file(tmp_path))) == 0
+    again = next(x for x in storymod.load(ad)["chains"] if x["id"] == chain["id"])
+    assert again["pivot"] == at and again["held"]["pivot"]["value"] == at and again["prov"] in storymod.DRAFT

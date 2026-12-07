@@ -197,7 +197,8 @@ def cmd_declare(args) -> int:
                 raise ValueError(f"{key} must name one of {', '.join(ok)}")
             c[key] = value
             if c["prov"] in storymod.DRAFT:
-                c.update(storymod.declared(date, f"{key} declared by the engineer"))
+                d = storymod.declared(date, basis or f"{key} declared by the engineer")
+                c.setdefault("held", {})[key] = {"value": value, "prov": d["prov"], "basis": d.get("basis"), "confirmed": d.get("confirmed")}
                 c.pop("basis", None)
         for spec, key, role in [(s, "inputs", "source") for s in getattr(args, "source", None) or []] + \
                 [(s, "outputs", "sink") for s in getattr(args, "sink", None) or []]:
@@ -359,6 +360,8 @@ def apply(ad: Path, doc: dict, q: dict, opt: dict | None, text: str | None, date
             for c in doc["chains"]:
                 if c["id"] == cid:
                     c[verb] = value
+                    if c["prov"] in storymod.DRAFT:
+                        c.setdefault("held", {})[verb] = {"value": value, "prov": prov, "basis": basis, "confirmed": date}
         elif verb == "link":
             fid, _, spec = rest.partition(" ")
             kind, _, target = spec.partition("=")

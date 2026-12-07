@@ -480,6 +480,13 @@
     },
     "loop": {
      "type": "boolean"
+    },
+    "held": {
+     "description": "fields of a drafted chain the engineer declared on their own (pivot, made_at): kept through later ingests while the rest of the chain stays a draft",
+     "type": "object",
+     "propertyNames": {"enum": ["pivot", "made_at"]},
+     "additionalProperties": {"type": "object", "properties": {"value": {"type": "string"}, "prov": {"type": "string"},
+       "basis": {"type": ["string", "null"]}, "confirmed": {"type": ["string", "null"]}}, "required": ["value", "prov"]}
     }
    },
    "required": [
