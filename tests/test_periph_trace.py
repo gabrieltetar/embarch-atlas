@@ -228,3 +228,18 @@ def test_a_driver_shared_by_several_instances_attributes_an_instance_only_when_n
     assert {f["id"] for f in p["periph:TIM2"]["features"]} == {"feat:log-storage"}
     assert via(p["periph:TIM4"], "feat:ph-measurement") == "code:fw:lib/ph_cal"
     assert via(p["periph:CRC"], "feat:ph-measurement") == "code:fw:lib/ph_cal"
+
+
+def test_a_peripheral_only_a_possible_route_reaches_stays_attributed_and_says_possible(tmp_path, monkeypatch):
+    ad, atlas = pl1_fw.make(tmp_path)
+    flow = json.loads(json.dumps(FLOW))
+    flow["peripherals"].append({"periph": "TIM4", "fns": 2, "modules": [], "computed": 2, "with": [], "entries": [
+        {"module": "code:fw:lib/logstore", "kind": "callback", "class": "possible", "n": 1, "activities": ["act:logstore-init"]}]})
+    monkeypatch.setattr(__import__(__name__), "FLOW", flow)
+    p = map_step(ad, atlas)
+    assert via(p["periph:TIM4"], "feat:log-storage") == "possible:act:logstore-init"
+    assert not p["periph:TIM4"]["warn"] and p["periph:TIM4"]["scope"] == "dedicated"
+    assert p["periph:TIM2"]["warn"] and p["periph:TIM3"]["warn"]
+    assert via(p["periph:DMA1"], "feat:log-storage") == "act:logstore-init"
+    found = {f["key"] for f in mapcheck.run(ad, atlas)["findings"] if f["class"] == "periph-no-purpose"}
+    assert "periph:TIM4" not in found and {"periph:TIM2", "periph:TIM3"} <= found

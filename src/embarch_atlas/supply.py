@@ -31,6 +31,8 @@ SWITCH_NODE_PASSIVE = re.compile(r"^D\d+", re.I)
 IN_NAME = re.compile(r"^(V?IN\d*|VDD\w*|VCC\w*|AVDD|DVDD|VSYS|PVIN)$", re.I)
 SECURE_SUFFIX = re.compile(r"_(S|NS)$")
 REACH_CLASSES = ("product", "init")
+POSSIBLE_CLASSES = ("possible",)
+POSSIBLE_VIA = "possible:"
 BENCH_SHOWN = 4
 
 
@@ -630,6 +632,7 @@ def peripherals(J, pins: dict, code: dict | None, docs: dict[str, dict], fdoc: d
             if p and p != q:
                 for f, (_via, pv) in sorted(feats.items()):
                     hit(p, f, f"dt-ref:{_label(nodes, in_use[q]['node'])}.{r.get('prop')}", pv)
+    _reached(fl, {n for n in in_use if not reach.get(n)}, mod_feat, hit, POSSIBLE_CLASSES, POSSIBLE_VIA)
     bench = _bench(fl, nodes, in_use)
     touched = {r["periph"] for r in (fl or {}).get("peripherals") or [] if r["fns"]}
     out = []
@@ -769,12 +772,13 @@ def _consumed(dt: dict, left: set[str], in_use: dict, nodes: dict, mod_feat: dic
                         hit(name, feat, f"consumer:{f}", pv)
 
 
-def _reached(fl: dict | None, left: set[str], mod_feat: dict[str, list[tuple[str, str]]], hit) -> None:
+def _reached(fl: dict | None, left: set[str], mod_feat: dict[str, list[tuple[str, str]]], hit,
+             classes: tuple[str, ...] = REACH_CLASSES, mark: str = "") -> None:
     for r in (fl or {}).get("peripherals") or []:
         if r["periph"] not in left:
             continue
         for e in r.get("entries") or []:
-            if e["class"] not in REACH_CLASSES or not e.get("module"):
+            if e["class"] not in classes or not e.get("module"):
                 continue
             for f, pv in mod_feat.get(e["module"], ()):
-                hit(r["periph"], f, e["activities"][0] if e.get("activities") else f"{e['kind']}:{e['module']}", pv)
+                hit(r["periph"], f, mark + (e["activities"][0] if e.get("activities") else f"{e['kind']}:{e['module']}"), pv)

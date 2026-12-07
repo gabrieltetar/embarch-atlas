@@ -150,7 +150,16 @@ atlases/<target>@<commit12>/
                                 STM32 (`pinmux`, ports `PA4`) and Nordic nRF (`nordic,nrf-gpio` ports,
                                 pinctrl `psels` = `NRF_PSEL(fun, port, pin)`, pins `P0.04`); `pin_decoder`
                                 names which, null for any other family, and `checks.md` then says the
-                                pin-level checks had no input
+                                pin-level checks had no input. Two pin uses have no pin property and
+                                are added by the join (`join.derived_uses`), never written to dt.json:
+                                an ADC channel's `zephyr,input-*` (kind `adc-channel`; the input is read
+                                from the source line's `AIN<n>` macro, since its number's encoding moved
+                                between Zephyr versions, then mapped to a pin by the MCU symbol's pin
+                                names, else by the Nordic family's AIN table), and a crystal pin
+                                (`XL1`, `XC1`, `OSC32_IN` in its symbol name) whose clock node is okay
+                                (kind `clock`). A Nordic pinctrl use is compared by its function
+                                (`NRF_FUN_n` -> `UART_TX`, `PWM_OUT0`), never by its group label; a
+                                function the check does not know is folded, not compared
   shell.json                    the Zephyr shell commands the image has (`shellcmds.py`), read from its ELF
   kconfig.json                  every Kconfig symbol: value, assigning fragment, depends on (met?),
                                 selected/implied by, the default that applies, where defined.
@@ -2370,6 +2379,7 @@ rules above are followed by a trace, in this order, each hit naming its evidence
 | a property-only consumer, for what is still unattributed | a source file that names the peripheral's node or a child of it (`dt.json` `consumers`: `DT_PROP` of a child, a label) is in a module it links; a file of Zephyr's SoC layer (`soc/`) belongs to the feature homing the MCU's group | `consumer:<file>` |
 | a shared function, for what is still unattributed | a function touching the peripheral also touches a peripheral already attributed (one routine configuring both ends of a route): it serves that one's features; a function touching more than four blocks (a SoC start-up routine) ties none together, and the CPU's own blocks (an interrupt enable every driver makes) tie nothing | `with:<peripheral>` |
 | inheritance | the peripheral's node is referenced by the node of a peripheral already attributed (a GPIO port naming its interrupt block, every node naming its clock controller): it serves that peripheral's features | `dt-ref:<label>.<prop>` |
+| a possible route, last | an entry point whose walk reaches a touching function only through a bounded API call or a held function address (`flow.json` class `possible`) sits in a module it links. A radio library that reserves routing blocks and writes them through computed addresses is the case: its blocks serve the radio's feature, and the `via` says the route is possible, not proven | `possible:<activity>`, else `possible:<kind>:<module>` |
 
 The reach rule only fills what the others left empty, so a system timer every thread sleeps on is not widened to every
 feature. A driver module that serves several instances of a peripheral (one UART driver for three UARTs, one I2C driver

@@ -1328,7 +1328,112 @@ def load_join(ad: Path, atlas: Path, stamp: dict, dt: dict, in_use: dict, boards
     mcu = stamp.get("mcu") or {}
     J = Join(ad, atlas, boards, dt, in_use, docs, interfaces, bindings, straps,
              mcu_part or mcu.get("part"), mcu_ref or mcu.get("ref"))
+    for u in derived_uses(J, stamp):
+        J.uses_by_pin[u["pin"]].append(u)
     return J, root, sysj
+
+
+AIN_RE = re.compile(r"(?<![A-Za-z0-9])AIN(\d+)(?![0-9])")
+NORDIC_AIN = {
+    "nrf54l": ("P1.04", "P1.05", "P1.06", "P1.07", "P1.11", "P1.12", "P1.13", "P1.14"),
+    "nrf53": ("P0.04", "P0.05", "P0.06", "P0.07", "P0.25", "P0.26", "P0.27", "P0.28"),
+    "nrf52": ("P0.02", "P0.03", "P0.04", "P0.05", "P0.28", "P0.29", "P0.30", "P0.31"),
+}
+NORDIC_SOC_RE = re.compile(r"nordic,(nrf54l|nrf53|nrf52)")
+ADC_INPUT_PROPS = ("zephyr,input-positive", "zephyr,input-negative")
+CRYSTAL_PIN_RE = re.compile(r"(?<![A-Za-z0-9])(XL[12]|XC[12]|OSC32_?(IN|OUT)|OSC_?(IN|OUT)|XTAL\w*)(?![A-Za-z0-9])", re.I)
+SLOW_CRYSTAL_RE = re.compile(r"XL[12]|OSC32", re.I)
+CLOCK_COMPAT_RE = {True: re.compile(r"lfxo|lse|32k", re.I), False: re.compile(r"hfxo|hse", re.I)}
+
+
+def nordic_soc(dt: dict) -> str | None:
+    for n in (dt.get("nodes") or {}).values():
+        for c in n.get("compats") or []:
+            m = NORDIC_SOC_RE.match(c)
+            if m:
+                return m[1]
+    return None
+
+
+def _loc_line(stamp: dict, ad: Path, loc: str | None) -> str | None:
+    if not loc or ":" not in loc:
+        return None
+    rest = loc.split(":", 1)[1]
+    path, _, line = rest.rpartition(":")
+    if not line.isdigit():
+        return None
+    text = _read_source(stamp, ad, path)
+    lines = text.splitlines() if text else []
+    return lines[int(line) - 1] if 0 < int(line) <= len(lines) else None
+
+
+def _ain_ports(J: Join) -> dict[int, str]:
+    out = {}
+    if J.mcu:
+        mb, mref = J.mcu
+        for key in J.boards[mb].pins(mref):
+            name = J.boards[mb].pin_name.get(key) or ""
+            m = AIN_RE.search(name)
+            port = J.port_of_key(key)
+            if m and port:
+                out.setdefault(int(m[1]), port)
+    soc = nordic_soc(J.dt)
+    for k, port in enumerate(NORDIC_AIN.get(soc) or ()):
+        out.setdefault(k, port)
+    return out
+
+
+def adc_channel_uses(J: Join, stamp: dict) -> list[dict]:
+    nodes = J.dt.get("nodes") or {}
+    ports = None
+    out = []
+    for path, n in sorted(nodes.items()):
+        parent = nodes.get(n.get("parent") or "") or {}
+        if not (n.get("okay", True) and parent.get("okay", True)
+                and any("adc" in c for c in parent.get("compats") or [])):
+            continue
+        for prop in ADC_INPUT_PROPS:
+            p = (n.get("props") or {}).get(prop)
+            if not p:
+                continue
+            m = AIN_RE.search(_loc_line(stamp, J.ad, p.get("loc")) or "")
+            if not m:
+                continue
+            ports = _ain_ports(J) if ports is None else ports
+            port = ports.get(int(m[1]))
+            if port:
+                out.append({"pin": port, "node": n.get("parent"), "kind": "adc-channel", "prop": prop,
+                            "labels": parent.get("labels") or [], "compat": (parent.get("compats") or [None])[0],
+                            "compats": parent.get("compats") or [], "loc": p.get("loc"), "func": f"AIN{m[1]}",
+                            "channel": path})
+    return out
+
+
+def crystal_uses(J: Join) -> list[dict]:
+    if not J.mcu:
+        return []
+    nodes = J.dt.get("nodes") or {}
+    mb, mref = J.mcu
+    out = []
+    for key in J.boards[mb].pins(mref):
+        name = J.boards[mb].pin_name.get(key) or ""
+        port = J.port_of_key(key)
+        if not port or not CRYSTAL_PIN_RE.search(name):
+            continue
+        want = CLOCK_COMPAT_RE[bool(SLOW_CRYSTAL_RE.search(name))]
+        clock = next((path for path, n in sorted(nodes.items()) if n.get("okay", True)
+                      and any(want.search(c) for c in n.get("compats") or [])), None)
+        if clock:
+            n = nodes[clock]
+            out.append({"pin": port, "node": clock, "kind": "clock", "prop": "status", "labels": n.get("labels") or [],
+                        "compat": (n.get("compats") or [None])[0], "compats": n.get("compats") or [],
+                        "loc": ((n.get("props") or {}).get("status") or {}).get("loc"), "func": CRYSTAL_PIN_RE.search(name)[1]})
+    return out
+
+
+def derived_uses(J: Join, stamp: dict) -> list[dict]:
+    taken = {(u["pin"], u["node"]) for us in J.uses_by_pin.values() for u in us}
+    return [u for u in adc_channel_uses(J, stamp) + crystal_uses(J) if (u["pin"], u["node"]) not in taken]
 
 
 def snapshot_inputs(atlas: Path, root: Path, boards: dict[str, Board], docs: Docs, sysj: Path, ad: Path,

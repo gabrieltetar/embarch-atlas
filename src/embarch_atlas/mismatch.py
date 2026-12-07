@@ -109,6 +109,41 @@ PIN_CHECKS = ["DT pin reaches the board", "I2C device signals land on the DT pin
               "pinctrl function vs net name", "DT pull vs board pull", "GPIO polarity vs net name"]
 
 
+NRF_FUN = {
+    0: "UART_TX", 1: "UART_RX", 2: "UART_RTS", 3: "UART_CTS", 4: "SPIM_SCK", 5: "SPIM_MOSI", 6: "SPIM_MISO", 7: "SPIS_SCK",
+    8: "SPIS_MOSI", 9: "SPIS_MISO", 10: "SPIS_CSN", 11: "TWIM_SCL", 12: "TWIM_SDA", 13: "I2S_SCK_M", 14: "I2S_SCK_S",
+    15: "I2S_LRCK_M", 16: "I2S_LRCK_S", 17: "I2S_SDIN", 18: "I2S_SDOUT", 19: "I2S_MCK", 20: "PDM_CLK", 21: "PDM_DIN",
+    22: "PWM_OUT0", 23: "PWM_OUT1", 24: "PWM_OUT2", 25: "PWM_OUT3", 26: "QDEC_A", 27: "QDEC_B", 28: "QDEC_LED",
+    29: "QSPI_SCK", 30: "QSPI_CSN", 31: "QSPI_IO0", 32: "QSPI_IO1", 33: "QSPI_IO2", 34: "QSPI_IO3", 46: "CAN_TX", 47: "CAN_RX",
+    48: "TWIS_SCL", 49: "TWIS_SDA", 78: "SPIM_CSN",
+}
+SPI_OUT_WORDS = ("MOSI", "SDO", "DOUT", "COPI", "PICO", "SDI", "DIN", "SI")
+SPI_IN_WORDS = ("MISO", "SDI", "DIN", "CIPO", "POCI", "SDO", "DOUT", "SO")
+NRF_SIGNAL_WORDS = {
+    "TX": ("TX",), "RX": ("RX",), "RTS": ("RTS",), "CTS": ("CTS",), "SCK": ("SCK", "SCLK", "CLK"), "MOSI": SPI_OUT_WORDS,
+    "MISO": SPI_IN_WORDS, "CSN": ("CS", "SS"), "SCL": ("SCL", "SCK", "CLK"), "SDA": ("SDA",), "LRCK": ("LRCK", "LRCLK", "WS", "FS"),
+    "SDIN": ("SD", "DIN", "DATA"), "SDOUT": ("SD", "DOUT", "DATA"), "MCK": ("MCK", "MCLK"), "CLK": ("CLK", "PDM"),
+    "DIN": ("DIN", "DATA", "PDM"), "OUT0": ("PWM",), "OUT1": ("PWM",), "OUT2": ("PWM",), "OUT3": ("PWM",), "A": ("QDEC", "ENC"),
+    "B": ("QDEC", "ENC"), "LED": ("QDEC", "LED"), "IO0": ("IO0", "QSPI"), "IO1": ("IO1", "QSPI"), "IO2": ("IO2", "QSPI"),
+    "IO3": ("IO3", "QSPI"),
+}
+
+
+def pinctrl_signal(u: dict) -> tuple[str, str, tuple[str, ...]] | None:
+    af = str(u.get("af") or "")
+    if af.startswith("NRF_FUN_"):
+        name = NRF_FUN.get(int(af[8:])) if af[8:].isdigit() else None
+        if not name:
+            return None
+        parts = name.split("_")
+        word = parts[1] if parts[-1] in ("M", "S") else parts[-1]
+        words = NRF_SIGNAL_WORDS.get(word)
+        return (name, word, words) if words else None
+    parts = u["func"].split("_")
+    tok = parts[1] if len(parts) > 2 else (parts[0] if parts else "")
+    return u["func"], tok, {"dm": ("_N", "DM", "D-"), "dp": ("_P", "DP", "D+")}.get(tok.lower(), (tok.upper(),))
+
+
 def nordic_infra(compat: str | None) -> bool:
     return bool(compat) and bool(NORDIC_INFRA_RE.match(compat))
 
@@ -255,16 +290,19 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         pulls = [f for f in far if f["kind"] in ("pull-up", "pull-down") and not f.get("dni")]
         for u in r["dt"]:
             if u.get("kind") == "pinctrl" and u.get("func"):
-                parts = u["func"].split("_")
-                tok = parts[1] if len(parts) > 2 else (parts[0] if parts else "")
-                if re.fullmatch(r"(a|v)?in[pn]?\d*", tok.lower()):
-                    R.folded["pinctrl function check skipped: analog input channel"].append(f"{port} {u['func']}")
+                sig = pinctrl_signal(u)
+                if sig is None:
+                    R.folded["pinctrl function check skipped: the pin's function is not one the check knows"].append(
+                        f"{port} {u['func']} {u.get('af') or ''}".strip())
                     continue
-                want = {"dm": ("_N", "DM", "D-"), "dp": ("_P", "DP", "D+")}.get(tok.lower(), (tok.upper(),))
+                func, tok, want = sig
+                if re.fullmatch(r"(a|v)?in[pn]?\d*", tok.lower()):
+                    R.folded["pinctrl function check skipped: analog input channel"].append(f"{port} {func}")
+                    continue
                 ok = any(w in (net or "").upper() for w in want)
                 R.check("pinctrl function vs net name", "", 1, int(ok))
                 if not ok:
-                    R.cand("pinctrl-func-vs-net-name", key, f"{u['func']} ({u['af']}) sits on net {mb}:{net}, whose name does not carry '{tok.upper()}'",
+                    R.cand("pinctrl-func-vs-net-name", key, f"{func} ({u['af']}) sits on net {mb}:{net}, whose name does not carry '{tok.upper()}'",
                            [f"DT {u['label']} @ {u['loc']}", f"schematic {r['key']} net {mb}:{net}"], "pinctrl function vs net name")
             elif u.get("kind") == "gpio" and u.get("flags"):
                 low = "ACTIVE_LOW" in _flags(u)
@@ -308,7 +346,7 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         conn = [f for f in far if f["kind"] in ("connector", "board-to-board")]
         tps = [f for f in far if f["kind"] == "testpoint"]
         if r["dt"] and port:
-            ok = bool(ic or conn or r["rail"] or pulls)
+            ok = bool(r["rail"] or any(f["kind"] != "testpoint" for f in far))
             R.check("DT pin reaches the board", "", 1, int(ok))
             if not ok:
                 R.cand("dt-pin-not-connected", key, f"DT uses {port} but its net {mb}:{net} reaches no part ({len(tps)} test point(s))",
