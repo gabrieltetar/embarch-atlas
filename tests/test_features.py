@@ -146,6 +146,25 @@ def test_declare_feature_new_link_and_rename(project, capsys):
     assert features.confirm_cmd(f) is None
 
 
+def test_declare_feature_records_the_engineers_words_and_a_reading(project, capsys):
+    ad, _atlas = project
+    run = lambda *a: cli.main(["--atlas-dir", str(ad), *a])
+    said = 'the engineer, 2026-12-07: "closed loop, I guess"'
+    reading = "reading (the session's, not the engineer's words): the loop that fills it also empties it"
+    assert run("declare-feature", "pump", "--new", "--name", "Pump") == 0
+    assert run("declare-feature", "pump", "--link", "modules=code:zephyr:drivers/regulator", "--basis", said,
+               "--feature-basis", said, reading) == 0
+    assert run("declare-feature", "pump", "--feature-basis", said) == 0
+    fdoc = features.load(ad)
+    f = features.find(fdoc, "pump")
+    link = next(l for l in f["modules"] if l["id"] == "code:zephyr:drivers/regulator")
+    assert link["prov"] == "engineer-declared" and link["basis"] == said
+    assert f["basis"] == [said, reading]
+    validate(fdoc, "features")
+    assert run("declare-feature", "pump", "--basis", said) == 2
+    assert "--basis names the source of the links this call makes" in capsys.readouterr().err
+
+
 def test_features_worklist(project):
     ad, atlas = project
     rebuild(ad, atlas)

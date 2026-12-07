@@ -230,10 +230,16 @@ def cmd_declare_feature(args) -> int:
             f["cites"] = list(f.get("cites") or []) + [_parse_cite(c) for c in args.cite]
             groupfile.hold_field(f, "cites")
             edited = True
+        if args.basis and not args.link:
+            raise ValueError("--basis names the source of the links this call makes; give --link, or --feature-basis for the feature itself")
         reqs = requirement_ids(ad) if any(_link_spec(x)[0] == "requirements" for x in args.link or []) else None
         for spec in args.link or []:
             kind, target = _link_spec(spec)
-            features.link(f, kind, target, requirements=reqs)
+            features.link(f, kind, target, basis=args.basis, requirements=reqs)
+            edited = True
+        for line in args.feature_basis or []:
+            if line not in f.setdefault("basis", []):
+                f["basis"].append(line)
             edited = True
         for spec in args.unlink or []:
             kind, target = _link_spec(spec)
@@ -682,6 +688,9 @@ def register(sub, groups) -> None:
     f.add_argument("--rename", metavar="SLUG")
     f.add_argument("--link", nargs="+", metavar="KIND=ID", help="modules=code:fw:app/x, dt=dt:label, requirements=req:R1, externals=ext:J1")
     f.add_argument("--unlink", nargs="+", metavar="KIND=ID")
+    f.add_argument("--basis", metavar="TEXT", help="who says so and when, kept on every link this call makes")
+    f.add_argument("--feature-basis", nargs="+", metavar="TEXT", dest="feature_basis",
+                   help="lines added to the feature's own basis: the engineer's words, or a reading that says it is one")
     f.add_argument("--cite", nargs="+", metavar="DOC:PAGE")
     f.add_argument("--product", help="the product's name (the map's root crumb)")
     f.set_defaults(func=cmd_declare_feature)
