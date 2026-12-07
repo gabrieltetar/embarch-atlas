@@ -418,3 +418,14 @@ def test_two_chains_routed_above_the_core_take_rows_of_their_own(tmp_path, capsy
     above = [c for c in g["map"]["chains"] if c["route"] == "above"]
     assert len(above) == 2
     assert {ch["y"] for ch in above[0]["chips"]} != {ch["y"] for ch in above[1]["chips"]}
+
+
+def test_a_pass_through_switch_carries_power_from_off_the_board_onto_a_bus_in_a_power_chain():
+    from types import SimpleNamespace
+    from embarch_atlas import organize
+    groups = {"feat:link": ["grp:m:psw"], "feat:charger": ["grp:m:sel"]}
+    F = SimpleNamespace(stage_groups=lambda at: groups.get(at, []), top={},
+                        chain={"supplies": [{"net": "net:m:LINK_BUS", "source": None, "pass_through": ["grp:m:psw"], "onboard": False,
+                                             "consumers": ["grp:m:psw", "grp:m:sel"]}]})
+    h = organize.hop(F, "feat:link", "feat:charger", "feat:link", "feat:charger", set(), "power")
+    assert h["kind"] == "supply" and h["via"] == ["grp:m:psw", "grp:m:sel"]

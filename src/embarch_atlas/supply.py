@@ -21,6 +21,7 @@ GLOBAL_PREFIX = re.compile(r"^GLOBAL_")
 CONNECTOR = re.compile(r"^(J|P|CN|X)\d+", re.I)
 SOC_LAYER = ("zephyr:soc/",)
 MAYBE_SOURCES = 3
+OFF_BOARD = "off-board"
 GATE_DRIVE_DESC = re.compile(r"gate driv", re.I)
 GATE_DRIVE_NAME = re.compile(r"^(HI?DRV|LO?DRV|BATDRV|GDRV|GATE|DR\d*[HL])\w*", re.I)
 DIVIDER_MIN_OHMS = 1000.0
@@ -107,15 +108,42 @@ def _gate_driven(J, board: str, net: str) -> list[tuple[str, str]]:
     return out
 
 
-def _bidir_pins(J, board: str, net: str) -> list[tuple[str, str]]:
+def _switch_pins(J, board: str, net: str) -> list[dict]:
     if signal_named(net):
         return []
     out = []
     for it in members(J, board, net):
         rec = it.get("rec") or {}
         if it["kind"] == "part" and rec.get("flow") == "bidir" and str(rec.get("type") or rec.get("dir") or "").lower() in SUPPLY_TYPES:
-            out.append((it["key"], f"{it['key']} switches it in either direction by its datasheet pin record"))
+            out.append(it)
     return out
+
+
+def _far_sides(J, board: str, it: dict, net: str) -> list[str]:
+    B = J.boards[board]
+    return sorted({B.net(k) for k in B.pins(it["ref"]) if B.net(k) and B.net(k) != net and not J.is_ground(B.net(k))
+                   and any(m["key"] == k for m in _switch_pins(J, board, B.net(k)))})
+
+
+def _fed_here(J, board: str, net: str, feeds: dict) -> bool:
+    feed = feeds.get((board, net)) or feeds.get(("", net))
+    if feed and feed.get("from") not in ("bus", OFF_BOARD):
+        return True
+    return bool(_source_pins(J, board, net) or _switcher_output(J, board, net) or _diode_feeds(J, board, net))
+
+
+def _bidir_pins(J, board: str, net: str, feeds: dict | None = None) -> list[tuple[str, str]]:
+    out = []
+    for it in _switch_pins(J, board, net):
+        fed = [n for n in _far_sides(J, board, it, net) if _fed_here(J, board, n, feeds or {})]
+        if fed:
+            out.append((it["key"], f"{it['key']} switches it in either direction from {fed[0]}, which this board feeds"))
+    return out
+
+
+def _pass_through(J, board: str, net: str, feeds: dict | None = None) -> list[str]:
+    driving = {k for k, _w in _bidir_pins(J, board, net, feeds)}
+    return [it["key"] for it in _switch_pins(J, board, net) if it["key"] not in driving]
 
 
 def _switcher_output(J, board: str, net: str) -> list[tuple[str, str]]:
@@ -225,7 +253,7 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
                 candidates[(board, net)] = {"pins": [], "proof": feed.get("prov") or "engineer-declared", "feed": feed}
             elif len(inlet) == 1 and not signal_named(net) and _takes_power(J, board, net) and _connector_on(J, board, net):
                 candidates[(board, net)] = {"pins": [], "proof": "deterministic", "feed": None, "inlet": inlet[0]}
-            elif _bidir_pins(J, board, net):
+            elif _bidir_pins(J, board, net, feeds):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
             elif len(ports.get((board, net), ())) >= 2 and not signal_named(net):
                 candidates[(board, net)] = {"pins": [], "proof": None, "feed": None}
@@ -242,7 +270,9 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
         driving = [(board, key, False) for key, _w in cand["pins"]]
         for b, n in nets:
             driving += [(b, key, False) for key, _w in ([] if (b, n) == (board, net) else _source_pins(J, b, n))]
-            driving += [(b, key, True) for key, _w in _bidir_pins(J, b, n)]
+            driving += [(b, key, True) for key, _w in _bidir_pins(J, b, n, feeds)]
+        passing = sorted({owner[(b, split_key(k)[0])][0]["id"] for b, n in nets for k in _pass_through(J, b, n, feeds)
+                          if (b, split_key(k)[0]) in owner})
         bidir_only = not cand["pins"]
         either_way: set[str] = set()
         for b, key, both in driving:
@@ -306,6 +336,14 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             several = f"{several}; power_feeds declares it a shared bus" if several else "power_feeds declares it a shared bus"
         fed = _fed_from(J, board, net, feeds) if source is None and not drivers and not cand["feed"] and not cand.get("inlet") else []
         fed_text = "; ".join(_fed_text(e) for e in fed)
+        off_board = bool(cand["feed"]) and cand["feed"].get("from") == OFF_BOARD
+        alone = source is None and not drivers and not fed and not cand["pins"] and not cand.get("inlet") and passing
+        if off_board:
+            several = "power_feeds declares it fed only from off the board" + (
+                f" (pass-through switches: {', '.join(passing)})" if passing else "")
+        elif alone and not cand["feed"]:
+            several = (f"no on-board source: only pass-through switches touch it ({', '.join(passing)}), and their other sides "
+                       "leave the board; no rail of this board and no power_feeds entry reaches it")
         why = several or (cand["pins"][0][1] + agree if cand["pins"] else (
             f"fed from {cand['feed'].get('from')} by power_feeds" if cand["feed"] else (
                 f"{cand['inlet']} brings it onto the board through its connector, the only connector group with a power port on it"
@@ -322,6 +360,12 @@ def tree(J, docs: dict[str, dict], fdoc: dict | None, ad: Path | None = None) ->
             rec["bus"] = cand["feed"].get("prov") or "engineer-declared"
         if fed:
             rec["fed_from"] = fed
+        if passing:
+            rec["pass_through"] = passing
+        if alone:
+            rec["onboard"] = False
+        if off_board:
+            rec["off_board"] = cand["feed"].get("prov") or "engineer-declared"
         if source is None:
             rec["candidates"] = drivers or _maybe_sources(J, nets, owner, crossed)
         out.append(rec)

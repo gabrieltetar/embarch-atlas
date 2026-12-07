@@ -2220,9 +2220,15 @@ transistor of three pins or fewer) and some part takes power from it (a supply-s
 protection; two such groups prove nothing, and a reference only an analog pin reads is not a supply), or when it is a `power` port of two or more groups and its name has no
 signal word; with no proven driver it is listed with `source: null`. When pins of two or more groups drive it (a bus that
 each port or link drives in turn) it is listed with `source: null` and `drivers[]`, unless `power_feeds` names one. A
-bidirectional switch's power pin (`flow` bidir) drives the bus it sits on too, across mated connectors, so a bus between
-several such switches is a bus with drivers, and one with a single bidirectional driver is a bus end with no proven source;
-`one_way[]` names the drivers whose pins there are one-way outputs. A net with no source, driver, feed or inlet is then
+bidirectional switch's power pin (`flow` bidir) is not a source of its bus by itself: it drives the bus only when the
+switch's far side (its other bidirectional pins) sits on a net this board feeds (a source pin, a power inductor, a diode
+feed, or a `power_feeds` entry that is not `bus` or `off-board`). A switch whose far side leaves the board (a contact to
+the next module) is a pass-through (`pass_through[]`): it can carry what a neighbour puts on the bus, and nothing this board
+makes. A bus that only pass-through switches and sinks touch has **no on-board source** (`onboard: false`; the basis says
+so, and G6 asks "no on-board source. Is that intended?", whose "intended" answer writes a `power_feeds` entry from
+`off-board`, `off_board` in the record, never asked again); a real design gap reads as one instead of a choice between
+drivers. `one_way[]` names the drivers whose pins there are one-way outputs. In a power chain a pass-through switch still
+carries energy from its far side onto the bus, so the supply hop counts it with the drivers. A net with no source, driver, feed or inlet is then
 traced through parts with no datasheet (`fed_from[]`, each `{net, through, kind}`, deterministic): a two-pin diode whose
 cathode (a pin named K or cathode, else pin 1, the schematic convention the drawing already uses) is on it, from the
 net on its anode (`diode`, an OR-ing or power-path diode); a transistor with two or more pins on it and two or more on one

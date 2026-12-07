@@ -286,9 +286,22 @@ def g6(F: Facts) -> list[dict]:
                             [{"search": "devicetree uses of its MCU pins, the features' links"}, {"pins": pins}], opts[:4],
                             ["where it is drawn", "its tier"], {"members": sorted(m["ref"] for m in g["members"]), "nets": nets}))
     for s in F.chain.get("supplies") or []:
-        if s.get("source") or s.get("bus") or s.get("fed_from"):
+        if s.get("source") or s.get("bus") or s.get("fed_from") or s.get("off_board"):
             continue
         drivers = s.get("drivers") or []
+        if s.get("onboard") is False:
+            name = s["net"][4:]
+            out.append(question("G6", f"q:supply:{s['net']}", [s["net"]], f"{name} has no on-board source. Is that intended?",
+                                f"Only pass-through switches touch it ({', '.join(s['pass_through'])}), and their other sides leave the board; "
+                                "no rail of this board and no power_feeds entry reaches it.",
+                                [{"search": "datasheet pin records, power inductors, diodes and switches from this board's rails, power_feeds"},
+                                 {"pass_through": s["pass_through"]}],
+                                [option(0, "Intended: energy only enters from off the board (a neighbour), and nothing here drives it",
+                                        [f"offboard {s['net']}"]),
+                                 option(0, "Not intended: a part of this board should drive it (a design gap to track)", ["note gap"],
+                                        revisit="a part of this board that drives it")],
+                                ["the enables edges it carries", "whether the map shows it as a gap"], {"net": s["net"], "consumers": s.get("consumers")}))
+            continue
         opts = []
         if len(drivers) > 1:
             opts.append(option(0, "Each of them drives it in turn: a shared bus with no single source", [f"bus {s['net']}"], True,

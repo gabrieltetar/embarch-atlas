@@ -312,14 +312,58 @@ def test_a_supply_question_offers_the_groups_that_may_make_it_and_the_answer_wri
     assert read_json(ad / "boards" / "system.json")["interfaces"] == []
 
 
-def test_a_bidirectional_switch_pin_drives_a_bus_and_a_one_way_output_is_marked(monkeypatch):
-    pins = {"BUS": [{"kind": "part", "key": "U9-A1", "ref": "U9", "rec": {"flow": "bidir", "dir": "power", "name": "VSYS"}},
-                    {"kind": "part", "key": "U13-A1", "ref": "U13", "rec": {"flow": "source", "type": "power", "name": "OUT"}},
-                    {"kind": "part", "key": "U2-3", "ref": "U2", "rec": {"flow": "sink", "type": "supply", "name": "VIN"}}],
-            "I2C_SDA": [{"kind": "part", "key": "U9-B3", "ref": "U9", "rec": {"flow": "bidir", "dir": "io", "name": "SDA"}}]}
-    monkeypatch.setattr(supply, "members", lambda J, board, net: pins[net])
-    assert [k for k, _w in supply._bidir_pins(None, "main", "BUS")] == ["U9-A1"]
-    assert supply._bidir_pins(None, "main", "I2C_SDA") == []
+def _switch_board(far_fed: bool):
+    from types import SimpleNamespace
+    from embarch_atlas.join import Board
+    parts = {"U7": {"A1": "LINK_BUS", "B2": "CONTACT_A"}, "U20": {"A1": "LINK_BUS", "B2": "CONTACT_B"},
+             "U11": {"B2": "LINK_BUS", "A1": "CHG_IN"}, "J1": {"1": "CONTACT_A"}, "J6": {"1": "CONTACT_B"}}
+    if far_fed:
+        parts["U5"] = {"1": "CONTACT_A"}
+    comps = {r: {"pins": {n: {"net": net, "name": None} for n, net in p.items()}} for r, p in parts.items()}
+    J = SimpleNamespace(boards={"main": Board("main", {"components": comps, "nets": {}})}, is_ground=lambda n: n == "GND")
+    rec = {("U7", "A1"): ("bidir", "VSYS"), ("U7", "B2"): ("bidir", "VBUS"), ("U20", "A1"): ("bidir", "VSYS"),
+           ("U20", "B2"): ("bidir", "VBUS"), ("U11", "B2"): ("sink", "IN"), ("U11", "A1"): ("source", "OUT"), ("U5", "1"): ("source", "OUT")}
+
+    def members(_J, board, net):
+        B = J.boards[board]
+        out = []
+        for key, n in B.pin_net.items():
+            if n != net:
+                continue
+            ref, num = key.rsplit("-", 1)
+            if ref.startswith("J"):
+                out.append({"key": key, "ref": ref, "kind": "connector"})
+                continue
+            flow, name = rec[(ref, num)]
+            out.append({"key": key, "ref": ref, "kind": "part", "pin_name": name,
+                        "rec": {"flow": flow, "dir": "power", "type": "power", "name": name}})
+        return out
+    return J, members
+
+
+def test_a_bus_only_pass_through_switches_and_a_one_way_sink_touch_has_no_on_board_source(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from embarch_atlas import questions
+    J, members = _switch_board(far_fed=False)
+    monkeypatch.setattr(supply, "members", members)
+    assert supply._bidir_pins(J, "main", "LINK_BUS", {}) == []
+    assert supply._pass_through(J, "main", "LINK_BUS", {}) == ["U7-A1", "U20-A1"]
+    assert supply._source_pins(J, "main", "LINK_BUS") == []
+    rec = {"net": "net:main:LINK_BUS", "source": None, "pass_through": ["grp:main:u20", "grp:main:u7"], "onboard": False,
+           "candidates": [], "consumers": []}
+    q = questions.g6(SimpleNamespace(groups={}, feats={}, chain={"supplies": [rec]}))[0]
+    assert q["ask"] == "main:LINK_BUS has no on-board source. Is that intended?"
+    assert "pass-through switches" in q["fact"] and not any(o["applies"] and o["applies"][0].startswith("feed") for o in q["options"])
+    assert questions.g6(SimpleNamespace(groups={}, feats={}, chain={"supplies": [dict(rec, off_board="engineer-declared")]})) == []
+    from embarch_atlas import storycli
+    ad = tmp_path / "atlas"
+    (ad / "boards").mkdir(parents=True)
+    storycli.apply(ad, {"product": "demo", "tiers": {}, "chains": [], "history": []}, q, q["options"][0], None, "2026-01-04")
+    assert read_json(ad / "boards" / "system.json")["power_feeds"][0]["from"] == "off-board"
+    J, members = _switch_board(far_fed=True)
+    monkeypatch.setattr(supply, "members", members)
+    assert [k for k, _w in supply._bidir_pins(J, "main", "LINK_BUS", {})] == ["U7-A1"]
+    assert supply._pass_through(J, "main", "LINK_BUS", {}) == ["U20-A1"]
 
 
 def test_a_shared_bus_answer_is_recorded_and_the_bus_is_not_asked_again(tmp_path):

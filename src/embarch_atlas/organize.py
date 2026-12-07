@@ -169,7 +169,7 @@ def storymod_top(fdoc: dict | None) -> dict[str, str]:
 
 def supply_hop(F: Facts, ga: list[str], gb: list[str]) -> dict | None:
     for s in F.chain.get("supplies") or []:
-        makers = [s["source"]] if s.get("source") else list(s.get("drivers") or [])
+        makers = ([s["source"]] if s.get("source") else list(s.get("drivers") or [])) + list(s.get("pass_through") or [])
         for m in makers:
             if m not in ga:
                 continue
