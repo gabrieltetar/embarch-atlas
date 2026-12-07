@@ -30,7 +30,7 @@ def test_activity_with_no_name_lists_every_activity_under_its_feature(pl1):
     assert len(lines) < 40
     assert "feat:ph-measurement pH measurement" in out and "no feature yet" in out
     assert any("act:ph-sample" in l and "declares 10000 ms" in l and "thr:ph_sample" in l for l in lines)
-    assert any("act:shell-charger" in l and "bench-only" in l for l in lines)
+    assert any("act:shell-charger" in l and "reached from shell commands only" in l for l in lines)
 
 
 def test_one_activity_reads_as_its_path(pl1):
@@ -56,7 +56,7 @@ def test_flow_finds_the_path_through_the_queue(pl1):
     out = query.flow(pl1, "act:ph-sample", "act:logstore-flush")
     assert "obj:msgq:ph_readings" in out and "hops" in out
     around = query.flow(pl1, "code:fw:drivers/charger")
-    assert "reach: bench-only" in around
+    assert "reach: reached from shell commands only" in around
     assert query.flow(pl1, "no-such-node").startswith("src: none")
 
 

@@ -83,6 +83,14 @@ COUNTER_APIS = ("api:counter_driver_api",)
 CLASS_ORDER = ("product", "bench-only", "init-only", "possible", "self-driven", "start-not-traced", "unreached")
 WALK_CLASS = {"product": "product", "bench": "bench-only", "init": "init-only", "possible": "possible"}
 CLAIM_RANK = {"product": 0, "bench": 1, "init": 2, "possible": 3}
+REACH_WORDS = {"product": "reached from a product entry", "bench-only": "reached from shell commands only",
+               "init-only": "reached from init only", "possible": "possibly reached (only a bounded call or a held address leads to it)",
+               "self-driven": "a driver run by its own entries", "start-not-traced": "waits on something the image shows no writer for",
+               "unreached": "no entry point reaches it"}
+
+
+def reach_words(cls: str | None) -> str:
+    return REACH_WORDS.get(cls or "", cls or "")
 DISPLAY_RANK = {"product": 0, "possible": 1, "start-not-traced": 2, "bench-only": 3, "init-only": 4, "self-driven": 5, "unreached": 6}
 INFRA_MODULE = re.compile(r"^code:zephyr:(subsys/logging|lib/os/(printk|cbprintf\w*|assert|fdtable)|lib/libc|lib/utils/(hex|utf8)"
                           r"|drivers/timer|kernel/(fatal|timeout))(/|$)")

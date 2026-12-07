@@ -103,7 +103,7 @@ def render_md(wl: dict) -> str:
         L.append(f"- rule sentence: {a['sentence']}")
         L.append(f"- feature: {a['feature']['id'] + ' (' + a['feature']['name'] + ')' if a['feature'] else 'none yet'}"
                  + (f": {a['feature']['purpose']}" if a["feature"] and a["feature"].get("purpose") else ""))
-        L.append(f"- thread: {a['thread'] or 'not known'}; reach: {a['reach']}"
+        L.append(f"- thread: {a['thread'] or 'not known'}; reach: {_reach_words(a['reach'])}"
                  + (f"; declares {a['rate']['value']} {a['rate']['unit']} ({a['rate']['on']})" if a["rate"] else ""))
         if a["states"]:
             L.append(f"- started by: {', '.join(a['states'])}")
@@ -306,3 +306,8 @@ def register(sub, groups) -> None:
     p.add_argument("file")
     p.add_argument("--atlas")
     p.set_defaults(func=cmd_ingest)
+
+
+def _reach_words(cls: str | None) -> str:
+    from .flow import reach_words
+    return reach_words(cls)

@@ -2715,8 +2715,10 @@ state machine's module for a state; the shell's for a command; the publisher's f
 states that start it, the features it touches, its reach, what its entry waits on and, when every writer of what it
 waits on is bench-only, `gated: bench-only` (`unreached` when nothing writes it). **Its reach is the weakest of** its
 roots' class (or its starters'), its gate (`start-not-traced` when nothing the image shows writes what it waits on) and,
-when its entry sits in a driver, that driver's class, so a row never says more than its driver's card; `product`
-displays as "reached from a product entry". Its rule-written `name` is the humanised entry ("ph_sample thread",
+when its entry sits in a driver, that driver's class, so a row never says more than its driver's card. The lookups
+print a class in words that never say code runs (`flow.REACH_WORDS`): `product` is "reached from a product entry",
+`bench-only` "reached from shell commands only", `possible` "possibly reached (only a bounded call or a held address
+leads to it)". Its rule-written `name` is the humanised entry ("ph_sample thread",
 "state LOGGING", "bench: charger"), at most 24 characters. The rules write a mechanical
 sentence from these, `<trigger>: <steps>; declares <period>`, so the plane reads before any LLM step. The home
 feature and the touches read the module links as every reader of the features does: `features.json` with this

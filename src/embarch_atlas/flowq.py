@@ -58,7 +58,7 @@ def activity_answer(ad: Path, atlas: Path | None, name: str | None = None) -> tu
             for a in by[fid]:
                 c = (cl.get(a["id"]) or (None, None))[1]
                 bits = [x for x in (a["trigger"] if c and c.get("name") else None, a["thread"], _rate(a["rate"]),
-                                    a["reach"] + (f", gated {a['gated']}" if a.get("gated") else "")) if x]
+                                    flow.reach_words(a["reach"]) + (f", gated {a['gated']}" if a.get("gated") else "")) if x]
                 L.append(f"  {a['mark']} {a['id']}  {_label(a, c)}{_tag(c)} | " + " | ".join(bits))
         if fl.get("absent_claims"):
             L.append("claimed and not in this build: " + ", ".join(fl["absent_claims"]))
@@ -82,7 +82,7 @@ def activity_answer(ad: Path, atlas: Path | None, name: str | None = None) -> tu
     if a["rate"]:
         L.append(f"  {_rate(a['rate'])} ({a['rate']['on']}{' ' + a['rate']['prop'] if a['rate'].get('prop') else ''}, "
                  f"{a['rate'].get('loc') or 'no location'}); declared, not measured")
-    L.append(f"  reach: {a['reach']}" + (f"; gated {a['gated']}: it waits on "
+    L.append(f"  reach: {flow.reach_words(a['reach'])}" + (f"; gated {a['gated']}: it waits on "
                                         f"{', '.join(w['object'] for w in a.get('waits_on') or [])}" if a.get("gated") else ""))
     L.append("  steps (what the image allows, not what runs):")
     for s in a["steps"]:
@@ -211,7 +211,7 @@ def flow_answer(ad: Path, atlas: Path | None, a: str, to: str | None = None) -> 
             L.append(f"  {kind:<28} {b}")
         r = fl["reach"].get(start)
         if r:
-            L.append(f"  reach: {r['class']}, by {', '.join(r['by']) or 'nothing'}; unresolved indirect calls: {r['unresolved_indirect']}")
+            L.append(f"  reach: {flow.reach_words(r['class'])}, by {', '.join(r['by']) or 'nothing'}; unresolved indirect calls: {r['unresolved_indirect']}")
         return src, "\n".join(L) + "\n"
     goal = _node(fl, g, to)
     if not goal:
