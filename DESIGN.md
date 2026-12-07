@@ -3189,6 +3189,15 @@ the row with what they covered: `dormant` (the story's tier), `elsewhere` (anoth
 --elsewhere WHAT --basis`, something outside this firmware), `bench-only` (`declare-feature --bench-only --basis`,
 which never folds a core finding in a production build). A declaration keeps the feature's modules it covered; when they
 change, the row reads `exception-lapsed` and counts. With no `flow.json` the rule is not run, never passed.
+`driver-self-only` (info): a driver module whose reach is `self-driven` (run only from its own init or thread, called by
+no other module), except the console, serial, input, logging, shell, clock, pinctrl and regulator subsystems and init or
+shell helpers, whose output arrives by a callback or is not a function; the call graph does not follow callbacks or work
+queues, so it stays at info. `requirement-no-activity` (info; warning for a safety requirement in a production build): a
+requirement record marked firmware-relevant that says shall or must, linked to a feature none of whose activities (or
+its children's) is in product reach; at info because a requirement the translation marks firmware-relevant may be met
+by hardware. `safety-function-not-in-product` (warning; error in a production build): a module whose path names a
+watchdog, an interlock, a protector, a cut-off or a fail-safe, in `bench-only` or `unreached` reach. The exceptions
+apply to the first and the last as to `feature-no-code`.
 
 **The report (`drc.py`).** `embarch-atlas drc [V<n>|key] [--atlas A] [--rule R] [--class C] [--severity S] [--entity ADDR]
 [--new --base B] [--waived] [--fixed] [--all] [--json] [--fail-on error|warning|never]` reads `violations.json` and runs
@@ -3222,9 +3231,9 @@ wide until a rule declares its reads**: each subject part with its part number, 
 one hop from it with its pins, a module's reach classes, a feature's links, else the violation's values. At every join
 the waiver is applied after the comparison and the rule configuration: `waived` when the fingerprint matches; `lapsed`
 (counted at full severity, with the reason and the fields that changed) when what it covered changed, when the
-violation rose above the severity it was waived at, or when a bring-up waiver meets a production build. Not built:
-`--prune`, declared `reads[]` under the recording test, a record's fingerprint
-by the fields read.
+violation rose above the severity it was waived at, or when a bring-up waiver meets a production build. `waive --prune`
+drops every waiver whose key no computed configuration raises (the primary and every `config/<key12>/violations.json`).
+Not built: declared `reads[]` under the recording test, a record's fingerprint by the fields read.
 
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
@@ -3377,7 +3386,9 @@ firmware carries `built_for` (the primary's expression) and leaves that view's c
 `judged_against.newer` names a later revision of any board the primary is not on, printed in the report's first line.
 Recorded issues take a state per configuration: `fixed` (the revision is at or after `fixed_in`, or every linked rework
 is absorbed there), `reworked` (a confirmed linked rework is on), `rework-available` (one exists and is off), else
-`caught` or `open`; a `reworked` issue whose violation is still raised is a `rework-does-not-resolve` row. `in_configs`
+`caught` or `open`; a `reworked` issue whose violation is still raised is a `rework-does-not-resolve` row. Two
+reworks that are on and set one field of one part are an `overlay-conflict` row (the later wins), and an operation of a
+rework that is on whose pre-state no longer holds is an `overlay-not-applied` row naming it. `in_configs`
 lists the configurations where each key is live. Measured on the copy of the first client product with its earlier
 schematic as revision A and the later one drafted as four reworks of A (`rework draft --from-pdf`; A with the four
 gives exactly the later PDF's connectivity and fit): six findings of the earlier revision read fixed in the primary,

@@ -168,6 +168,12 @@ def waive(ad: Path, atlas: Path, rule: str, entity: str, reason: str | None, bas
     return w, f"{w['id']}: {v['severity']} {v['rule']} on {v['entity']} waived ({reason})"
 
 
+def used_keys(atlas: Path) -> set[str]:
+    """The violation keys raised in the primary or in any computed configuration: a waiver on none of them is unused."""
+    docs = [violation.load(atlas)] + [read_json(p) for p in sorted(Path(atlas).glob("config/*/violations.json"))]
+    return {v["key"] for d in docs if d for v in d.get("violations") or [] if v["state"] not in ("fixed", "not-evaluated")}
+
+
 def cmd_waive(args) -> int:
     from embarch_atlas.build import resolve_atlas, resolve_atlas_dir
     from embarch_atlas.query import current_atlas
@@ -182,6 +188,14 @@ def cmd_waive(args) -> int:
             if (args.lapsed and st != "lapsed") or (args.unused and st != "unused"):
                 continue
             print(f"{w['id']}  [{st}]  {w['rule']} {w['entity']}  at {w['severity']}, {w['build_kind']}  \"{w['reason']}\"  ({w['basis']})")
+        return 0
+    if args.prune:
+        used = used_keys(atlas) if atlas else set()
+        gone = [w for w in cur["waivers"] if w["key"] not in used]
+        write_json(path(ad), {"schema": 1, "waivers": [w for w in cur["waivers"] if w["key"] in used]})
+        for w in gone:
+            print(f"pruned {w['id']}: no violation of {w['rule']} on {w['entity']} in any computed configuration")
+        print(f"{len(gone)} unused waiver(s) pruned, {len(cur['waivers']) - len(gone)} kept")
         return 0
     if args.drop:
         keep = [w for w in cur["waivers"] if w["id"] != args.drop]
@@ -225,5 +239,6 @@ def register(sub, groups) -> None:
     p.add_argument("--lapsed", action="store_true")
     p.add_argument("--unused", action="store_true")
     p.add_argument("--drop", metavar="ID")
+    p.add_argument("--prune", action="store_true", help="drop every waiver no computed configuration raises")
     p.add_argument("--renew", metavar="ID")
     p.set_defaults(func=cmd_waive)

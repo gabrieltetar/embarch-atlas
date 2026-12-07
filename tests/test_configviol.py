@@ -197,3 +197,17 @@ def test_the_first_line_says_a_newer_revision_exists(tmp_path, capsys):
     assert doc["judged_against"] == {"expr": "main@A", "newer": "main@B", "built_for": None}
     assert cli.main(["--atlas-dir", str(ad), "drc", "--atlas", str(atlas)]) in (0, 1)
     assert "judged against main@A, and a newer revision main@B exists" in capsys.readouterr().out.splitlines()[0]
+
+
+def test_two_reworks_on_one_field_and_an_operation_that_no_longer_applies_are_raised(tmp_path):
+    def reworks(nl):
+        a = rw(nl, "dim-a", [{"op": "value", "ref": "R25", "value": "2k", "expect": {"value": "1k"}}])
+        b = rw(nl, "dim-b", [{"op": "value", "ref": "R25", "value": "4k7", "expect": {}}])
+        c = rw(nl, "stale", [{"op": "value", "ref": "R8", "value": "10k", "expect": {"value": "3k3"}}])
+        return [a, b, c]
+
+    _ad, _atlas, doc = project(tmp_path, "main@A+dim-a+dim-b+stale", None, reworks)
+    conflict = [v for v in doc["violations"] if v["rule"] == "overlay-conflict"]
+    assert [v["subject"] for v in conflict] == [["hw:main:R25", "rw:main:dim-a", "rw:main:dim-b"]]
+    stale = [v for v in doc["violations"] if v["rule"] == "overlay-not-applied"]
+    assert [(v["subject"], v["severity"]) for v in stale] == [(["rw:main:stale"], "warning")] and "expected '3k3'" in stale[0]["summary"]

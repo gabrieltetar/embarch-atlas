@@ -2,6 +2,7 @@
 feature's tier and the build's kind, and the declared exceptions, each stored with what it covered."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from embarch_atlas import rules
@@ -10,7 +11,8 @@ from embarch_atlas.common import read_json
 RAISED_TIERS = ("core", "safety")
 PRODUCT = "product"
 UNKNOWN = ("possible", "start-not-traced")
-COVERAGE_EXCEPTED = ("driver-bench-only", "driver-unreached", "feature-no-activity", "feature-no-code", "feature-no-module")
+COVERAGE_EXCEPTED = ("driver-bench-only", "driver-unreached", "feature-no-activity", "feature-no-code", "feature-no-module",
+                     "driver-self-only", "safety-function-not-in-product")
 
 
 class Facts:
@@ -121,8 +123,79 @@ def tier_moves(L, F: Facts, kind_build: str) -> None:
                 v["state"] = "exception-lapsed" if ex["changed"] else "excepted"
 
 
+CALLBACK_SUBSYSTEMS = ("/console/", "/serial/", "/input/", "/logging/", "/shell/", "/clock_control/", "/pinctrl/", "/regulator/")
+NOT_A_FUNCTION = re.compile(r"(_init|_shell|/shell)$")
+SAFETY_ROLE = re.compile(r"(^|[/_-])(watchdog|wdt|iwdg|interlock|protect\w*|cut-?off|bq29\w*|failsafe|fail-safe|safety)($|[/_.-])", re.I)
+SHALL = re.compile(r"\b(shall|must)\b", re.I)
+FC_ACTIVE = ("product",)
+
+
+def driver_self_only(L, F: Facts) -> None:
+    for mod, r in sorted(F.reach.items()):
+        if (r or {}).get("class") != "self-driven" or (r or {}).get("layer") != "drv":
+            continue
+        path = mod.split(":", 2)[-1]
+        if any(s in f"/{path}/" for s in CALLBACK_SUBSYSTEMS) or NOT_A_FUNCTION.search(path):
+            continue
+        L.seen("driver-self-only", [mod])
+        L.emit("driver-self-only", [mod], f"{mod} runs from its own start ({', '.join((r or {}).get('by') or []) or 'its init'}) and no "
+               f"module outside it calls it: nothing in product reach consumes its output", severity="info",
+               severity_reason="consumers are traced by the call graph only; a callback or a work queue is not followed",
+               planes=["firmware", "firmware"], evidence=[{"src": "flow.json", "says": f"reach of {mod}: self-driven"}],
+               settle="the product code that reads it, or declare the feature bench-only or dormant", source="coverage")
+
+
+def requirement_no_activity(L, F: Facts, ad: Path, atlas: Path, kind_build: str) -> None:
+    from embarch_atlas.join import Docs
+    fl = Path(atlas) / "flow.json"
+    acts = (read_json(fl).get("activities") or []) if fl.is_file() else []
+    by_feat: dict[str, list[dict]] = {}
+    for a in acts:
+        if a.get("feature"):
+            by_feat.setdefault(a["feature"], []).append(a)
+    links = {l["id"]: fid for fid, f in F.features.items() for l in f.get("requirements") or []}
+    for _d, r in Docs(Path(ad)).all_records("requirement"):
+        text = " ".join(str(x) for x in [r.get("text")] + (r.get("q") if isinstance(r.get("q"), list) else [r.get("q")]) if x)
+        rid = r.get("rid") or r["id"]
+        fid = links.get(f"req:{rid}")
+        if not r.get("fw_relevant") or not SHALL.search(text) or not fid:
+            continue
+        L.seen("requirement-no-activity", [f"req:{rid}"])
+        mine = [a for f2, lst in by_feat.items() if f2 == fid or (F.features.get(f2) or {}).get("parent") == fid for a in lst]
+        if any(a.get("reach") in FC_ACTIVE for a in mine):
+            continue
+        safety = F.tier(fid) == "safety" or bool(SAFETY_ROLE.search(text))
+        sev = "warning" if safety and kind_build == "production" else "info"
+        L.emit("requirement-no-activity", [f"req:{rid}"], f"req:{rid} is firmware-relevant and asks something the firmware must do, and "
+               f"{fid} has no activity in product reach ({len(mine)} activity(ies) found, none in product)", severity=sev,
+               severity_reason="a safety requirement in a production build" if sev == "warning" else
+               "unmeasured: a requirement the translation marks firmware-relevant may be met by hardware", marks=[fid],
+               planes=["design", "firmware"], evidence=[{"src": str(r.get("doc")), "says": text[:200]}],
+               settle="the activity that performs it, or declare it elsewhere", source="coverage")
+
+
+def safety_function_not_in_product(L, F: Facts, kind_build: str) -> None:
+    for mod, r in sorted(F.reach.items()):
+        path = mod.split(":", 2)[-1]
+        if not SAFETY_ROLE.search(path) or NOT_A_FUNCTION.search(path):
+            continue
+        L.seen("safety-function-not-in-product", [mod])
+        cls = (r or {}).get("class")
+        if cls not in ("bench-only", "unreached"):
+            continue
+        sev = "error" if kind_build == "production" else "warning"
+        L.emit("safety-function-not-in-product", [mod], f"{mod} looks like a safety function by its path and is {cls}: no product "
+               f"code starts it", severity=sev, severity_reason="a production build" if sev == "error" else None,
+               planes=["firmware", "firmware"], evidence=[{"src": "flow.json", "says": f"reach of {mod}: {cls}"}],
+               settle="start it from product code, or say it is not a safety function", source="coverage")
+
+
 def run(L, ad: Path, atlas: Path, kind_build: str) -> None:
     rules.require("feature-no-code")
     F = Facts(ad, atlas)
     feature_no_code(L, F, kind_build)
+    if F.flow:
+        driver_self_only(L, F)
+        requirement_no_activity(L, F, ad, atlas, kind_build)
+        safety_function_not_in_product(L, F, kind_build)
     tier_moves(L, F, kind_build)

@@ -82,3 +82,13 @@ def test_list_drop_and_renew(tmp_path, capsys):
     assert cli.main(["--atlas-dir", str(ad), "waive", "--renew", wid, "--atlas", str(atlas)]) == 2
     assert cli.main(["--atlas-dir", str(ad), "waive", "--drop", wid]) == 0
     assert waivers.load(ad)["waivers"] == []
+
+
+def test_prune_drops_a_waiver_no_configuration_raises_and_keeps_the_rest(tmp_path, capsys):
+    ad, atlas = waived(tmp_path)
+    assert cli.main(["--atlas-dir", str(ad), "waive", "--prune", "--atlas", str(atlas)]) == 0
+    assert len(waivers.load(ad)["waivers"]) == 1 and "0 unused waiver(s) pruned, 1 kept" in capsys.readouterr().out
+    edit(ad, NL, lambda nl: (move(nl, "U1-8", "VDD_ANA"), move(nl, "TP1-1", "VDD_ANA")))
+    found(ad, atlas)
+    assert cli.main(["--atlas-dir", str(ad), "waive", "--prune", "--atlas", str(atlas)]) == 0
+    assert waivers.load(ad)["waivers"] == [] and "pruned wv:" in capsys.readouterr().out

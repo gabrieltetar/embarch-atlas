@@ -187,6 +187,7 @@ PROPOSED = [
     ("issue-not-caught", "documentation", "every recorded electrical issue is raised by a rule", (ISS,), "info", ("issue",), "HC 5.2"),
     ("rework-does-not-resolve", "documentation", "a confirmed rework fixes its issue's violation", (ISS, NET), "warning", ("rw",), "HC 5.2"),
     ("overlay-conflict", "documentation", "no two rework operations set one field of one part", (NET,), "warning", ("rw",), "HC 2.2"),
+    ("overlay-not-applied", "documentation", "every operation of a rework that is on applies to its revision", (NET,), "warning", ("rw",), "HC 3.3"),
 ]
 
 NOT_CHECKABLE = [
@@ -215,7 +216,9 @@ IMPLEMENTED = ("bom-part-mismatch", "supply-pin-unpowered", "supply-pin-no-decou
                "event-output-unrouted", "board-file-cites-stale", "stale-driver-in-repo", "requirement-limit-vs-part-range",
                "requirement-action-no-part", "part-without-part-number", "supply-rail-vs-part-range", "bus-no-onboard-source",
                "enable-path-power-domain", "event-pin-cannot-interrupt", "driver-variant-vs-fitted-part",
-               "issue-not-caught", "feature-no-code", "rc-time-vs-requirement")
+               "issue-not-caught", "feature-no-code", "rc-time-vs-requirement", "rework-does-not-resolve",
+               "overlay-conflict", "overlay-not-applied", "driver-self-only",
+               "requirement-no-activity", "safety-function-not-in-product")
 GATE_MEASURED = ("diode-or-leakage", "driver-bench-only")
 TABLE: dict[str, dict] = {}
 ALIASES: dict[str, str] = {}

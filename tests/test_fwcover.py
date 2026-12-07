@@ -82,3 +82,51 @@ def test_the_cli_declares_bench_only_with_what_it_covers(tmp_path):
     assert cli.main(["--atlas-dir", str(ad), "declare-feature", fid[5:], "--elsewhere", "the phone application", "--basis", "the owner"]) == 0
     f = next(x for x in read_json(ad / "features.json")["features"] if x["id"] == fid)
     assert f["elsewhere"][-1]["what"] == "the phone application"
+
+
+def prd(ad: Path, rid: str, text: str, fw: bool = True) -> None:
+    import json
+    d = ad / "docs" / "pl1-prd@1.2"
+    write_json(d / "doc.json", {"doc_id": "pl1-prd@1.2", "kind": "prd", "title": "PL-1 requirements"})
+    (d / "records").mkdir(parents=True, exist_ok=True)
+    (d / "records" / "requirement.jsonl").write_text(json.dumps({"kind": "requirement", "id": f"pl1-prd@1.2:{rid}", "rid": rid, "text": text,
+                                                                "fw_relevant": fw, "p": 4, "doc": "pl1-prd@1.2"}) + "\n")
+
+
+def coverage(tmp: Path, reach: dict, feats: list[dict], activities: list[dict] | None = None, kind: str = "bring-up", reqs=()) -> dict:
+    ad, at = atlas(tmp, reach, feats, TIERS)
+    write_json(at / "flow.json", {"reach": reach, "activities": activities or []})
+    for rid, text in reqs:
+        prd(ad, rid, text)
+    L = violation.Ledger({"main"})
+    fwcover.run(L, ad, at, kind)
+    return {(v["rule"], v["subject"][0]): v for v in L.rows.values()}
+
+
+def test_a_driver_that_only_runs_itself_is_info_and_an_input_driver_is_not_raised(tmp_path):
+    reach = {"code:fw:drivers/temp": {"class": "self-driven", "layer": "drv", "by": ["ent:init:temp_init"]},
+             "code:zephyr:drivers/input/input_gpio_keys": {"class": "self-driven", "layer": "drv", "by": ["ent:init:gpio_keys_init"]},
+             "code:fw:drivers/adc_afe": {"class": "product", "layer": "drv"}}
+    rows = coverage(tmp_path, reach, [PH, TEMP])
+    v = rows[("driver-self-only", "code:fw:drivers/temp")]
+    assert v["severity"] == "info" and "ent:init:temp_init" in v["summary"] and v["feature"] == "feat:temp-comp"
+    assert ("driver-self-only", "code:zephyr:drivers/input/input_gpio_keys") not in rows
+
+
+def test_a_firmware_relevant_shall_with_no_activity_in_product_reach_warns(tmp_path):
+    ph = feat("feat:ph-measurement", ["code:fw:drivers/adc_afe"], requirements=[{"id": "req:PL-007"}])
+    reach = {"code:fw:drivers/adc_afe": {"class": "product", "layer": "drv"}}
+    req = [("PL-007", "The logger shall alarm when the pH is over its range")]
+    rows = coverage(tmp_path / "a", reach, [ph], [{"id": "act:sample", "feature": "feat:ph-measurement", "reach": "bench-only"}], reqs=req)
+    assert rows[("requirement-no-activity", "req:PL-007")]["severity"] == "info"
+    rows = coverage(tmp_path / "b", reach, [ph], [{"id": "act:sample", "feature": "feat:ph-measurement", "reach": "product"}], reqs=req)
+    assert ("requirement-no-activity", "req:PL-007") not in rows
+
+
+def test_a_watchdog_reached_only_from_the_shell_warns_and_errors_in_production(tmp_path):
+    reach = {"code:fw:drivers/watchdog/wdt_feed": {"class": "bench-only", "layer": "drv"},
+             "code:fw:drivers/adc_afe": {"class": "product", "layer": "drv"}}
+    rows = coverage(tmp_path / "a", reach, [PH])
+    assert rows[("safety-function-not-in-product", "code:fw:drivers/watchdog/wdt_feed")]["severity"] == "warning"
+    rows = coverage(tmp_path / "b", reach, [PH], kind="production")
+    assert rows[("safety-function-not-in-product", "code:fw:drivers/watchdog/wdt_feed")]["severity"] == "error"

@@ -458,6 +458,17 @@ def compare_all(ad: Path, rows: list[dict], results: dict[str, tuple[dict, dict]
                                source="configs")
                     if r:
                         doc["violations"].append({k: x for k, x in r.items() if k != "_source"})
+        for w in row["eff"].get("warnings") or []:
+            ref = w["target"].split(".")[0]
+            r = Ledger(set()).emit("overlay-conflict", sorted(w["by"]) + [f"hw:{w['board']}:{ref}"], w["says"],
+                                   marks=[f"hw:{w['board']}:{ref}"], settle="one rework supersedes the other, or their order",
+                                   source="configs")
+            doc["violations"].append({k: x for k, x in r.items() if k != "_source"})
+        for s in row["eff"].get("skipped") or []:
+            r = Ledger(set()).emit("overlay-not-applied", [s["by"]], f"{s['by']} op {s['op']} ({s['kind']}) is not applied: {s['why']}",
+                                   values={"op": s["op"]}, settle="declare-rework --edit, then confirm it again on this revision",
+                                   source="configs", variant=str(s["op"]))
+            doc["violations"].append({k: x for k, x in r.items() if k != "_source"})
         doc["config"] = {**doc["config"], "id": row["id"], "expr": expr, "name": row.get("name"), "key": row["eff"]["key"],
                          "primary": primary, "preview": row["eff"]["preview"]}
         doc["base"] = {"atlas": doc["atlas"], "config": overlay.canon(b) if b and base_doc is not None else None}
