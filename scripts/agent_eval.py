@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agenteval import golden, judge, report, runner
+
+
+def cmd_golden(a) -> int:
+    try:
+        gs = golden.load(Path(a.file))
+    except golden.GoldenError as e:
+        for p in e.problems:
+            print(p, file=sys.stderr)
+        print(f"{len(e.problems)} problem(s); the set is refused", file=sys.stderr)
+        return 1
+    print(golden.summary(gs), end="")
+    return 0
+
+
+def make_runner(a, judging: bool = True) -> runner.Runner:
+    cfg = runner.load_config(Path(a.config))
+    if getattr(a, "parallel", None):
+        cfg.parallel = a.parallel
+    gs = golden.load(cfg.golden)
+    qs = gs.pilot() if getattr(a, "pilot", False) else gs.questions
+    if getattr(a, "questions", None):
+        want = set(a.questions.split(","))
+        qs = [q for q in gs.questions if q["id"] in want]
+    arms = a.arms.split(",") if getattr(a, "arms", None) else cfg.arms
+    models = a.models.split(",") if getattr(a, "models", None) else cfg.models
+    repeats = a.repeats if getattr(a, "repeats", None) else (1 if getattr(a, "pilot", False) else cfg.repeats)
+    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if judging else None
+    return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging)
+
+
+def cmd_run(a) -> int:
+    try:
+        r = make_runner(a, judging=not a.no_judge)
+    except (runner.EvalError, golden.GoldenError, KeyError) as e:
+        print(f"config: {e}", file=sys.stderr)
+        return 2
+    if a.dry_run:
+        print(r.dry_run(), end="")
+        return 0
+    return r.run()
+
+
+def cmd_probe(a) -> int:
+    r = make_runner(a, judging=False)
+    code, text = runner.probe(r)
+    print(text, end="")
+    return code
+
+
+def append_judged(path: Path, rid: str, model: str, j: judge.Judgement) -> None:
+    with path.open("a") as f:
+        f.write(json.dumps({"run_id": rid, "model": model, "judgement": j.to_json()}) + "\n")
+
+
+def cmd_grade(a) -> int:
+    r = make_runner(a, judging=True)
+    cfg, gs = r.cfg, r.gs
+    qby = gs.by_id()
+    raw = runner.read_runs(cfg.runs_path)
+    finals = runner.final_records(raw)
+    path = cfg.results / "judged.jsonl"
+    judged = report.load_judged(path)
+    cache = cfg.results / "judge-cache"
+    todo = [rec for rec in finals.values() if rec.get("status") == "valid" and qby.get(rec["qid"], {}).get("type") == "judge"]
+    first = report.first_judgements(raw, judged, cfg.judge_model)
+    made = 0
+    if a.judge:
+        for rec in todo:
+            if rec["run_id"] not in first:
+                j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.judge_model, r.judge_caller, cache)
+                append_judged(path, rec["run_id"], cfg.judge_model, j)
+                made += 1
+        judged = report.load_judged(path)
+        first = report.first_judgements(raw, judged, cfg.judge_model)
+    looked = 0
+    if a.second_look:
+        rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"],
+                 "model_alias": finals[rid]["model_alias"], "judge": j} for rid, j in first.items()]
+        for rid in judge.second_look_ids(rows):
+            if cfg.second_model not in judged.get(rid, {}):
+                rec = finals[rid]
+                j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.second_model, r.judge_caller, cache)
+                append_judged(path, rid, cfg.second_model, j)
+                looked += 1
+        judged = report.load_judged(path)
+    regraded = report.regrade(finals, gs, judged, cfg.judge_model)
+    changed = sum(1 for x in regraded if x["verdict"] != finals[x["run_id"]].get("verdict"))
+    print(f"{len(finals)} final runs; {len(todo)} judge questions, {len(first)} judged by {cfg.judge_model}; "
+          f"{made} judged now, {looked} second looks by {cfg.second_model}; {changed} verdicts differ on regrading")
+    dis = report.second_look(raw, judged, cfg.judge_model, cfg.second_model)
+    if dis is not None:
+        print(f"second-look disagreements: {', '.join(dis) or 'none'}")
+    return 0
+
+
+def cmd_report(a) -> int:
+    cfg = runner.load_config(Path(a.config))
+    gs = golden.load(cfg.golden)
+    raw = runner.read_runs(cfg.runs_path)
+    judged = report.load_judged(cfg.results / "judged.jsonl")
+    text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
+                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model))
+    if a.out:
+        Path(a.out).write_text(text)
+    else:
+        print(text, end="")
+    return 0
+
+
+def add_selection(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", required=True, help="the eval's TOML (local: it names the project and the golden set)")
+    p.add_argument("--arms", help="comma-separated arms (default: the config's)")
+    p.add_argument("--models", help="comma-separated model aliases (default: the config's)")
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="The agent eval: hardware questions put to headless LLM agents, per arm and model.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("golden", help="validate a golden set and print its counts and sha256")
+    g.add_argument("file")
+    g.set_defaults(func=cmd_golden)
+    r = sub.add_parser("run", help="run the plan; --dry-run prints every command, the sandbox and the cost, and spends nothing")
+    add_selection(r)
+    r.add_argument("--pilot", action="store_true", help="only the questions marked pilot, one repeat unless --repeats")
+    r.add_argument("--questions", help="comma-separated question ids")
+    r.add_argument("--repeats", type=int)
+    r.add_argument("--parallel", type=int)
+    r.add_argument("--no-judge", action="store_true", help="leave judge questions unjudged (grade later)")
+    r.add_argument("--dry-run", action="store_true")
+    r.set_defaults(func=cmd_run)
+    pr = sub.add_parser("probe", help="start each arm's sandbox with a probe instead of an agent: what it sees, no model call")
+    add_selection(pr)
+    pr.set_defaults(func=cmd_probe)
+    gr = sub.add_parser("grade", help="regrade the stored answers against the golden set; --judge and --second-look call the judge")
+    gr.add_argument("--config", required=True)
+    gr.add_argument("--judge", action="store_true", help="judge every judge question not judged yet (spends)")
+    gr.add_argument("--second-look", action="store_true", help="judge the sample and the flips again with the second model (spends)")
+    gr.set_defaults(func=cmd_grade)
+    rp = sub.add_parser("report", help="print the tables: the local detail form, or --public for numbers and question ids only")
+    rp.add_argument("--config", required=True)
+    rp.add_argument("--public", action="store_true")
+    rp.add_argument("--out")
+    rp.set_defaults(func=cmd_report)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = parser().parse_args(argv)
+    return a.func(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

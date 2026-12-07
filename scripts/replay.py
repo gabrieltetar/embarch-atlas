@@ -32,6 +32,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agenteval import byhand
+
 GREP_FLAGS = set("EFiwnchoxs")        # read-only, output-shaping flags a replay will pass on
 DIFF_FLAGS = set("u")
 SYMBOL = re.compile(r"CONFIG_[A-Za-z0-9_]*(?:\.\*|\*)?")
@@ -208,6 +212,31 @@ def scan(files: list[Path], names: list[str] | None = None) -> list[Call]:
     return calls
 
 
+def tool_calls(files: list[Path]) -> list[tuple[str, dict]]:
+    out: list[tuple[str, dict]] = []
+    for f in files:
+        try:
+            lines = f.read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            for b in _blocks(line):
+                if b.get("type") == "tool_use":
+                    out.append((str(b.get("name", "")), b.get("input") or {}))
+    return out
+
+
+def use_report(calls: list[tuple[str, dict]]) -> str:
+    t = byhand.tally(calls)
+    hand, looks = sum(t["by_hand"].values()), sum(t["lookups"].values())
+    out = ["| read | calls |", "|---|---:|"]
+    out += [f"| by hand: {k} | {t['by_hand'].get(k, 0)} |" for k in byhand.KINDS]
+    out.append(f"| atlas lookups | {looks} |")
+    rate = byhand.bypass_rate(hand, looks)
+    out.append(f"| bypass rate | {'-' if rate is None else f'{rate:.0%}'} |")
+    return "\n".join(out) + "\n"
+
+
 # ---------------------------------------------------------------- replay
 
 @dataclass
@@ -365,10 +394,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--vs-dir", help="the second build dir, for config-diff")
     p.add_argument("--pinned", action="store_true", help="the lookup answers from the atlas's pinned build, not --build-dir")
     p.add_argument("--report", action="store_true", help="print the numbers-only table a task's `## Result` takes")
+    p.add_argument("--use", action="store_true", help="print by-hand reads and atlas lookups by kind, and the bypass rate")
     a = p.parse_args(argv)
     paths = a.transcripts + (project_dirs(a.project) if a.project else [])
     if not paths:
         p.error("no transcripts: give --project or --transcripts")
+    if a.use:
+        print(use_report(tool_calls(transcript_files(paths))), end="")
+        return 0
     calls = scan(transcript_files(paths), a.pattern)
     if not (a.atlas_dir and a.build_dir):
         print(listing(calls), end="")
