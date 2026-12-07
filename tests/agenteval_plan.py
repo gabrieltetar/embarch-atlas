@@ -65,7 +65,7 @@ def calls(tmp: Path) -> list[str]:
 
 def make_config(t: dict, golden_path: Path, results: Path, **kw) -> runner.Config:
     src = arms.Source(t["atlas"], t["atlas_id"], Path(sys.executable), REPO / "src", REPO / "skills" / "atlas-use" / "SKILL.md")
-    cfg = runner.Config(golden=golden_path, results=results, sources={"A": src, "B": src, "C": src},
+    cfg = runner.Config(golden=golden_path, results=results, sources={name: src for name in arms.ARMS},
                         claude=f"{sys.executable} {STUB}", models=["sonnet"], arms=["A", "B"], repeats=1, parallel=2,
                         wall_s=3, sandbox="copy")
     for k, v in kw.items():

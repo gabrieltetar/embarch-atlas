@@ -75,6 +75,9 @@ def test_arm_c_is_ready_once_the_table_the_tool_and_the_skill_exist(env, tmp_pat
     assert args[-6:] == ["--without", "near", "--without", "product", "--without", "chain"]
     c = json.loads(r.argv(r.context("C"), "sonnet", t["atlas"])[r.argv(r.context("C"), "sonnet", t["atlas"]).index("--mcp-config") + 1])
     assert "--without" not in c["mcpServers"]["embarch-atlas"]["args"]
+    c2 = make(t, g, results, arms=["C", "C2"])
+    assert c2.context("C2").system.startswith(c2.context("C").system) and "`near`" in c2.context("C2").system[len(c2.context("C").system):]
+    assert "Start with the neighbour table" not in c2.context("C").system
     monkeypatch.setattr(arms, "TOOLS_CACHE", {})
     monkeypatch.setattr(arms, "_list_tools", lambda src: (["pin_trace"], None))
     assert any("has no `near` tool" in p for p in make(t, g, results, arms=["C"]).problems())

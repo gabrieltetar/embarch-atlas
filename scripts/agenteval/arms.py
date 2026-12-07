@@ -22,12 +22,15 @@ class Arm:
     requires_tools: tuple[str, ...] = ()
     requires_files: tuple[str, ...] = ()
     without: tuple[str, ...] = ()
+    prompt_extra: str = ""
 
 
 ARMS = {
     "A": Arm("A", "documents", False),
     "B": Arm("B", "atlas", True, without=ORGANIZER_TOOLS),
     "C": Arm("C", "neighbours", True, requires_tools=ORGANIZER_TOOLS, requires_files=("near.json",)),
+    "C2": Arm("C2", "neighbours, named in the prompt", True, requires_tools=ORGANIZER_TOOLS,
+               requires_files=("near.json",), prompt_extra="neighbours.md"),
 }
 TOOLS_CACHE: dict[tuple, tuple[list[str], str | None]] = {}
 

@@ -227,7 +227,10 @@ class Runner:
         missing = arms_mod.readiness(arm, src)
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
-        ctx = ArmContext(arm, src, project, ans.system_prompt(docs_rel, atlas).rstrip("\n"), missing)
+        system = ans.system_prompt(docs_rel, atlas).rstrip("\n")
+        if arm.prompt_extra:
+            system += "\n\n" + (ans.PROMPTS / arm.prompt_extra).read_text().rstrip("\n")
+        ctx = ArmContext(arm, src, project, system, missing)
         self.contexts[name] = ctx
         return ctx
 
