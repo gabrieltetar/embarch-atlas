@@ -3240,6 +3240,34 @@ copied forward into `rev-<new>/`, so a confirmed group whose member differs ther
 `--rev` re-extracts the latest revision. The per-board path helpers (`groupfile.path`, `netalias.path`,
 `roles.roles_path`, `pinnames.overlay_path`) resolve through it, so an engineer verb writes into the revision's folder.
 
+**Overlays (`overlay.py`) and the effective netlist (`hw.py`).** Six operations and a note, each with `expect`, the
+state it was written against: `cut` (the `isolate` pins leave `net`; one pin with no `as` is left unconnected, several
+form a net named `as` or auto-named after the first pin), `wire` (everything in `join` becomes one net named by `as`, the
+first named net, else the first net; the others become aliases; a pin of an existing part the extractor did not list is
+an unconnected pin), `fit` (a not-fitted part, or `new {mpn, value, pins}` with a refdes unique on the board), `dnp`,
+`swap` (`mpn`, `value`, `pinmap`), `value` (`value`, `mpn`, `tolerance`, `voltage`, `power`). An operation whose
+`expect` does not hold is skipped and listed, never applied on a guess; two overlays that set one field of one part warn
+`overlay-conflict` and the later wins. Every changed part, pin and net carries `by: [<overlay id>]`, and every BOM row an
+overlay touched carries `fit` (`fitted`, `not-fitted`, `replaced`); the rest read their `dni`. With nothing to apply the
+base objects come back unchanged, byte for byte.
+
+A configuration expression is `<board>@<rev>[+<rework>...]` per board, boards joined by `,` in label order, then
+`/<variant>`, left out for the default variant; reworks are written in slug order (`main@A+chg-100ma+temp-adc/lite`).
+`hw.resolve(ad, text, target)` takes an expression, a named configuration (`cfg:`), a unit (`unit:` or its hardware id)
+or nothing (the target's `[[targets]] hardware`; with none, every board at its latest revision, refused with the choices
+once the product declares more than one configuration). `hw.effective(ad, expr)` applies the variant's operations, then
+each rework that is on in its record's order (`order`, then the id), whatever the expression's order; it refuses by name
+a board, revision, rework or variant that does not exist, a rework of another revision, and a broken `requires`,
+`excludes` or `supersedes`. A configuration holding a proposed rework is a `preview`. **The content key** is a SHA-256
+over the connectivity and fit only: per board the parts as (ref, part number, value, not fitted) and the nets as pin
+sets, so a re-extraction that changes sheets, pages, the method, issue lines or an auto-named net's name gives the same
+key. `hw.materialise` writes the effective `netlist.json`, `bom.json` and `applied.json` to `cache/effective/<key12>/`.
+`hw.base(expr)` is the same revision and variant with no rework; `hw.touched(rw)` its adds, removes, changes and nets;
+`hw.matches(when, expr)` evaluates a waiver's `when {requires, excludes, revisions, variants}`. A confirmed rework holds
+a fingerprint of what it touches in its base revision (per part its part number, value, fit and a hash of its pin-to-net
+map; per net a hash of its pins); `hw.rework_status` reads `confirmed-base-changed`, with `changed[{target, field, was,
+now}]`, when that differs.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

@@ -264,3 +264,23 @@ def dotted_netlist() -> dict:
         if len(n) >= 3 and n[0] == "P" and n[1] in "ABC" and n[2:].isdigit():
             p["name"] = f"P{'ABC'.index(n[1])}.{int(n[2:]):02d}"
     return nl
+
+
+def install(ad: Path, revision_b: bool = False) -> None:
+    from embarch_atlas import boardfiles
+    from embarch_atlas.common import write_json
+    from embarch_atlas import overlay
+    from embarch_atlas.common import read_json
+    doc = reworks()
+    nl = read_json(ad / "boards" / BOARD / "netlist.json")
+    for r in doc["reworks"]:
+        if r["status"] == "confirmed":
+            r["fp"] = overlay.fingerprint(nl, r["ops"])
+    write_json(ad / "boards" / BOARD / "reworks.json", doc)
+    write_json(ad / "boards" / "variants.json", variants())
+    write_json(ad / "boards" / "configs.json", configs())
+    write_json(ad / "boards" / "units.json", units())
+    if revision_b:
+        d = boardfiles.add_revision(ad, BOARD, "B", {"file": "main-b.pdf", "sha256": "b" * 64}, title_block_rev="B")
+        write_json(d / "netlist.json", rev_b_netlist())
+        write_json(d / "bom.json", rev_b_bom())
