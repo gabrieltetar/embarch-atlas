@@ -358,6 +358,13 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         the exceptions it honours."""
         return query.rule(view(), rule_id, offset)
 
+    @server.tool(annotations=WRITE)
+    def waive(rule: str, entity: str, reason: str, basis: str | None = None, offset: int = 0) -> str:
+        """Record your engineer's waiver of one violation: the rule, the entity it names, the engineer's reason, and the basis
+        (who said it and where). Refused without a basis. Only for a waiver the engineer gave you: never waive a violation on
+        your own judgment. It lapses when what it covered changes, or when the violation rises in severity."""
+        return query.waive(view(), rule, entity, reason, basis, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:

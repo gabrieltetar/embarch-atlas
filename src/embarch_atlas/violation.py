@@ -250,8 +250,8 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
     doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(DEFAULT_CONFIG), build_kind=kind, report=report)
     if st:
         doc["issues"] = st
-    from embarch_atlas import ruleconfig
-    return recount(ruleconfig.apply(doc, ruleconfig.load(ad), ad))
+    from embarch_atlas import ruleconfig, waivers
+    return waivers.apply(recount(ruleconfig.apply(doc, ruleconfig.load(ad), ad)), ad, atlas)
 
 
 def recount(doc: dict) -> dict:

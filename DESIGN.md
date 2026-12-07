@@ -3211,6 +3211,20 @@ gate. Lowering is never gated: a built rule whose designed severity is under its
 and a detector's generic `check` word follows the registry. The first gate (2026-12-07): 22 rules judged on two atlases,
 47 findings, 37 judged, none wrong; two rules measured, the rest unmeasured; no rule dropped.
 
+**Waivers (`waivers.py`).** `waivers.json` at the atlas root, per product, written only by `waive` and the MCP `waive`.
+`waive <rule> <entity> --reason TEXT [--basis TEXT] [--when-requires RW..] [--when-revision REV..] [--when-variant VAR..]`
+writes one waiver for the open (or lapsed) violation of that rule on that entity, with the severity and build kind it
+was given at and a fingerprint of what it covered; `--list [--lapsed] [--unused]`, `--drop ID`, `--renew ID --reason`
+(the reason is asked again on purpose). Refused: a rule that is not waivable, no reason, no such violation, a second
+waiver for one key, and through MCP a waiver with no basis (an LLM agent relays, never decides). **What it covers is
+wide until a rule declares its reads**: each subject part with its part number, value, fit and pin-to-net map, every net
+one hop from it with its pins, a module's reach classes, a feature's links, else the violation's values. At every join
+the waiver is applied after the comparison and the rule configuration: `waived` when the fingerprint matches; `lapsed`
+(counted at full severity, with the reason and the fields that changed) when what it covered changed, when the
+violation rose above the severity it was waived at, or when a bring-up waiver meets a production build. Not built:
+`--prune`, `when` evaluation (it needs `hw.matches`), declared `reads[]` under the recording test, a record's fingerprint
+by the fields read.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

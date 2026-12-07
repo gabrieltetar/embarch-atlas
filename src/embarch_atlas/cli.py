@@ -51,6 +51,7 @@ MODULES = [
     "rules",
     "hwissues",
     "drc",
+    "waivers",
     "refs",
     "mcp_server",
 ]

@@ -1823,6 +1823,8 @@ def register(sub, groups) -> None:
     add("violations", violations, (["--rule"], {}), (["--cls"], {}), (["--severity"], {}), (["--entity"], {}), (["--state"], {}),
         (["--offset"], {"type": int, "default": 0}))
     add("rule", rule, (["rule_id"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("waive", waive, (["rule"], {}), (["entity"], {}), (["--reason"], {"required": True}), (["--basis"], {}),
+        (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -2248,3 +2250,17 @@ def rule(a: Atlas, rule_id: str, offset: int = 0) -> str:
 
 
 TOOLS.update({"violations": violations, "rule": rule})
+
+
+BUDGET.update({"waive": 800})
+
+
+def waive(a: Atlas, rule: str, entity: str, reason: str, basis: str | None = None, offset: int = 0) -> str:
+    """Record the engineer's waiver of one violation, exactly as the engineer gave it, with the basis (who said it and
+    where). Refused without a basis: an LLM agent relays a waiver and never decides one."""
+    from . import waivers
+    _w, msg = waivers.waive(a.dir, a.atlas, rule, entity, reason, basis, via_mcp=True)
+    return _cap(_header("waivers.json") + msg + "\n", "waive", offset)
+
+
+TOOLS.update({"waive": waive})
