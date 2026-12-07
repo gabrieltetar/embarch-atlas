@@ -3230,6 +3230,16 @@ config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, 
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
 info, fixed, waived}`, and the lenses `violations`, `firmware-coverage`, `reworks` and `fixed`.
 
+## Hardware configurations
+
+**Revisions (`boardfiles.py`).** The only module that knows where a board's files live. A board with one revision and no
+`revs.json` keeps the flat `boards/<label>/`; its revision is `[[boards]] rev` (default `A`). `schematic <pdf> --board L
+--rev B` declares a new revision: the flat files move once, untouched, into `boards/<label>/rev-<old>/`, `revs.json`
+(hardware.schema.json `revs`) lists the revisions in order, and the engineer's `groups.json` and `pin_names.json` are
+copied forward into `rev-<new>/`, so a confirmed group whose member differs there reads was -> now. `schematic` without
+`--rev` re-extracts the latest revision. The per-board path helpers (`groupfile.path`, `netalias.path`,
+`roles.roles_path`, `pinnames.overlay_path`) resolve through it, so an engineer verb writes into the revision's folder.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

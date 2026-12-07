@@ -29,7 +29,8 @@ OVERLAY_PREFIX = "overlay:"
 
 
 def overlay_path(atlas_dir: Path, board: str) -> Path:
-    return Path(atlas_dir) / "boards" / board / OVERLAY
+    from embarch_atlas import boardfiles
+    return boardfiles.file(atlas_dir, board, OVERLAY)
 
 
 def load(path: Path) -> dict[str, dict[str, dict[str, Any]]]:
@@ -81,7 +82,8 @@ def declare(atlas_dir: Path, board: str, ref: str, pin: str, name: str, prov: st
     name = (name or "").strip()
     if not name:
         raise ValueError("the name is empty")
-    bdir = atlas_dir / "boards" / board
+    from embarch_atlas import boardfiles
+    bdir = boardfiles.rev_dir(atlas_dir, board) if boardfiles.revisions(atlas_dir, board) else atlas_dir / "boards" / board
     nlp = bdir / "netlist.json"
     if not nlp.is_file():
         known = sorted(p.parent.name for p in (atlas_dir / "boards").glob("*/netlist.json"))

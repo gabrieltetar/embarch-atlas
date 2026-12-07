@@ -218,7 +218,8 @@ def part_class(ref: str, comp: dict, bom: dict | None) -> str:
 
 
 def load_view(ad: Path, J: Join, label: str, log=print) -> BoardView:
-    bd = Path(ad) / "boards" / label
+    from embarch_atlas import boardfiles
+    bd = boardfiles.rev_dir(ad, label)
     bom, geo = {}, {}
     try:
         if (bd / "bom.json").is_file():
@@ -754,7 +755,8 @@ def document(V: BoardView, roles: dict[str, dict], netlist: Path) -> dict:
 
 
 def roles_path(ad: Path, label: str) -> Path:
-    return Path(ad) / "boards" / label / "roles.json"
+    from embarch_atlas import boardfiles
+    return boardfiles.file(ad, label, "roles.json")
 
 
 def write(ad: Path, V: BoardView, roles: dict[str, dict]) -> Path:

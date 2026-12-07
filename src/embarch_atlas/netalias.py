@@ -11,7 +11,8 @@ FILE = "net_aliases.json"
 
 
 def path(ad: Path, board: str) -> Path:
-    return Path(ad) / "boards" / board / FILE
+    from embarch_atlas import boardfiles
+    return boardfiles.file(ad, board, FILE)
 
 
 def empty() -> dict:

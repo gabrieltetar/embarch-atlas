@@ -24,7 +24,8 @@ def today() -> str:
 
 
 def path(ad: Path, board: str) -> Path:
-    return Path(ad) / "boards" / board / "groups.json"
+    from embarch_atlas import boardfiles
+    return boardfiles.file(ad, board, "groups.json")
 
 
 def empty(board: str) -> dict:

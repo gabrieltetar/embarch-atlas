@@ -1079,7 +1079,7 @@ def render_issues_md(nl: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- CLI
 
-def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True) -> dict[str, Any]:
+def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str | None = None) -> dict[str, Any]:
     atlas_dir = Path(atlas_dir)
     cfg = project.load_config(atlas_dir) if (atlas_dir / project.CONFIG_NAME).is_file() else {}
     src = project.sources_dir(atlas_dir, cfg) if cfg else None
@@ -1090,7 +1090,7 @@ def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True) -> dict[s
     nl, bom, geo = parse_all(pdf, board, rel or str(Path(pdf).resolve()), geometry)
     from . import library
     library.keep_copy(atlas_dir, pdf)       # the file this netlist was read from, kept under its sha256
-    out = atlas_dir / "boards" / board
+    out = revision_folder(atlas_dir, board, rev, pdf, nl)
     pinnames.apply(nl, pinnames.load(out / pinnames.OVERLAY))   # the engineer's names stay in effect across a re-run
     common.write_json(out / "netlist.json", nl)
     common.write_json(out / "bom.json", bom)
@@ -1102,6 +1102,16 @@ def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True) -> dict[s
     common.write_text(out / "parts.md", render_parts_md(nl, bom))
     common.write_text(out / "issues.md", render_issues_md(nl))
     return nl
+
+
+def revision_folder(atlas_dir: Path, board: str, rev: str | None, pdf: Path, nl: dict) -> Path:
+    from . import boardfiles
+    if not boardfiles.revisions(atlas_dir, board):
+        return atlas_dir / "boards" / board
+    if rev is None or rev in boardfiles.revisions(atlas_dir, board):
+        return boardfiles.rev_dir(atlas_dir, board, rev)
+    src = nl.get("source") or {}
+    return boardfiles.add_revision(atlas_dir, board, rev, {"file": src.get("file") or Path(pdf).name, "sha256": src.get("sha256") or ""})
 
 
 def _resolve_pdf(adir: Path, pdf: str | None, board: str) -> Path:
@@ -1126,8 +1136,8 @@ def _cmd(args) -> int:
     t0 = time.time()
     try:
         pdf = _resolve_pdf(adir, args.pdf, args.board)
-        nl = run(adir, pdf, args.board, geometry=not args.no_geometry)
-    except (FileNotFoundError, NoNetInfo) as e:
+        nl = run(adir, pdf, args.board, geometry=not args.no_geometry, rev=args.rev)
+    except (FileNotFoundError, NoNetInfo, ValueError) as e:
         print(f"schematic: {e}", file=sys.stderr)
         return 2
     c = nl["counts"]
@@ -1152,4 +1162,6 @@ def register(sub, groups) -> None:
     p.add_argument("--board", required=True, help="board label, as in atlas.toml [[boards]]")
     p.add_argument("--no-geometry", action="store_true",
                    help="skip the geometric cross-check (rung 3) and write no geometry.json")
+    p.add_argument("--rev", help="the board revision this PDF is: a new one moves a one-revision board into rev-<rev>/ "
+                                 "folders once and carries groups.json and pin_names.json forward")
     p.set_defaults(func=_cmd)
