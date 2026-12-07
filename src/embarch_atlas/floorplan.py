@@ -1872,7 +1872,7 @@ class Plan:
                  "note": "drafts no engineer has confirmed"},
                 {"id": "not-grouped", "name": "Not grouped", "on": False, "marks": loose, "count": len(loose),
                  "note": "parts in no group, and groups no feature has taken"},
-                {"id": "test-points", "name": "Test points", "on": False, "marks": dots, "count": len(dots), "note": None}]
+                {"id": "test-points", "name": "Test points", "on": False, "marks": dots, "count": len(dots), "note": "hidden by default; turn the lens on to draw each as a labelled dot in its net's group"}]
 
     def why(self) -> dict:
         def rung(kind, text, detail=None, prov=None, basis=None, cite=None, target=None, empty=False):

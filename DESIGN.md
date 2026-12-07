@@ -1704,7 +1704,9 @@ its parent exactly, with no rounding to argue about.
   sizes nothing**: a pin's firmware use is drawn beside its net name as an overlay, and `map_layout.json`
   `fw_slots{<board>:<net>: width}` keeps the widest firmware text any build has given that net (it never
   shrinks), for the tab to clip to. A firmware-only commit therefore moves no footprint. A test point is a
-  dot: a square of radius 5 with room for its refdes, which is shown only under the test-points lens.
+  dot: a square of radius 5 with room for its refdes. Test points are hidden by default: the tab draws the dots and
+  their refdes only while the test-points lens is on (its chip is the toggle; the lens note says so), because on a
+  board where four parts in ten are test points the dots crowd every group.
 - **Inside a group.** `page`: when at least 70 % of the group's parts (test points aside) have a
   pin box on one schematic page, each part goes where the page has it, scaled by one factor per
   group (the 40th percentile of the scale each part needs to clear its neighbours, kept between 1
