@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from . import story as storymod
+from . import rules, story as storymod
 from .organize import CONNECTOR_REF, ROUND_CAP, Facts
 
 RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8", "G17")
@@ -562,4 +562,5 @@ def coverage(F: Facts, doc: dict | None, org: dict, ad: Path) -> list[dict]:
 
 
 def _check(cls: str, key: str, about: list[str], summary: str) -> dict:
+    rules.require(cls)
     return {"class": cls, "key": f"{cls}:{key}", "summary": summary, "about": about}

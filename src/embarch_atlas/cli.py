@@ -48,6 +48,7 @@ MODULES = [
     "mapcli",
     "storycli",
     "query",
+    "rules",
     "refs",
     "mcp_server",
 ]

@@ -23,7 +23,7 @@ import collections
 import re
 from typing import Any
 
-from embarch_atlas import fwcheck
+from embarch_atlas import fwcheck, rules
 from embarch_atlas.common import board_phrase, read_jsonl, write_json, write_text
 from embarch_atlas.dt import pin_decoder
 
@@ -244,6 +244,7 @@ class Report:
 
     def cand(self, cls: str, key: str, summary: str, evidence: list[str], check: str | None = None,
              severity: str = "check", settle: str | None = None):
+        rules.require(cls)
         self.candidates.append({"class": cls, "key": key, "summary": summary, "evidence": [e for e in evidence if e],
                                 "settle": settle or SETTLE.get(cls), "severity": severity})
         if check and check in self.checks:

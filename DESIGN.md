@@ -3082,6 +3082,20 @@ section by key (`set`, `del`, `order`), a list whose items carry a unique `id` b
 section whole (`replace`). `graphpatch.SECTION_KIND` lists every section with its kind, and a section it lacks raises:
 applying the patch to the primary gives the configuration's graph byte for byte (`graphpatch.apply`).
 
+**The registry (`rules.py`).** Every rule, built (the detectors of `mismatch.py`, `mapcheck.py`, `flow.py`,
+`questions.py`, `codecheck.py`, `limits.py`, `fwcheck.py`, `measuredview.py` and the second look) or proposed (the two EE
+evaluations', the configuration design's and this design's), is one row: `cls` (one of eight: `electrical`, `supply`,
+`datasheet`, `dt-vs-hardware`, `firmware-coverage`, `firmware-vs-hardware`, `documentation`, `map`), `title` (the passing
+condition), `needs`, `severity`, `designed` (the severity its design gives it, applied only when the severity gate has
+judged it), `subject` kinds, `hw` (it reads the netlist or the BOM, so it is judged per configuration), `waivable`
+(`second-look`, `doc-check-failing` and `periph-change-decided` are not), `measured`, `exceptions`, and for coverage rules
+`reach_classes`: the ceiling it raises at for each of the seven flow reach classes, where `possible` and
+`start-not-traced` are at most `info`. A built rule's severity is today's word migrated (`check`, `mis`, `warn`, `unv`
+become `warning`, `pass` becomes a passed count): no default rises outside the severity gate. `Report.cand` and the
+organizer's `_check` refuse an id the registry lacks. `version()` is the first 12 hex digits of a SHA-256 over the
+table. `embarch-atlas rules [--class C] [--json]` prints the catalogue, with the translation checks of `doc check` (read
+from `check.py`'s own table) and a section of what the atlas cannot check; `rules <id>` explains one rule.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
