@@ -4,6 +4,8 @@ claim in story.json, a ref fact here and nowhere else. The tab and the lookups o
 and the atlas is exactly what it was. Every reader checks `refs_key` and rebuilds a stale ledger before printing."""
 from __future__ import annotations
 
+import json
+import os
 import posixpath
 import sys
 from datetime import datetime, timezone
@@ -524,7 +526,9 @@ def hops(doc: dict, m: dict) -> list[dict]:
 
 
 def write(atlas: Path, doc: dict) -> None:
-    write_json(path(atlas), doc)
+    tmp = path(atlas).with_suffix(".json.tmp")
+    write_json(tmp, doc)
+    os.replace(tmp, path(atlas))
 
 
 def fresh(ad: Path, atlas: Path | None, fw: Path | None = None) -> tuple[dict | None, str | None]:
@@ -584,3 +588,39 @@ def after_graph(ad: Path, atlas: Path, log=print) -> None:
         log(f"flight: organize.json not refreshed ({type(e).__name__}: {e})")
     n = sum(1 for r in doc["refs"] if r["state"] == "in-flight")
     log(f"flight: {n} ref(s) in flight" + (f", {doc['more']} more" if doc["more"] else "") + " -> flight.json")
+
+
+def cmd_flight(args) -> int:
+    from .build import resolve_atlas, resolve_atlas_dir
+    from . import flightq
+    ad = resolve_atlas_dir(args)
+    atlas = resolve_atlas(ad, args.atlas)
+    try:
+        doc = compute(ad, atlas, Path(args.fw) if args.fw else None, all_refs=False)
+    except GitError as e:
+        print(f"flight: {e}", file=sys.stderr)
+        return 2
+    if doc is None:
+        if not args.quiet:
+            print("flight: no git checkout holding the atlas's commit; nothing written", file=sys.stderr)
+        return 0 if args.quiet else 2
+    write(atlas, doc)
+    try:
+        from . import storycli
+        storycli.refresh(ad, atlas)
+    except Exception as e:
+        print(f"flight: organize.json not refreshed ({type(e).__name__}: {e})", file=sys.stderr)
+    if args.json:
+        print(json.dumps(doc, ensure_ascii=False))
+    elif not args.quiet:
+        print("\n".join(flightq.summary(doc)))
+    return 0
+
+
+def register(sub, groups) -> None:
+    p = sub.add_parser("flight", help="flight.json: work in flight on the firmware repo's branches, from local refs (no fetch, no build)")
+    p.add_argument("--atlas", help="atlas id (default: current)")
+    p.add_argument("--fw", help="the firmware git repository (default: atlas.toml [project] fw)")
+    p.add_argument("--json", action="store_true", help="print the file")
+    p.add_argument("--quiet", action="store_true", help="print nothing; exit 0 when there is no repository (the commit hooks)")
+    p.set_defaults(func=cmd_flight)

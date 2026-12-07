@@ -1806,7 +1806,10 @@ def register(sub, groups) -> None:
         (["--note"], {}), (["--offset"], {"type": int, "default": 0}))
     add("story_questions", story_questions, (["--offset"], {"type": int, "default": 0}))
     add("near", near, (["query"], {"nargs": "?"}), (["move"], {"nargs": "?"}), (["--to"], {}), (["--matrix"], {"action": "store_true"}),
-        (["--changed"], {"action": "store_true"}), (["--offset"], {"type": int, "default": 0}))
+        (["--changed"], {"action": "store_true"}), (["--in-flight"], {"action": "store_true", "dest": "in_flight"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("flight", flight, (["ref"], {"nargs": "?", "help": "a ref name or flight:<slug> (none: every ref)"}),
+        (["--all"], {"action": "store_true", "help": "lift the cap of mapped refs for this answer"}), (["--offset"], {"type": int, "default": 0}))
     add("product", product, (["--offset"], {"type": int, "default": 0}))
     add("chain", chain, (["name"], {"nargs": "?"}), (["--offset"], {"type": int, "default": 0}))
     add("story_answer", story_answer, (["answers"], {"nargs": "*"}), (["--undo"], {}), (["--offset"], {"type": int, "default": 0}))
@@ -1873,9 +1876,22 @@ def why(a: Atlas, entity: str, offset: int = 0) -> str:
     """Why is this part, net, group, module or devicetree node here: its role, group, feature, what it serves, the
     requirement that needs it, the firmware that reads it and any problem on it, each rung with provenance and cite."""
     from . import mapq
+    fl = _flight(a)[0]
     src, body = _map_lookup(a, lambda M: mapq.why_answer(M, entity))
+    from . import flightq
+    rung = None
+    if src:
+        first = body.split("\n", 1)[0]
+        addr = first[4:-1] if first.startswith("why ") and first.endswith(":") else entity
+        rung = flightq.why_rung(fl, addr)
     if not src:
+        ghost = flightq.flight_row(fl, entity) if fl else None
+        if ghost:
+            return _cap(_header(f"{a.atlas.name} flight.json", extra=f"entity={entity!r}") + "\n".join(ghost) + "\n", "why", offset)
         return f"src: none\n\n{body}\n"
+    if rung:
+        head, sep, tail = body.partition("\nmap: ")
+        body = head + "\n" + rung + sep + tail if sep else body.rstrip("\n") + "\n" + rung + "\n"
     return _cap(_header(src, extra=f"entity={entity!r}") + body, "why", offset)
 
 
@@ -1891,13 +1907,28 @@ def map_link(a: Atlas, entities: list[str] | str, note: str | None = None, offse
         M = _mapdata(a)
     except OwnedFileError as e:
         return f"src: none\n\n{e}\n"
-    url, good, bad = mapq.link(M, entities, note)
+    from . import flightq
+    fl = _flight(a)[0]
+    flying = [e for e in entities if flightq.is_flight_address(fl, e)]
+    url, good, bad = mapq.link(M, [e for e in entities if e not in flying] or entities[:0], note)
+    if flying and fl:
+        slug = flightq.is_flight_address(fl, flying[0]).split(":", 1)[1]
+        if not url:
+            import urllib.parse
+            url = f"#atlas?focus={urllib.parse.quote(flying[0], safe=':/,@')}" + (f"&atlas={a.atlas.name}" if a.atlas else "")
+            good = list(flying)
+        else:
+            good += flying
+        url += f"&flight={slug}"
     if not url:
         return f"src: none\n\nNone of {', '.join(entities) or '(nothing)'} is in this atlas.\n"
     body = [f"link: {url}", f"entities: {', '.join(good)}"]
     if bad:
         body.append(f"not in this atlas, left out: {', '.join(bad)}")
-    body += ["", f"why {good[0]}:"] + mapq._ladder(M, good[0])
+    if flying and good[0] in flying:
+        body += ["", "in flight, not in the built commit:"] + (flightq.flight_row(fl, good[0]) or [])
+    else:
+        body += ["", f"why {good[0]}:"] + mapq._ladder(M, good[0])
     return _cap(_header(f"{a.atlas.name if a.atlas else 'boards'} map addresses") + "\n".join(body) + "\n", "map_link", offset)
 
 
@@ -1943,8 +1974,16 @@ def _rows(a: Atlas) -> dict | None:
     return doc["rows"] if doc else None
 
 
+def _flight(a: Atlas) -> tuple[dict | None, str | None]:
+    from . import flight as flightmod
+    try:
+        return flightmod.fresh(a.dir, a.atlas)
+    except (OSError, ValueError):
+        return None, None
+
+
 def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | None = None, matrix: bool = False,
-         changed: bool = False, offset: int = 0) -> str:
+         changed: bool = False, in_flight: bool = False, offset: int = 0) -> str:
     """The neighbour table: an entity's pointers along up, down, above, below, next, prev, beside (four each and a count),
     with its tier, feature, stage and grid cell; `move` lists one move whole; `to` gives the shortest path to another entity;
     `matrix` lists the top-level features against the planes. `query` may be `product` or `origin`."""
@@ -1952,7 +1991,14 @@ def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | 
     rows = _rows(a)
     if rows is None:
         return "src: none\n\nNo near.json in this atlas yet (`join` or `graph` writes it).\n"
-    src = f"{a.atlas.name} near.json"
+    from . import flightq
+    fl, said = _flight(a)
+    src = f"{a.atlas.name} near.json" + (" + flight.json" if fl else "")
+    pre = (said + "\n") if said else ""
+    if in_flight:
+        if not fl:
+            return _cap(_header(src) + "no flight.json: run `embarch-atlas flight` in the firmware repository\n", "near", offset)
+        return _cap(_header(src) + pre + "\n".join(flightq.in_flight(fl, rows)) + "\n", "near", offset)
     if changed:
         from .story import PANEL_ORDER
         hits = [(r["at"].get("tier"), k, r) for k, r in rows.items() if r["mark"] == "Δ" and k != "origin"]
@@ -1962,20 +2008,49 @@ def near(a: Atlas, query: str | None = None, move: str | None = None, to: str | 
     if matrix:
         return _cap(_header(src) + "\n".join(nearq.full_matrix(rows)) + "\n", "near", offset)
     hit = nearq.find(rows, query or "product")
+    if hit is None and fl and query and flightq.flight_row(fl, query):
+        if move == "flight":
+            return _cap(_header(src) + pre + f"{query} flight:\n" + "\n".join(f"  {p[0]} {p[1]} {p[2]}" for p in flightq.near_items(fl, query)) + "\n", "near", offset)
+        return _cap(_header(src) + pre + "\n".join(flightq.flight_row(fl, query)) + "\n", "near", offset)
     if hit is None:
         return f"src: none\n\nNothing in the table is called {query!r} (an address, a refdes, a group slug or a name).\n"
     if to:
         end = nearq.find(rows, to)
         if end is None:
             return f"src: none\n\nNothing in the table is called {to!r}.\n"
-        return _cap(_header(src) + nearq.render_path(rows, hit, end), "near", offset)
+        text = nearq.render_path(rows, hit, end)
+        if text.startswith("no path") and fl:
+            text += _flight_path(fl, rows, hit, end)
+        return _cap(_header(src) + pre + text, "near", offset)
+    if move == "flight":
+        items = flightq.near_items(fl, hit)
+        body = "\n".join(f"  {p[0]} {p[1]} {p[2]}".rstrip() for p in items) or "  nothing in flight here"
+        return _cap(_header(src) + pre + f"{hit} flight (not in the built commit):\n" + body + "\n", "near", offset)
     if move:
         if move not in rows[hit]:
             return f"src: none\n\n{move!r} is not a move (up, down, above, below, next, prev, beside, flags, w, e, n, s).\n"
         items = rows[hit][move]
         items = items if isinstance(items, list) and items and isinstance(items[0], list) else ([items] if items else [])
         return _cap(_header(src) + f"{hit} {move}:\n" + "\n".join(f"  {nearq.pointer(p)}" for p in items) + "\n", "near", offset)
-    return _cap(_header(src) + "\n".join(nearq.render_row(rows, hit)) + "\n", "near", offset)
+    lines = nearq.render_row(rows, hit)
+    extra = flightq.near_line(fl, hit)
+    if extra:
+        lines.insert(len(lines) - 1, extra)
+    return _cap(_header(src) + pre + "\n".join(lines) + "\n", "near", offset)
+
+
+def _flight_path(fl: dict, rows: dict, a: str, b: str) -> str:
+    from . import flightq, nearq
+    for r in fl.get("refs") or []:
+        for c in r.get("closes") or []:
+            if c["evidence"] not in ("link", "built"):
+                continue
+            for x, y in ((c["from"], c["to"]), (c["to"], c["from"])):
+                if x in rows and y in rows and (a == x or nearq.path_to(rows, a, x) is not None) and \
+                        (b == y or nearq.path_to(rows, y, b) is not None):
+                    return (f"a path exists in flight through `{r['ref']}` ({c['evidence']}): {x} ⇢ {y}, {c['basis']} "
+                            f"{flightq.tag(r, 'text')}\n")
+    return ""
 
 
 def product(a: Atlas, offset: int = 0) -> str:
@@ -1985,9 +2060,13 @@ def product(a: Atlas, offset: int = 0) -> str:
     doc = storymod.load(a.dir)
     if not doc:
         return "src: none\n\nNo product story yet: `embarch-atlas story worklist`, then `story ingest`.\n"
+    from . import flightq
     org = organize.read(a.atlas) or {}
+    fl, said = _flight(a)
+    if said:
+        org = organize.read(a.atlas) or org
     view = storymod.view(a.dir, doc, org)
-    L = [f"product: {doc.get('product')}"]
+    L = ([said] if said else []) + [f"product: {doc.get('product')}"]
     p = view.get("purpose")
     L.append(f"purpose: {p['text']}" + (f" ({p['status']}, {p['prov']}" + (f" · {p['cites'][0]['doc']} p{p['cites'][0]['p']}" if p['cites'] else "") + ")")
              if p else "purpose: none yet (gap G1)")
@@ -1997,14 +2076,21 @@ def product(a: Atlas, offset: int = 0) -> str:
         L.append(f"out: {e['id']} {e['what']} -> {e.get('to') or 'no receiver named'}")
     for c in view["chains"]:
         stages = []
+        flying = False
         for k, s in enumerate(c["stages"]):
-            sep = "" if not k else (" ▸ " if s["hop"] else " ⌿ ")
+            mark = None if not k or s["hop"] else flightq.chain_mark(fl, c["id"], k)
+            flying = flying or bool(mark)
+            sep = "" if not k else (" ▸ " if s["hop"] else (mark[0] if mark else " ⌿ "))
             stages.append(f"{sep}{s['label']}")
-        L.append(f"chain {c['id']} {c['name']} ({c['primacy']}, {c['status']}): " + "".join(stages) + "   ⌿ = no hop found")
+        L.append(f"chain {c['id']} {c['name']} ({c['primacy']}, {c['status']}): " + "".join(stages) + "   ⌿ = no hop found"
+                 + (", ⇢ = no hop in this build, one in flight on a branch" if flying else ""))
     for fid, t in sorted((doc.get("tiers") or {}).items(), key=lambda kv: storymod.TIER_ORDER.get(kv[1]["tier"], 9)):
         L.append(f"tier {t['tier']}: {fid}" + ("" if t["prov"] in storymod.ENGINEER else " (proposed)") + (f" also {', '.join(t['also'])}" if t.get("also") else ""))
+    line = flightq.product_line(fl)
+    if line:
+        L.append(line)
     L.append(f"open questions: {view['questions']['open']}" + (f" (`{view['questions']['cmd']}`)" if view["questions"]["cmd"] else ""))
-    return _cap(_header("story.json + organize.json") + "\n".join(L) + "\n", "product", offset)
+    return _cap(_header("story.json + organize.json" + (" + flight.json" if fl else "")) + "\n".join(L) + "\n", "product", offset)
 
 
 def chain(a: Atlas, name: str | None = None, offset: int = 0) -> str:
@@ -2018,15 +2104,55 @@ def chain(a: Atlas, name: str | None = None, offset: int = 0) -> str:
     c = next((x for x in chains if not name or x["id"] in (name, f"chain:{name}")), None)
     if c is None:
         return f"src: none\n\nNo chain {name!r}; chains: {', '.join(x['id'] for x in chains)}.\n"
-    L = [f"{c['id']}: pivot {c.get('pivot') or 'none (gap G9)'}, made at {c.get('made_at') or 'none (gap G10)'}" + (", loops" if c.get("loop") else "")]
+    from . import flightq
+    fl, said = _flight(a)
+    L = ([said] if said else []) + [f"{c['id']}: pivot {c.get('pivot') or 'none (gap G9)'}, made at {c.get('made_at') or 'none (gap G10)'}" + (", loops" if c.get("loop") else "")]
     for k, s in enumerate(c["stages"]):
         hop = s["hop"]
-        link = "" if not k else (f"  ← {hop['kind']}: {hop['basis']}" if hop else "  ← no hop found")
+        mark = None if not k or hop else flightq.chain_mark(fl, c["id"], k)
+        link = "" if not k else (f"  ← {hop['kind']}: {hop['basis']}" if hop else
+                                 (f"  ⇢ no hop in this build; {mark[1]}" if mark else "  ← no hop found"))
         L.append(f" {k}. {s['label']}: {s['resolved'] or s['at'] + ' (not in this atlas)'}" + (f" in {s['home']}" if s.get("home") else "") + link)
     return _cap(_header(f"{a.atlas.name} organize.json") + "\n".join(L) + "\n", "chain", offset)
 
 
 TOOLS.update({"near": near, "product": product, "chain": chain})
+
+
+BUDGET.update({"flight": 3000})
+
+
+def flight(a: Atlas, ref: str | None = None, all: bool = False, offset: int = 0) -> str:
+    """Work in flight on the firmware repo's branches, read from local refs (no fetch) and never from a build: each ref's
+    state, ahead and behind, last commit, what it adds by feature with its gate, and the chain breaks it would close.
+    Cite a line as "on branch X at <tip>, not in the built commit" with its evidence word, never as what the firmware has."""
+    from . import flight as flightmod, flightq
+    if a.atlas is None:
+        return "src: none\n\nNo built atlas yet.\n"
+    doc, said = _flight(a)
+    if all and doc is not None:
+        doc = flightmod.compute(a.dir, a.atlas, all_refs=True) or doc
+    if doc is None:
+        doc = flightmod.refresh(a.dir, a.atlas)
+        said = "flight.json written from the local refs (diffs only, no build)" if doc else None
+    if doc is None:
+        return "src: none\n\nNo flight.json: the firmware repository is not a git checkout here, or the atlas's commit is not in it.\n"
+    src = f"{a.atlas.name} flight.json"
+    if ref:
+        r = flightq.find_ref(doc, ref)
+        if r is None:
+            listed = {x["ref"]: (k, x) for k in ("skipped", "dormant", "landed", "landed_unbuilt") for x in doc.get(k) or []}
+            if ref in listed:
+                k, x = listed[ref]
+                return _cap(_header(src) + f"{ref}: {k.replace('_', ' ')}, {x['reason']} (tip {x['tip']})\n", "flight", offset)
+            return f"src: none\n\nNo mapped ref {ref!r}; refs in flight: {', '.join(r['ref'] for r in doc['refs'])}.\n"
+        lines = ([said] if said else []) + flightq.ref_answer(doc, r)
+    else:
+        lines = flightq.summary(doc, said)
+    return _cap(_header(src) + "\n".join(lines) + "\n", "flight", offset)
+
+
+TOOLS.update({"flight": flight})
 
 
 BUDGET.update({"activity": 3000, "threads": 2500, "flow": 2500})

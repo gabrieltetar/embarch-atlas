@@ -42,6 +42,7 @@ WORKER_PID = "worker.pid"
 WORKER_LOCK = "worker.lock"
 UPDATE_LOCK = "update.lock"
 HOOKS = ("post-commit", "post-checkout", "post-merge", "post-rewrite")
+FLIGHT_DELAY_S = 2
 BEGIN = "# >>> embarch-atlas bump"
 END = "# <<< embarch-atlas bump"
 DEFAULT_DEBOUNCE_S = 10
@@ -181,12 +182,14 @@ def _block(hook: str, ad: Path, targets: list[str], debounce_s: float, python: s
     d = shlex.quote(str(bump_dir(ad)))
     run = " ".join([shlex.quote(python), "-m", "embarch_atlas.cli", "--atlas-dir", shlex.quote(str(ad)), "hook", "run",
                     "--debounce", f"{debounce_s:g}", *map(shlex.quote, targets)])
+    flight = " ".join([shlex.quote(python), "-m", "embarch_atlas.cli", "--atlas-dir", shlex.quote(str(ad)), "flight", "--quiet"])
     body = [
         f"_ea_d={d}",
         f'mkdir -p "$_ea_d" && pwd > "$_ea_d/{MOVED}"',
         f'if ! {{ [ -f "$_ea_d/{WORKER_PID}" ] && kill -0 "$(cat "$_ea_d/{WORKER_PID}" 2>/dev/null)" 2>/dev/null; }}; then',
         f"  nohup {run} >/dev/null 2>&1 &",
         "fi",
+        f"( sleep {FLIGHT_DELAY_S}; {flight} ) >/dev/null 2>&1 &",
     ]
     if hook == "post-checkout":       # a file checkout ($3 = 0) does not move HEAD
         body = ['if [ "$3" != 0 ]; then'] + ["  " + x for x in body] + ["fi"]

@@ -2591,6 +2591,23 @@ exists". `flight.json` `answers{}` holds each in-flight answer's ref state (`pre
 one line. A ref is keyed by its name: after a rebase the row keeps `was_tip` for one generation and `rebased: true`; a
 deleted ref leaves on the next read. A ref whose blobs fail to read keeps its path facts with `errors[]`.
 
+**How an LLM agent and the lookups see it** (`flightq.py`). An in-flight fact is never cited as what the firmware has:
+every line printed from `flight.json` ends with `[on <ref> at <tip>, not in the built commit, <evidence>]` (the trunk's
+entry says "the trunk, not built"), so a copied line carries its caveat. `q flight` and MCP `flight` with no ref: the
+atlas's commit and whether it is on the trunk, the trunk entry with the `update` command, every mapped ref with ahead,
+behind, last commit, stack, new and changed modules, how many are off by default and the breaks it would close, then
+the refs already on the trunk, landed by content, dormant and skipped, and the state of each in-flight answer (under 400
+tokens on PL-1); with a ref: its files by class, its entities by feature with gates, the links read and the breaks it
+closes; `--all` lifts the cap. `near <entity>` gains a `flight` move line (four pointers `⇡` and a count) before the
+`read` line, `near <entity> flight` the whole list, `near <in-flight address>` the row `flight.json` `near{}` holds,
+`near --in-flight` every in-flight entity by tier, core first, and `near A --to B` with no path adds "a path exists in
+flight through `<ref>`" when a flight hop joins the two. `chain` prints `⇢` with the ref and basis on a break a branch
+closes, `product` uses `⇢` in the chain line and adds "In flight: N branches; `<ref>` would close `<break>`", `why`
+gains the `in-flight` rung, MAP.md the same one line under the chains, and `map_link` takes an in-flight address and
+adds `&flight=<slug>`. `near.json` itself never changes. `embarch-atlas flight [--fw] [--json] [--quiet]` rewrites the
+file, and the commit hooks run `flight --quiet` two seconds after the bump block; a fetch moves remote-tracking refs with
+no hook, which is why every reader checks the key.
+
 ## The flow file: what the firmware image holds (`flowread.py`, `flow.py`)
 
 The chain of "The map contract" stops at the driver: a caller reaches a driver through an inline wrapper over the
