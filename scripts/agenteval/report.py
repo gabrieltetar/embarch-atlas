@@ -15,6 +15,16 @@ PAIRS = (("A", "B"), ("B", "C"))
 AGREEMENT_FLOOR = 0.9
 
 
+JUDGED = ("correct", "wrong", "abstained")
+
+
+def usable_judgement(r: dict, judged: dict[str, dict[str, dict]], judge_model: str) -> dict | None:
+    for j in (r.get("judge"), judged.get(r["run_id"], {}).get(judge_model)):
+        if j and j.get("verdict") in JUDGED:
+            return j
+    return None
+
+
 def load_judged(path: Path) -> dict[str, dict[str, dict]]:
     out: dict[str, dict[str, dict]] = defaultdict(dict)
     if path.exists():
@@ -39,8 +49,8 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
         block = r.get("answer")
         if r.get("status") == "valid" and block is not None:
             if q["type"] == "judge":
-                j = r.get("judge") or judged.get(rid, {}).get(judge_model)
-                r["verdict"] = j["verdict"] if j and j.get("verdict") in ("correct", "wrong", "abstained") else "unjudged"
+                j = usable_judgement(r, judged, judge_model)
+                r["verdict"] = j["verdict"] if j else "unjudged"
                 r["judge"] = j
             else:
                 r["verdict"] = grade_mod.grade(q, block).verdict
@@ -234,8 +244,8 @@ def first_judgements(raw: list[dict], judged: dict[str, dict[str, dict]], judge_
     out = {}
     for r in raw:
         if r.get("final") and r.get("type") == "judge":
-            j = r.get("judge") or judged.get(r["run_id"], {}).get(judge_model)
-            if j and j.get("verdict") in ("correct", "wrong", "abstained"):
+            j = usable_judgement(r, judged, judge_model)
+            if j:
                 out[r["run_id"]] = j
     return out
 

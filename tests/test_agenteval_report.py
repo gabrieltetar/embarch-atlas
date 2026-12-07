@@ -127,4 +127,6 @@ def test_judgements_from_the_grade_step_and_the_second_look_are_merged(stub_run)
     assert [r["verdict"] for r in runs if r["run_id"] == rid] == ["correct"]
     assert [r["verdict"] for r in runs if r["run_id"] == "pl1-cp-01.A.sonnet.r1"] == ["unjudged"]
     assert report.second_look(raw, judged, "sonnet", "opus") == [rid]
+    bad = [dict(r, judge={"verdict": "invalid", "must": [False, False], "must_not": [False]}) if r["run_id"] == rid else r for r in raw]
+    assert [r["verdict"] for r in report.regrade(runner.final_records(bad), gs, judged, "sonnet") if r["run_id"] == rid] == ["correct"]
     assert f"| {rid} | pl1-cp-01 |" in report.render(raw, gs, judged, second=[rid])
