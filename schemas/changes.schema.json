@@ -39,6 +39,15 @@
    ],
    "additionalProperties": false
   },
+  "violations": {
+   "description": "the rule check's transitions since the base atlas: a key new, cleared, or whose state, severity or values moved",
+   "type": "array",
+   "items": {"type": "object", "required": ["key", "rule", "was", "now"], "additionalProperties": false,
+             "properties": {"key": {"type": "string"}, "rule": {"type": "string"}, "was": {"type": ["string", "null"]},
+                            "now": {"type": ["string", "null"]}, "severity_was": {"type": ["string", "null"]},
+                            "severity_now": {"type": ["string", "null"]}, "values_was": {"type": "object"},
+                            "values_now": {"type": "object"}}}
+  },
   "warnings": {
    "type": "array",
    "items": {

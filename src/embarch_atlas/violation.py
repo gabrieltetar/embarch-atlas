@@ -471,7 +471,8 @@ def compare_all(ad: Path, rows: list[dict], results: dict[str, tuple[dict, dict]
             doc["violations"].append({k: x for k, x in r.items() if k != "_source"})
         doc["config"] = {**doc["config"], "id": row["id"], "expr": expr, "name": row.get("name"), "key": row["eff"]["key"],
                          "primary": primary, "preview": row["eff"]["preview"]}
-        doc["base"] = {"atlas": doc["atlas"], "config": overlay.canon(b) if b and base_doc is not None else None}
+        doc["base"] = {"atlas": (doc.get("base") or {}).get("atlas") or doc["atlas"],
+                       "config": overlay.canon(b) if b and base_doc is not None else None}
         doc["judged_against"] = {"expr": primary_expr, "newer": ", ".join(newer) or None,
                                  "built_for": None if primary else primary_expr}
         out[row["eff"]["key"]] = recount(doc)
@@ -511,3 +512,35 @@ class _Computed(dict):
 def hwissues_load(ad: Path) -> list[dict]:
     from embarch_atlas import hwissues
     return hwissues.load(ad)["issues"]
+
+
+def transitions(prev: dict, cur: dict) -> list[dict]:
+    """Per key, what moved since the base atlas: new (was null), cleared (now null), or a state, severity or values change."""
+    a = {v["key"]: v for v in prev.get("violations") or []}
+    b = {v["key"]: v for v in cur.get("violations") or []}
+    out = []
+    for k in sorted(set(a) | set(b)):
+        x, y = a.get(k), b.get(k)
+        row = {"key": k, "rule": (y or x)["rule"], "was": x["state"] if x else None, "now": y["state"] if y else None,
+               "severity_was": x["severity"] if x else None, "severity_now": y["severity"] if y else None}
+        if x and y and (x.get("values") or {}) != (y.get("values") or {}):
+            row["values_was"], row["values_now"] = x.get("values") or {}, y.get("values") or {}
+        if row["was"] != row["now"] or row["severity_was"] != row["severity_now"] or "values_was" in row:
+            out.append(row)
+    return out
+
+
+def since_base(atlas: Path, base: Path | None, doc: dict) -> list[dict] | None:
+    """Mark new rows and count new and cleared against the base atlas's ledger; the transitions, or None with no base."""
+    if base is None or not (Path(base) / FILE).is_file():
+        return None
+    prev = read_json(Path(base) / FILE)
+    live_prev = {v["key"] for v in prev.get("violations") or [] if v["state"] in LIVE}
+    live_now = {v["key"] for v in doc["violations"] if v["state"] in LIVE}
+    known = {v["key"] for v in prev.get("violations") or []}
+    for v in doc["violations"]:
+        v["new"] = v["key"] not in known
+    doc["counts"]["new"] = len(live_now - live_prev)
+    doc["counts"]["cleared"] = len(live_prev - live_now)
+    doc["base"] = {"atlas": Path(base).name, "config": (doc.get("base") or {}).get("config")}
+    return transitions(prev, doc)

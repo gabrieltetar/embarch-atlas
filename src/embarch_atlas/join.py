@@ -1332,6 +1332,13 @@ def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_pa
     g = graph.run(ad, atlas, J, stamp, pins, report, log=log, code=code, base=base)
     from embarch_atlas import violation
     led = violation.build(ad, atlas, report, set(J.boards), stamp, config=config)
+    from embarch_atlas import changes as chgmod
+    chdoc = read_json(chgmod.path(atlas)) if chgmod.path(atlas).is_file() else None
+    if chdoc and chdoc.get("base") and not light:
+        moved = violation.since_base(atlas, Path(ad) / "atlases" / chdoc["base"], led)
+        if moved is not None:
+            chdoc["violations"] = moved
+            chgmod.write(atlas, chdoc)
     violation.write(atlas, led)
     from embarch_atlas import graph4
     write_json(atlas / "graph.json", graph4.upgrade(read_json(atlas / "graph.json"), led))

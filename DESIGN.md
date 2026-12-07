@@ -3211,7 +3211,10 @@ these"), waived, excepted, not evaluated; then not run. Classes in `hide_classes
 listed. Exit code: 0 clean at `fail_on`, 1 violations at or above it, 2 refused (no file, a refused `atlas.toml`). The
 MCP lookups `violations` and `rule` read the same rows; `why` ends with the violations naming the entity, each with its
 rule, severity, state and waive command; `MAP.md` carries a short Rule check section, rendered again after the ledger
-is written. Not built: `changes.json` state transitions.
+is written. When the join has a base atlas with a ledger, `changes.json` gains `violations[]`: each key new (`was`
+null), cleared (`now` null), or whose state, severity or values moved, with both; the rows not in the base carry `new`,
+and `counts.new` and `counts.cleared` count the live keys gained and lost. Not built: `mismatches.json`, `checks.md` and
+`organize.json` rendered from the ledger (they keep their own words).
 
 **The severity gate.** No default rises outside it. A rule's findings on the real atlases are judged real, exception,
 wrong or unsure (unsure is left out of the count) in a local verdict file the owner can strike; a rule with five or more
