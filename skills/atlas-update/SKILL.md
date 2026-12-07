@@ -41,6 +41,12 @@ Current state:
                     new build reopened or raised (a changed cited page, a hop that vanished, a new orphan); relay them
                     as atlas-build step 6c, never answer them; `embarch-atlas q near --changed` lists what changed since
                     the previous atlas, core first
+- [ ] 6d issues     when the engineer exported hardware issues into the sources folder: draft one record per issue in
+                    an answer file (`id` issue:<key>, `title`, `board`, `source {file, key}`, `kind` electrical or
+                    mechanical, silkscreen, layout, process; `subject` the parts, pads or declared nets it names,
+                    `prov: llm-unverified`, `status: proposed`), then `embarch-atlas issues ingest <file>`. Ingest refuses
+                    a subject the netlist does not hold; never invent a refdes. The next join marks each issue caught or
+                    open, and an open electrical one is an `issue-not-caught` row: found by an engineer, not by the atlas
 - [ ] 7 report      diff-from-<previous>.md in the new atlas: what changed in firmware (pins, DT, drivers), in the
                     documents, in the board; new and resolved mismatch candidates; the backlog it did not batch
 ```

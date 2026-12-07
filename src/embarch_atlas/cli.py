@@ -49,6 +49,7 @@ MODULES = [
     "storycli",
     "query",
     "rules",
+    "hwissues",
     "refs",
     "mcp_server",
 ]

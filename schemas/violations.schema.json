@@ -45,6 +45,14 @@
    "description": "configurations past the cap that were not computed, printed in the report's first line",
    "type": "array", "items": {"type": "string"}
   },
+  "issues": {
+   "description": "each recorded hardware issue's state in this configuration: caught when a violation's subject meets the issue's",
+   "type": "array",
+   "items": {"type": "object", "required": ["id", "state", "violations"], "additionalProperties": false,
+             "properties": {"id": {"type": "string", "pattern": "^issue:"},
+                            "state": {"enum": ["open", "caught", "rework-available", "reworked", "fixed", "not-electrical"]},
+                            "violations": {"type": "array", "items": {"type": "string"}}}}
+  },
   "violations": {"type": "array", "items": {"$ref": "#/$defs/violation"}}
  },
  "$defs": {

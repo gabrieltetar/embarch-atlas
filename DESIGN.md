@@ -3159,6 +3159,14 @@ crosses a logic part powered by the rail the regulator makes, so it cannot turn 
 as a question): the cone holds an MCU pin and a path of two hops or more from the regulator's own input rail (or a
 divider of it, from the supply tree's `fed_from`), so power-off cannot hold while the input is present.
 
+**Recorded issues (`hwissues.py`).** `boards/hw_issues.json` (hardware.schema.json `hw_issues`) holds the issues an
+engineer wrote down, drafted by an LLM agent from an exported issue and confirmed by the engineer; the atlas calls no
+tracker. `issues ingest <file>` validates the answer file, refuses an issue whose subject names a part, pad or net the
+netlist does not hold (by name, the rest kept), and never lets a draft overwrite an engineer's record. At each join an
+issue is `caught` when a violation's subject meets its subject (or its linked keys), `not-electrical` for a mechanical,
+silkscreen, layout or process kind, and otherwise `open`: an open one is an `issue-not-caught` row at `info`, "found by
+an engineer, not by the atlas", the standing measure of the rule check. `violations.json` `issues[]` lists every state.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

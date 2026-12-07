@@ -214,7 +214,8 @@ IMPLEMENTED = ("bom-part-mismatch", "supply-pin-unpowered", "supply-pin-no-decou
                "input-undriven", "diode-or-leakage", "net-not-crossing-mate", "regulator-setpoint-vs-claim", "battery-chain",
                "event-output-unrouted", "board-file-cites-stale", "stale-driver-in-repo", "requirement-limit-vs-part-range",
                "requirement-action-no-part", "part-without-part-number", "supply-rail-vs-part-range", "bus-no-onboard-source",
-               "enable-path-power-domain", "event-pin-cannot-interrupt", "driver-variant-vs-fitted-part")
+               "enable-path-power-domain", "event-pin-cannot-interrupt", "driver-variant-vs-fitted-part",
+               "issue-not-caught")
 TABLE: dict[str, dict] = {}
 ALIASES: dict[str, str] = {}
 
