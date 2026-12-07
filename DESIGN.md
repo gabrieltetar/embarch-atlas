@@ -3313,6 +3313,30 @@ variant that does not fit the log flash takes its group off the rail. **Attribut
 fingerprint differs because an overlay changed it carries `changed[{field, was, now, by}]` and does not flip the group;
 only a difference no overlay explains reads `confirmed-members-changed`.
 
+**The configuration driver (`configs.py`).** After the primary's join, `join` computes the **star**: the primary, its
+base, every named configuration, every unit's, the primary with each confirmed rework of its revision switched (on to
+off, off to on), the primary with each other variant, the base of each of these, and each revision bare. A proposed
+rework is never in the star: its preview is computed on request. The set is deduplicated by expression and then by
+content key, ordered primary, base, named, unit, switch, base, variant, revision, and capped at `[hardware]
+max_configs` (24); the configurations past the cap are `violations.json` `skipped` and the `drc` report's first line.
+Each other configuration is joined on its own view, with the primary's code model and flow file reused (the firmware
+passes are not run again) and the reference-manual worklist and `MAP.md` skipped, into a scratch atlas folder seeded
+with the primary's stamp, devicetree and flow. Its result is cached under `cache/config/<result key>/`, the key being a
+SHA-256 of the content key, the rules version, the stamp, devicetree, in-use and flow files, every engineer file the view
+reads and the documents' fingerprint, so a join that changed none of them recomputes no configuration. **The layout is
+the primary's**: every address the primary draws keeps the primary's footprint and position in every configuration, a
+part only a configuration has keeps its offset inside its group's box, and `map.moved` is `none`, so a switch moves
+nothing. Each configuration is written as `atlases/<id>/config/<key12>/overlay.json`, a per-section patch of the
+primary's `graph.json` (`graphpatch.diff`; applying it gives the configuration's graph byte for byte), and its
+`violations.json`; `config/index.json` lists them with their id (`cfg:`, `unit:`, else the expression), base and why.
+`embarch-atlas config [list]`, `config build <expr>..` (joins again with those configurations added, `why: asked`, a
+proposed rework's preview included) and `config diff <a> <b>` (parts, values, fit, pin moves and violation keys).
+**Measured cost** (2026-12-07): on the invented PL-1 (106 parts) 0.09 s a configuration; on a copy of a two-board client
+atlas of 793 parts, 3.7 s a configuration (5 configurations beside the primary in 18.5 s, the whole join 27 s), against
+the 2 s budget the design guessed; a second join with nothing changed takes 0.06 s a configuration from the cache. At
+the cap of 24 the worst case is about 90 s. Not built: the finer cache layer that would let a firmware-only commit re-run
+only the rules that read the image (today a changed devicetree or flow file recomputes every configuration).
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor

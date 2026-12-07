@@ -1242,7 +1242,8 @@ def missing_boards(stamp: dict, boards: dict[str, Board]) -> list[str]:
 
 def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None = None,
         mcu_part: str | None = None, mcu_ref: str | None = None, log=print,
-        straps_path: Path | None = None, bindings_path: Path | None = None, base: str | None = None) -> dict:
+        straps_path: Path | None = None, bindings_path: Path | None = None, base: str | None = None,
+        asked: list[str] | None = None) -> dict:
     from embarch_atlas import absorb, hw, hwview
     stamp = read_json(atlas / "atlas.json")
     if boards_dir is not None or (Path(ad) / hwview.MARK).is_file():
@@ -1267,6 +1268,8 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
                       config=config, hardware=hardware)
     for f in hwview.sync_back(view, ad):
         log(f"join: kept {f}")
+    from embarch_atlas import configs
+    configs.after_primary(ad, atlas, e, eff, config, code, log=log, asked=asked)
     return pins
 
 

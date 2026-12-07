@@ -53,6 +53,7 @@ MODULES = [
     "drc",
     "waivers",
     "rework",
+    "configs",
     "refs",
     "mcp_server",
 ]

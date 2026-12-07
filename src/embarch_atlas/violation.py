@@ -291,3 +291,8 @@ def load(atlas: Path) -> dict | None:
 
 def dumps(doc: dict) -> str:
     return json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=False)
+
+
+def compare_all(ad: Path, rows: list[dict], results: dict[str, tuple[dict, dict]], by_expr: dict[str, dict],
+                primary_expr: str) -> dict[str, dict]:
+    return {r["eff"]["key"]: results[r["eff"]["key"]][1] for r in rows}

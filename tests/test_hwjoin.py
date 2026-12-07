@@ -28,7 +28,7 @@ def project(tmp_path: Path, hardware: str | None, install: bool = True, revision
 def outputs(atlas: Path) -> dict[str, bytes]:
     root = str(atlas.parents[3]).encode()
     return {str(p.relative_to(atlas)): p.read_bytes().replace(root, b"<tmp>") for p in sorted(atlas.rglob("*"))
-            if p.is_file() and "inputs" not in p.relative_to(atlas).parts[:1] and p.name not in ("inputs.json", "violations.json")}
+            if p.is_file() and p.relative_to(atlas).parts[0] not in ("inputs", "config") and p.name not in ("inputs.json", "violations.json")}
 
 
 def r8_fingerprint(groups_path: Path) -> None:
@@ -54,7 +54,9 @@ def test_a_declared_configuration_with_no_overlay_joins_to_the_same_bytes(tmp_pa
     for rel in ("features.json", "map_layout.json", "boards/main/groups.json", "boards/main/roles.json"):
         assert (ad1 / rel).read_bytes() == (ad2 / rel).read_bytes(), rel
     v1, v2 = read_json(atlas1 / "violations.json"), read_json(atlas2 / "violations.json")
-    assert v1["violations"] == v2["violations"]
+    across = ("in_configs", "fix", "introduced_by")
+    assert [{k: x for k, x in v.items() if k not in across} for v in v1["violations"]] == \
+        [{k: x for k, x in v.items() if k not in across} for v in v2["violations"]]
     assert (v1["config"]["id"], v2["config"]["expr"]) == ("default", "main@A")
     hw = read_json(atlas2 / "inputs.json")["hardware"]
     assert (hw["expr"], hw["boards"]["main"]["rev"], hw["variant"]) == ("main@A", "A", "var:standard")

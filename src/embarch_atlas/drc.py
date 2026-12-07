@@ -64,6 +64,10 @@ def render(doc: dict, *, rows: list[dict] | None = None, show_info: bool = False
     head = f"Rule check: {doc['atlas']}, hardware configuration {cfg['expr']} ({doc['build_kind']} build)"
     if ja.get("newer"):
         head += f"; judged against {ja['expr']}, and a newer revision {ja['newer']} exists"
+    if ja.get("built_for"):
+        head += f"; this firmware was built for {ja['built_for']}"
+    if doc.get("skipped"):
+        head += f"; {len(doc['skipped'])} configuration(s) not computed past the cap: {', '.join(doc['skipped'])}"
     L = [head, SENTENCE, "", "  " + counts_line(doc)]
     if base is not None:
         new, gone = keys_of(doc) - keys_of(base), keys_of(base) - keys_of(doc)
