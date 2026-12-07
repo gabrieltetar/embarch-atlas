@@ -1820,6 +1820,9 @@ def register(sub, groups) -> None:
     add("threads", threads, (["--offset"], {"type": int, "default": 0}))
     add("flow", flow, (["start"], {"help": "an activity, module, kernel object, thread or devicetree node"}),
         (["--to"], {"help": "find the path from A to this one"}), (["--offset"], {"type": int, "default": 0}))
+    add("violations", violations, (["--rule"], {}), (["--cls"], {}), (["--severity"], {}), (["--entity"], {}), (["--state"], {}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("rule", rule, (["rule_id"], {}), (["--offset"], {"type": int, "default": 0}))
 
 
 def _run(ns, fn) -> int:
@@ -1894,6 +1897,12 @@ def why(a: Atlas, entity: str, offset: int = 0) -> str:
     if rung:
         head, sep, tail = body.partition("\nmap: ")
         body = head + "\n" + rung + sep + tail if sep else body.rstrip("\n") + "\n" + rung + "\n"
+    from . import drc, violation as violation_mod
+    first = body.split("\n", 1)[0]
+    addr = first[4:-1] if first.startswith("why ") and first.endswith(":") else entity
+    vl = drc.entity_lines(violation_mod.load(a.atlas), addr)
+    if vl:
+        body = body.rstrip("\n") + "\n" + "\n".join(vl) + "\n"
     return _cap(_header(src, extra=f"entity={entity!r}") + body, "why", offset)
 
 
@@ -2218,3 +2227,24 @@ def flow(a: Atlas, start: str, to: str | None = None, offset: int = 0) -> str:
 
 
 TOOLS.update({"activity": activity, "threads": threads, "flow": flow})
+
+
+BUDGET.update({"violations": 3000, "rule": 1200})
+
+
+def violations(a: Atlas, rule: str | None = None, cls: str | None = None, severity: str | None = None, entity: str | None = None,
+               state: str | None = None, offset: int = 0) -> str:
+    """The rule check's violations of this atlas, filtered, the counts line and the not-a-measurement sentence first."""
+    from . import drc
+    return _cap(drc.mcp_violations(a.atlas, rule, cls, severity, entity, state), "violations", offset)
+
+
+def rule(a: Atlas, rule_id: str, offset: int = 0) -> str:
+    """One rule of the catalogue: its passing condition, what it reads, its severity, settle text and exceptions."""
+    from . import rules as rules_mod
+    if rules_mod.get(rule_id) is None:
+        return _missing(f"rule {rule_id!r}", "`embarch-atlas rules` lists every rule")
+    return _cap(_header("rules.py") + rules_mod.explain(rule_id), "rule", offset)
+
+
+TOOLS.update({"violations": violations, "rule": rule})

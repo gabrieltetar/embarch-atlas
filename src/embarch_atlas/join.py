@@ -1301,6 +1301,7 @@ def run(ad: Path, atlas: Path, boards_dir: Path | None = None, svd: str | None =
     for r in led["not_run"]:
         if r["rule"] == "atlas.toml":
             log(f"join: rule configuration refused: {r['why']}")
+    mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")

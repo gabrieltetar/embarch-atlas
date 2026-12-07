@@ -344,6 +344,20 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         break when the image joins them by nothing (a fact, not a gap in the atlas)."""
         return query.flow(view(), a, to, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def violations(rule: str | None = None, cls: str | None = None, severity: str | None = None, entity: str | None = None,
+                   state: str | None = None, offset: int = 0) -> str:
+        """The rule check's violations of this atlas (the rows of `embarch-atlas drc`), filtered by rule id, class, severity
+        (error, warning, info), an address the violation names, or state (open, waived, lapsed, fixed, excepted). The
+        counts come first. A violation is two cited sources that disagree, never a measurement of the board."""
+        return query.violations(view(), rule, cls, severity, entity, state, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def rule(rule_id: str, offset: int = 0) -> str:
+        """One rule of the rule check's catalogue: its passing condition, what it reads, its severity, how to settle it and
+        the exceptions it honours."""
+        return query.rule(view(), rule_id, offset)
+
     if live is None:
         live = live_mod.available(atlas_dir) is None
     if live:

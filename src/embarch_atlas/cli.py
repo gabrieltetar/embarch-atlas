@@ -50,6 +50,7 @@ MODULES = [
     "query",
     "rules",
     "hwissues",
+    "drc",
     "refs",
     "mcp_server",
 ]

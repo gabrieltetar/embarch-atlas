@@ -3189,6 +3189,20 @@ the row with what they covered: `dormant` (the story's tier), `elsewhere` (anoth
 which never folds a core finding in a production build). A declaration keeps the feature's modules it covered; when they
 change, the row reads `exception-lapsed` and counts. With no `flow.json` the rule is not run, never passed.
 
+**The report (`drc.py`).** `embarch-atlas drc [V<n>|key] [--atlas A] [--rule R] [--class C] [--severity S] [--entity ADDR]
+[--new --base B] [--waived] [--fixed] [--all] [--json] [--fail-on error|warning|never]` reads `violations.json` and runs
+nothing. The first line names the build, the hardware configuration and the build kind (and a newer revision when one
+exists), the second is the not-a-measurement sentence; then the counts (errors, warnings, info, fixed by rework,
+waived, lapsed, excepted, not evaluated, hidden by `atlas.toml`), new since a base, the rules that ran and the
+configuration line. Errors, then warnings ordered by the feature's tier (core, safety, transport, interface, platform,
+power, service, the rest), then `info` as counts per rule (rows with `--all` or `--severity info`); more than ten rows
+of one rule collapse to one line, the count exact. The folds follow: fixed by rework ("the board as fabricated has
+these"), waived, excepted, not evaluated; then not run. Classes in `hide_classes` (`map` by default) are named, not
+listed. Exit code: 0 clean at `fail_on`, 1 violations at or above it, 2 refused (no file, a refused `atlas.toml`). The
+MCP lookups `violations` and `rule` read the same rows; `why` ends with the violations naming the entity, each with its
+rule, severity, state and waive command; `MAP.md` carries a short Rule check section, rendered again after the ledger
+is written. Not built: `changes.json` state transitions.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,
