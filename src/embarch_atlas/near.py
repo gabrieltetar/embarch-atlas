@@ -8,7 +8,7 @@ from pathlib import Path
 
 SCHEMA = 1
 FILE = "near.json"
-MOVES = ("up", "down", "above", "below", "next", "prev", "beside", "flags")
+MOVES = ("up", "down", "above", "below", "next", "prev", "beside", "across", "flags")
 PAIRS = (("up", "down"), ("above", "below"), ("next", "prev"))
 BESIDE_NET_CAP = 6
 DRAFT = ("deterministic", "llm-unverified")
@@ -24,7 +24,7 @@ def path(atlas: Path) -> Path:
 
 class Table:
     def __init__(self):
-        self.rel: dict[str, dict[str, dict[str, str | None]]] = {m: collections.defaultdict(dict) for m in ("up", "above", "next", "beside", "flags")}
+        self.rel: dict[str, dict[str, dict[str, str | None]]] = {m: collections.defaultdict(dict) for m in ("up", "above", "next", "beside", "across", "flags")}
         self.order: dict[tuple[str, str, str], tuple] = {}
 
     def link(self, move: str, a: str, b: str, prov: str | None = None, rank: tuple = ()) -> None:
@@ -97,6 +97,15 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
             T.link("up", a, n["group"], "deterministic")
     for e in entities.values():
         note(e["id"], e.get("label") or e["id"], e["kind"])
+    portals = {p["id"]: p for p in graph.get("portals") or []}
+    for pid, p in portals.items():
+        note(pid, f"{p['board']} {', '.join(p['refs'])} {p['label']}"[:80], "portal", p.get("prov"))
+        for gid in p.get("claims") or []:
+            if gid in groups:
+                T.link("up", gid, pid, "deterministic")
+    for pid, p in portals.items():
+        if p.get("mate") in portals:
+            T.link("across", pid, p["mate"], p.get("prov"), (0,))
     for f in feats.values():
         for k in ("dt", "modules", "requirements"):
             for l in f.get(k) or []:
@@ -217,7 +226,7 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
         for b, prov in nx.items():
             prev[b][a] = prov
     rel = {"up": T.rel["up"], "down": down, "above": T.rel["above"], "below": below, "next": T.rel["next"], "prev": prev,
-           "beside": T.rel["beside"], "flags": T.rel["flags"]}
+           "beside": T.rel["beside"], "across": T.rel["across"], "flags": T.rel["flags"]}
     inverse = {"down": "up", "below": "above", "prev": "next"}
     for a in sorted(label):
         row = {"label": label[a], "mark": mark.get(a, ""), "kind": kind.get(a, a.split(":", 1)[0]),

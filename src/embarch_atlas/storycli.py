@@ -47,6 +47,7 @@ def context(ad: Path, atlas: Path | None) -> tuple[organize.Facts | None, set[st
     known = set(F.feats) | set(F.falias) | set(F.groups) | set(F.galias) | set(F.periphs)
     known |= {i for i in F.nodes if isinstance(i, str) and i.startswith("periph:")}
     known |= {f"dt:{lab}" for lab in F.label_path}
+    known |= set(F.portals)
     hints = {f["id"]: organize.hints(F, f["id"]) for f in F.fdoc["features"] if not f.get("parent")}
     homes = {}
     for a in known:

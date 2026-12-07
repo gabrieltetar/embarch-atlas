@@ -60,6 +60,8 @@ class Facts:
         self.falias = {a: f["id"] for f in self.fdoc["features"] for a in f.get("aliases") or []}
         self.top = storymod_top(self.fdoc)
         self.periphs = {p["id"]: p for p in chain.get("peripherals") or []}
+        from .portals import build as build_portals
+        self.portals = {p["id"]: p for p in build_portals(self.ad, docs)}
         self.links = chain.get("groups") or {}
 
     def group_chain(self, gid: str) -> list[dict]:
@@ -79,6 +81,8 @@ class Facts:
             return at if key in self.label_path or key in self.dt_nodes else None
         if kind == "ext":
             return at if at in externals else None
+        if kind == "portal":
+            return at if at in self.portals else None
         return None
 
     def feature_groups(self, fid: str) -> list[str]:
@@ -92,6 +96,8 @@ class Facts:
             return [at]
         if at.startswith("feat:"):
             return self.feature_groups(at)
+        if at.startswith("portal:") and at in self.portals:
+            return list(self.portals[at]["groups"])
         return []
 
     def periph_modules(self, pid: str) -> set[str]:
@@ -173,9 +179,25 @@ def supply_hop(F: Facts, ga: list[str], gb: list[str]) -> dict | None:
     return None
 
 
+def portal_hop(F: Facts, a: str, b: str, a_at: str) -> dict | None:
+    p_at, other = (a, b) if a_at.startswith("portal:") else (b, a)
+    p = F.portals.get(p_at)
+    if not p:
+        return None
+    hit = sorted(set(p["groups"]) & set(F.stage_groups(other)))
+    if hit:
+        return {"kind": "portal", "basis": f"{p_at} ({p['label']}) holds the contacts of {hit[0]}, which {other} holds",
+                "via": [p_at, hit[0]]}
+    if other.startswith("portal:") and other == p.get("mate"):
+        return {"kind": "portal", "basis": f"{p_at} mates with {other}", "via": [p_at, other]}
+    return None
+
+
 def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: set[str], kind: str | None = None) -> dict | None:
     if not a or not b:
         return None
+    if a_at.startswith("portal:") or b_at.startswith("portal:"):
+        return portal_hop(F, a, b, a_at)
     if a_at.startswith("ext:"):
         for gid in F.stage_groups(b):
             _board, g = F.groups[gid]

@@ -2359,6 +2359,20 @@ only travels. The core test is "a stage of a primary chain at or before `made_at
 meets it. `story ingest` refuses, and writes nothing, when the story has a primary chain and no core feature
 (`organize.json` `core[]` lists the features the test says yes for in this build).
 
+**Portals: another board, or another module of the same boards** (`portals.py`, `graph.json` `portals[]`). Each side of a
+mated connector pair is a portal: a declared board-to-board interface (`boards/system.json` `interfaces`, kind
+`board-to-board`) gives `portal:<board>:<ref>` on each side, labelled with the far side ("→ board B J9"); a unit-to-unit
+interface (the interfaces pass proposes one when the contacts on one side of a board meet those on another side of the next
+module, a stack of identical modules; an engineer entry of that kind takes its place) gives one portal per side, keyed by
+its first connector and labelled "→ another module, board B J2, J3". A portal carries `kind` (board, module), `mate` (the
+portal on the far side), `far {board, refs, unit: same | another}`, the nets that cross (`nets[] {net, far}`), the groups
+holding its connectors, `claims` (the groups it stands in for: no home, no serves, every anchor one of its connectors, so an
+interconnect is no longer drawn as an unassigned group), `prov` and `status` (proposed until an engineer declares the
+interface). On the map a portal is a tile in the drawer row at the floor's south edge, grouped by board, holding the
+groups it claims; the neighbour table gains `across` (a portal to its mate), and `focus=` takes a portal id. A chain stage
+can be a portal (`portal:<board>:<ref>`): the hop between a portal and a stage whose groups hold its contacts is `portal`,
+so a module-to-module chain starts or ends at the portal to another module instead of an outside external.
+
 **Outside sources and sinks, and the fan-in.** An external is a `source` (the measured site a chain starts at) or a `sink`
 (where a chain's result is consumed or combined, with `combines`, what it is combined into); the engineer declares them
 (`declare-story --source ext:x=WHAT`, `--sink ext:y=WHAT --combines TEXT`, `--drop-external` for a draft). Primary chains

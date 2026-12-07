@@ -100,7 +100,8 @@
               "periph",
               "module",
               "physical",
-              "supply"
+              "supply",
+              "portal"
              ]
             },
             "basis": {

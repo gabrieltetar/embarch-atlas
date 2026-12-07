@@ -9,7 +9,7 @@ from .common import read_json
 SCHEMA = 1
 FILE = "story.json"
 DESIGNATOR_SLUG = re.compile(r"^[a-z]{1,3}\d+[a-z]?(-\d+)?$")
-STAGE_KINDS = ("feat", "grp", "periph", "dt", "ext")
+STAGE_KINDS = ("feat", "grp", "periph", "dt", "ext", "portal")
 TIERS = ("dormant", "service", "core", "transport", "interface", "auxiliary", "power", "platform")
 TIER_ORDER = {t: k + 1 for k, t in enumerate(TIERS)}
 MEDIA = ("optical", "pneumatic", "thermal", "mechanical", "electrical-contact")
@@ -22,7 +22,7 @@ def path(ad: Path) -> Path:
 def stage_problem(at: str) -> str | None:
     kind, _, key = at.partition(":")
     if kind == "code":
-        return f"{at} is a module path: a stage is a feature, a named-slug group, a peripheral, a devicetree label or an external"
+        return f"{at} is a module path: a stage is a feature, a named-slug group, a peripheral, a devicetree label, an external or a portal"
     if kind not in STAGE_KINDS:
         return f"{at} is not a stage address ({', '.join(k + ':' for k in STAGE_KINDS)})"
     if kind == "grp" and DESIGNATOR_SLUG.match(key.rsplit(":", 1)[-1]):
