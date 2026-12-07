@@ -247,6 +247,20 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
     doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(DEFAULT_CONFIG), build_kind=kind, report=report)
     if st:
         doc["issues"] = st
+    from embarch_atlas import ruleconfig
+    return recount(ruleconfig.apply(doc, ruleconfig.load(ad), ad))
+
+
+def recount(doc: dict) -> dict:
+    rows = ordered(doc["violations"])
+    for i, v in enumerate(rows, 1):
+        v["id"] = f"V{i}"
+    doc["violations"] = [{"id": v["id"], **{k: x for k, x in v.items() if k != "id"}} for v in rows]
+    keep = {k: doc["counts"].get(k, 0) for k in ("hidden", "new", "cleared")}
+    doc["counts"] = {**counts(doc["violations"]), **keep}
+    for r in doc["rules"]:
+        r["open"] = sum(1 for v in doc["violations"] if v["rule"] == r["id"] and v["state"] in LIVE)
+        r["collapsed"] = r["open"] > 10
     return doc
 
 

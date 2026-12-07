@@ -3167,6 +3167,17 @@ issue is `caught` when a violation's subject meets its subject (or its linked ke
 silkscreen, layout or process kind, and otherwise `open`: an open one is an `issue-not-caught` row at `info`, "found by
 an engineer, not by the atlas", the standing measure of the rule check. `violations.json` `issues[]` lists every state.
 
+**Rule configuration (`ruleconfig.py`).** `[rules]` in `atlas.toml`: `fail_on` (the CLI's exit code: `error`,
+`warning`, `never`), `hide_classes` (default `["map"]`), `[rules.severity]` (one rule everywhere: `error`, `warning`,
+`info`, `off`), `[[rules.scope]]` (`rule`, `where` one address of kind `feat:`, `grp:`, `board:`, `hw:` (its pads
+included), `net:`, `periph:`, `dt:` or `tier:`, `severity`, and a required `reason`), `[rules.params."<rule>"]` (the
+parameters `ruleconfig.PARAMS` lists). An unknown rule or parameter, a scope with no reason or a malformed `where` is
+refused with its line, written to `not_run[]` as rule `atlas.toml` and printed by `join`; nothing is applied from a
+refused entry. **An `off` rule still runs**: its rows are not kept, and its count is `rules[].hidden` and
+`counts.hidden`, printed as "1 rule off (14 hidden) by atlas.toml". A changed severity is the row's
+`severity_reason`. `[[targets]] kind` (`bring-up`, the default, or `production`) is the build kind in the file's first
+line.
+
 **`graph.json` schema 4** adds, all optional so schema-3 readers and files stand: `build_kind`, `violations {counts,
 config, judged_against, groups[], folds{fixed, waived, excepted, not_evaluated, built_for}, rows[]}`, `rules[]`,
 `hardware {current, boards, reworks, variants, configs, units, issues, matrix}`, a footprint's `viol {error, warning,

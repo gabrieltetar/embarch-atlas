@@ -710,8 +710,8 @@ def run(J, stamp: dict, pins: dict, netlist_only: bool = False, no_build: bool =
         R.not_run += fc["not_run"]
         if fc["section"]:
             R.sections.append(fc["section"])
-    from embarch_atlas import eecompute, eecone, eerules
-    eerules.run(J, R)
+    from embarch_atlas import eecompute, eecone, eerules, ruleconfig
+    eerules.run(J, R, ruleconfig.load(J.ad).params.get("power-input-through-resistor"))
     eecompute.run(J, R, stamp, pins)
     eecone.run(J, R)
     sl = None if netlist_only else J.atlas / "second_look.jsonl"
