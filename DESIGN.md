@@ -3041,9 +3041,12 @@ file-scope or wrapper-local variables: the small client atlas's 94 MB dump parse
 the PL-1 logger, `tests/fixtures/pl1/fw/`: about 25 C files over a minimal stand-in for Zephyr's headers, laid out
 as Zephyr 4.x lays its objects out (`struct device`, `init_entry` in `initlevel`, `_static_thread_data`, `smf_state`
 behind a project wrapper macro, `k_msgq`, `k_sem`, `k_work`, `k_timer`, zbus channels and listeners, a GATT
-service, shell tables, API objects in `<class>_driver_api_area`), with seven threads, the state machine `pl1_sm`
-(five states), two queues, one bus channel, a GATT read handler that calls nothing, a driver reached only from a
-shell command and one reached by nothing. Every function of the firmware's own tree logs through a stand-in of
+service, shell tables, API objects in `<class>_driver_api_area`), with nine threads, the state machine `pl1_sm`
+(five states) and a three-state connection table of the Bluetooth host (the SDK's own), two queues, one bus channel,
+a GATT read handler that calls nothing, a driver reached only from a shell command and one reached by nothing, a
+button driver with two devices whose interrupt reports input events (`self-driven`), and a factory-test module whose
+shell command creates a soak thread and gives the semaphore a static drift-check thread waits on (both `bench-only`).
+Every function of the firmware's own tree logs through a stand-in of
 Zephyr's logging subsystem (`subsys/logging`) and every firmware thread reads the kernel uptime (`kernel/timeout.c`
 over the SysTick driver in `drivers/timer`), as real firmware does, so the infrastructure rule is tested on the image
 and not on a mock. `tests/pl1_image.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
@@ -3104,8 +3107,10 @@ entry reaches but whose own interrupt, work, timer, init or callback entry reach
 event, semaphore, queue, work submission, bus publication, a pin set) is `self-driven`, which raises no finding.
 **A driver's own entries other than its shell commands do not count for its own class**: its interrupt, its thread
 and its device init run whether or not anything uses it. `reach{}` also keeps up to four of the entries that reached
-it and the indirect calls in it that no API record explains. A function address counts only when it is a sized
-function at a non-zero address, so no flow ends at the image's first symbol.
+it and the indirect calls in it that no API record explains, those of the module's own class first. A device with
+no API object takes its driver from its init function, so a driver that only pushes events still owns its devices.
+A function address counts only when it is a sized function at a non-zero address, so no flow ends at the image's
+first symbol.
 
 **Infrastructure is not the path** (`flow.INFRA_MODULE`, `flow.INFRA_FN`, one closed list): logging, the shell's print
 functions, `printk` and `cbprintf`, the kernel's clock reads and timer driver, assert and fatal handlers, and string and
@@ -3160,7 +3165,7 @@ the last two); they are per-atlas facts and are never written into an engineer-o
 | Class | Gap | Fires for |
 |---|---|---|
 | `driver-bench-only` | G13 | a firmware or Zephyr driver with a device in the image, reached from shell commands only |
-| `state-starts-nothing` | G14 | a state of a machine in the firmware's own tree whose functions reach no module outside the machine's own (infrastructure excluded); a machine of the SDK raises nothing, and one with no transition read carries `note: "transitions not read"` |
+| `state-starts-nothing` | G14 | a state of a machine in the firmware's own tree whose functions reach no module outside the machine's own (infrastructure excluded); a machine of the SDK raises nothing (on the code plane it is its subsystem's feature's count, never a warning), and one with no transition read carries `note: "transitions not read"` |
 | `handler-calls-nothing` | G15 | a callback activity (a GATT handler, a bus listener) that reaches no other module |
 | `driver-unreached` | G16 | a driver with a device in the image that no entry point outside it reaches |
 | `api-ambiguous` | | an API call with several candidate devices |

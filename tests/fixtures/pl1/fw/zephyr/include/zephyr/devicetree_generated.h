@@ -10,6 +10,8 @@
 #define DT_ORD_charger 14
 #define DT_ORD_stat_led 15
 #define DT_ORD_logflash 16
+#define DT_ORD_btn_log 17
+#define DT_ORD_btn_pair 18
 
 #define DT_PH_AFE_SAMPLE_PERIOD_MS 10000
 #define DT_PH_AFE_ADC_CHANNEL 5
@@ -23,5 +25,7 @@ extern const struct device __device_dts_ord_13;
 extern const struct device __device_dts_ord_14;
 extern const struct device __device_dts_ord_15;
 extern const struct device __device_dts_ord_16;
+extern const struct device __device_dts_ord_17;
+extern const struct device __device_dts_ord_18;
 
 #endif

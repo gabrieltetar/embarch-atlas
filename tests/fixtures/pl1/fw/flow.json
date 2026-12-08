@@ -1,17 +1,17 @@
 {
  "schema": 1,
  "atlas": "pl1@a1b2c3d4e5f6",
- "elf_sha256": "8ce1e2e5ea59c463",
+ "elf_sha256": "78ec63cde632373c",
  "stats": {
-  "inline_records": 42,
-  "api_wrapper_records": 11,
-  "api_calls": 8,
-  "api_exact": 7,
+  "inline_records": 53,
+  "api_wrapper_records": 13,
+  "api_calls": 10,
+  "api_exact": 9,
   "api_class": 1,
-  "devices": 7,
-  "functions": 95,
-  "cus": 30,
-  "infra_calls": 36
+  "devices": 9,
+  "functions": 108,
+  "cus": 34,
+  "infra_calls": 46
  },
  "apis": [
   {
@@ -260,6 +260,18 @@
    "name": "logflash",
    "driver": "code:zephyr:drivers/flash/spi_nor",
    "api": "api:flash_driver_api"
+  },
+  {
+   "dt": "dt:btn_log",
+   "name": "btn_log",
+   "driver": "code:fw:drivers/button",
+   "api": null
+  },
+  {
+   "dt": "dt:btn_pair",
+   "name": "btn_pair",
+   "driver": "code:fw:drivers/button",
+   "api": null
   }
  ],
  "entries": [
@@ -338,6 +350,23 @@
    }
   },
   {
+   "id": "ent:thread:drift_check_thread",
+   "kind": "thread",
+   "fn": "drift_check_thread",
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "thread": "thr:drift_check",
+    "prio": 9
+   },
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 32
+   }
+  },
+  {
    "id": "ent:thread:shell_thread",
    "kind": "thread",
    "fn": "shell_thread",
@@ -394,7 +423,27 @@
    "at": {
     "root": "zephyr",
     "path": "subsys/bluetooth/host/hci_core.c",
-    "line": 8
+    "line": 9
+   }
+  },
+  {
+   "id": "ent:thread:soak_thread",
+   "kind": "thread",
+   "fn": "soak_thread",
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "static": false,
+   "created_in": [
+    "code:fw:apps/pl1/src/factory.c",
+    "cmd_factory_soak"
+   ],
+   "detail": {
+    "thread": "thr:soak",
+    "prio": null
+   },
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 20
    }
   },
   {
@@ -550,6 +599,44 @@
    }
   },
   {
+   "id": "ent:init:button_init",
+   "kind": "init",
+   "fn": "button_init",
+   "module": "code:fw:drivers/button",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "level": "POST_KERNEL",
+    "order": 7,
+    "device": "dt:btn_pair",
+    "symbol": "__init___device_dts_ord_18"
+   },
+   "at": {
+    "root": "fw",
+    "path": "drivers/button/button.c",
+    "line": 26
+   }
+  },
+  {
+   "id": "ent:init:button_init:2",
+   "kind": "init",
+   "fn": "button_init",
+   "module": "code:fw:drivers/button",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "level": "POST_KERNEL",
+    "order": 8,
+    "device": "dt:btn_log",
+    "symbol": "__init___device_dts_ord_17"
+   },
+   "at": {
+    "root": "fw",
+    "path": "drivers/button/button.c",
+    "line": 26
+   }
+  },
+  {
    "id": "ent:init:spi_nor_init",
    "kind": "init",
    "fn": "spi_nor_init",
@@ -558,7 +645,7 @@
    "created_in": null,
    "detail": {
     "level": "POST_KERNEL",
-    "order": 7,
+    "order": 9,
     "device": "dt:logflash",
     "symbol": "__init___device_dts_ord_16"
    },
@@ -623,6 +710,78 @@
     "root": "fw",
     "path": "apps/pl1/src/ph_logger.c",
     "line": 52
+   }
+  },
+  {
+   "id": "ent:state:conn_disconnected_entry",
+   "kind": "state",
+   "fn": "conn_disconnected_entry",
+   "module": "code:zephyr:subsys/bluetooth",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "machine": "sm:conn",
+    "state": "st:conn:conn_disconnected",
+    "role": "entry"
+   },
+   "at": {
+    "root": "zephyr",
+    "path": "subsys/bluetooth/host/conn.c",
+    "line": 18
+   }
+  },
+  {
+   "id": "ent:state:conn_disconnected_run",
+   "kind": "state",
+   "fn": "conn_disconnected_run",
+   "module": "code:zephyr:subsys/bluetooth",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "machine": "sm:conn",
+    "state": "st:conn:conn_disconnected",
+    "role": "run"
+   },
+   "at": {
+    "root": "zephyr",
+    "path": "subsys/bluetooth/host/conn.c",
+    "line": 23
+   }
+  },
+  {
+   "id": "ent:state:conn_connecting_run",
+   "kind": "state",
+   "fn": "conn_connecting_run",
+   "module": "code:zephyr:subsys/bluetooth",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "machine": "sm:conn",
+    "state": "st:conn:conn_connecting",
+    "role": "run"
+   },
+   "at": {
+    "root": "zephyr",
+    "path": "subsys/bluetooth/host/conn.c",
+    "line": 30
+   }
+  },
+  {
+   "id": "ent:state:conn_connected_exit",
+   "kind": "state",
+   "fn": "conn_connected_exit",
+   "module": "code:zephyr:subsys/bluetooth",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "machine": "sm:conn",
+    "state": "st:conn:conn_connected",
+    "role": "exit"
+   },
+   "at": {
+    "root": "zephyr",
+    "path": "subsys/bluetooth/host/conn.c",
+    "line": 37
    }
   },
   {
@@ -840,6 +999,40 @@
    }
   },
   {
+   "id": "ent:shell:cmd_factory_soak",
+   "kind": "shell",
+   "fn": "cmd_factory_soak",
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "command": "factory soak",
+    "root": "factory"
+   },
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 56
+   }
+  },
+  {
+   "id": "ent:shell:cmd_factory_drift",
+   "kind": "shell",
+   "fn": "cmd_factory_drift",
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "command": "factory drift",
+    "root": "factory"
+   },
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 64
+   }
+  },
+  {
    "id": "ent:isr:adc_stm32_isr",
    "kind": "isr",
    "fn": "adc_stm32_isr",
@@ -854,6 +1047,40 @@
     "root": "zephyr",
     "path": "drivers/adc/adc_stm32.c",
     "line": 31
+   }
+  },
+  {
+   "id": "ent:isr:button_isr",
+   "kind": "isr",
+   "fn": "button_isr",
+   "module": "code:fw:drivers/button",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "irq": 4,
+    "device": "dt:btn_log"
+   },
+   "at": {
+    "root": "fw",
+    "path": "drivers/button/button.c",
+    "line": 15
+   }
+  },
+  {
+   "id": "ent:isr:button_isr:2",
+   "kind": "isr",
+   "fn": "button_isr",
+   "module": "code:fw:drivers/button",
+   "static": true,
+   "created_in": null,
+   "detail": {
+    "irq": 5,
+    "device": "dt:btn_pair"
+   },
+   "at": {
+    "root": "fw",
+    "path": "drivers/button/button.c",
+    "line": 15
    }
   },
   {
@@ -1073,6 +1300,26 @@
    }
   },
   {
+   "id": "thr:drift_check",
+   "name": "drift_check",
+   "entry": [
+    "code:fw:apps/pl1/src/factory.c",
+    "drift_check_thread"
+   ],
+   "prio": 9,
+   "prio_basis": "the static thread table",
+   "stack_sym": "_k_thread_stack_drift_check",
+   "stack_bytes": 768,
+   "static": true,
+   "created_in": null,
+   "object": "_k_thread_obj_drift_check",
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 54
+   }
+  },
+  {
    "id": "thr:shell",
    "name": "shell",
    "entry": [
@@ -1141,11 +1388,127 @@
    "at": {
     "root": "zephyr",
     "path": "subsys/bluetooth/host/hci_core.c",
-    "line": 4
+    "line": 5
+   }
+  },
+  {
+   "id": "thr:soak",
+   "name": "soak",
+   "entry": [
+    "code:fw:apps/pl1/src/factory.c",
+    "soak_thread"
+   ],
+   "prio": null,
+   "prio_basis": null,
+   "stack_sym": "soak_stack",
+   "stack_bytes": 768,
+   "static": false,
+   "created_in": [
+    "code:fw:apps/pl1/src/factory.c",
+    "cmd_factory_soak"
+   ],
+   "object": "soak_thread_data",
+   "workq": false,
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 15
    }
   }
  ],
  "machines": [
+  {
+   "id": "sm:conn",
+   "name": "conn",
+   "module": "code:zephyr:subsys/bluetooth",
+   "modules": [
+    "code:zephyr:subsys/bluetooth"
+   ],
+   "transitions": [
+    {
+     "from": "st:conn:conn_disconnected",
+     "to": "st:conn:conn_connecting",
+     "basis": "conn_disconnected's run function conn_disconnected_run holds the address of conn_connecting"
+    },
+    {
+     "from": "st:conn:conn_connecting",
+     "to": "st:conn:conn_connected",
+     "basis": "conn_connecting's run function conn_connecting_run holds the address of conn_connected"
+    }
+   ],
+   "held_by": [
+    {
+     "state": "st:conn:conn_disconnected",
+     "fn": [
+      "code:zephyr:subsys/bluetooth",
+      "bt_conn_sm_init"
+     ]
+    }
+   ],
+   "note": null,
+   "states": [
+    {
+     "id": "st:conn:conn_disconnected",
+     "name": "conn_disconnected",
+     "entry": [
+      "code:zephyr:subsys/bluetooth",
+      "conn_disconnected_entry"
+     ],
+     "run": [
+      "code:zephyr:subsys/bluetooth",
+      "conn_disconnected_run"
+     ],
+     "exit": null,
+     "extra": {},
+     "symbol": "conn_states",
+     "at": {
+      "root": "zephyr",
+      "path": "subsys/bluetooth/host/conn.c",
+      "line": 16
+     },
+     "starts": [],
+     "reaches_out": false
+    },
+    {
+     "id": "st:conn:conn_connecting",
+     "name": "conn_connecting",
+     "entry": null,
+     "run": [
+      "code:zephyr:subsys/bluetooth",
+      "conn_connecting_run"
+     ],
+     "exit": null,
+     "extra": {},
+     "symbol": "conn_states",
+     "at": {
+      "root": "zephyr",
+      "path": "subsys/bluetooth/host/conn.c",
+      "line": 16
+     },
+     "starts": [],
+     "reaches_out": false
+    },
+    {
+     "id": "st:conn:conn_connected",
+     "name": "conn_connected",
+     "entry": null,
+     "run": null,
+     "exit": [
+      "code:zephyr:subsys/bluetooth",
+      "conn_connected_exit"
+     ],
+     "extra": {},
+     "symbol": "conn_states",
+     "at": {
+      "root": "zephyr",
+      "path": "subsys/bluetooth/host/conn.c",
+      "line": 16
+     },
+     "starts": [],
+     "reaches_out": false
+    }
+   ]
+  },
   {
    "id": "sm:pl1_sm",
    "name": "pl1_sm",
@@ -1445,6 +1808,29 @@
    ]
   },
   {
+   "id": "obj:sem:drift_go",
+   "kind": "sem",
+   "symbol": "drift_go",
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 17
+   },
+   "writers": [
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "cmd_factory_drift"
+    ]
+   ],
+   "readers": [
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "drift_check_thread"
+    ]
+   ]
+  },
+  {
    "id": "obj:sem:ph_run",
    "kind": "sem",
    "symbol": "ph_run",
@@ -1514,6 +1900,48 @@
   }
  ],
  "calls": [
+  {
+   "from": [
+    "code:fw:apps/pl1/src/factory.c",
+    "soak_thread"
+   ],
+   "api": "api:adc_afe_driver_api",
+   "slot": "read",
+   "via": "api",
+   "scope": "exact",
+   "targets": [
+    {
+     "dt": "dt:ph_afe",
+     "to": [
+      "code:fw:drivers/adc_afe",
+      "adc_afe_read_raw"
+     ]
+    }
+   ],
+   "sites": 1,
+   "basis": "soak_thread calls adc_afe.read (the debug information types its local `api`; the slot from its name); the device address of ph_afe is in soak_thread"
+  },
+  {
+   "from": [
+    "code:fw:apps/pl1/src/factory.c",
+    "drift_check_thread"
+   ],
+   "api": "api:adc_afe_driver_api",
+   "slot": "read",
+   "via": "api",
+   "scope": "exact",
+   "targets": [
+    {
+     "dt": "dt:ph_afe",
+     "to": [
+      "code:fw:drivers/adc_afe",
+      "adc_afe_read_raw"
+     ]
+    }
+   ],
+   "sites": 1,
+   "basis": "drift_check_thread calls adc_afe.read (the debug information types its local `api`; the slot from its name); the device address of ph_afe is in drift_check_thread"
+  },
   {
    "from": [
     "code:fw:apps/pl1/src/ph_logger.c",
@@ -1718,6 +2146,19 @@
    "basis": "ph_sample_thread writes ph_readings, logstore_flush reads it; each function holds the object and calls the kernel's put or get on its kind (co-occurrence)"
   },
   {
+   "object": "obj:sem:drift_go",
+   "from": [
+    "code:fw:apps/pl1/src/factory.c",
+    "cmd_factory_drift"
+   ],
+   "to": [
+    "code:fw:apps/pl1/src/factory.c",
+    "drift_check_thread"
+   ],
+   "kind": "msg",
+   "basis": "cmd_factory_drift writes drift_go, drift_check_thread reads it; each function holds the object and calls the kernel's put or get on its kind (co-occurrence)"
+  },
+  {
    "object": "obj:sem:ph_run",
    "from": [
     "code:fw:apps/pl1/src/ph_logger.c",
@@ -1774,6 +2215,17 @@
    "layer": "app",
    "unresolved_indirect": 0
   },
+  "code:fw:apps/pl1/src/factory.c": {
+   "class": "product",
+   "by": [
+    "ent:thread:drift_check_thread",
+    "ent:shell:cmd_factory_drift",
+    "ent:shell:cmd_factory_soak",
+    "ent:thread:soak_thread"
+   ],
+   "layer": "app",
+   "unresolved_indirect": 0
+  },
   "code:fw:apps/pl1/src/main.c": {
    "class": "product",
    "by": [
@@ -1815,7 +2267,21 @@
   "code:fw:drivers/adc_afe": {
    "class": "product",
    "by": [
-    "ent:thread:ph_sample_thread"
+    "ent:thread:drift_check_thread",
+    "ent:thread:ph_sample_thread",
+    "ent:shell:cmd_factory_soak",
+    "ent:thread:soak_thread"
+   ],
+   "layer": "drv",
+   "unresolved_indirect": 0
+  },
+  "code:fw:drivers/button": {
+   "class": "self-driven",
+   "by": [
+    "ent:init:button_init",
+    "ent:init:button_init:2",
+    "ent:isr:button_isr",
+    "ent:isr:button_isr:2"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -1862,6 +2328,7 @@
   "code:zephyr:drivers/adc/adc_stm32": {
    "class": "product",
    "by": [
+    "ent:thread:drift_check_thread",
     "ent:thread:ph_sample_thread",
     "ent:thread:power_mon_thread",
     "ent:init:adc_afe_init"
@@ -1888,8 +2355,10 @@
   "code:zephyr:drivers/timer/cortex_m_systick": {
    "class": "product",
    "by": [
+    "ent:thread:drift_check_thread",
     "ent:thread:ph_sample_thread",
-    "ent:thread:power_mon_thread"
+    "ent:thread:power_mon_thread",
+    "ent:shell:cmd_factory_soak"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -1900,7 +2369,16 @@
     "ent:callback:bt_gatt_attr_read_chrc",
     "ent:callback:bt_gatt_attr_read_service",
     "ent:state:boot_entry",
-    "ent:thread:rx_thread"
+    "ent:state:conn_connected_exit"
+   ],
+   "layer": "mw",
+   "unresolved_indirect": 0
+  },
+  "code:zephyr:subsys/input": {
+   "class": "product",
+   "by": [
+    "ent:isr:button_isr",
+    "ent:isr:button_isr:2"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -1921,7 +2399,8 @@
    "by": [
     "ent:thread:shell_thread",
     "ent:init:shell_uart_init",
-    "ent:shell:cmd_charger_status"
+    "ent:shell:cmd_charger_status",
+    "ent:shell:cmd_factory_drift"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2130,6 +2609,171 @@
    "modules": [
     "code:fw:apps/pl1/src/power_mgr.c",
     "code:fw:drivers/isense",
+    "code:zephyr:drivers/adc/adc_stm32"
+   ],
+   "waits_on": [],
+   "gated": null
+  },
+  {
+   "id": "act:drift-check",
+   "kind": "thread",
+   "entries": [
+    "ent:thread:drift_check_thread"
+   ],
+   "fns": [
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "drift_check_thread"
+    ]
+   ],
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "feature": null,
+   "trigger": "thread drift_check (prio 9)",
+   "mark": "⟳",
+   "thread": "thr:drift_check",
+   "steps": [
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "fn": "drift_check_thread",
+     "via": "entry"
+    },
+    {
+     "module": "code:fw:drivers/adc_afe",
+     "fn": "adc_afe_read_raw",
+     "via": "api",
+     "api": "api:adc_afe_driver_api",
+     "slot": "read",
+     "scope": "exact",
+     "devices": [
+      "dt:ph_afe"
+     ]
+    },
+    {
+     "module": "code:zephyr:drivers/adc/adc_stm32",
+     "fn": "adc_stm32_read",
+     "via": "api",
+     "api": "api:adc_driver_api",
+     "slot": "read",
+     "scope": "exact",
+     "devices": [
+      "dt:adc1"
+     ]
+    }
+   ],
+   "more_steps": 0,
+   "sinks": [
+    "dt:ph_afe",
+    "dt:adc1"
+   ],
+   "rate": {
+    "value": 10000,
+    "unit": "ms",
+    "on": "dt:ph_afe",
+    "prop": "sample-period-ms",
+    "loc": "fw:boards/pl1/pl1.dts:41"
+   },
+   "states": [],
+   "touches": [
+    "feat:ph-measurement"
+   ],
+   "reach": "bench-only",
+   "name": "drift_check thread",
+   "calls_out": true,
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 32
+   },
+   "sentence": "thread drift_check (prio 9): drift_check_thread ▸ api adc_afe.read on ph_afe ▸ api adc.read on adc1; declares 10000 ms",
+   "modules": [
+    "code:fw:apps/pl1/src/factory.c",
+    "code:fw:drivers/adc_afe",
+    "code:zephyr:drivers/adc/adc_stm32"
+   ],
+   "waits_on": [
+    {
+     "object": "obj:sem:drift_go",
+     "writers": [
+      "bench-only"
+     ]
+    }
+   ],
+   "gated": "bench-only"
+  },
+  {
+   "id": "act:soak",
+   "kind": "thread",
+   "entries": [
+    "ent:thread:soak_thread"
+   ],
+   "fns": [
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "soak_thread"
+    ]
+   ],
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "feature": null,
+   "trigger": "thread soak",
+   "mark": "⟳",
+   "thread": "thr:soak",
+   "steps": [
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "fn": "soak_thread",
+     "via": "entry"
+    },
+    {
+     "module": "code:fw:drivers/adc_afe",
+     "fn": "adc_afe_read_raw",
+     "via": "api",
+     "api": "api:adc_afe_driver_api",
+     "slot": "read",
+     "scope": "exact",
+     "devices": [
+      "dt:ph_afe"
+     ]
+    },
+    {
+     "module": "code:zephyr:drivers/adc/adc_stm32",
+     "fn": "adc_stm32_read",
+     "via": "api",
+     "api": "api:adc_driver_api",
+     "slot": "read",
+     "scope": "exact",
+     "devices": [
+      "dt:adc1"
+     ]
+    }
+   ],
+   "more_steps": 0,
+   "sinks": [
+    "dt:ph_afe",
+    "dt:adc1"
+   ],
+   "rate": {
+    "value": 10000,
+    "unit": "ms",
+    "on": "dt:ph_afe",
+    "prop": "sample-period-ms",
+    "loc": "fw:boards/pl1/pl1.dts:41"
+   },
+   "states": [],
+   "touches": [
+    "feat:ph-measurement"
+   ],
+   "reach": "bench-only",
+   "name": "soak thread",
+   "calls_out": true,
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 20
+   },
+   "sentence": "thread soak: soak_thread ▸ api adc_afe.read on ph_afe ▸ api adc.read on adc1; declares 10000 ms",
+   "modules": [
+    "code:fw:apps/pl1/src/factory.c",
+    "code:fw:drivers/adc_afe",
     "code:zephyr:drivers/adc/adc_stm32"
    ],
    "waits_on": [],
@@ -2684,6 +3328,115 @@
    "gated": null
   },
   {
+   "id": "act:shell-factory",
+   "kind": "shell",
+   "entries": [
+    "ent:shell:cmd_factory_soak",
+    "ent:shell:cmd_factory_drift"
+   ],
+   "fns": [
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "cmd_factory_soak"
+    ],
+    [
+     "code:fw:apps/pl1/src/factory.c",
+     "cmd_factory_drift"
+    ]
+   ],
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "feature": null,
+   "trigger": "shell `factory`",
+   "mark": "⌨",
+   "thread": "thr:shell",
+   "steps": [
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "fn": "cmd_factory_soak",
+     "via": "entry"
+    },
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "fn": "cmd_factory_drift",
+     "via": "entry"
+    }
+   ],
+   "more_steps": 0,
+   "sinks": [],
+   "rate": null,
+   "states": [],
+   "touches": [],
+   "reach": "bench-only",
+   "name": "bench: factory",
+   "calls_out": false,
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 56
+   },
+   "sentence": "shell `factory`: cmd_factory_soak ▸ cmd_factory_drift",
+   "modules": [
+    "code:fw:apps/pl1/src/factory.c"
+   ],
+   "waits_on": [],
+   "gated": null
+  },
+  {
+   "id": "act:button-isr",
+   "kind": "isr",
+   "entries": [
+    "ent:isr:button_isr",
+    "ent:isr:button_isr:2"
+   ],
+   "fns": [
+    [
+     "code:fw:drivers/button",
+     "button_isr"
+    ],
+    [
+     "code:fw:drivers/button",
+     "button_isr"
+    ]
+   ],
+   "module": "code:fw:drivers/button",
+   "feature": null,
+   "trigger": "interrupts 4, 5",
+   "mark": "⚡",
+   "thread": null,
+   "steps": [
+    {
+     "module": "code:fw:drivers/button",
+     "fn": "button_isr",
+     "via": "entry"
+    },
+    {
+     "module": "code:zephyr:subsys/input",
+     "fn": "input_report",
+     "via": "call"
+    }
+   ],
+   "more_steps": 0,
+   "sinks": [],
+   "rate": null,
+   "states": [],
+   "touches": [],
+   "reach": "self-driven",
+   "name": "irq 4",
+   "calls_out": true,
+   "at": {
+    "root": "fw",
+    "path": "drivers/button/button.c",
+    "line": 15
+   },
+   "sentence": "interrupts 4, 5: button_isr ▸ input.input_report",
+   "modules": [
+    "code:fw:drivers/button",
+    "code:zephyr:subsys/input"
+   ],
+   "waits_on": [],
+   "gated": null
+  },
+  {
    "id": "act:pl1-sm-batt-listener",
    "kind": "callback",
    "entries": [
@@ -2970,6 +3723,33 @@
    "with": [],
    "entries": [
     {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "kind": "shell",
+     "class": "bench",
+     "n": 1,
+     "activities": [
+      "act:shell-factory"
+     ]
+    },
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "kind": "thread",
+     "class": "bench",
+     "n": 1,
+     "activities": [
+      "act:soak"
+     ]
+    },
+    {
+     "module": "code:fw:apps/pl1/src/factory.c",
+     "kind": "thread",
+     "class": "product",
+     "n": 1,
+     "activities": [
+      "act:drift-check"
+     ]
+    },
+    {
      "module": "code:fw:apps/pl1/src/ph_logger.c",
      "kind": "thread",
      "class": "product",
@@ -3047,6 +3827,30 @@
  ],
  "clocks": [
   {
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "fn": "drift_check_thread",
+   "reads": "z_impl_k_uptime_ticks",
+   "clock": "system-timer",
+   "what": "the kernel uptime",
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 32
+   }
+  },
+  {
+   "module": "code:fw:apps/pl1/src/factory.c",
+   "fn": "soak_thread",
+   "reads": "z_impl_k_uptime_ticks",
+   "clock": "system-timer",
+   "what": "the kernel uptime",
+   "at": {
+    "root": "fw",
+    "path": "apps/pl1/src/factory.c",
+    "line": 20
+   }
+  },
+  {
    "module": "code:fw:apps/pl1/src/ph_logger.c",
    "fn": "ph_sample_thread",
    "reads": "z_impl_k_uptime_ticks",
@@ -3073,7 +3877,7 @@
  ],
  "cover": {
   "feat:ble-link": {
-   "entries": 6,
+   "entries": 10,
    "unresolved_indirect": 0,
    "bounded": 0
   },

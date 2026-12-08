@@ -1148,6 +1148,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     calls = api_calls(fw, devs, api_types, wraps)
     thr = threads(fw, kconfig, devs)
     inits = init_entries(fw, devs)
+    _drivers_from_init(fw, devs, inits)
     sms = machines(fw)
     shells = shell_entries(fw)
     isrs = isr_entries(fw, devs)
@@ -1204,6 +1205,15 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
     log(f"flow: {len(entries)} entry points, {len(thr)} threads, {len(sms)} state machines, {len(objs)} kernel objects, "
         f"{len(calls)} API calls ({stats['api_exact']} exact), {len(acts)} activities")
     return out
+
+
+def _drivers_from_init(fw: Fw, devs: dict[int, dict], inits: list[dict]) -> None:
+    by_dt = {d["dt"]: d for d in devs.values()}
+    for i in inits:
+        d = by_dt.get(i["device"])
+        if d is not None and not d.get("driver") and i["fn"] is not None:
+            d["driver"] = fw.fmod(i["fn"])
+            d["init"] = d.get("init") or i["fn"]
 
 
 def _entries(fw: Fw, thr, inits, sms, shells, isrs, cbs, works, timers) -> list[dict]:
@@ -1286,6 +1296,7 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
         for f, c in walks.get(e["id"], {}).items():
             by_fn[f].append((e["id"], c, e["module"] or ""))
     kinds = {e["id"]: e["kind"] for e in entries}
+    classes = {e["id"]: e["_class"] for e in entries if e.get("_class")}
     mods: dict[str, dict] = {}
     for f, rec in fw.funcs.items():
         m = rec["module"]
@@ -1314,7 +1325,7 @@ def _reach(fw: Fw, G: Graph, entries: list[dict]) -> tuple[dict, dict]:
             cls = "self-driven"
             r["by"] = own_entries[m][:MAX_BY]
         want = {"product": "product", "bench-only": "bench", "init-only": "init"}.get(cls)
-        by = sorted(r["by"], key=lambda e: (ROOT_CLASS.get(kinds[e]) != want, e))[:MAX_BY]
+        by = sorted(r["by"], key=lambda e: (classes.get(e, ROOT_CLASS.get(kinds[e])) != want, e))[:MAX_BY]
         out[m] = {"class": cls, "by": by, "layer": meta.get("layer")}
     return out, walks
 
@@ -1456,8 +1467,10 @@ def _feature_modules(fdoc: dict | None) -> dict[str, str]:
     return out
 
 
-def _trigger(e: dict, thr_by: dict, sm_by: dict) -> str:
+def _trigger(e: dict, thr_by: dict, sm_by: dict, group: list[dict] | None = None) -> str:
     k, d = e["kind"], e["detail"]
+    if k == "isr" and len(group or []) > 1:
+        return "interrupts " + ", ".join(str(x["detail"].get("irq")) for x in group)
     if k == "thread":
         t = thr_by.get(d.get("thread")) or {}
         return f"thread {t.get('name') or d.get('thread')}" + (f" (prio {t['prio']})" if t.get("prio") is not None else "")
@@ -1622,7 +1635,7 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
     for aid, es in groups.items():
         e0 = es[0]
         fns = [e["_f"] for e in es]
-        steps, sinks, mods, more = _steps(fw, fns, api_by_fn, ops, state_fns - set(fns), infra, skipped)
+        steps, sinks, mods, more = _steps(fw, list(dict.fromkeys(fns)), api_by_fn, ops, state_fns - set(fns), infra, skipped)
         thread = None
         if e0["kind"] == "thread":
             thread = e0["detail"]["thread"]
@@ -1665,7 +1678,7 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
         outside = [m for m in mods if m != e0["module"] and m.startswith("code:")]
         act = {"id": f"act:{aid}", "kind": e0["kind"], "entries": [e["id"] for e in es],
                "fns": [[e["module"], e["fn"]] for e in es], "module": e0["module"], "feature": feature,
-               "trigger": _trigger(e0, thr_by, sm_by), "mark": TRIGGER.get(e0["kind"], ""), "thread": thread,
+               "trigger": _trigger(e0, thr_by, sm_by, es), "mark": TRIGGER.get(e0["kind"], ""), "thread": thread,
                "steps": steps, "more_steps": more, "sinks": sinks, "rate": rate, "states": [], "touches": [],
                "reach": WALK_CLASS.get(cls or "", "unreached"), "name": short_name(e0, thr_by),
                "calls_out": bool(outside), "at": e0["at"], "sentence": "", "_fs": fns, "modules": mods}

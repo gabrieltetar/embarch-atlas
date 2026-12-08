@@ -85,7 +85,7 @@ def machines(fl: dict, mod_feature: dict[str, str]) -> list[dict]:
                     "prov": "deterministic", "module": m.get("module"), "own": own, "transitions_read": bool(m.get("transitions")),
                     "count": len(m.get("states") or []),
                     "states": [{"id": s["id"], "name": s["name"], "starts": [x["activity"] for x in s.get("starts") or []],
-                                "starts_nothing": not s.get("reaches_out")} for s in m.get("states") or []]})
+                                "starts_nothing": own and not s.get("reaches_out")} for s in m.get("states") or []]})
     return out
 
 

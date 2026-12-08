@@ -26,6 +26,33 @@
     }
    ],
    "usage": ""
+  },
+  "factory": {
+   "at": "/pl1/fw/apps/pl1/src/factory.c:71",
+   "handler": null,
+   "help": "Factory tests",
+   "mandatory": 0,
+   "name": "factory",
+   "optional": 0,
+   "subcommands": [
+    {
+     "handler": "cmd_factory_soak",
+     "help": "Soak the pH probe",
+     "mandatory": 1,
+     "name": "soak",
+     "optional": 0,
+     "usage": ""
+    },
+    {
+     "handler": "cmd_factory_drift",
+     "help": "Check the pH probe's drift",
+     "mandatory": 1,
+     "name": "drift",
+     "optional": 0,
+     "usage": ""
+    }
+   ],
+   "usage": ""
   }
  },
  "config": {
@@ -33,6 +60,8 @@
  },
  "devices": [
   "adc@50040000",
+  "btn_log",
+  "btn_pair",
   "charger",
   "flash-controller@58004000",
   "isense",
@@ -43,7 +72,7 @@
  "elf": {
   "mtime": 0,
   "name": "zephyr.elf",
-  "sha256": "8ce1e2e5ea59c463",
+  "sha256": "78ec63cde632373c",
   "size": 0
  },
  "schema": 2,

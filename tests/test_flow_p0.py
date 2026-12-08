@@ -94,7 +94,7 @@ def test_threads_take_the_class_of_what_creates_them(fl):
     acts = {a["thread"]: a for a in fl["activities"] if a["kind"] == "thread"}
     assert thr["thr:main"]["static"] is False and fl["reach"]["code:fw:apps/pl1/src/main.c"]["class"] == "product"
     for tid, a in acts.items():
-        if thr[tid]["static"]:
+        if thr[tid]["static"] and not a["gated"]:
             assert a["reach"] == "product", tid
 
 
@@ -114,3 +114,42 @@ def test_every_activity_has_a_short_name_and_every_feature_a_cover(fl):
     assert {a["name"] for a in fl["activities"] if a["kind"] == "state"} >= {"state SYNC", "state LOGGING"}
     assert fl["cover"]["feat:log-storage"]["bounded"] == 1
     assert all(set(c) == {"entries", "unresolved_indirect", "bounded"} for c in fl["cover"].values())
+
+
+def test_a_thread_a_shell_command_creates_is_bench_only(fl):
+    thr = {t["id"]: t for t in fl["threads"]}
+    assert thr["thr:soak"]["static"] is False and thr["thr:soak"]["created_in"] == ["code:fw:apps/pl1/src/factory.c", "cmd_factory_soak"]
+    soak = next(a for a in fl["activities"] if a["id"] == "act:soak")
+    assert soak["reach"] == "bench-only" and soak["gated"] is None and soak["thread"] == "thr:soak"
+
+
+def test_a_thread_waiting_on_what_only_a_shell_command_gives_is_bench_only(fl):
+    thr = {t["id"]: t for t in fl["threads"]}
+    assert thr["thr:drift_check"]["static"] is True
+    drift = next(a for a in fl["activities"] if a["id"] == "act:drift-check")
+    assert drift["gated"] == "bench-only" and drift["reach"] == "bench-only"
+    assert drift["waits_on"] == [{"object": "obj:sem:drift_go", "writers": ["bench-only"]}]
+    assert fl["reach"]["code:fw:drivers/adc_afe"]["class"] == "product"
+
+
+def test_a_driver_that_pushes_events_from_its_own_interrupt_is_self_driven_on_both_devices(fl):
+    button = "code:fw:drivers/button"
+    assert fl["reach"][button]["class"] == "self-driven"
+    assert [d["dt"] for d in fl["devices"] if d["driver"] == button] == ["dt:btn_log", "dt:btn_pair"]
+    isr = next(a for a in fl["activities"] if a["module"] == button)
+    assert isr["reach"] == "self-driven" and isr["trigger"] == "interrupts 4, 5" and len(isr["entries"]) == 2
+    assert [s["fn"] for s in isr["steps"]] == ["button_isr", "input_report"]
+    inits = [e for e in fl["entries"] if e["kind"] == "init" and e["module"] == button]
+    assert sorted(e["detail"]["device"] for e in inits) == ["dt:btn_log", "dt:btn_pair"] and len({e["id"] for e in inits}) == 2
+    assert not [f for f in fl["findings"] if f["key"] == button]
+
+
+def test_a_state_table_of_the_sdk_is_read_and_never_a_finding_or_a_warning(fl):
+    from embarch_atlas import codeplane
+    conn = next(m for m in fl["machines"] if m["id"] == "sm:conn")
+    assert conn["module"] == "code:zephyr:subsys/bluetooth" and len(conn["states"]) == 3 and conn["transitions"]
+    assert not any(s["reaches_out"] for s in conn["states"])
+    assert not [f for f in fl["findings"] if f["key"].startswith("st:conn:")]
+    sdk = next(m for m in codeplane.machines(fl, {"code:zephyr:subsys/bluetooth": "feat:ble-link"}) if m["id"] == "sm:conn")
+    assert sdk["own"] is False and sdk["feature"] == "feat:ble-link" and sdk["count"] == 3
+    assert not any(s["starts_nothing"] for s in sdk["states"])

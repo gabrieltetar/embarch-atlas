@@ -225,8 +225,11 @@ def test_the_flow_links_feed_no_home_link_or_hop_and_two_builds_leave_the_owned_
     assert map_files(ad, atlas) == first
     assert {"api", "entry", "msg"} <= chain_kinds(atlas) and not chain_kinds(plain) & set(flow.CHAIN_KINDS)
     with_flow, without = read_json(atlas / "chain.json"), read_json(plain / "chain.json")
-    for key in ("homes", "serves", "links", "missing", "supplies", "peripherals"):
+    for key in ("homes", "serves", "links", "missing", "supplies"):
         assert with_flow[key] == without[key], key
+    no_bench = lambda ps: [{k: v for k, v in p.items() if k != "bench"} for p in ps]
+    assert no_bench(with_flow["peripherals"]) == no_bench(without["peripherals"])
+    assert not any(p["bench"] for p in without["peripherals"])
     assert pl1_fw.root_bytes(ad) == pl1_fw.root_bytes(plain_ad)
 
     def hops(a: Path) -> list:

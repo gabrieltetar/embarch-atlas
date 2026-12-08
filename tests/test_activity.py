@@ -31,13 +31,13 @@ def pl1(tmp_path: Path) -> tuple[Path, Path]:
     return ad, atlas
 
 
-def test_the_fixture_has_sixteen_activities_drafted_by_rule():
+def test_the_fixture_has_twenty_activities_drafted_by_rule():
     acts = json.loads((pl1_image.FW / "flow.json").read_text())["activities"]
-    assert len(acts) == 16
+    assert len(acts) == 20
     kinds = {}
     for a in acts:
         kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
-    assert kinds == {"thread": 2, "init": 3, "state": 5, "shell": 1, "callback": 2, "work": 2, "timer": 1}
+    assert kinds == {"thread": 4, "init": 3, "state": 5, "shell": 2, "callback": 2, "work": 2, "timer": 1, "isr": 1}
     assert all(a["sentence"].startswith(a["trigger"] + ": ") for a in acts)
 
 
@@ -109,7 +109,7 @@ def test_the_worklist_carries_the_evidence(pl1):
     assert a["feature"]["id"] == "feat:ph-measurement" and a["requirements"][0]["id"] == "req:PL-001"
     assert "declares" not in a["sentence"] or a["rate"]["value"] == 10000
     assert "act:ph-sample" in activity.render_md(wl)
-    assert len(wl["activities"]) == 16
+    assert len(wl["activities"]) == 20
     assert cli.main(["--atlas-dir", str(ad), "activity", "worklist", "--atlas", ATLAS_ID]) == 0
     assert (ad / "activity-worklist.md").is_file()
 

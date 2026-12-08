@@ -26,9 +26,10 @@ def test_flow_matches_the_golden_file_and_the_schema(flow):
     assert flow == json.loads((pl1_image.FW / "flow.json").read_text())
 
 
-def test_seven_threads_with_priority_and_stack(flow):
+def test_nine_threads_with_priority_and_stack(flow):
     t = by_id(flow["threads"])
-    assert set(t) == {"thr:main", "thr:ph_sample", "thr:power_mon", "thr:sysworkq", "thr:rx", "thr:shell", "thr:idle"}
+    assert set(t) == {"thr:main", "thr:ph_sample", "thr:power_mon", "thr:sysworkq", "thr:rx", "thr:shell", "thr:idle",
+                      "thr:drift_check", "thr:soak"}
     assert all(x["stack_bytes"] for x in t.values())
     assert (t["thr:ph_sample"]["prio"], t["thr:ph_sample"]["stack_bytes"], t["thr:ph_sample"]["static"]) == (5, 1024, True)
     assert t["thr:ph_sample"]["entry"] == [APP + "ph_logger.c", "ph_sample_thread"]
@@ -39,8 +40,9 @@ def test_seven_threads_with_priority_and_stack(flow):
 
 
 def test_the_state_machine_behind_a_wrapper_macro(flow):
-    (m,) = flow["machines"]
-    assert m["id"] == "sm:pl1_sm" and m["modules"] == [APP + "pl1_sm.c"]
+    assert sorted(by_id(flow["machines"])) == ["sm:conn", "sm:pl1_sm"]
+    m = by_id(flow["machines"])["sm:pl1_sm"]
+    assert m["modules"] == [APP + "pl1_sm.c"]
     assert [s["name"] for s in m["states"]] == ["BOOT", "IDLE", "LOGGING", "LOW_BATT", "SYNC"]
     st = by_id(m["states"])
     assert st["st:pl1_sm:LOGGING"]["exit"] == [APP + "pl1_sm.c", "logging_exit"]
@@ -94,7 +96,7 @@ def test_reach_classes(flow):
     assert r["code:fw:drivers/isense"]["class"] == "product"
     assert r["code:fw:drivers/charger"]["class"] == "bench-only"
     assert r["code:fw:drivers/led_status"]["class"] == "unreached"
-    assert r["code:fw:drivers/adc_afe"]["by"] == ["ent:thread:ph_sample_thread"]
+    assert "ent:thread:ph_sample_thread" in r["code:fw:drivers/adc_afe"]["by"]
     assert r["code:fw:lib/logstore"]["class"] == "product"
 
 
@@ -104,7 +106,7 @@ def test_periods_states_and_activities(flow):
     assert a["act:power-mon"]["rate"] == {"value": 1000, "unit": "ms", "on": "cfg:POWER_MGR_PERIOD_MS", "prop": None,
                                           "loc": "fw:apps/pl1/Kconfig:3"}
     assert "st:pl1_sm:LOGGING" in a["act:ph-sample"]["states"]
-    st = by_id(flow["machines"][0]["states"])
+    st = by_id(by_id(flow["machines"])["sm:pl1_sm"]["states"])
     assert st["st:pl1_sm:LOGGING"]["starts"][0]["rule"] == "reach"
     assert st["st:pl1_sm:SYNC"]["starts"] == [] and not st["st:pl1_sm:SYNC"]["reaches_out"]
     assert a["act:pl1-sm-batt-listener"]["thread"] == "thr:power_mon"
