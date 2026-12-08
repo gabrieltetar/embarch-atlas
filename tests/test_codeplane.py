@@ -251,3 +251,23 @@ def test_each_block_takes_its_own_name_s_width_and_blocks_never_overlap(tmp_path
         for c in blocks:
             if a is not c and a["parent"] == c["parent"]:
                 assert not floorplan.hit((a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]), (c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
+
+
+def test_a_removed_activity_is_a_ghost_in_its_tile_strip_and_a_renamed_one_is_in_the_changed_lens(tmp_path):
+    import shutil
+    ad, atlas, _g = built(tmp_path)
+    base = atlas.parent / "pl1@base00000000"
+    shutil.copytree(atlas, base)
+    fl = renamed_flow()
+    fl["activities"] = [a for a in fl["activities"] if a["id"] not in ("act:idle-timeout", "act:power-mon")]
+    write_json(atlas / "flow.json", fl)
+    g = pl1_fw.build(ad, atlas)
+    assert g["changes"] and errors(g) == []
+    origin = g["map"]["origin"]["tile"]
+    ghosts = {x["id"]: x for x in g["map"]["ghosts"] if x["kind"] == "activity"}
+    assert set(ghosts) == {"act:idle-timeout", "act:power-mon"}
+    assert ghosts["act:idle-timeout"]["in"] == "strip:" + origin[5:] and ghosts["act:power-mon"]["in"] == "strip:charging"
+    strip = fps(g)["strip:charging"]
+    assert {k: ghosts["act:power-mon"][k] for k in ("x", "y", "w", "h")} == {k: strip[k] for k in ("x", "y", "w", "h")}
+    lens = next(x for x in g["map"]["lenses"] if x["id"] == "changed")
+    assert "act:ph-sampler" in lens["marks"] and "thr:ph_sampler" in lens["marks"] and "act:idle-timeout" not in lens["marks"]

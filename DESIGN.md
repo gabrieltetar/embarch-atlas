@@ -2855,8 +2855,10 @@ different embarch-atlas versions (the stamps' `tool`), the first warning says so
 change. An LLM agent reads this file instead of comparing two graphs.
 
 `graph.json` carries `changes {base, warnings, entities}`, a `changed` lens (off by default) marking the live entities
-that changed, `map.ghosts[]` (`{id, kind (part, group), in, x, y, w, h, name}`: a removed part or group drawn at its
-tombstone, the place `map_layout.json` remembered), and the `sch` plane turns `moved` with the changed parts and nets
+that changed, `map.ghosts[]` (`{id, kind (part, group, activity), in, x, y, w, h, name}`: a removed part or group drawn
+at its tombstone, the place `map_layout.json` remembered; a removed activity in the strip of the feature it had in the
+base, else the origin's, `x y w h` the strip's box and `name` its base name, which the tab draws as a struck mark after
+the strip's marks), and the `sch` plane turns `moved` with the changed parts and nets
 when the hardware changed since the base (D15). In the neighbour table a changed entity's mark is `Δ` (a problem's `!`
 wins), on its row and on every pointer to it; `near --changed` lists the changed entities by tier, core first.
 

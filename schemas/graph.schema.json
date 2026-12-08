@@ -3423,7 +3423,8 @@
        "kind": {
         "enum": [
          "part",
-         "group"
+         "group",
+         "activity"
         ]
        },
        "in": {

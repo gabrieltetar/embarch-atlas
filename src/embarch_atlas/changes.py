@@ -288,6 +288,17 @@ def apply(graph: dict, rows: dict, doc: dict, tombs: dict, base_graph: dict | No
         elif a.startswith("grp:") and t and "w" in t:
             ghosts.append({"id": a, "kind": "group", "in": t.get("in") if t.get("in") in fps else None, "x": t["x"], "y": t["y"],
                            "w": t["w"], "h": t["h"], "name": (base_groups.get(a) or {}).get("name") or a.rsplit(":", 1)[-1]})
+    base_acts = {x["id"]: x for x in (base_graph or {}).get("activities") or []}
+    origin = (graph["map"].get("origin") or {}).get("tile")
+    for a, e in sorted(ents.items()):
+        if e["kind"] != "removed" or not a.startswith("act:"):
+            continue
+        was = base_acts.get(a) or {}
+        tile = was.get("feature") if was.get("feature") in fps else origin
+        strip = fps.get("strip:" + tile[5:]) if tile else None
+        if strip:
+            ghosts.append({"id": a, "kind": "activity", "in": strip["id"], "x": strip["x"], "y": strip["y"], "w": strip["w"],
+                           "h": strip["h"], "name": was.get("name") or a[4:]})
     graph["map"]["ghosts"] = ghosts
     for a, row in rows.items():
         if a in ents and ents[a]["kind"] != "removed" and row["mark"] != "!":
