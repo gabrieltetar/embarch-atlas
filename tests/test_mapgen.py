@@ -153,3 +153,65 @@ def test_the_compact_rung_keeps_a_large_rule_check_and_a_long_configuration_unde
     assert len(hwc) == 1 and "+ 42 reworks" in hwc[0] and "preview: 40 proposed" in hwc[0] and "bench-fix" not in hwc[0]
     assert long not in text and "feature-0-with-a-long-name" not in text
     assert mapgen.est_tokens("\n".join(rc + hwc)) < 200
+
+
+def test_a_firmware_too_large_for_every_rung_still_renders_by_leaving_out_whole_sections(tmp_path, monkeypatch):
+    import pl1_fw
+    import pl1_hardware
+    import pl1_image
+    from embarch_atlas import features, flow, join, violation
+    ad, atlas = pl1_fw.make(tmp_path)
+    fl = read_json(pl1_image.FW / "flow.json")
+    one = fl["activities"][0]
+    fl["activities"] += [{**one, "id": f"act:invented-{k:03d}", "feature": f"feat:invented-feature-{k % 60:02d}"} for k in range(240)]
+    write_json(atlas / "flow.json", fl)
+    pl1_fw.build(ad, atlas)
+    (ad / "atlas.toml").write_text('[[targets]]\nname = "pl1"\nhardware = "cfg:a-lab"\n')
+    pl1_hardware.install(ad)
+    rw = read_json(ad / "boards" / pl1_hardware.BOARD / "reworks.json")
+    extra = [f"rw:main:bench-fix-{k:02d}" for k in range(40)]
+    rw["reworks"] += [{"id": r, "kind": "rework", "name": f"Bench fix {k}", "base": "A", "order": "2026-11-01", "status": "proposed",
+                       "prov": "llm-unverified", "ops": [{"op": "note", "text": "a bench note"}], "claims": [], "requires": [],
+                       "excludes": [], "supersedes": []} for k, r in enumerate(extra)]
+    write_json(ad / "boards" / pl1_hardware.BOARD / "reworks.json", rw)
+    cfg = read_json(ad / "boards" / "configs.json")
+    cfg["configs"][0]["expr"] = pl1_hardware.PRIMARY + "".join("+" + r.split(":")[2] for r in extra)
+    write_json(ad / "boards" / "configs.json", cfg)
+    for k in range(150):
+        d = ad / "docs" / f"standard-number-{k:03d}-of-an-invented-bus@r{k % 7}"
+        d.mkdir(parents=True)
+        write_json(d / "doc.json", {"doc_id": d.name, "kind": "standard", "title": f"Invented bus standard part {k}, electrical and timing"})
+    fdoc = features.load(ad)
+    base = features.find(fdoc, "feat:debug")
+    for k in range(60):
+        fdoc["features"].append({**base, "id": f"feat:invented-feature-{k:02d}", "name": f"Invented feature number {k} with a long name",
+                                 "purpose": "an invented purpose sentence long enough to fill a table cell " * 2, "aliases": []})
+    features.save(ad, fdoc)
+    big = pl1_hardware.violations()
+    big["violations"] += [pl1_hardware.violation(5 + k, f"rule-{k % 30:02d}", "electrical", "error", "open", f"k{k}||",
+                                                 [f"hw:main:R{k}"], "a summary") for k in range(600)]
+    big = violation.recount({**big, "rules": []})
+    real, compact = mapgen.render, []
+
+    def with_ledger(*a, **kw):
+        with monkeypatch.context() as m:
+            m.setattr(violation, "load", lambda _a: big)
+            m.setattr(flow, "read", lambda _a: fl)
+            out = real(*a, **kw)
+        if kw.get("compact"):
+            compact.append(out)
+        return out
+    monkeypatch.setattr(mapgen, "render", with_ledger)
+    join.run(ad, atlas, log=lambda *a: None)
+    text = (atlas / "MAP.md").read_text()
+    full = compact[-1]
+    assert mapgen.est_tokens(full) > mapgen.BUDGET
+    assert mapgen.est_tokens(text) <= mapgen.BUDGET
+    line = next(x for x in text.splitlines() if x.startswith("Left out for size: "))
+    assert "Other documents — `docs/<doc>/doc.json`" in line and "## Other documents" not in text
+    for title, cmd in mapgen.LEAVE_OUT:
+        assert (f"{title} — {cmd}" in line) == (f"\n## {title}" not in text and title in full), title
+    assert text.startswith("# ") and "## Files" in text and "## MCU" in text
+    assert "(`feat:invented-feature-07`)" in full and "## Hardware configuration" in full and "## What the firmware does" in full
+    kept = [t for t, _s in mapgen.sections(text)[1]]
+    assert kept[:2] == ["Files", "MCU"]

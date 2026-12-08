@@ -25,6 +25,18 @@ from embarch_atlas.mismatch import dt_intent
 BUDGET = 5000          # real (Claude) tokens
 FACTOR = 1.4           # Claude tokens per o200k token (median measured)
 SHRINK = ((20, False), (10, False), (0, False), (0, True))
+LEAVE_OUT = (
+    ("Other documents", "`docs/<doc>/doc.json`"),
+    ("Active parts with a document supplied, not translated yet", "`inventory/missing.md`"),
+    ("Active parts without a document", "`inventory/missing.md`"),
+    ("Boards and interfaces", "`boards/<board>/netlist.json`"),
+    ("Hardware configuration", "`embarch-atlas q hardware`"),
+    ("Rule check", "`embarch-atlas drc`"),
+    ("What the firmware does", "`embarch-atlas q threads`"),
+    ("Parts on the boards with documents", "`embarch-atlas q part_card <ref>`"),
+    ("What this product is for", "`embarch-atlas q product`"),
+    ("Features and circuit groups", "`embarch-atlas q feature <id>`"),
+)
 
 
 def est_tokens(text: str) -> int:
@@ -278,6 +290,28 @@ def update_current(ad: Path, atlas: Path, stamp: dict) -> bool:
     return True
 
 
+def sections(text: str) -> tuple[str, list[tuple[str, str]]]:
+    head, *rest = text.split("\n## ")
+    return head, [(s.split("\n", 1)[0], "## " + s) for s in rest]
+
+
+def leave_out(text: str, budget: int = BUDGET) -> tuple[str, list[str]]:
+    head, secs = sections(text)
+    gone: list[tuple[str, str]] = []
+
+    def join_up() -> str:
+        line = "Left out for size: " + "; ".join(f"{t} — {cmd}" for t, cmd in gone) + "."
+        return "\n\n".join([head.rstrip(), line] + [s.rstrip() for _t, s in secs]).rstrip() + "\n"
+    for title, cmd in LEAVE_OUT:
+        if est_tokens(join_up() if gone else text) <= budget:
+            break
+        hit = [s for s in secs if s[0].startswith(title)]
+        if hit:
+            secs = [s for s in secs if not s[0].startswith(title)]
+            gone.append((title, cmd))
+    return (join_up() if gone else text), [t for t, _c in gone]
+
+
 def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict) -> dict:
     text = render(ad, atlas, J, stamp, pins, report)
     tok = est_tokens(text)
@@ -287,8 +321,12 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict) -> dict
             tok = est_tokens(text)
             if tok <= BUDGET:
                 break
+    left_out: list[str] = []
+    if tok > BUDGET:
+        text, left_out = leave_out(text)
+        tok = est_tokens(text)
     if tok > BUDGET:
         raise SystemExit(f"MAP.md is {tok} tokens (> {BUDGET}): the tier-0 budget is a hard cap")
     write_text(atlas / "MAP.md", text)
     current = update_current(ad, atlas, stamp)
-    return {"tokens": tok, "current": current}
+    return {"tokens": tok, "current": current, "left_out": left_out}

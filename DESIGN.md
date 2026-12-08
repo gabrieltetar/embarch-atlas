@@ -3245,6 +3245,13 @@ rung once the organizer's matrix and this section were both in (5,243 tokens wit
 On the compact rung the rule check is its counts per severity, the three rules with the most live errors and warnings
 and the pointer to `drc`, and the hardware configuration counts each board's reworks and the proposed ones instead of
 naming them: a client atlas at a later commit came out at 5,043 tokens on that rung while both still printed in full.
+**A last rung leaves out whole sections** (`mapgen.LEAVE_OUT`), least useful first: other documents, the two part
+lists, boards and interfaces, the hardware configuration, the rule check, what the firmware does, the parts with
+documents, the product's purpose, then the features table, until the render fits; the head, `Files` and `MCU` always
+stay. One line under the head names each section left out and where it is printed in full ("Left out for size: Rule
+check — `embarch-atlas drc`; …"), and the join's log line says the same. The cap stays a cap; only the content gives
+way, so a large firmware never fails the render. The same client atlas, rejoined with its violations ledger feeding
+the first render, measured 5,036 tokens on the compact rung and 4,441 with the other documents left out.
 
 The four gaps continue the question round's numbering (G1 to G12 are the organizer's). `dormant-has-driver` is not
 built yet (it will read the tiers of `story.json`) and is listed under "Not run". G13 to G16 also raise questions in

@@ -1350,7 +1350,8 @@ def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_pa
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
-        f"{report['summary']}; MAP {mp['tokens']} tokens; graph {g['counts']['nodes']} nodes")
+        f"{report['summary']}; MAP {mp['tokens']} tokens" + (f" (left out for size: {', '.join(mp['left_out'])})" if mp.get("left_out") else "")
+        + f"; graph {g['counts']['nodes']} nodes")
     return pins, code
 
 
