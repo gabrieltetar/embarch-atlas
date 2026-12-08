@@ -2266,8 +2266,10 @@ and the story) and written only to `graph.json`:
   node name's class (`i2c21 · I2C`); `vendor` keeps the vendor file's name for lookups, and `periph:<name>` does not
   change.
 - **Pins and nodes by member footprint.** A pin's home is the peripheral block its pinctrl function names, else its
-  GPIO port's block (`supply.periph_of_pin`); a node's is the block whose node it is, else the group whose chain binds
-  it, else the block of its nearest ancestor node. `map.blocks.bind[footprint]` lists them with one mark and one count
+  GPIO port's block (`supply.periph_of_pin`); a node's is the block whose node it is, else a group whose chain binds it
+  or reaches it (a `bind` link before a `dt` link, a group homed in a feature that links the node first, and among
+  those the group on the net of the pin the node claims), else the block of its nearest ancestor node. A device that
+  carries a driver card but no entity yet becomes a `dt` entity, so every card resolves. `map.blocks.bind[footprint]` lists them with one mark and one count
   ("4 pins · 1 node"); `map.pos.bind` places at most two node chips per footprint.
 - **Settings (`settings[]`).** Only a symbol a fragment assigns, or one the firmware's own tree defines with a value.
   Rule 1: it is defined under the directory of a module one feature links; rule 2: its `depends on` names a symbol rule 1

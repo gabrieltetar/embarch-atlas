@@ -190,3 +190,10 @@ def test_a_rebuilt_atlas_marks_the_renamed_activity_in_the_changed_lens(tmp_path
     changes.apply(g, {}, doc, {}, read_json(base / "graph.json"))
     lens = next(x for x in g["map"]["lenses"] if x["id"] == "changed")
     assert "act:ph-sampler" in lens["marks"]
+
+
+def test_a_device_card_sits_on_the_group_of_its_feature_on_the_net_of_the_pin_it_claims(tmp_path):
+    _ad, _atlas, g = built(tmp_path)
+    cards = {c["id"]: c["in"] for c in g["cards"]}
+    assert cards["dt:isense"] == "grp:main:charge-sense" and cards["dt:charger"] == "grp:main:charger"
+    assert cards["dt:adc1"] == "periph:ADC1" and cards["dt:logflash"] == "periph:SPI1"

@@ -2892,11 +2892,28 @@ class Plan:
                 held[f"periph:{pid}"].append(i)
         dt_nodes = self.dt.get("nodes") or {}
         chains = self.inp.get("chains") or {}
+        linked_by = collections.defaultdict(set)
+        for f in self.features:
+            for link in f.get("dt") or []:
+                linked_by[link["id"]].add(f["id"])
+        group_home = {g["id"]: (g["home"] or {}).get("feature") for g in self.groups}
+        on_net: dict[str, set[str]] = collections.defaultdict(set)
+        nets = graph.get("nets") or {}
+        for gid, links in chains.items():
+            for link in links:
+                src = self.nodes.get(link.get("from") or "") or {}
+                if link.get("kind") == "dt" and src.get("kind") == "pin" and gid in (nets.get(src.get("net") or "") or {}).get("groups", []):
+                    on_net[link["to"]].add(gid)
+
         def home_of(eid: str, path: str | None) -> str | None:
             home = node_block.get(path)
+            tied = [(link.get("kind"), g) for g in sorted(chains) if g in fps for link in chains[g] if link.get("to") == eid]
+            tied.sort(key=lambda kg: (kg[1] not in on_net.get(eid, ()), kg[1]))
+            for want in (("bind",), ("dt",)):
+                if home is None:
+                    home = next((g for k, g in tied if k in want and group_home.get(g) in linked_by[eid]), None)
             if home is None:
-                home = next((g for g in sorted(chains) for link in chains[g] if link.get("to") == eid and link.get("kind") in ("bind", "dt")
-                             and g in fps and not (dt_nodes.get(path) or {}).get("parent") in node_block), None)
+                home = next((g for k, g in tied if k == "bind"), None)
             if home is None:
                 up = path
                 while up and up not in node_block and "/" in up.strip("/"):
