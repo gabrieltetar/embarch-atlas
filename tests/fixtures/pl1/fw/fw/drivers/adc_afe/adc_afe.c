@@ -1,6 +1,9 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/devicetree_generated.h>
+#include <zephyr/logging/log.h>
 #include <drivers/adc_afe.h>
+
+LOG_MODULE_REGISTER(adc_afe);
 
 struct adc_afe_config {
 	const struct device *adc;
@@ -17,6 +20,7 @@ static int adc_afe_read_raw(const struct device *dev, int32_t *raw)
 	const struct adc_afe_config *cfg = dev->config;
 	struct adc_sequence seq = {.channels = 1U << cfg->channel, .buffer = raw, .resolution = 12};
 
+	LOG_DBG("read channel %u", cfg->channel);
 	return adc_read(cfg->adc, &seq);
 }
 
@@ -25,6 +29,7 @@ static int adc_afe_gain(const struct device *dev, uint8_t gain)
 	struct adc_afe_data *data = dev->data;
 
 	data->gain = gain;
+	LOG_DBG("gain %u", gain);
 	return 0;
 }
 
@@ -32,7 +37,9 @@ static int adc_afe_init(const struct device *dev)
 {
 	const struct adc_afe_config *cfg = dev->config;
 
+	LOG_DBG("afe init");
 	if (!device_is_ready(cfg->adc)) {
+		LOG_ERR("adc not ready");
 		return -19;
 	}
 	return adc_channel_setup(cfg->adc, cfg->channel);

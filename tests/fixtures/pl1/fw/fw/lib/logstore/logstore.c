@@ -1,6 +1,9 @@
 #include <zephyr/drivers/flash.h>
 #include <zephyr/devicetree_generated.h>
+#include <zephyr/logging/log.h>
 #include <pl1.h>
+
+LOG_MODULE_REGISTER(logstore);
 
 K_MSGQ_DEFINE(ph_readings, sizeof(struct ph_reading), 16, 4);
 
@@ -17,6 +20,7 @@ static void logstore_flush(struct k_work *work)
 			log_offset += (long)sizeof(r);
 		}
 	}
+	LOG_DBG("flushed to %u", (uint32_t)log_offset);
 	(void)k_work_schedule(dwork, K_MSEC(1000));
 }
 
@@ -25,6 +29,7 @@ static K_WORK_DELAYABLE_DEFINE(flush_work, logstore_flush);
 static int logstore_init(void)
 {
 	log_dev = DEVICE_DT_GET(DT_ORD_logflash);
+	LOG_DBG("logstore init");
 	(void)k_work_schedule(&flush_work, K_MSEC(1000));
 	return 0;
 }

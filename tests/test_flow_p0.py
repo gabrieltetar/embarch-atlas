@@ -8,10 +8,20 @@ from embarch_atlas import flow
 
 import pl1_image
 
+LOGGING = "code:zephyr:subsys/logging"
+TIMER = "code:zephyr:drivers/timer/cortex_m_systick"
+
 
 @pytest.fixture(scope="module")
 def fl() -> dict:
     return pl1_image.flow_of_fixture()
+
+
+@pytest.fixture(scope="module")
+def fw() -> flow.Fw:
+    from embarch_atlas import graph
+    roots = graph.Roots(pl1_image.FW, {"build": {"fw": pl1_image.ROOTS["fw"], "zephyr_base": pl1_image.ROOTS["zephyr"]}})
+    return flow.Fw(flow.Dumps.from_dir(pl1_image.DUMPS), roots, {})
 
 
 def infra(module: str | None, fn: str | None) -> bool:
@@ -28,7 +38,37 @@ def test_infrastructure_calls_are_never_steps_touches_or_sinks(fl):
     assert "shell_print_value" not in charger["sentence"] and not charger["calls_out"]
 
 
-def test_a_state_that_only_logs_starts_nothing_and_sdk_machines_raise_nothing(fl):
+def test_every_firmware_function_logs_and_every_firmware_thread_reads_the_clock(fl, fw):
+    own = [f for f, r in fw.funcs.items() if (r["module"] or "").startswith("code:fw:")]
+    assert len(own) >= 30
+    for f in own:
+        assert any((fw.fname(c) or "").startswith("z_log_msg_simple_create") for c in fw.calls.get(f, [])), fw.fname(f)
+    threads = {t["entry"][1] for t in fl["threads"] if str((t["entry"] or [None])[0]).startswith("code:fw:")}
+    assert threads and threads <= {c["fn"] for c in fl["clocks"] if c["clock"] == "system-timer"}
+
+
+def test_no_step_touch_or_link_names_logging_or_the_clock(fl):
+    from embarch_atlas import features
+    assert fl["reach"][LOGGING]["class"] == "product" and fl["reach"][TIMER]["class"] == "product"
+    assert fl["stats"]["infra_calls"] >= 30
+    infra_feats = {"feat:debug", "feat:mcu-core"}
+    for a in fl["activities"]:
+        named = {s.get("module") for s in a["steps"]} | set(a["modules"]) | set(a["sinks"])
+        assert not named & {LOGGING, TIMER}, a["id"]
+        assert not set(a["touches"]) & infra_feats, a["id"]
+    for f in fl["flows"]:
+        assert not {f["from"][0], f["to"][0]} & {LOGGING, TIMER}, f
+    chains = {"grp:main:u8": [{"from": "dt:ph_afe", "to": "code:fw:drivers/adc_afe", "kind": "driver", "prov": "deterministic",
+                               "basis": "test"}]}
+    flow.extend_chains(chains, fl)
+    ends = {x for links in chains.values() for l in links for x in (l["from"], l["to"])}
+    assert len(chains["grp:main:u8"]) > 1 and not ends & {LOGGING, TIMER}
+    assert not features.chain_targets(chains["grp:main:u8"]) & {LOGGING, TIMER}
+
+
+def test_a_state_that_only_logs_starts_nothing_and_sdk_machines_raise_nothing(fl, fw):
+    sync_entry = next(f for f, r in fw.funcs.items() if r["name"] == "sync_entry")
+    assert any(fw.fname(c) == "z_log_msg_simple_create_0" for c in fw.calls[sync_entry])
     assert "st:pl1_sm:SYNC" in {f["key"] for f in fl["findings"] if f["class"] == "state-starts-nothing"}
     sdk = copy.deepcopy(fl)
     for m in sdk["machines"]:

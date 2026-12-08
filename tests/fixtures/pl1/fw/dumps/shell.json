@@ -1,7 +1,7 @@
 {
  "commands": {
   "charger": {
-   "at": "/pl1/fw/drivers/charger/charger_shell.c:26",
+   "at": "/pl1/fw/drivers/charger/charger_shell.c:31",
    "handler": null,
    "help": "Charger commands",
    "mandatory": 0,
@@ -43,7 +43,7 @@
  "elf": {
   "mtime": 0,
   "name": "zephyr.elf",
-  "sha256": "86058a6dd0950642",
+  "sha256": "8ce1e2e5ea59c463",
   "size": 0
  },
  "schema": 2,

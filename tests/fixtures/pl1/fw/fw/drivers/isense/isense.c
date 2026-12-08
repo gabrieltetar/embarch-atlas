@@ -1,6 +1,9 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/devicetree_generated.h>
+#include <zephyr/logging/log.h>
 #include <drivers/isense.h>
+
+LOG_MODULE_REGISTER(isense);
 
 struct isense_config {
 	const struct device *adc;
@@ -16,6 +19,7 @@ static int isense_sample(const struct device *dev, int32_t *micro_amps)
 	int ret = adc_read(cfg->adc, &seq);
 
 	*micro_amps = raw * 1000 / (int32_t)cfg->shunt_micro_ohms;
+	LOG_DBG("sense %u", (uint32_t)*micro_amps);
 	return ret;
 }
 
@@ -23,6 +27,7 @@ static int isense_init(const struct device *dev)
 {
 	const struct isense_config *cfg = dev->config;
 
+	LOG_DBG("isense init");
 	return device_is_ready(cfg->adc) ? 0 : -19;
 }
 

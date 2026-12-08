@@ -1,6 +1,9 @@
 #include <zephyr/devicetree_generated.h>
+#include <zephyr/logging/log.h>
 #include <drivers/adc_afe.h>
 #include <pl1.h>
+
+LOG_MODULE_REGISTER(ph_logger);
 
 #define PH_ALARM_MILLI 14000
 
@@ -21,8 +24,10 @@ static void ph_sample_thread(void *p1, void *p2, void *p3)
 		if (adc_afe_read(afe, &raw) == 0) {
 			r.ph_milli = ph_cal_apply(raw);
 			r.seq = ph_seq++;
+			LOG_DBG("sample at %u", (uint32_t)k_uptime_ticks());
 			(void)k_msgq_put(&ph_readings, &r, K_NO_WAIT);
 			if (r.ph_milli > PH_ALARM_MILLI) {
+				LOG_WRN("ph alarm %u", (uint32_t)r.ph_milli);
 				(void)k_msgq_put(&ph_alarms, &r.ph_milli, K_NO_WAIT);
 			}
 		}
@@ -34,17 +39,20 @@ K_THREAD_DEFINE(ph_sample, 1024, ph_sample_thread, NULL, NULL, NULL, 5, 0, 0);
 
 void ph_logger_start(void)
 {
+	LOG_INF("ph logger start");
 	k_sem_give(&ph_run);
 }
 
 void ph_logger_stop(void)
 {
+	LOG_INF("ph logger stop");
 	k_sem_reset(&ph_run);
 }
 
 static int ph_logger_init(void)
 {
 	afe = DEVICE_DT_GET(DT_ORD_ph_afe);
+	LOG_DBG("ph logger init");
 	return device_is_ready(afe) ? 0 : -19;
 }
 

@@ -1,16 +1,16 @@
 {
  "schema": 1,
  "atlas": "pl1@a1b2c3d4e5f6",
- "commit": "84ae2e07ad3f",
+ "commit": "b41c7ba919fa",
  "commit_on_trunk": true,
  "commit_ref": null,
  "trunk": {
   "ref": "origin/main",
-  "tip": "c8e09a99d365",
+  "tip": "990d6a0bea7c",
   "ahead": 3,
   "behind": 0
  },
- "refs_key": "sha256:c35e939b06df3ff2fcefa246e366cb3a9003052a642831755f7c6e5606eccac1",
+ "refs_key": "sha256:a9f83a6b71e3acbf76ed4b67cb0421d3c8642c9aa0236e9caa3e45e4d9c3d17c",
  "read": "2026-12-06T14:02:11Z",
  "note": "read from text, not from a build, unless evidence is built: a line under an #if that is off still counts, a macro outside the list is missed, a call through a function pointer is invisible",
  "config": {
@@ -44,10 +44,10 @@
    ],
    "state": "landed-unbuilt",
    "local": false,
-   "tip": "c8e09a99d365",
+   "tip": "990d6a0bea7c",
    "was_tip": null,
    "rebased": false,
-   "base": "84ae2e07ad3f",
+   "base": "b41c7ba919fa",
    "ahead": 3,
    "behind": 0,
    "last_commit": "2026-11-26",
@@ -90,7 +90,7 @@
      "feature": null,
      "evidence": "path",
      "gate": null,
-     "basis": "drivers/adc_afe/adc_afe.c at c8e09a99d365",
+     "basis": "drivers/adc_afe/adc_afe.c at 990d6a0bea7c",
      "also_on": []
     },
     {
@@ -102,7 +102,7 @@
      "feature": "feat:charging",
      "evidence": "path",
      "gate": null,
-     "basis": "drivers/charger/charger.c at c8e09a99d365",
+     "basis": "drivers/charger/charger.c at 990d6a0bea7c",
      "also_on": []
     }
    ],
@@ -115,10 +115,10 @@
    "aliases": [],
    "state": "in-flight",
    "local": true,
-   "tip": "5d38a9119103",
+   "tip": "ca0b0c5595bd",
    "was_tip": null,
    "rebased": false,
-   "base": "84ae2e07ad3f",
+   "base": "b41c7ba919fa",
    "ahead": 3,
    "behind": 0,
    "last_commit": "2026-12-01",
@@ -162,7 +162,7 @@
       "off_by_default": true,
       "basis": "built only when CONFIG_APP_LOG_SYNC is set (no default)"
      },
-     "basis": "apps/pl1/src/log_cbor.c at 5d38a9119103",
+     "basis": "apps/pl1/src/log_cbor.c at ca0b0c5595bd",
      "also_on": []
     }
    ],
@@ -187,10 +187,10 @@
    ],
    "state": "in-flight",
    "local": true,
-   "tip": "f7f3a0fb157e",
+   "tip": "06c7d95c43cc",
    "was_tip": null,
    "rebased": false,
-   "base": "84ae2e07ad3f",
+   "base": "b41c7ba919fa",
    "ahead": 2,
    "behind": 0,
    "last_commit": "2026-11-30",
@@ -295,7 +295,7 @@
      "feature": "feat:ble-link",
      "evidence": "path",
      "gate": null,
-     "basis": "apps/pl1/src/ble_svc.c at f7f3a0fb157e",
+     "basis": "apps/pl1/src/ble_svc.c at 06c7d95c43cc",
      "also_on": [
       "flight:feature-log-sync-cbor"
      ]
@@ -315,7 +315,7 @@
       "off_by_default": true,
       "basis": "built only when CONFIG_APP_LOG_SYNC is set (default n)"
      },
-     "basis": "apps/pl1/src/log_sync.c at f7f3a0fb157e",
+     "basis": "apps/pl1/src/log_sync.c at 06c7d95c43cc",
      "also_on": [
       "flight:feature-log-sync-cbor"
      ]
@@ -359,10 +359,10 @@
    "aliases": [],
    "state": "in-flight",
    "local": true,
-   "tip": "5d6dd425f3f9",
+   "tip": "181cbf5d8471",
    "was_tip": null,
    "rebased": false,
-   "base": "84ae2e07ad3f",
+   "base": "b41c7ba919fa",
    "ahead": 1,
    "behind": 0,
    "last_commit": "2026-11-25",
@@ -417,7 +417,7 @@
  "landed_unbuilt": [
   {
    "ref": "main",
-   "tip": "c8e09a99d365",
+   "tip": "990d6a0bea7c",
    "reason": "on the trunk, not built",
    "of": "origin/main"
   }
@@ -425,7 +425,7 @@
  "skipped": [
   {
    "ref": "backup/log-sync-pre-rebase",
-   "tip": "cc8ca4c9495b",
+   "tip": "7e82dec7286d",
    "reason": "name matches backup/*",
    "pattern": "backup/*"
   }
@@ -433,7 +433,7 @@
  "dormant": [
   {
    "ref": "feature/usb-msc",
-   "tip": "a31ae740e41c",
+   "tip": "e58af402d883",
    "reason": "last commit more than 60 days before the atlas's commit",
    "last_commit": "2026-07-03"
   }
@@ -441,7 +441,7 @@
  "landed": [
   {
    "ref": "fix/adc-settle",
-   "tip": "2a7854b8d5dc",
+   "tip": "753c19b661d4",
    "reason": "content is on the trunk"
   }
  ],

@@ -3043,7 +3043,10 @@ as Zephyr 4.x lays its objects out (`struct device`, `init_entry` in `initlevel`
 behind a project wrapper macro, `k_msgq`, `k_sem`, `k_work`, `k_timer`, zbus channels and listeners, a GATT
 service, shell tables, API objects in `<class>_driver_api_area`), with seven threads, the state machine `pl1_sm`
 (five states), two queues, one bus channel, a GATT read handler that calls nothing, a driver reached only from a
-shell command and one reached by nothing. `tests/pl1_image.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
+shell command and one reached by nothing. Every function of the firmware's own tree logs through a stand-in of
+Zephyr's logging subsystem (`subsys/logging`) and every firmware thread reads the kernel uptime (`kernel/timeout.c`
+over the SysTick driver in `drivers/timer`), as real firmware does, so the infrastructure rule is tested on the image
+and not on a mock. `tests/pl1_image.py` compiles it with the Zephyr SDK's `arm-zephyr-eabi-gcc`
 (`-Os -gdwarf-4`, paths mapped to `/pl1/fw` and `/pl1/zephyr`) and writes the dumps the parsers read
 (`dumps/symbols.txt`, `disasm.txt`, `info.txt.gz`, `rodata.json`, `shell.json`), so the tests need no toolchain; a
 test rebuilds the image and compares its symbols when the SDK is installed. `dt.json` and `kconfig.json` beside it

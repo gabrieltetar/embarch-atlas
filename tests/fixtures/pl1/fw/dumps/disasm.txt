@@ -1,1057 +1,1405 @@
 
-/tmp/pl1-fw-build/zephyr.elf:     file format elf32-littlearm
+/home/gabriel/Github/embarch/.passes/2026-12-06-map-build/logs/p0rest/build-os/zephyr.elf:     file format elf32-littlearm
 
 
 Disassembly of section text:
 
 08000008 <log_fetch>:
- 8000008:	movs	r0, #0
- 800000a:	bx	lr
+ 8000008:	push	{r3, lr}
+ 800000a:	ldr	r2, [pc, #16]	; (800001c <log_fetch+0x14>)
+ 800000c:	ldrh.w	r3, [sp, #8]
+ 8000010:	ldr	r0, [pc, #12]	; (8000020 <log_fetch+0x18>)
+ 8000012:	movs	r1, #4
+ 8000014:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000018:	movs	r0, #0
+ 800001a:	pop	{r3, pc}
+ 800001c:	.word	0x08000ee0
+ 8000020:	.word	0x08000e88
 
-0800000c <ble_svc_init>:
- 800000c:	movs	r0, #0
- 800000e:	bx	lr
+08000024 <ble_svc_init>:
+ 8000024:	push	{r3, lr}
+ 8000026:	ldr	r2, [pc, #16]	; (8000038 <ble_svc_init+0x14>)
+ 8000028:	ldr	r0, [pc, #16]	; (800003c <ble_svc_init+0x18>)
+ 800002a:	movs	r3, #1
+ 800002c:	movs	r1, #4
+ 800002e:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000032:	movs	r0, #0
+ 8000034:	pop	{r3, pc}
+ 8000036:	nop
+ 8000038:	.word	0x08000ef0
+ 800003c:	.word	0x08000e88
 
-08000010 <advertise_handler>:
- 8000010:	movs	r2, #0
- 8000012:	mov	r1, r2
- 8000014:	mov	r0, r2
- 8000016:	b.w	80007d0 <bt_le_adv_start>
-	...
-
-0800001c <ble_svc_start>:
- 800001c:	push	{r3, lr}
- 800001e:	movs	r0, #0
- 8000020:	bl	8000794 <bt_enable>
- 8000024:	ldmia.w	sp!, {r3, lr}
- 8000028:	ldr	r0, [pc, #4]	; (8000030 <ble_svc_start+0x14>)
- 800002a:	b.w	80006c4 <k_work_submit>
- 800002e:	nop
- 8000030:	.word	0x20000000
-
-08000034 <main>:
- 8000034:	push	{r3, lr}
- 8000036:	bl	80001e0 <pl1_sm_run>
- 800003a:	movs	r0, #0
- 800003c:	pop	{r3, pc}
-	...
-
-08000040 <ph_logger_init>:
+08000040 <advertise_handler>:
  8000040:	push	{r3, lr}
- 8000042:	ldr	r3, [pc, #20]	; (8000058 <ph_logger_init+0x18>)
- 8000044:	ldr	r0, [pc, #20]	; (800005c <ph_logger_init+0x1c>)
- 8000046:	str	r0, [r3, #0]
- 8000048:	bl	8000694 <z_impl_device_is_ready>
- 800004c:	cmp	r0, #0
- 800004e:	ite	eq
- 8000050:	mvneq.w	r0, #18
- 8000054:	movne	r0, #0
- 8000056:	pop	{r3, pc}
- 8000058:	.word	0x2000010c
- 800005c:	.word	0x08000920
+ 8000042:	ldr	r2, [pc, #24]	; (800005c <advertise_handler+0x1c>)
+ 8000044:	ldr	r0, [pc, #24]	; (8000060 <advertise_handler+0x20>)
+ 8000046:	movs	r1, #4
+ 8000048:	bl	8000b88 <z_log_msg_simple_create_0>
+ 800004c:	movs	r2, #0
+ 800004e:	ldmia.w	sp!, {r3, lr}
+ 8000052:	mov	r1, r2
+ 8000054:	mov	r0, r2
+ 8000056:	b.w	8000b60 <bt_le_adv_start>
+ 800005a:	nop
+ 800005c:	.word	0x08000efd
+ 8000060:	.word	0x08000e88
 
-08000060 <ph_sample_thread>:
- 8000060:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
- 8000062:	movs	r3, #0
- 8000064:	ldr	r4, [pc, #96]	; (80000c8 <ph_sample_thread+0x68>)
- 8000066:	ldr	r6, [pc, #100]	; (80000cc <ph_sample_thread+0x6c>)
- 8000068:	ldr	r5, [pc, #100]	; (80000d0 <ph_sample_thread+0x70>)
- 800006a:	str	r3, [sp, #4]
- 800006c:	mov.w	r3, #4294967295	; 0xffffffff
- 8000070:	mov.w	r2, #4294967295	; 0xffffffff
- 8000074:	mov	r0, r4
- 8000076:	bl	80005e0 <z_impl_k_sem_take>
- 800007a:	mov	r0, r4
- 800007c:	bl	80005d2 <z_impl_k_sem_give>
- 8000080:	ldr	r0, [r6, #0]
- 8000082:	ldr	r3, [r0, #8]
- 8000084:	add	r1, sp, #4
- 8000086:	ldr	r3, [r3, #0]
- 8000088:	blx	r3
- 800008a:	cbnz	r0, 80000be <ph_sample_thread+0x5e>
- 800008c:	ldr	r0, [sp, #4]
- 800008e:	bl	80003f4 <ph_cal_apply>
- 8000092:	ldr	r3, [r5, #0]
- 8000094:	str	r0, [sp, #8]
- 8000096:	adds	r2, r3, #1
- 8000098:	str	r2, [r5, #0]
- 800009a:	str	r3, [sp, #12]
- 800009c:	movs	r2, #0
- 800009e:	movs	r3, #0
- 80000a0:	ldr	r0, [pc, #48]	; (80000d4 <ph_sample_thread+0x74>)
- 80000a2:	add	r1, sp, #8
- 80000a4:	bl	8000580 <z_impl_k_msgq_put>
- 80000a8:	ldr	r2, [sp, #8]
- 80000aa:	movw	r3, #14000	; 0x36b0
- 80000ae:	cmp	r2, r3
- 80000b0:	ble.n	80000be <ph_sample_thread+0x5e>
- 80000b2:	ldr	r0, [pc, #36]	; (80000d8 <ph_sample_thread+0x78>)
- 80000b4:	movs	r2, #0
- 80000b6:	movs	r3, #0
- 80000b8:	add	r1, sp, #8
- 80000ba:	bl	8000580 <z_impl_k_msgq_put>
- 80000be:	movs	r1, #0
- 80000c0:	ldr	r0, [pc, #24]	; (80000dc <ph_sample_thread+0x7c>)
- 80000c2:	bl	8000658 <z_impl_k_sleep>
- 80000c6:	b.n	800006c <ph_sample_thread+0xc>
- 80000c8:	.word	0x20000098
- 80000cc:	.word	0x2000010c
- 80000d0:	.word	0x20000108
- 80000d4:	.word	0x2000006c
- 80000d8:	.word	0x20000040
- 80000dc:	.word	0x000186a0
+08000064 <ble_svc_start>:
+ 8000064:	push	{r3, lr}
+ 8000066:	ldr	r2, [pc, #24]	; (8000080 <ble_svc_start+0x1c>)
+ 8000068:	ldr	r0, [pc, #24]	; (8000084 <ble_svc_start+0x20>)
+ 800006a:	movs	r1, #3
+ 800006c:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000070:	movs	r0, #0
+ 8000072:	bl	8000b24 <bt_enable>
+ 8000076:	ldmia.w	sp!, {r3, lr}
+ 800007a:	ldr	r0, [pc, #12]	; (8000088 <ble_svc_start+0x24>)
+ 800007c:	b.w	8000a54 <k_work_submit>
+ 8000080:	.word	0x08000f07
+ 8000084:	.word	0x08000e88
+ 8000088:	.word	0x20000000
 
-080000e0 <ph_logger_start>:
- 80000e0:	ldr	r0, [pc, #4]	; (80000e8 <ph_logger_start+0x8>)
- 80000e2:	b.w	80005d2 <z_impl_k_sem_give>
- 80000e6:	nop
- 80000e8:	.word	0x20000098
+0800008c <main>:
+ 800008c:	push	{r3, lr}
+ 800008e:	ldr	r2, [pc, #16]	; (80000a0 <main+0x14>)
+ 8000090:	ldr	r0, [pc, #16]	; (80000a4 <main+0x18>)
+ 8000092:	movs	r1, #3
+ 8000094:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000098:	bl	80003d8 <pl1_sm_run>
+ 800009c:	movs	r0, #0
+ 800009e:	pop	{r3, pc}
+ 80000a0:	.word	0x08000f60
+ 80000a4:	.word	0x08000eb8
 
-080000ec <ph_logger_stop>:
- 80000ec:	ldr	r0, [pc, #4]	; (80000f4 <ph_logger_stop+0x8>)
- 80000ee:	b.w	80005f2 <z_impl_k_sem_reset>
- 80000f2:	nop
- 80000f4:	.word	0x20000098
+080000a8 <ph_logger_init>:
+ 80000a8:	push	{r4, lr}
+ 80000aa:	ldr	r4, [pc, #32]	; (80000cc <ph_logger_init+0x24>)
+ 80000ac:	ldr	r3, [pc, #32]	; (80000d0 <ph_logger_init+0x28>)
+ 80000ae:	ldr	r2, [pc, #36]	; (80000d4 <ph_logger_init+0x2c>)
+ 80000b0:	ldr	r0, [pc, #36]	; (80000d8 <ph_logger_init+0x30>)
+ 80000b2:	str	r3, [r4, #0]
+ 80000b4:	movs	r1, #4
+ 80000b6:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80000ba:	ldr	r0, [r4, #0]
+ 80000bc:	bl	8000a14 <z_impl_device_is_ready>
+ 80000c0:	cmp	r0, #0
+ 80000c2:	ite	eq
+ 80000c4:	mvneq.w	r0, #18
+ 80000c8:	movne	r0, #0
+ 80000ca:	pop	{r4, pc}
+ 80000cc:	.word	0x20000114
+ 80000d0:	.word	0x08000cd8
+ 80000d4:	.word	0x08000f6f
+ 80000d8:	.word	0x08000ec8
 
-080000f8 <idle_timeout>:
- 80000f8:	ldr	r2, [pc, #8]	; (8000104 <idle_timeout+0xc>)
- 80000fa:	ldr	r3, [r2, #16]
- 80000fc:	orr.w	r3, r3, #2
- 8000100:	str	r3, [r2, #16]
- 8000102:	bx	lr
- 8000104:	.word	0x20000120
+080000dc <ph_sample_thread>:
+ 80000dc:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
+ 80000de:	movs	r3, #0
+ 80000e0:	ldr	r4, [pc, #124]	; (8000160 <ph_sample_thread+0x84>)
+ 80000e2:	ldr	r6, [pc, #128]	; (8000164 <ph_sample_thread+0x88>)
+ 80000e4:	ldr	r5, [pc, #128]	; (8000168 <ph_sample_thread+0x8c>)
+ 80000e6:	str	r3, [sp, #4]
+ 80000e8:	mov.w	r3, #4294967295	; 0xffffffff
+ 80000ec:	mov.w	r2, #4294967295	; 0xffffffff
+ 80000f0:	mov	r0, r4
+ 80000f2:	bl	8000960 <z_impl_k_sem_take>
+ 80000f6:	mov	r0, r4
+ 80000f8:	bl	8000952 <z_impl_k_sem_give>
+ 80000fc:	ldr	r0, [r6, #0]
+ 80000fe:	ldr	r3, [r0, #8]
+ 8000100:	add	r1, sp, #4
+ 8000102:	ldr	r3, [r3, #0]
+ 8000104:	blx	r3
+ 8000106:	cbnz	r0, 8000154 <ph_sample_thread+0x78>
+ 8000108:	ldr	r0, [sp, #4]
+ 800010a:	bl	8000748 <ph_cal_apply>
+ 800010e:	ldr	r3, [r5, #0]
+ 8000110:	str	r3, [sp, #12]
+ 8000112:	adds	r2, r3, #1
+ 8000114:	str	r2, [r5, #0]
+ 8000116:	str	r0, [sp, #8]
+ 8000118:	bl	8000a24 <z_impl_k_uptime_ticks>
+ 800011c:	ldr	r2, [pc, #76]	; (800016c <ph_sample_thread+0x90>)
+ 800011e:	mov	r3, r0
+ 8000120:	movs	r1, #4
+ 8000122:	ldr	r0, [pc, #76]	; (8000170 <ph_sample_thread+0x94>)
+ 8000124:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000128:	movs	r2, #0
+ 800012a:	movs	r3, #0
+ 800012c:	ldr	r0, [pc, #68]	; (8000174 <ph_sample_thread+0x98>)
+ 800012e:	add	r1, sp, #8
+ 8000130:	bl	8000900 <z_impl_k_msgq_put>
+ 8000134:	ldr	r3, [sp, #8]
+ 8000136:	movw	r2, #14000	; 0x36b0
+ 800013a:	cmp	r3, r2
+ 800013c:	ble.n	8000154 <ph_sample_thread+0x78>
+ 800013e:	ldr	r2, [pc, #56]	; (8000178 <ph_sample_thread+0x9c>)
+ 8000140:	ldr	r0, [pc, #44]	; (8000170 <ph_sample_thread+0x94>)
+ 8000142:	movs	r1, #2
+ 8000144:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000148:	ldr	r0, [pc, #48]	; (800017c <ph_sample_thread+0xa0>)
+ 800014a:	movs	r2, #0
+ 800014c:	movs	r3, #0
+ 800014e:	add	r1, sp, #8
+ 8000150:	bl	8000900 <z_impl_k_msgq_put>
+ 8000154:	movs	r1, #0
+ 8000156:	ldr	r0, [pc, #40]	; (8000180 <ph_sample_thread+0xa4>)
+ 8000158:	bl	80009d8 <z_impl_k_sleep>
+ 800015c:	b.n	80000e8 <ph_sample_thread+0xc>
+ 800015e:	nop
+ 8000160:	.word	0x2000009c
+ 8000164:	.word	0x20000114
+ 8000168:	.word	0x20000110
+ 800016c:	.word	0x08000f7e
+ 8000170:	.word	0x08000ec8
+ 8000174:	.word	0x20000070
+ 8000178:	.word	0x08000f8b
+ 800017c:	.word	0x20000044
+ 8000180:	.word	0x000186a0
 
-08000108 <sync_entry>:
- 8000108:	ldr	r2, [pc, #8]	; (8000114 <sync_entry+0xc>)
- 800010a:	ldr	r3, [r2, #16]
- 800010c:	bic.w	r3, r3, #2
- 8000110:	str	r3, [r2, #16]
- 8000112:	bx	lr
- 8000114:	.word	0x20000120
+08000184 <ph_logger_start>:
+ 8000184:	push	{r3, lr}
+ 8000186:	ldr	r0, [pc, #20]	; (800019c <ph_logger_start+0x18>)
+ 8000188:	ldr	r2, [pc, #20]	; (80001a0 <ph_logger_start+0x1c>)
+ 800018a:	movs	r1, #3
+ 800018c:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000190:	ldmia.w	sp!, {r3, lr}
+ 8000194:	ldr	r0, [pc, #12]	; (80001a4 <ph_logger_start+0x20>)
+ 8000196:	b.w	8000952 <z_impl_k_sem_give>
+ 800019a:	nop
+ 800019c:	.word	0x08000ec8
+ 80001a0:	.word	0x08000f97
+ 80001a4:	.word	0x2000009c
 
-08000118 <boot_run>:
- 8000118:	ldr	r1, [pc, #4]	; (8000120 <boot_run+0x8>)
- 800011a:	b.w	800073a <smf_set_state>
- 800011e:	nop
- 8000120:	.word	0x08000a88
+080001a8 <ph_logger_stop>:
+ 80001a8:	push	{r3, lr}
+ 80001aa:	ldr	r0, [pc, #20]	; (80001c0 <ph_logger_stop+0x18>)
+ 80001ac:	ldr	r2, [pc, #20]	; (80001c4 <ph_logger_stop+0x1c>)
+ 80001ae:	movs	r1, #3
+ 80001b0:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80001b4:	ldmia.w	sp!, {r3, lr}
+ 80001b8:	ldr	r0, [pc, #12]	; (80001c8 <ph_logger_stop+0x20>)
+ 80001ba:	b.w	8000972 <z_impl_k_sem_reset>
+ 80001be:	nop
+ 80001c0:	.word	0x08000ec8
+ 80001c4:	.word	0x08000fa7
+ 80001c8:	.word	0x2000009c
 
-08000124 <sync_run>:
- 8000124:	b.w	8000118 <boot_run>
+080001cc <idle_timeout>:
+ 80001cc:	push	{r3, lr}
+ 80001ce:	ldr	r2, [pc, #20]	; (80001e4 <idle_timeout+0x18>)
+ 80001d0:	ldr	r0, [pc, #20]	; (80001e8 <idle_timeout+0x1c>)
+ 80001d2:	movs	r1, #4
+ 80001d4:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80001d8:	ldr	r2, [pc, #16]	; (80001ec <idle_timeout+0x20>)
+ 80001da:	ldr	r3, [r2, #16]
+ 80001dc:	orr.w	r3, r3, #2
+ 80001e0:	str	r3, [r2, #16]
+ 80001e2:	pop	{r3, pc}
+ 80001e4:	.word	0x08000fd0
+ 80001e8:	.word	0x08000ed0
+ 80001ec:	.word	0x20000128
 
-08000128 <boot_entry>:
- 8000128:	b.w	800001c <ble_svc_start>
+080001f0 <sync_entry>:
+ 80001f0:	push	{r3, lr}
+ 80001f2:	ldr	r2, [pc, #20]	; (8000208 <sync_entry+0x18>)
+ 80001f4:	ldr	r0, [pc, #20]	; (800020c <sync_entry+0x1c>)
+ 80001f6:	movs	r1, #3
+ 80001f8:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80001fc:	ldr	r2, [pc, #16]	; (8000210 <sync_entry+0x20>)
+ 80001fe:	ldr	r3, [r2, #16]
+ 8000200:	bic.w	r3, r3, #2
+ 8000204:	str	r3, [r2, #16]
+ 8000206:	pop	{r3, pc}
+ 8000208:	.word	0x08000fdd
+ 800020c:	.word	0x08000ed0
+ 8000210:	.word	0x20000128
 
-0800012c <idle_entry>:
- 800012c:	b.w	80000ec <ph_logger_stop>
+08000214 <boot_run>:
+ 8000214:	push	{r4, lr}
+ 8000216:	movs	r1, #4
+ 8000218:	mov	r4, r0
+ 800021a:	ldr	r2, [pc, #20]	; (8000230 <boot_run+0x1c>)
+ 800021c:	ldr	r0, [pc, #20]	; (8000234 <boot_run+0x20>)
+ 800021e:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000222:	mov	r0, r4
+ 8000224:	ldr	r1, [pc, #16]	; (8000238 <boot_run+0x24>)
+ 8000226:	ldmia.w	sp!, {r4, lr}
+ 800022a:	b.w	8000aca <smf_set_state>
+ 800022e:	nop
+ 8000230:	.word	0x08000fe8
+ 8000234:	.word	0x08000ed0
+ 8000238:	.word	0x08000e40
 
-08000130 <logging_entry>:
- 8000130:	b.w	80000e0 <ph_logger_start>
+0800023c <sync_run>:
+ 800023c:	push	{r4, lr}
+ 800023e:	movs	r1, #4
+ 8000240:	mov	r4, r0
+ 8000242:	ldr	r2, [pc, #20]	; (8000258 <sync_run+0x1c>)
+ 8000244:	ldr	r0, [pc, #20]	; (800025c <sync_run+0x20>)
+ 8000246:	bl	8000b88 <z_log_msg_simple_create_0>
+ 800024a:	mov	r0, r4
+ 800024c:	ldr	r1, [pc, #16]	; (8000260 <sync_run+0x24>)
+ 800024e:	ldmia.w	sp!, {r4, lr}
+ 8000252:	b.w	8000aca <smf_set_state>
+ 8000256:	nop
+ 8000258:	.word	0x08000ff1
+ 800025c:	.word	0x08000ed0
+ 8000260:	.word	0x08000e40
 
-08000134 <logging_run>:
- 8000134:	ldr	r3, [pc, #24]	; (8000150 <logging_run+0x1c>)
- 8000136:	ldr	r2, [r3, #16]
- 8000138:	lsls	r2, r2, #29
- 800013a:	bpl.n	8000142 <logging_run+0xe>
- 800013c:	ldr	r1, [pc, #20]	; (8000154 <logging_run+0x20>)
- 800013e:	b.w	800073a <smf_set_state>
- 8000142:	ldr	r3, [r3, #16]
- 8000144:	lsls	r3, r3, #30
- 8000146:	bpl.n	800014c <logging_run+0x18>
- 8000148:	ldr	r1, [pc, #12]	; (8000158 <logging_run+0x24>)
- 800014a:	b.n	800013e <logging_run+0xa>
- 800014c:	bx	lr
- 800014e:	nop
- 8000150:	.word	0x20000120
- 8000154:	.word	0x08000aa8
- 8000158:	.word	0x08000ab8
+08000264 <boot_entry>:
+ 8000264:	push	{r3, lr}
+ 8000266:	ldr	r2, [pc, #16]	; (8000278 <boot_entry+0x14>)
+ 8000268:	ldr	r0, [pc, #16]	; (800027c <boot_entry+0x18>)
+ 800026a:	movs	r1, #3
+ 800026c:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000270:	ldmia.w	sp!, {r3, lr}
+ 8000274:	b.w	8000064 <ble_svc_start>
+ 8000278:	.word	0x08000ffa
+ 800027c:	.word	0x08000ed0
 
-0800015c <idle_run>:
- 800015c:	push	{r0, r1, r4, lr}
- 800015e:	movs	r2, #0
- 8000160:	movs	r3, #0
- 8000162:	strd	r2, r3, [sp]
- 8000166:	mov	r4, r0
- 8000168:	ldr	r2, [pc, #44]	; (8000198 <idle_run+0x3c>)
- 800016a:	ldr	r0, [pc, #48]	; (800019c <idle_run+0x40>)
- 800016c:	movs	r3, #0
- 800016e:	bl	800069a <z_impl_k_timer_start>
- 8000172:	ldr	r3, [pc, #44]	; (80001a0 <idle_run+0x44>)
- 8000174:	ldr	r2, [r3, #16]
- 8000176:	lsls	r2, r2, #29
- 8000178:	bpl.n	8000188 <idle_run+0x2c>
- 800017a:	ldr	r1, [pc, #40]	; (80001a4 <idle_run+0x48>)
- 800017c:	mov	r0, r4
- 800017e:	add	sp, #8
- 8000180:	ldmia.w	sp!, {r4, lr}
- 8000184:	b.w	800073a <smf_set_state>
- 8000188:	ldr	r3, [r3, #16]
- 800018a:	lsls	r3, r3, #31
- 800018c:	bpl.n	8000192 <idle_run+0x36>
- 800018e:	ldr	r1, [pc, #24]	; (80001a8 <idle_run+0x4c>)
- 8000190:	b.n	800017c <idle_run+0x20>
- 8000192:	add	sp, #8
- 8000194:	pop	{r4, pc}
- 8000196:	nop
- 8000198:	.word	0x000927c0
- 800019c:	.word	0x200000a8
- 80001a0:	.word	0x20000120
- 80001a4:	.word	0x08000aa8
- 80001a8:	.word	0x08000a98
+08000280 <idle_run>:
+ 8000280:	push	{r0, r1, r2, r4, r5, lr}
+ 8000282:	ldr	r5, [pc, #68]	; (80002c8 <idle_run+0x48>)
+ 8000284:	ldr	r2, [pc, #68]	; (80002cc <idle_run+0x4c>)
+ 8000286:	ldr	r3, [r5, #16]
+ 8000288:	movs	r1, #4
+ 800028a:	mov	r4, r0
+ 800028c:	ldr	r0, [pc, #64]	; (80002d0 <idle_run+0x50>)
+ 800028e:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000292:	movs	r2, #0
+ 8000294:	movs	r3, #0
+ 8000296:	strd	r2, r3, [sp]
+ 800029a:	ldr	r0, [pc, #56]	; (80002d4 <idle_run+0x54>)
+ 800029c:	ldr	r2, [pc, #56]	; (80002d8 <idle_run+0x58>)
+ 800029e:	movs	r3, #0
+ 80002a0:	bl	8000a28 <z_impl_k_timer_start>
+ 80002a4:	ldr	r3, [r5, #16]
+ 80002a6:	lsls	r2, r3, #29
+ 80002a8:	bpl.n	80002b8 <idle_run+0x38>
+ 80002aa:	ldr	r1, [pc, #48]	; (80002dc <idle_run+0x5c>)
+ 80002ac:	mov	r0, r4
+ 80002ae:	add	sp, #12
+ 80002b0:	ldmia.w	sp!, {r4, r5, lr}
+ 80002b4:	b.w	8000aca <smf_set_state>
+ 80002b8:	ldr	r3, [r5, #16]
+ 80002ba:	lsls	r3, r3, #31
+ 80002bc:	bpl.n	80002c2 <idle_run+0x42>
+ 80002be:	ldr	r1, [pc, #32]	; (80002e0 <idle_run+0x60>)
+ 80002c0:	b.n	80002ac <idle_run+0x2c>
+ 80002c2:	add	sp, #12
+ 80002c4:	pop	{r4, r5, pc}
+ 80002c6:	nop
+ 80002c8:	.word	0x20000128
+ 80002cc:	.word	0x08001005
+ 80002d0:	.word	0x08000ed0
+ 80002d4:	.word	0x200000b0
+ 80002d8:	.word	0x000927c0
+ 80002dc:	.word	0x08000e60
+ 80002e0:	.word	0x08000e50
 
-080001ac <pl1_sm_batt_listener>:
- 80001ac:	push	{r0, r1, r2, lr}
- 80001ae:	movs	r3, #0
- 80001b0:	movs	r2, #0
- 80001b2:	mov	r1, sp
- 80001b4:	bl	8000880 <zbus_chan_read>
- 80001b8:	cbnz	r0, 80001ce <pl1_sm_batt_listener+0x22>
- 80001ba:	ldrb.w	r3, [sp, #4]
- 80001be:	cbz	r3, 80001ce <pl1_sm_batt_listener+0x22>
- 80001c0:	bl	80000ec <ph_logger_stop>
- 80001c4:	ldr	r2, [pc, #12]	; (80001d4 <pl1_sm_batt_listener+0x28>)
- 80001c6:	ldr	r3, [r2, #16]
- 80001c8:	orr.w	r3, r3, #4
- 80001cc:	str	r3, [r2, #16]
- 80001ce:	add	sp, #12
- 80001d0:	ldr.w	pc, [sp], #4
- 80001d4:	.word	0x20000120
+080002e4 <idle_entry>:
+ 80002e4:	push	{r3, lr}
+ 80002e6:	ldr	r2, [pc, #16]	; (80002f8 <idle_entry+0x14>)
+ 80002e8:	ldr	r0, [pc, #16]	; (80002fc <idle_entry+0x18>)
+ 80002ea:	movs	r1, #3
+ 80002ec:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80002f0:	ldmia.w	sp!, {r3, lr}
+ 80002f4:	b.w	80001a8 <ph_logger_stop>
+ 80002f8:	.word	0x08001011
+ 80002fc:	.word	0x08000ed0
 
-080001d8 <low_batt_entry>:
- 80001d8:	b.w	80000ec <ph_logger_stop>
+08000300 <logging_exit>:
+ 8000300:	push	{r3, lr}
+ 8000302:	ldr	r2, [pc, #16]	; (8000314 <logging_exit+0x14>)
+ 8000304:	ldr	r0, [pc, #16]	; (8000318 <logging_exit+0x18>)
+ 8000306:	movs	r1, #4
+ 8000308:	bl	8000b88 <z_log_msg_simple_create_0>
+ 800030c:	ldmia.w	sp!, {r3, lr}
+ 8000310:	b.w	80001a8 <ph_logger_stop>
+ 8000314:	.word	0x0800101c
+ 8000318:	.word	0x08000ed0
 
-080001dc <logging_exit>:
- 80001dc:	b.w	80000ec <ph_logger_stop>
+0800031c <low_batt_entry>:
+ 800031c:	push	{r3, lr}
+ 800031e:	ldr	r2, [pc, #16]	; (8000330 <low_batt_entry+0x14>)
+ 8000320:	ldr	r0, [pc, #16]	; (8000334 <low_batt_entry+0x18>)
+ 8000322:	movs	r1, #2
+ 8000324:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000328:	ldmia.w	sp!, {r3, lr}
+ 800032c:	b.w	80001a8 <ph_logger_stop>
+ 8000330:	.word	0x08001029
+ 8000334:	.word	0x08000ed0
 
-080001e0 <pl1_sm_run>:
- 80001e0:	push	{r4, lr}
- 80001e2:	ldr	r1, [pc, #28]	; (8000200 <pl1_sm_run+0x20>)
- 80001e4:	ldr	r0, [pc, #28]	; (8000204 <pl1_sm_run+0x24>)
- 80001e6:	ldr	r4, [pc, #28]	; (8000204 <pl1_sm_run+0x24>)
- 80001e8:	bl	8000730 <smf_set_initial>
- 80001ec:	mov	r0, r4
- 80001ee:	bl	800075c <smf_run_state>
- 80001f2:	movs	r1, #0
- 80001f4:	mov.w	r0, #1000	; 0x3e8
- 80001f8:	bl	8000658 <z_impl_k_sleep>
- 80001fc:	b.n	80001ec <pl1_sm_run+0xc>
- 80001fe:	nop
- 8000200:	.word	0x08000a78
- 8000204:	.word	0x20000120
+08000338 <logging_entry>:
+ 8000338:	push	{r3, lr}
+ 800033a:	ldr	r2, [pc, #16]	; (800034c <logging_entry+0x14>)
+ 800033c:	ldr	r0, [pc, #16]	; (8000350 <logging_entry+0x18>)
+ 800033e:	movs	r1, #3
+ 8000340:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000344:	ldmia.w	sp!, {r3, lr}
+ 8000348:	b.w	8000184 <ph_logger_start>
+ 800034c:	.word	0x08001038
+ 8000350:	.word	0x08000ed0
 
-08000208 <power_mon_thread>:
- 8000208:	push	{r4, r5, lr}
- 800020a:	sub	sp, #20
- 800020c:	movs	r3, #0
- 800020e:	strd	r3, r3, [sp, #8]
- 8000212:	str	r3, [sp, #4]
- 8000214:	ldr	r3, [pc, #48]	; (8000248 <power_mon_thread+0x40>)
- 8000216:	ldr	r5, [pc, #52]	; (800024c <power_mon_thread+0x44>)
- 8000218:	ldr	r4, [r3, #8]
- 800021a:	ldr	r3, [r4, #0]
- 800021c:	ldr	r0, [pc, #40]	; (8000248 <power_mon_thread+0x40>)
- 800021e:	add	r1, sp, #4
- 8000220:	blx	r3
- 8000222:	cbnz	r0, 800023a <power_mon_thread+0x32>
- 8000224:	ldr	r3, [sp, #4]
- 8000226:	str	r3, [sp, #8]
- 8000228:	lsrs	r3, r3, #31
- 800022a:	strb.w	r3, [sp, #12]
- 800022e:	movs	r2, #0
- 8000230:	movs	r3, #0
- 8000232:	add	r1, sp, #8
- 8000234:	mov	r0, r5
- 8000236:	bl	8000840 <zbus_chan_pub>
- 800023a:	movs	r1, #0
- 800023c:	movw	r0, #10000	; 0x2710
- 8000240:	bl	8000658 <z_impl_k_sleep>
- 8000244:	b.n	800021a <power_mon_thread+0x12>
- 8000246:	nop
- 8000248:	.word	0x08000934
- 800024c:	.word	0x08000a48
+08000354 <logging_run>:
+ 8000354:	push	{r3, r4, r5, lr}
+ 8000356:	ldr	r5, [pc, #44]	; (8000384 <logging_run+0x30>)
+ 8000358:	ldr	r2, [pc, #44]	; (8000388 <logging_run+0x34>)
+ 800035a:	ldr	r3, [r5, #16]
+ 800035c:	mov	r4, r0
+ 800035e:	movs	r1, #4
+ 8000360:	ldr	r0, [pc, #40]	; (800038c <logging_run+0x38>)
+ 8000362:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000366:	ldr	r3, [r5, #16]
+ 8000368:	lsls	r2, r3, #29
+ 800036a:	bpl.n	8000378 <logging_run+0x24>
+ 800036c:	ldr	r1, [pc, #32]	; (8000390 <logging_run+0x3c>)
+ 800036e:	mov	r0, r4
+ 8000370:	ldmia.w	sp!, {r3, r4, r5, lr}
+ 8000374:	b.w	8000aca <smf_set_state>
+ 8000378:	ldr	r3, [r5, #16]
+ 800037a:	lsls	r3, r3, #30
+ 800037c:	bpl.n	8000382 <logging_run+0x2e>
+ 800037e:	ldr	r1, [pc, #20]	; (8000394 <logging_run+0x40>)
+ 8000380:	b.n	800036e <logging_run+0x1a>
+ 8000382:	pop	{r3, r4, r5, pc}
+ 8000384:	.word	0x20000128
+ 8000388:	.word	0x08001046
+ 800038c:	.word	0x08000ed0
+ 8000390:	.word	0x08000e60
+ 8000394:	.word	0x08000e70
 
-08000250 <adc_afe_gain>:
- 8000250:	ldr	r3, [r0, #16]
- 8000252:	movs	r0, #0
- 8000254:	strb	r1, [r3, #0]
- 8000256:	bx	lr
+08000398 <pl1_sm_batt_listener>:
+ 8000398:	push	{r0, r1, r4, lr}
+ 800039a:	ldr	r2, [pc, #48]	; (80003cc <pl1_sm_batt_listener+0x34>)
+ 800039c:	mov	r4, r0
+ 800039e:	movs	r1, #4
+ 80003a0:	ldr	r0, [pc, #44]	; (80003d0 <pl1_sm_batt_listener+0x38>)
+ 80003a2:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80003a6:	movs	r2, #0
+ 80003a8:	movs	r3, #0
+ 80003aa:	mov	r1, sp
+ 80003ac:	mov	r0, r4
+ 80003ae:	bl	8000c38 <zbus_chan_read>
+ 80003b2:	cbnz	r0, 80003c8 <pl1_sm_batt_listener+0x30>
+ 80003b4:	ldrb.w	r3, [sp, #4]
+ 80003b8:	cbz	r3, 80003c8 <pl1_sm_batt_listener+0x30>
+ 80003ba:	bl	80001a8 <ph_logger_stop>
+ 80003be:	ldr	r2, [pc, #20]	; (80003d4 <pl1_sm_batt_listener+0x3c>)
+ 80003c0:	ldr	r3, [r2, #16]
+ 80003c2:	orr.w	r3, r3, #4
+ 80003c6:	str	r3, [r2, #16]
+ 80003c8:	add	sp, #8
+ 80003ca:	pop	{r4, pc}
+ 80003cc:	.word	0x08001055
+ 80003d0:	.word	0x08000ed0
+ 80003d4:	.word	0x20000128
 
-08000258 <adc_afe_init>:
- 8000258:	push	{r4, lr}
- 800025a:	ldr	r4, [r0, #4]
- 800025c:	ldr	r0, [r4, #0]
- 800025e:	bl	8000694 <z_impl_device_is_ready>
- 8000262:	cbz	r0, 8000272 <adc_afe_init+0x1a>
- 8000264:	ldr	r0, [r4, #0]
- 8000266:	ldrb	r1, [r4, #4]
- 8000268:	ldr	r3, [r0, #8]
- 800026a:	ldmia.w	sp!, {r4, lr}
- 800026e:	ldr	r3, [r3, #0]
- 8000270:	bx	r3
- 8000272:	mvn.w	r0, #18
- 8000276:	pop	{r4, pc}
+080003d8 <pl1_sm_run>:
+ 80003d8:	push	{r4, lr}
+ 80003da:	ldr	r2, [pc, #36]	; (8000400 <pl1_sm_run+0x28>)
+ 80003dc:	ldr	r0, [pc, #36]	; (8000404 <pl1_sm_run+0x2c>)
+ 80003de:	ldr	r4, [pc, #40]	; (8000408 <pl1_sm_run+0x30>)
+ 80003e0:	movs	r1, #3
+ 80003e2:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80003e6:	ldr	r1, [pc, #36]	; (800040c <pl1_sm_run+0x34>)
+ 80003e8:	ldr	r0, [pc, #28]	; (8000408 <pl1_sm_run+0x30>)
+ 80003ea:	bl	8000ac0 <smf_set_initial>
+ 80003ee:	mov	r0, r4
+ 80003f0:	bl	8000aec <smf_run_state>
+ 80003f4:	movs	r1, #0
+ 80003f6:	mov.w	r0, #1000	; 0x3e8
+ 80003fa:	bl	80009d8 <z_impl_k_sleep>
+ 80003fe:	b.n	80003ee <pl1_sm_run+0x16>
+ 8000400:	.word	0x08001065
+ 8000404:	.word	0x08000ed0
+ 8000408:	.word	0x20000128
+ 800040c:	.word	0x08000e30
 
-08000278 <adc_afe_read_raw>:
- 8000278:	push	{r0, r1, r2, r3, r4, lr}
- 800027a:	ldr	r2, [r0, #4]
- 800027c:	ldrb	r0, [r2, #4]
- 800027e:	movs	r3, #1
- 8000280:	lsls	r3, r0
- 8000282:	strd	r3, r1, [sp, #4]
- 8000286:	movs	r3, #12
- 8000288:	strb.w	r3, [sp, #12]
- 800028c:	ldr	r0, [r2, #0]
- 800028e:	ldr	r3, [r0, #8]
- 8000290:	add	r1, sp, #4
- 8000292:	ldr	r3, [r3, #4]
- 8000294:	blx	r3
- 8000296:	add	sp, #20
- 8000298:	ldr.w	pc, [sp], #4
+08000410 <power_mon_thread>:
+ 8000410:	push	{r4, r5, lr}
+ 8000412:	sub	sp, #20
+ 8000414:	movs	r3, #0
+ 8000416:	strd	r3, r3, [sp, #8]
+ 800041a:	str	r3, [sp, #4]
+ 800041c:	ldr	r3, [pc, #64]	; (8000460 <power_mon_thread+0x50>)
+ 800041e:	ldr	r5, [pc, #68]	; (8000464 <power_mon_thread+0x54>)
+ 8000420:	ldr	r4, [r3, #8]
+ 8000422:	ldr	r3, [r4, #0]
+ 8000424:	ldr	r0, [pc, #56]	; (8000460 <power_mon_thread+0x50>)
+ 8000426:	add	r1, sp, #4
+ 8000428:	blx	r3
+ 800042a:	cbnz	r0, 8000452 <power_mon_thread+0x42>
+ 800042c:	ldr	r3, [sp, #4]
+ 800042e:	str	r3, [sp, #8]
+ 8000430:	lsrs	r3, r3, #31
+ 8000432:	strb.w	r3, [sp, #12]
+ 8000436:	bl	8000a24 <z_impl_k_uptime_ticks>
+ 800043a:	mov	r2, r5
+ 800043c:	mov	r3, r0
+ 800043e:	movs	r1, #4
+ 8000440:	ldr	r0, [pc, #36]	; (8000468 <power_mon_thread+0x58>)
+ 8000442:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000446:	ldr	r0, [pc, #36]	; (800046c <power_mon_thread+0x5c>)
+ 8000448:	movs	r2, #0
+ 800044a:	movs	r3, #0
+ 800044c:	add	r1, sp, #8
+ 800044e:	bl	8000bf8 <zbus_chan_pub>
+ 8000452:	movs	r1, #0
+ 8000454:	movw	r0, #10000	; 0x2710
+ 8000458:	bl	80009d8 <z_impl_k_sleep>
+ 800045c:	b.n	8000422 <power_mon_thread+0x12>
+ 800045e:	nop
+ 8000460:	.word	0x08000cec
+ 8000464:	.word	0x08001080
+ 8000468:	.word	0x08000ed8
+ 800046c:	.word	0x08000e00
 
-0800029c <charger_status_get>:
- 800029c:	ldr	r3, [r0, #16]
- 800029e:	ldrb	r3, [r3, #0]
- 80002a0:	strb	r3, [r1, #0]
- 80002a2:	movs	r0, #0
- 80002a4:	bx	lr
+08000470 <adc_afe_gain>:
+ 8000470:	push	{r3, lr}
+ 8000472:	ldr	r2, [r0, #16]
+ 8000474:	ldr	r0, [pc, #16]	; (8000488 <adc_afe_gain+0x18>)
+ 8000476:	strb	r1, [r2, #0]
+ 8000478:	mov	r3, r1
+ 800047a:	ldr	r2, [pc, #16]	; (800048c <adc_afe_gain+0x1c>)
+ 800047c:	movs	r1, #4
+ 800047e:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000482:	movs	r0, #0
+ 8000484:	pop	{r3, pc}
+ 8000486:	nop
+ 8000488:	.word	0x08000e80
+ 800048c:	.word	0x080010a8
 
-080002a6 <charger_current_set>:
- 80002a6:	ldr	r3, [r0, #16]
- 80002a8:	movs	r0, #0
- 80002aa:	str	r1, [r3, #4]
- 80002ac:	bx	lr
+08000490 <adc_afe_read_raw>:
+ 8000490:	push	{r0, r1, r2, r3, r4, lr}
+ 8000492:	ldr	r4, [r0, #4]
+ 8000494:	ldr	r0, [pc, #36]	; (80004bc <adc_afe_read_raw+0x2c>)
+ 8000496:	ldrb	r3, [r4, #4]
+ 8000498:	movs	r2, #1
+ 800049a:	lsls	r2, r3
+ 800049c:	strd	r2, r1, [sp, #4]
+ 80004a0:	movs	r2, #12
+ 80004a2:	strb.w	r2, [sp, #12]
+ 80004a6:	movs	r1, #4
+ 80004a8:	ldr	r2, [pc, #20]	; (80004c0 <adc_afe_read_raw+0x30>)
+ 80004aa:	bl	8000b8e <z_log_msg_simple_create_1>
+ 80004ae:	ldr	r0, [r4, #0]
+ 80004b0:	ldr	r3, [r0, #8]
+ 80004b2:	add	r1, sp, #4
+ 80004b4:	ldr	r3, [r3, #4]
+ 80004b6:	blx	r3
+ 80004b8:	add	sp, #16
+ 80004ba:	pop	{r4, pc}
+ 80004bc:	.word	0x08000e80
+ 80004c0:	.word	0x080010b0
+
+080004c4 <adc_afe_init>:
+ 80004c4:	push	{r4, lr}
+ 80004c6:	ldr	r4, [r0, #4]
+ 80004c8:	ldr	r2, [pc, #44]	; (80004f8 <adc_afe_init+0x34>)
+ 80004ca:	ldr	r0, [pc, #48]	; (80004fc <adc_afe_init+0x38>)
+ 80004cc:	movs	r1, #4
+ 80004ce:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80004d2:	ldr	r0, [r4, #0]
+ 80004d4:	bl	8000a14 <z_impl_device_is_ready>
+ 80004d8:	cbz	r0, 80004e8 <adc_afe_init+0x24>
+ 80004da:	ldr	r0, [r4, #0]
+ 80004dc:	ldrb	r1, [r4, #4]
+ 80004de:	ldr	r3, [r0, #8]
+ 80004e0:	ldmia.w	sp!, {r4, lr}
+ 80004e4:	ldr	r3, [r3, #0]
+ 80004e6:	bx	r3
+ 80004e8:	ldr	r2, [pc, #20]	; (8000500 <adc_afe_init+0x3c>)
+ 80004ea:	ldr	r0, [pc, #16]	; (80004fc <adc_afe_init+0x38>)
+ 80004ec:	movs	r1, #1
+ 80004ee:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80004f2:	mvn.w	r0, #18
+ 80004f6:	pop	{r4, pc}
+ 80004f8:	.word	0x080010c0
+ 80004fc:	.word	0x08000e80
+ 8000500:	.word	0x080010c9
+
+08000504 <charger_current_set>:
+ 8000504:	push	{r3, lr}
+ 8000506:	ldr	r2, [r0, #16]
+ 8000508:	ldr	r0, [pc, #16]	; (800051c <charger_current_set+0x18>)
+ 800050a:	str	r1, [r2, #4]
+ 800050c:	mov	r3, r1
+ 800050e:	ldr	r2, [pc, #16]	; (8000520 <charger_current_set+0x1c>)
+ 8000510:	movs	r1, #3
+ 8000512:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000516:	movs	r0, #0
+ 8000518:	pop	{r3, pc}
+ 800051a:	nop
+ 800051c:	.word	0x08000e90
+ 8000520:	.word	0x080010f4
+
+08000524 <charger_status_get>:
+ 8000524:	push	{r3, lr}
+ 8000526:	ldr	r3, [r0, #16]
+ 8000528:	ldr	r2, [pc, #16]	; (800053c <charger_status_get+0x18>)
+ 800052a:	ldrb	r3, [r3, #0]
+ 800052c:	strb	r3, [r1, #0]
+ 800052e:	ldr	r0, [pc, #16]	; (8000540 <charger_status_get+0x1c>)
+ 8000530:	movs	r1, #4
+ 8000532:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000536:	movs	r0, #0
+ 8000538:	pop	{r3, pc}
+ 800053a:	nop
+ 800053c:	.word	0x080010ff
+ 8000540:	.word	0x08000e90
+
+08000544 <charger_init>:
+ 8000544:	push	{r3, lr}
+ 8000546:	ldr	r3, [r0, #16]
+ 8000548:	ldr	r2, [pc, #16]	; (800055c <charger_init+0x18>)
+ 800054a:	str	r2, [r3, #4]
+ 800054c:	ldr	r0, [pc, #16]	; (8000560 <charger_init+0x1c>)
+ 800054e:	ldr	r2, [pc, #20]	; (8000564 <charger_init+0x20>)
+ 8000550:	movs	r1, #4
+ 8000552:	bl	8000b88 <z_log_msg_simple_create_0>
+ 8000556:	movs	r0, #0
+ 8000558:	pop	{r3, pc}
+ 800055a:	nop
+ 800055c:	.word	0x000186a0
+ 8000560:	.word	0x08000e90
+ 8000564:	.word	0x08001109
+
+08000568 <cmd_charger_current>:
+ 8000568:	push	{r4, lr}
+ 800056a:	ldr	r0, [pc, #40]	; (8000594 <cmd_charger_current+0x2c>)
+ 800056c:	bl	80009dc <z_impl_device_get_binding>
+ 8000570:	ldr	r2, [pc, #36]	; (8000598 <cmd_charger_current+0x30>)
+ 8000572:	mov	r4, r0
+ 8000574:	movs	r1, #4
+ 8000576:	ldr	r0, [pc, #36]	; (800059c <cmd_charger_current+0x34>)
+ 8000578:	bl	8000b88 <z_log_msg_simple_create_0>
+ 800057c:	cbz	r4, 800058c <cmd_charger_current+0x24>
+ 800057e:	ldr	r3, [r4, #8]
+ 8000580:	ldr	r1, [pc, #28]	; (80005a0 <cmd_charger_current+0x38>)
+ 8000582:	ldr	r3, [r3, #4]
+ 8000584:	mov	r0, r4
+ 8000586:	ldmia.w	sp!, {r4, lr}
+ 800058a:	bx	r3
+ 800058c:	mvn.w	r0, #18
+ 8000590:	pop	{r4, pc}
+ 8000592:	nop
+ 8000594:	.word	0x08001116
+ 8000598:	.word	0x0800111e
+ 800059c:	.word	0x08000e98
+ 80005a0:	.word	0x0007a120
+
+080005a4 <cmd_charger_status>:
+ 80005a4:	push	{r0, r1, r2, r4, r5, lr}
+ 80005a6:	mov	r5, r0
+ 80005a8:	ldr	r0, [pc, #56]	; (80005e4 <cmd_charger_status+0x40>)
+ 80005aa:	bl	80009dc <z_impl_device_get_binding>
+ 80005ae:	movs	r3, #0
+ 80005b0:	mov	r4, r0
+ 80005b2:	ldr	r2, [pc, #52]	; (80005e8 <cmd_charger_status+0x44>)
+ 80005b4:	ldr	r0, [pc, #52]	; (80005ec <cmd_charger_status+0x48>)
+ 80005b6:	strb.w	r3, [sp, #7]
+ 80005ba:	movs	r1, #4
+ 80005bc:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80005c0:	cbz	r4, 80005dc <cmd_charger_status+0x38>
+ 80005c2:	ldr	r3, [r4, #8]
+ 80005c4:	add.w	r1, sp, #7
+ 80005c8:	ldr	r3, [r3, #0]
+ 80005ca:	mov	r0, r4
+ 80005cc:	blx	r3
+ 80005ce:	ldrb.w	r1, [sp, #7]
+ 80005d2:	mov	r0, r5
+ 80005d4:	bl	8000bec <shell_print_value>
+ 80005d8:	add	sp, #12
+ 80005da:	pop	{r4, r5, pc}
+ 80005dc:	mvn.w	r0, #18
+ 80005e0:	b.n	80005d8 <cmd_charger_status+0x34>
+ 80005e2:	nop
+ 80005e4:	.word	0x08001116
+ 80005e8:	.word	0x08001148
+ 80005ec:	.word	0x08000e98
+
+080005f0 <isense_init>:
+ 80005f0:	push	{r4, lr}
+ 80005f2:	ldr	r4, [r0, #4]
+ 80005f4:	ldr	r2, [pc, #24]	; (8000610 <isense_init+0x20>)
+ 80005f6:	ldr	r0, [pc, #28]	; (8000614 <isense_init+0x24>)
+ 80005f8:	movs	r1, #4
+ 80005fa:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80005fe:	ldr	r0, [r4, #0]
+ 8000600:	bl	8000a14 <z_impl_device_is_ready>
+ 8000604:	cmp	r0, #0
+ 8000606:	ite	eq
+ 8000608:	mvneq.w	r0, #18
+ 800060c:	movne	r0, #0
+ 800060e:	pop	{r4, pc}
+ 8000610:	.word	0x080011cc
+ 8000614:	.word	0x08000ea0
+
+08000618 <isense_sample>:
+ 8000618:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
+ 800061a:	ldr	r6, [r0, #4]
+ 800061c:	movs	r3, #0
+ 800061e:	ldrb	r2, [r6, #4]
+ 8000620:	str	r3, [sp, #0]
+ 8000622:	movs	r3, #1
+ 8000624:	lsls	r3, r2
+ 8000626:	str	r3, [sp, #4]
+ 8000628:	movs	r3, #12
+ 800062a:	strb.w	r3, [sp, #12]
+ 800062e:	ldr	r0, [r6, #0]
+ 8000630:	str.w	sp, [sp, #8]
+ 8000634:	ldr	r3, [r0, #8]
+ 8000636:	mov	r5, r1
+ 8000638:	ldr	r3, [r3, #4]
+ 800063a:	add	r1, sp, #4
+ 800063c:	blx	r3
+ 800063e:	ldr	r3, [sp, #0]
+ 8000640:	mov.w	r2, #1000	; 0x3e8
+ 8000644:	mov	r4, r0
+ 8000646:	muls	r3, r2
+ 8000648:	ldr	r0, [pc, #20]	; (8000660 <isense_sample+0x48>)
+ 800064a:	ldr	r2, [r6, #8]
+ 800064c:	sdiv	r3, r3, r2
+ 8000650:	movs	r1, #4
+ 8000652:	ldr	r2, [pc, #16]	; (8000664 <isense_sample+0x4c>)
+ 8000654:	str	r3, [r5, #0]
+ 8000656:	bl	8000b8e <z_log_msg_simple_create_1>
+ 800065a:	mov	r0, r4
+ 800065c:	add	sp, #16
+ 800065e:	pop	{r4, r5, r6, pc}
+ 8000660:	.word	0x08000ea0
+ 8000664:	.word	0x080011d8
+
+08000668 <led_status_set>:
+ 8000668:	push	{r3, lr}
+ 800066a:	ldr	r2, [r0, #16]
+ 800066c:	ldr	r0, [pc, #16]	; (8000680 <led_status_set+0x18>)
+ 800066e:	strb	r1, [r2, #0]
+ 8000670:	mov	r3, r1
+ 8000672:	ldr	r2, [pc, #16]	; (8000684 <led_status_set+0x1c>)
+ 8000674:	movs	r1, #4
+ 8000676:	bl	8000b8e <z_log_msg_simple_create_1>
+ 800067a:	movs	r0, #0
+ 800067c:	pop	{r3, pc}
+ 800067e:	nop
+ 8000680:	.word	0x08000ea8
+ 8000684:	.word	0x080011f4
+
+08000688 <led_status_init>:
+ 8000688:	push	{r4, lr}
+ 800068a:	ldr	r3, [r0, #16]
+ 800068c:	ldr	r2, [pc, #16]	; (80006a0 <led_status_init+0x18>)
+ 800068e:	ldr	r0, [pc, #20]	; (80006a4 <led_status_init+0x1c>)
+ 8000690:	movs	r4, #0
+ 8000692:	strb	r4, [r3, #0]
+ 8000694:	movs	r1, #4
+ 8000696:	bl	8000b88 <z_log_msg_simple_create_0>
+ 800069a:	mov	r0, r4
+ 800069c:	pop	{r4, pc}
+ 800069e:	nop
+ 80006a0:	.word	0x080011fb
+ 80006a4:	.word	0x08000ea8
+
+080006a8 <logstore_init>:
+ 80006a8:	push	{r3, lr}
+ 80006aa:	ldr	r3, [pc, #32]	; (80006cc <logstore_init+0x24>)
+ 80006ac:	ldr	r2, [pc, #32]	; (80006d0 <logstore_init+0x28>)
+ 80006ae:	str	r2, [r3, #0]
+ 80006b0:	movs	r1, #4
+ 80006b2:	ldr	r2, [pc, #32]	; (80006d4 <logstore_init+0x2c>)
+ 80006b4:	ldr	r0, [pc, #32]	; (80006d8 <logstore_init+0x30>)
+ 80006b6:	bl	8000b88 <z_log_msg_simple_create_0>
+ 80006ba:	movw	r2, #10000	; 0x2710
+ 80006be:	movs	r3, #0
+ 80006c0:	ldr	r0, [pc, #24]	; (80006dc <logstore_init+0x34>)
+ 80006c2:	bl	8000a64 <k_work_schedule>
+ 80006c6:	movs	r0, #0
+ 80006c8:	pop	{r3, pc}
+ 80006ca:	nop
+ 80006cc:	.word	0x2000019c
+ 80006d0:	.word	0x08000d28
+ 80006d4:	.word	0x08001218
+ 80006d8:	.word	0x08000eb0
+ 80006dc:	.word	0x20000018
+
+080006e0 <logstore_flush>:
+ 80006e0:	stmdb	sp!, {r0, r1, r4, r5, r6, r7, r8, lr}
+ 80006e4:	ldr	r6, [pc, #76]	; (8000734 <logstore_flush+0x54>)
+ 80006e6:	ldr	r7, [pc, #80]	; (8000738 <logstore_flush+0x58>)
+ 80006e8:	mov	r5, r0
+ 80006ea:	ldr	r4, [pc, #80]	; (800073c <logstore_flush+0x5c>)
+ 80006ec:	movs	r2, #0
+ 80006ee:	movs	r3, #0
+ 80006f0:	mov	r1, sp
+ 80006f2:	mov	r0, r6
+ 80006f4:	bl	800092c <z_impl_k_msgq_get>
+ 80006f8:	cbz	r0, 8000718 <logstore_flush+0x38>
+ 80006fa:	ldr	r3, [r4, #0]
+ 80006fc:	ldr	r2, [pc, #64]	; (8000740 <logstore_flush+0x60>)
+ 80006fe:	ldr	r0, [pc, #68]	; (8000744 <logstore_flush+0x64>)
+ 8000700:	movs	r1, #4
+ 8000702:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000706:	movw	r2, #10000	; 0x2710
+ 800070a:	movs	r3, #0
+ 800070c:	mov	r0, r5
+ 800070e:	bl	8000a64 <k_work_schedule>
+ 8000712:	add	sp, #8
+ 8000714:	ldmia.w	sp!, {r4, r5, r6, r7, r8, pc}
+ 8000718:	ldr	r0, [r7, #0]
+ 800071a:	ldr	r1, [r4, #0]
+ 800071c:	ldr	r3, [r0, #8]
+ 800071e:	mov	r2, sp
+ 8000720:	ldr.w	r8, [r3, #4]
+ 8000724:	movs	r3, #8
+ 8000726:	blx	r8
+ 8000728:	cmp	r0, #0
+ 800072a:	bne.n	80006ec <logstore_flush+0xc>
+ 800072c:	ldr	r3, [r4, #0]
+ 800072e:	adds	r3, #8
+ 8000730:	str	r3, [r4, #0]
+ 8000732:	b.n	80006ea <logstore_flush+0xa>
+ 8000734:	.word	0x20000070
+ 8000738:	.word	0x2000019c
+ 800073c:	.word	0x20000198
+ 8000740:	.word	0x08001226
+ 8000744:	.word	0x08000eb0
+
+08000748 <ph_cal_apply>:
+ 8000748:	push	{r4, lr}
+ 800074a:	mov	r3, r0
+ 800074c:	mov	r4, r0
+ 800074e:	ldr	r2, [pc, #32]	; (8000770 <ph_cal_apply+0x28>)
+ 8000750:	ldr	r0, [pc, #32]	; (8000774 <ph_cal_apply+0x2c>)
+ 8000752:	movs	r1, #4
+ 8000754:	bl	8000b8e <z_log_msg_simple_create_1>
+ 8000758:	mov.w	r3, #1000	; 0x3e8
+ 800075c:	mul.w	r0, r3, r4
+ 8000760:	sub.w	r3, r3, #60160	; 0xeb00
+ 8000764:	sdiv	r0, r0, r3
+ 8000768:	add.w	r0, r0, #6976	; 0x1b40
+ 800076c:	adds	r0, #24
+ 800076e:	pop	{r4, pc}
+ 8000770:	.word	0x0800123d
+ 8000774:	.word	0x08000ec0
+
+08000778 <z_irq_spurious>:
+ 8000778:	b.n	8000778 <z_irq_spurious>
+
+0800077a <z_arm_reset>:
+ 800077a:	push	{r3, lr}
+ 800077c:	bl	80008e4 <z_cstart>
+ 8000780:	ldmia.w	sp!, {r3, lr}
+ 8000784:	b.w	80009a4 <z_init_static_threads>
+
+08000788 <adc_stm32_channel_setup>:
+ 8000788:	ldr	r2, [r0, #16]
+ 800078a:	movs	r3, #1
+ 800078c:	lsl.w	r1, r3, r1
+ 8000790:	ldr	r3, [r2, #4]
+ 8000792:	orrs	r3, r1
+ 8000794:	str	r3, [r2, #4]
+ 8000796:	movs	r0, #0
+ 8000798:	bx	lr
+
+0800079a <adc_stm32_read>:
+ 800079a:	ldr	r3, [r0, #16]
+ 800079c:	ldr	r2, [r1, #4]
+ 800079e:	ldr	r1, [r0, #4]
+ 80007a0:	ldr	r3, [r3, #0]
+ 80007a2:	ldr	r1, [r1, #0]
+ 80007a4:	add	r3, r1
+ 80007a6:	str	r3, [r2, #0]
+ 80007a8:	movs	r0, #0
+ 80007aa:	bx	lr
+
+080007ac <adc_stm32_init>:
+ 80007ac:	ldr	r3, [r0, #16]
+ 80007ae:	movs	r0, #0
+ 80007b0:	str	r0, [r3, #4]
+ 80007b2:	bx	lr
+
+080007b4 <adc_stm32_isr>:
+ 80007b4:	ldr	r2, [r0, #16]
+ 80007b6:	ldr	r3, [r2, #0]
+ 80007b8:	adds	r3, #1
+ 80007ba:	str	r3, [r2, #0]
+ 80007bc:	bx	lr
+
+080007be <flash_stm32_read>:
+ 80007be:	ldr	r0, [r0, #4]
+ 80007c0:	add	r1, r3
+ 80007c2:	ldr	r3, [r0, #0]
+ 80007c4:	add	r3, r1
+ 80007c6:	str	r3, [r2, #0]
+ 80007c8:	movs	r0, #0
+ 80007ca:	bx	lr
+
+080007cc <flash_stm32_write>:
+ 80007cc:	ldr	r2, [r0, #4]
+ 80007ce:	ldr	r0, [r2, #0]
+ 80007d0:	add	r1, r3
+ 80007d2:	add	r0, r1
+ 80007d4:	bx	lr
+
+080007d6 <flash_stm32_erase>:
+ 80007d6:	mov	r0, r2
+ 80007d8:	bx	lr
+
+080007da <flash_stm32_init>:
+ 80007da:	movs	r0, #0
+ 80007dc:	bx	lr
+
+080007de <spi_nor_read>:
+ 80007de:	ldr	r0, [r0, #4]
+ 80007e0:	add	r1, r3
+ 80007e2:	ldr	r3, [r0, #0]
+ 80007e4:	subs	r3, r3, r1
+ 80007e6:	str	r3, [r2, #0]
+ 80007e8:	movs	r0, #0
+ 80007ea:	bx	lr
+
+080007ec <spi_nor_write>:
+ 80007ec:	ldr	r1, [r0, #16]
+ 80007ee:	ldr	r2, [r1, #0]
+ 80007f0:	add	r2, r3
+ 80007f2:	str	r2, [r1, #0]
+ 80007f4:	movs	r0, #0
+ 80007f6:	bx	lr
+
+080007f8 <spi_nor_erase>:
+ 80007f8:	ldr	r3, [r0, #16]
+ 80007fa:	movs	r0, #0
+ 80007fc:	str	r0, [r3, #0]
+ 80007fe:	bx	lr
+
+08000800 <spi_nor_init>:
+ 8000800:	movs	r0, #0
+ 8000802:	bx	lr
+
+08000804 <sys_clock_elapsed>:
+ 8000804:	ldr	r3, [pc, #12]	; (8000814 <sys_clock_elapsed+0x10>)
+ 8000806:	ldr	r0, [r3, #0]
+ 8000808:	mov.w	r3, #3758153728	; 0xe000e000
+ 800080c:	ldr	r3, [r3, #24]
+ 800080e:	subs	r0, r0, r3
+ 8000810:	bx	lr
+ 8000812:	nop
+ 8000814:	.word	0x20000040
+
+08000818 <z_sys_init_run_level>:
+ 8000818:	push	{r3, r4, r5, lr}
+ 800081a:	mov	r4, r0
+ 800081c:	mov	r5, r1
+ 800081e:	cmp	r4, r5
+ 8000820:	bcc.n	8000824 <z_sys_init_run_level+0xc>
+ 8000822:	pop	{r3, r4, r5, pc}
+ 8000824:	ldrd	r3, r0, [r4]
+ 8000828:	cbz	r0, 8000830 <z_sys_init_run_level+0x18>
+ 800082a:	blx	r3
+ 800082c:	adds	r4, #8
+ 800082e:	b.n	800081e <z_sys_init_run_level+0x6>
+ 8000830:	blx	r3
+ 8000832:	b.n	800082c <z_sys_init_run_level+0x14>
+
+08000834 <idle>:
+ 8000834:	push	{r3, lr}
+ 8000836:	mov.w	r1, #4294967295	; 0xffffffff
+ 800083a:	mov.w	r0, #4294967295	; 0xffffffff
+ 800083e:	bl	80009d8 <z_impl_k_sleep>
+ 8000842:	b.n	8000836 <idle+0x2>
+
+08000844 <init_idle_thread>:
+ 8000844:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
+ 8000846:	ldr	r3, [pc, #40]	; (8000870 <init_idle_thread+0x2c>)
+ 8000848:	str	r3, [sp, #20]
+ 800084a:	movs	r2, #1
+ 800084c:	movs	r3, #15
+ 800084e:	strd	r3, r2, [sp, #12]
+ 8000852:	movs	r3, #0
+ 8000854:	strd	r3, r3, [sp, #4]
+ 8000858:	str	r3, [sp, #0]
+ 800085a:	ldr	r1, [pc, #24]	; (8000874 <init_idle_thread+0x30>)
+ 800085c:	ldr	r3, [pc, #24]	; (8000878 <init_idle_thread+0x34>)
+ 800085e:	ldr	r0, [pc, #28]	; (800087c <init_idle_thread+0x38>)
+ 8000860:	mov.w	r2, #320	; 0x140
+ 8000864:	bl	8000978 <z_setup_new_thread>
+ 8000868:	add	sp, #28
+ 800086a:	ldr.w	pc, [sp], #4
+ 800086e:	nop
+ 8000870:	.word	0x08001298
+ 8000874:	.word	0x20000b48
+ 8000878:	.word	0x08000835
+ 800087c:	.word	0x2000022c
+
+08000880 <prepare_multithreading>:
+ 8000880:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
+ 8000882:	ldr	r3, [pc, #40]	; (80008ac <prepare_multithreading+0x2c>)
+ 8000884:	str	r3, [sp, #20]
+ 8000886:	movs	r2, #1
+ 8000888:	movs	r3, #0
+ 800088a:	strd	r3, r2, [sp, #12]
+ 800088e:	strd	r3, r3, [sp, #4]
+ 8000892:	str	r3, [sp, #0]
+ 8000894:	ldr	r1, [pc, #24]	; (80008b0 <prepare_multithreading+0x30>)
+ 8000896:	ldr	r3, [pc, #28]	; (80008b4 <prepare_multithreading+0x34>)
+ 8000898:	ldr	r0, [pc, #28]	; (80008b8 <prepare_multithreading+0x38>)
+ 800089a:	mov.w	r2, #2048	; 0x800
+ 800089e:	bl	8000978 <z_setup_new_thread>
+ 80008a2:	add	sp, #28
+ 80008a4:	ldr.w	lr, [sp], #4
+ 80008a8:	b.w	8000844 <init_idle_thread>
+ 80008ac:	.word	0x08000f6a
+ 80008b0:	.word	0x20000c88
+ 80008b4:	.word	0x080008bd
+ 80008b8:	.word	0x2000025c
+
+080008bc <bg_thread_main>:
+ 80008bc:	push	{r4, lr}
+ 80008be:	ldr	r4, [pc, #24]	; (80008d8 <bg_thread_main+0x1c>)
+ 80008c0:	ldr	r0, [pc, #24]	; (80008dc <bg_thread_main+0x20>)
+ 80008c2:	mov	r1, r4
+ 80008c4:	bl	8000818 <z_sys_init_run_level>
+ 80008c8:	mov	r0, r4
+ 80008ca:	ldr	r1, [pc, #20]	; (80008e0 <bg_thread_main+0x24>)
+ 80008cc:	bl	8000818 <z_sys_init_run_level>
+ 80008d0:	ldmia.w	sp!, {r4, lr}
+ 80008d4:	b.w	800008c <main>
+ 80008d8:	.word	0x08000c98
+ 80008dc:	.word	0x08000c60
+ 80008e0:	.word	0x08000cb0
+
+080008e4 <z_cstart>:
+ 80008e4:	push	{r3, lr}
+ 80008e6:	ldr	r1, [pc, #16]	; (80008f8 <z_cstart+0x14>)
+ 80008e8:	ldr	r0, [pc, #16]	; (80008fc <z_cstart+0x18>)
+ 80008ea:	bl	8000818 <z_sys_init_run_level>
+ 80008ee:	ldmia.w	sp!, {r3, lr}
+ 80008f2:	b.w	8000880 <prepare_multithreading>
+ 80008f6:	nop
+ 80008f8:	.word	0x08000c60
+ 80008fc:	.word	0x08000c50
+
+08000900 <z_impl_k_msgq_put>:
+ 8000900:	ldr	r2, [r0, #36]	; 0x24
+ 8000902:	ldr	r3, [r0, #16]
+ 8000904:	cmp	r2, r3
+ 8000906:	push	{r4, lr}
+ 8000908:	bcs.n	8000926 <z_impl_k_msgq_put+0x26>
+ 800090a:	movs	r3, #0
+ 800090c:	ldr	r2, [r0, #12]
+ 800090e:	cmp	r2, r3
+ 8000910:	bhi.n	800091c <z_impl_k_msgq_put+0x1c>
+ 8000912:	ldr	r3, [r0, #36]	; 0x24
+ 8000914:	adds	r3, #1
+ 8000916:	str	r3, [r0, #36]	; 0x24
+ 8000918:	movs	r0, #0
+ 800091a:	pop	{r4, pc}
+ 800091c:	ldr	r2, [r0, #32]
+ 800091e:	ldrb	r4, [r1, r3]
+ 8000920:	strb	r4, [r2, r3]
+ 8000922:	adds	r3, #1
+ 8000924:	b.n	800090c <z_impl_k_msgq_put+0xc>
+ 8000926:	mov.w	r0, #4294967295	; 0xffffffff
+ 800092a:	b.n	800091a <z_impl_k_msgq_put+0x1a>
+
+0800092c <z_impl_k_msgq_get>:
+ 800092c:	ldr	r3, [r0, #36]	; 0x24
+ 800092e:	cbz	r3, 800094c <z_impl_k_msgq_get+0x20>
+ 8000930:	movs	r3, #0
+ 8000932:	ldr	r2, [r0, #12]
+ 8000934:	cmp	r2, r3
+ 8000936:	bhi.n	8000942 <z_impl_k_msgq_get+0x16>
+ 8000938:	ldr	r3, [r0, #36]	; 0x24
+ 800093a:	subs	r3, #1
+ 800093c:	str	r3, [r0, #36]	; 0x24
+ 800093e:	movs	r0, #0
+ 8000940:	bx	lr
+ 8000942:	ldr	r2, [r0, #28]
+ 8000944:	ldrb	r2, [r2, r3]
+ 8000946:	strb	r2, [r1, r3]
+ 8000948:	adds	r3, #1
+ 800094a:	b.n	8000932 <z_impl_k_msgq_get+0x6>
+ 800094c:	mov.w	r0, #4294967295	; 0xffffffff
+ 8000950:	bx	lr
+
+08000952 <z_impl_k_sem_give>:
+ 8000952:	ldrd	r3, r2, [r0, #8]
+ 8000956:	cmp	r3, r2
+ 8000958:	itt	cc
+ 800095a:	addcc	r3, #1
+ 800095c:	strcc	r3, [r0, #8]
+ 800095e:	bx	lr
+
+08000960 <z_impl_k_sem_take>:
+ 8000960:	ldr	r3, [r0, #8]
+ 8000962:	cbz	r3, 800096c <z_impl_k_sem_take+0xc>
+ 8000964:	subs	r3, #1
+ 8000966:	str	r3, [r0, #8]
+ 8000968:	movs	r0, #0
+ 800096a:	bx	lr
+ 800096c:	mov.w	r0, #4294967295	; 0xffffffff
+ 8000970:	bx	lr
+
+08000972 <z_impl_k_sem_reset>:
+ 8000972:	movs	r3, #0
+ 8000974:	str	r3, [r0, #8]
+ 8000976:	bx	lr
+
+08000978 <z_setup_new_thread>:
+ 8000978:	push	{r4, lr}
+ 800097a:	ldr	r4, [sp, #20]
+ 800097c:	strd	r3, r2, [r0, #16]
+ 8000980:	strd	r4, r1, [r0, #8]
+ 8000984:	ldr	r3, [sp, #28]
+ 8000986:	ldr	r1, [sp, #24]
+ 8000988:	str	r1, [r0, #4]
+ 800098a:	str	r3, [r0, #24]
+ 800098c:	pop	{r4, pc}
+
+0800098e <z_impl_k_thread_create>:
+ 800098e:	push	{r4, r5, lr}
+ 8000990:	ldr	r5, [sp, #24]
+ 8000992:	strd	r3, r2, [r0, #16]
+ 8000996:	strd	r5, r1, [r0, #8]
+ 800099a:	movs	r3, #0
+ 800099c:	ldr	r1, [sp, #28]
+ 800099e:	str	r1, [r0, #4]
+ 80009a0:	str	r3, [r0, #24]
+ 80009a2:	pop	{r4, r5, pc}
+
+080009a4 <z_init_static_threads>:
+ 80009a4:	push	{r4, r5, r6, r7, lr}
+ 80009a6:	ldr	r3, [pc, #40]	; (80009d0 <z_init_static_threads+0x2c>)
+ 80009a8:	ldr	r1, [pc, #40]	; (80009d4 <z_init_static_threads+0x30>)
+ 80009aa:	cmp	r3, r1
+ 80009ac:	bcc.n	80009b0 <z_init_static_threads+0xc>
+ 80009ae:	pop	{r4, r5, r6, r7, pc}
+ 80009b0:	ldrd	r2, r7, [r3]
+ 80009b4:	ldrd	r4, r5, [r3, #8]
+ 80009b8:	ldrd	r6, r0, [r3, #32]
+ 80009bc:	ldr.w	ip, [r3, #28]
+ 80009c0:	str	r6, [r2, #4]
+ 80009c2:	strd	ip, r7, [r2, #8]
+ 80009c6:	strd	r5, r4, [r2, #16]
+ 80009ca:	str	r0, [r2, #24]
+ 80009cc:	adds	r3, #48	; 0x30
+ 80009ce:	b.n	80009aa <z_init_static_threads+0x6>
+ 80009d0:	.word	0x08000d98
+ 80009d4:	.word	0x08000df8
+
+080009d8 <z_impl_k_sleep>:
+ 80009d8:	bx	lr
 	...
 
-080002b0 <charger_init>:
- 80002b0:	ldr	r3, [r0, #16]
- 80002b2:	ldr	r2, [pc, #8]	; (80002bc <charger_init+0xc>)
- 80002b4:	str	r2, [r3, #4]
- 80002b6:	movs	r0, #0
- 80002b8:	bx	lr
- 80002ba:	nop
- 80002bc:	.word	0x000186a0
+080009dc <z_impl_device_get_binding>:
+ 80009dc:	push	{r4, r5, r6, lr}
+ 80009de:	mov	r2, r0
+ 80009e0:	ldr	r6, [pc, #40]	; (8000a0c <z_impl_device_get_binding+0x30>)
+ 80009e2:	ldr	r0, [pc, #44]	; (8000a10 <z_impl_device_get_binding+0x34>)
+ 80009e4:	cmp	r0, r6
+ 80009e6:	bcc.n	80009ec <z_impl_device_get_binding+0x10>
+ 80009e8:	movs	r0, #0
+ 80009ea:	b.n	8000a08 <z_impl_device_get_binding+0x2c>
+ 80009ec:	ldr	r3, [r0, #0]
+ 80009ee:	subs	r5, r2, #1
+ 80009f0:	subs	r3, #1
+ 80009f2:	ldrb.w	r4, [r3, #1]!
+ 80009f6:	ldrb.w	r1, [r5, #1]!
+ 80009fa:	cbz	r4, 8000a04 <z_impl_device_get_binding+0x28>
+ 80009fc:	cmp	r4, r1
+ 80009fe:	beq.n	80009f2 <z_impl_device_get_binding+0x16>
+ 8000a00:	adds	r0, #20
+ 8000a02:	b.n	80009e4 <z_impl_device_get_binding+0x8>
+ 8000a04:	cmp	r1, #0
+ 8000a06:	bne.n	8000a00 <z_impl_device_get_binding+0x24>
+ 8000a08:	pop	{r4, r5, r6, pc}
+ 8000a0a:	nop
+ 8000a0c:	.word	0x08000d3c
+ 8000a10:	.word	0x08000cb0
 
-080002c0 <cmd_charger_current>:
- 80002c0:	push	{r4, lr}
- 80002c2:	ldr	r0, [pc, #24]	; (80002dc <cmd_charger_current+0x1c>)
- 80002c4:	bl	800065c <z_impl_device_get_binding>
- 80002c8:	cbz	r0, 80002d6 <cmd_charger_current+0x16>
- 80002ca:	ldr	r3, [r0, #8]
- 80002cc:	ldr	r1, [pc, #16]	; (80002e0 <cmd_charger_current+0x20>)
- 80002ce:	ldr	r3, [r3, #4]
- 80002d0:	ldmia.w	sp!, {r4, lr}
- 80002d4:	bx	r3
- 80002d6:	mvn.w	r0, #18
- 80002da:	pop	{r4, pc}
- 80002dc:	.word	0x08000b60
- 80002e0:	.word	0x0007a120
+08000a14 <z_impl_device_is_ready>:
+ 8000a14:	ldr	r3, [r0, #12]
+ 8000a16:	ldrb	r0, [r3, #1]
+ 8000a18:	bx	lr
 
-080002e4 <cmd_charger_status>:
- 80002e4:	push	{r0, r1, r4, lr}
- 80002e6:	mov	r4, r0
- 80002e8:	ldr	r0, [pc, #40]	; (8000314 <cmd_charger_status+0x30>)
- 80002ea:	bl	800065c <z_impl_device_get_binding>
- 80002ee:	movs	r2, #0
- 80002f0:	strb.w	r2, [sp, #7]
- 80002f4:	cbz	r0, 800030e <cmd_charger_status+0x2a>
- 80002f6:	ldr	r3, [r0, #8]
- 80002f8:	add.w	r1, sp, #7
- 80002fc:	ldr	r3, [r3, #0]
- 80002fe:	blx	r3
- 8000300:	ldrb.w	r1, [sp, #7]
- 8000304:	mov	r0, r4
- 8000306:	bl	8000834 <shell_print_value>
- 800030a:	add	sp, #8
- 800030c:	pop	{r4, pc}
- 800030e:	mvn.w	r0, #18
- 8000312:	b.n	800030a <cmd_charger_status+0x26>
- 8000314:	.word	0x08000b60
+08000a1a <sys_clock_tick_get>:
+ 8000a1a:	push	{r3, lr}
+ 8000a1c:	bl	8000804 <sys_clock_elapsed>
+ 8000a20:	movs	r1, #0
+ 8000a22:	pop	{r3, pc}
 
-08000318 <isense_init>:
- 8000318:	push	{r3, lr}
- 800031a:	ldr	r3, [r0, #4]
- 800031c:	ldr	r0, [r3, #0]
- 800031e:	bl	8000694 <z_impl_device_is_ready>
- 8000322:	cmp	r0, #0
- 8000324:	ite	eq
- 8000326:	mvneq.w	r0, #18
- 800032a:	movne	r0, #0
- 800032c:	pop	{r3, pc}
+08000a24 <z_impl_k_uptime_ticks>:
+ 8000a24:	b.w	8000a1a <sys_clock_tick_get>
 
-0800032e <isense_sample>:
- 800032e:	push	{r4, r5, lr}
- 8000330:	ldr	r5, [r0, #4]
- 8000332:	sub	sp, #20
- 8000334:	ldrb	r2, [r5, #4]
- 8000336:	str.w	sp, [sp, #8]
- 800033a:	movs	r3, #0
- 800033c:	str	r3, [sp, #0]
- 800033e:	movs	r3, #1
- 8000340:	lsls	r3, r2
- 8000342:	str	r3, [sp, #4]
- 8000344:	movs	r3, #12
- 8000346:	strb.w	r3, [sp, #12]
- 800034a:	ldr	r0, [r5, #0]
- 800034c:	ldr	r3, [r0, #8]
- 800034e:	mov	r4, r1
- 8000350:	ldr	r3, [r3, #4]
- 8000352:	add	r1, sp, #4
- 8000354:	blx	r3
- 8000356:	ldr	r3, [sp, #0]
- 8000358:	mov.w	r2, #1000	; 0x3e8
- 800035c:	muls	r3, r2
- 800035e:	ldr	r2, [r5, #8]
- 8000360:	sdiv	r3, r3, r2
- 8000364:	str	r3, [r4, #0]
- 8000366:	add	sp, #20
- 8000368:	pop	{r4, r5, pc}
+08000a28 <z_impl_k_timer_start>:
+ 8000a28:	push	{r4, r5, lr}
+ 8000a2a:	ldrd	r4, r5, [sp, #12]
+ 8000a2e:	strd	r2, r3, [r0, #8]
+ 8000a32:	strd	r4, r5, [r0, #32]
+ 8000a36:	pop	{r4, r5, pc}
 
-0800036a <led_status_set>:
- 800036a:	ldr	r3, [r0, #16]
- 800036c:	movs	r0, #0
- 800036e:	strb	r1, [r3, #0]
- 8000370:	bx	lr
+08000a38 <z_timer_expiration_handler>:
+ 8000a38:	ldr	r3, [r0, #24]
+ 8000a3a:	cbz	r3, 8000a3e <z_timer_expiration_handler+0x6>
+ 8000a3c:	bx	r3
+ 8000a3e:	bx	lr
 
-08000372 <led_status_init>:
- 8000372:	ldr	r3, [r0, #16]
- 8000374:	movs	r0, #0
- 8000376:	strb	r0, [r3, #0]
- 8000378:	bx	lr
+08000a40 <work_queue_main>:
+ 8000a40:	push	{r4, lr}
+ 8000a42:	ldr	r4, [r0, #48]	; 0x30
+ 8000a44:	cbnz	r4, 8000a48 <work_queue_main+0x8>
+ 8000a46:	pop	{r4, pc}
+ 8000a48:	ldr	r3, [r4, #4]
+ 8000a4a:	mov	r0, r4
+ 8000a4c:	blx	r3
+ 8000a4e:	ldr	r4, [r4, #0]
+ 8000a50:	b.n	8000a44 <work_queue_main+0x4>
 	...
 
-0800037c <logstore_init>:
- 800037c:	push	{r3, lr}
- 800037e:	ldr	r3, [pc, #20]	; (8000394 <logstore_init+0x18>)
- 8000380:	ldr	r2, [pc, #20]	; (8000398 <logstore_init+0x1c>)
- 8000382:	str	r2, [r3, #0]
- 8000384:	ldr	r0, [pc, #20]	; (800039c <logstore_init+0x20>)
- 8000386:	movw	r2, #10000	; 0x2710
- 800038a:	movs	r3, #0
- 800038c:	bl	80006d4 <k_work_schedule>
- 8000390:	movs	r0, #0
- 8000392:	pop	{r3, pc}
- 8000394:	.word	0x20000194
- 8000398:	.word	0x08000970
- 800039c:	.word	0x20000018
+08000a54 <k_work_submit>:
+ 8000a54:	ldr	r3, [pc, #8]	; (8000a60 <k_work_submit+0xc>)
+ 8000a56:	str	r3, [r0, #8]
+ 8000a58:	str	r0, [r3, #48]	; 0x30
+ 8000a5a:	movs	r0, #1
+ 8000a5c:	bx	lr
+ 8000a5e:	nop
+ 8000a60:	.word	0x2000028c
 
-080003a0 <logstore_flush>:
- 80003a0:	stmdb	sp!, {r0, r1, r4, r5, r6, r7, r8, lr}
- 80003a4:	ldr	r6, [pc, #64]	; (80003e8 <logstore_flush+0x48>)
- 80003a6:	ldr	r7, [pc, #68]	; (80003ec <logstore_flush+0x4c>)
- 80003a8:	mov	r4, r0
- 80003aa:	ldr	r5, [pc, #68]	; (80003f0 <logstore_flush+0x50>)
- 80003ac:	movs	r2, #0
- 80003ae:	movs	r3, #0
- 80003b0:	mov	r1, sp
- 80003b2:	mov	r0, r6
- 80003b4:	bl	80005ac <z_impl_k_msgq_get>
- 80003b8:	cbz	r0, 80003cc <logstore_flush+0x2c>
- 80003ba:	movw	r2, #10000	; 0x2710
- 80003be:	movs	r3, #0
- 80003c0:	mov	r0, r4
- 80003c2:	bl	80006d4 <k_work_schedule>
- 80003c6:	add	sp, #8
- 80003c8:	ldmia.w	sp!, {r4, r5, r6, r7, r8, pc}
- 80003cc:	ldr	r0, [r7, #0]
- 80003ce:	ldr	r1, [r5, #0]
- 80003d0:	ldr	r3, [r0, #8]
- 80003d2:	mov	r2, sp
- 80003d4:	ldr.w	r8, [r3, #4]
- 80003d8:	movs	r3, #8
- 80003da:	blx	r8
- 80003dc:	cmp	r0, #0
- 80003de:	bne.n	80003ac <logstore_flush+0xc>
- 80003e0:	ldr	r3, [r5, #0]
- 80003e2:	adds	r3, #8
- 80003e4:	str	r3, [r5, #0]
- 80003e6:	b.n	80003aa <logstore_flush+0xa>
- 80003e8:	.word	0x2000006c
- 80003ec:	.word	0x20000194
- 80003f0:	.word	0x20000190
+08000a64 <k_work_schedule>:
+ 8000a64:	strd	r2, r3, [r0, #24]
+ 8000a68:	ldr	r3, [pc, #8]	; (8000a74 <k_work_schedule+0x10>)
+ 8000a6a:	str	r3, [r0, #8]
+ 8000a6c:	str	r0, [r3, #48]	; 0x30
+ 8000a6e:	movs	r0, #1
+ 8000a70:	bx	lr
+ 8000a72:	nop
+ 8000a74:	.word	0x2000028c
 
-080003f4 <ph_cal_apply>:
- 80003f4:	mov.w	r3, #1000	; 0x3e8
- 80003f8:	muls	r0, r3
- 80003fa:	sub.w	r3, r3, #60160	; 0xeb00
- 80003fe:	sdiv	r0, r0, r3
- 8000402:	add.w	r0, r0, #6976	; 0x1b40
- 8000406:	adds	r0, #24
- 8000408:	bx	lr
+08000a78 <k_work_queue_start>:
+ 8000a78:	push	{r4, r5, lr}
+ 8000a7a:	sub	sp, #36	; 0x24
+ 8000a7c:	movs	r4, #0
+ 8000a7e:	movs	r5, #0
+ 8000a80:	strd	r3, r4, [sp, #12]
+ 8000a84:	strd	r4, r5, [sp, #24]
+ 8000a88:	strd	r4, r4, [sp, #4]
+ 8000a8c:	ldr	r3, [pc, #8]	; (8000a98 <k_work_queue_start+0x20>)
+ 8000a8e:	str	r0, [sp, #0]
+ 8000a90:	bl	800098e <z_impl_k_thread_create>
+ 8000a94:	add	sp, #36	; 0x24
+ 8000a96:	pop	{r4, r5, pc}
+ 8000a98:	.word	0x08000a41
 
-0800040a <z_irq_spurious>:
- 800040a:	b.n	800040a <z_irq_spurious>
+08000a9c <k_sys_work_q_init>:
+ 8000a9c:	push	{r0, r1, r4, lr}
+ 8000a9e:	movs	r4, #0
+ 8000aa0:	ldr	r1, [pc, #20]	; (8000ab8 <k_sys_work_q_init+0x1c>)
+ 8000aa2:	ldr	r0, [pc, #24]	; (8000abc <k_sys_work_q_init+0x20>)
+ 8000aa4:	str	r4, [sp, #0]
+ 8000aa6:	mov.w	r3, #4294967295	; 0xffffffff
+ 8000aaa:	mov.w	r2, #1024	; 0x400
+ 8000aae:	bl	8000a78 <k_work_queue_start>
+ 8000ab2:	mov	r0, r4
+ 8000ab4:	add	sp, #8
+ 8000ab6:	pop	{r4, pc}
+ 8000ab8:	.word	0x20001488
+ 8000abc:	.word	0x2000028c
 
-0800040c <z_arm_reset>:
- 800040c:	push	{r3, lr}
- 800040e:	bl	8000564 <z_cstart>
- 8000412:	ldmia.w	sp!, {r3, lr}
- 8000416:	b.w	8000624 <z_init_static_threads>
+08000ac0 <smf_set_initial>:
+ 8000ac0:	ldr	r3, [r1, #0]
+ 8000ac2:	str	r1, [r0, #0]
+ 8000ac4:	cbz	r3, 8000ac8 <smf_set_initial+0x8>
+ 8000ac6:	bx	r3
+ 8000ac8:	bx	lr
 
-0800041a <adc_stm32_channel_setup>:
- 800041a:	ldr	r2, [r0, #16]
- 800041c:	movs	r3, #1
- 800041e:	lsl.w	r1, r3, r1
- 8000422:	ldr	r3, [r2, #4]
- 8000424:	orrs	r3, r1
- 8000426:	str	r3, [r2, #4]
- 8000428:	movs	r0, #0
- 800042a:	bx	lr
+08000aca <smf_set_state>:
+ 8000aca:	ldr	r3, [r0, #0]
+ 8000acc:	ldr	r3, [r3, #8]
+ 8000ace:	push	{r4, r5, r6, lr}
+ 8000ad0:	mov	r4, r0
+ 8000ad2:	mov	r5, r1
+ 8000ad4:	cbz	r3, 8000ad8 <smf_set_state+0xe>
+ 8000ad6:	blx	r3
+ 8000ad8:	ldr	r3, [r4, #0]
+ 8000ada:	strd	r5, r3, [r4]
+ 8000ade:	ldr	r3, [r5, #0]
+ 8000ae0:	cbz	r3, 8000aea <smf_set_state+0x20>
+ 8000ae2:	mov	r0, r4
+ 8000ae4:	ldmia.w	sp!, {r4, r5, r6, lr}
+ 8000ae8:	bx	r3
+ 8000aea:	pop	{r4, r5, r6, pc}
 
-0800042c <adc_stm32_read>:
- 800042c:	ldr	r3, [r0, #16]
- 800042e:	ldr	r2, [r1, #4]
- 8000430:	ldr	r1, [r0, #4]
- 8000432:	ldr	r3, [r3, #0]
- 8000434:	ldr	r1, [r1, #0]
- 8000436:	add	r3, r1
- 8000438:	str	r3, [r2, #0]
- 800043a:	movs	r0, #0
- 800043c:	bx	lr
+08000aec <smf_run_state>:
+ 8000aec:	ldr	r3, [r0, #0]
+ 8000aee:	ldr	r3, [r3, #4]
+ 8000af0:	push	{r4, lr}
+ 8000af2:	mov	r4, r0
+ 8000af4:	cbz	r3, 8000af8 <smf_run_state+0xc>
+ 8000af6:	blx	r3
+ 8000af8:	ldr	r0, [r4, #8]
+ 8000afa:	pop	{r4, pc}
 
-0800043e <adc_stm32_init>:
- 800043e:	ldr	r3, [r0, #16]
- 8000440:	movs	r0, #0
- 8000442:	str	r0, [r3, #4]
- 8000444:	bx	lr
+08000afc <bt_gatt_attr_read_service>:
+ 8000afc:	ldr	r3, [r1, #0]
+ 8000afe:	ldrh	r0, [r3, #2]
+ 8000b00:	bx	lr
 
-08000446 <adc_stm32_isr>:
- 8000446:	ldr	r2, [r0, #16]
- 8000448:	ldr	r3, [r2, #0]
- 800044a:	adds	r3, #1
- 800044c:	str	r3, [r2, #0]
- 800044e:	bx	lr
-
-08000450 <flash_stm32_read>:
- 8000450:	ldr	r0, [r0, #4]
- 8000452:	add	r1, r3
- 8000454:	ldr	r3, [r0, #0]
- 8000456:	add	r3, r1
- 8000458:	str	r3, [r2, #0]
- 800045a:	movs	r0, #0
- 800045c:	bx	lr
-
-0800045e <flash_stm32_write>:
- 800045e:	ldr	r2, [r0, #4]
- 8000460:	ldr	r0, [r2, #0]
- 8000462:	add	r1, r3
- 8000464:	add	r0, r1
- 8000466:	bx	lr
-
-08000468 <flash_stm32_erase>:
- 8000468:	mov	r0, r2
- 800046a:	bx	lr
-
-0800046c <flash_stm32_init>:
- 800046c:	movs	r0, #0
- 800046e:	bx	lr
-
-08000470 <spi_nor_read>:
- 8000470:	ldr	r0, [r0, #4]
- 8000472:	add	r1, r3
- 8000474:	ldr	r3, [r0, #0]
- 8000476:	subs	r3, r3, r1
- 8000478:	str	r3, [r2, #0]
- 800047a:	movs	r0, #0
- 800047c:	bx	lr
-
-0800047e <spi_nor_write>:
- 800047e:	ldr	r1, [r0, #16]
- 8000480:	ldr	r2, [r1, #0]
- 8000482:	add	r2, r3
- 8000484:	str	r2, [r1, #0]
- 8000486:	movs	r0, #0
- 8000488:	bx	lr
-
-0800048a <spi_nor_erase>:
- 800048a:	ldr	r3, [r0, #16]
- 800048c:	movs	r0, #0
- 800048e:	str	r0, [r3, #0]
- 8000490:	bx	lr
-
-08000492 <spi_nor_init>:
- 8000492:	movs	r0, #0
- 8000494:	bx	lr
-
-08000496 <z_sys_init_run_level>:
- 8000496:	push	{r3, r4, r5, lr}
- 8000498:	mov	r4, r0
- 800049a:	mov	r5, r1
- 800049c:	cmp	r4, r5
- 800049e:	bcc.n	80004a2 <z_sys_init_run_level+0xc>
- 80004a0:	pop	{r3, r4, r5, pc}
- 80004a2:	ldrd	r3, r0, [r4]
- 80004a6:	cbz	r0, 80004ae <z_sys_init_run_level+0x18>
- 80004a8:	blx	r3
- 80004aa:	adds	r4, #8
- 80004ac:	b.n	800049c <z_sys_init_run_level+0x6>
- 80004ae:	blx	r3
- 80004b0:	b.n	80004aa <z_sys_init_run_level+0x14>
-
-080004b2 <idle>:
- 80004b2:	push	{r3, lr}
- 80004b4:	mov.w	r1, #4294967295	; 0xffffffff
- 80004b8:	mov.w	r0, #4294967295	; 0xffffffff
- 80004bc:	bl	8000658 <z_impl_k_sleep>
- 80004c0:	b.n	80004b4 <idle+0x2>
+08000b02 <bt_gatt_attr_read_chrc>:
+ 8000b02:	ldrh	r0, [r1, #16]
+ 8000b04:	bx	lr
 	...
 
-080004c4 <init_idle_thread>:
- 80004c4:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
- 80004c6:	ldr	r3, [pc, #40]	; (80004f0 <init_idle_thread+0x2c>)
- 80004c8:	str	r3, [sp, #20]
- 80004ca:	movs	r2, #1
- 80004cc:	movs	r3, #15
- 80004ce:	strd	r3, r2, [sp, #12]
- 80004d2:	movs	r3, #0
- 80004d4:	strd	r3, r3, [sp, #4]
- 80004d8:	str	r3, [sp, #0]
- 80004da:	ldr	r1, [pc, #24]	; (80004f4 <init_idle_thread+0x30>)
- 80004dc:	ldr	r3, [pc, #24]	; (80004f8 <init_idle_thread+0x34>)
- 80004de:	ldr	r0, [pc, #28]	; (80004fc <init_idle_thread+0x38>)
- 80004e0:	mov.w	r2, #320	; 0x140
- 80004e4:	bl	80005f8 <z_setup_new_thread>
- 80004e8:	add	sp, #28
- 80004ea:	ldr.w	pc, [sp], #4
- 80004ee:	nop
- 80004f0:	.word	0x08000c60
- 80004f4:	.word	0x20000b38
- 80004f8:	.word	0x080004b3
- 80004fc:	.word	0x20000224
+08000b08 <rx_thread>:
+ 8000b08:	push	{r4, lr}
+ 8000b0a:	ldr	r4, [pc, #20]	; (8000b20 <rx_thread+0x18>)
+ 8000b0c:	ldr	r3, [r4, #0]
+ 8000b0e:	mov.w	r1, #4294967295	; 0xffffffff
+ 8000b12:	adds	r3, #1
+ 8000b14:	mov.w	r0, #4294967295	; 0xffffffff
+ 8000b18:	str	r3, [r4, #0]
+ 8000b1a:	bl	80009d8 <z_impl_k_sleep>
+ 8000b1e:	b.n	8000b0c <rx_thread+0x4>
+ 8000b20:	.word	0x200002c4
 
-08000500 <prepare_multithreading>:
- 8000500:	push	{r0, r1, r2, r3, r4, r5, r6, lr}
- 8000502:	ldr	r3, [pc, #40]	; (800052c <prepare_multithreading+0x2c>)
- 8000504:	str	r3, [sp, #20]
- 8000506:	movs	r2, #1
- 8000508:	movs	r3, #0
- 800050a:	strd	r3, r2, [sp, #12]
- 800050e:	strd	r3, r3, [sp, #4]
- 8000512:	str	r3, [sp, #0]
- 8000514:	ldr	r1, [pc, #24]	; (8000530 <prepare_multithreading+0x30>)
- 8000516:	ldr	r3, [pc, #28]	; (8000534 <prepare_multithreading+0x34>)
- 8000518:	ldr	r0, [pc, #28]	; (8000538 <prepare_multithreading+0x38>)
- 800051a:	mov.w	r2, #2048	; 0x800
- 800051e:	bl	80005f8 <z_setup_new_thread>
- 8000522:	add	sp, #28
- 8000524:	ldr.w	lr, [sp], #4
- 8000528:	b.w	80004c4 <init_idle_thread>
- 800052c:	.word	0x08000c65
- 8000530:	.word	0x20000c78
- 8000534:	.word	0x0800053d
- 8000538:	.word	0x20000254
+08000b24 <bt_enable>:
+ 8000b24:	push	{r4, lr}
+ 8000b26:	movs	r2, #0
+ 8000b28:	sub	sp, #32
+ 8000b2a:	movs	r3, #0
+ 8000b2c:	movs	r4, #0
+ 8000b2e:	strd	r2, r3, [sp, #24]
+ 8000b32:	mvn.w	r3, #1
+ 8000b36:	strd	r3, r4, [sp, #12]
+ 8000b3a:	strd	r4, r4, [sp, #4]
+ 8000b3e:	ldr	r3, [pc, #20]	; (8000b54 <bt_enable+0x30>)
+ 8000b40:	ldr	r1, [pc, #20]	; (8000b58 <bt_enable+0x34>)
+ 8000b42:	str	r4, [sp, #0]
+ 8000b44:	mov.w	r2, #2048	; 0x800
+ 8000b48:	ldr	r0, [pc, #16]	; (8000b5c <bt_enable+0x38>)
+ 8000b4a:	bl	800098e <z_impl_k_thread_create>
+ 8000b4e:	mov	r0, r4
+ 8000b50:	add	sp, #32
+ 8000b52:	pop	{r4, pc}
+ 8000b54:	.word	0x08000b09
+ 8000b58:	.word	0x20001888
+ 8000b5c:	.word	0x200002c8
 
-0800053c <bg_thread_main>:
- 800053c:	push	{r4, lr}
- 800053e:	ldr	r4, [pc, #24]	; (8000558 <bg_thread_main+0x1c>)
- 8000540:	ldr	r0, [pc, #24]	; (800055c <bg_thread_main+0x20>)
- 8000542:	mov	r1, r4
- 8000544:	bl	8000496 <z_sys_init_run_level>
- 8000548:	mov	r0, r4
- 800054a:	ldr	r1, [pc, #20]	; (8000560 <bg_thread_main+0x24>)
- 800054c:	bl	8000496 <z_sys_init_run_level>
- 8000550:	ldmia.w	sp!, {r4, lr}
- 8000554:	b.w	8000034 <main>
- 8000558:	.word	0x080008e0
- 800055c:	.word	0x080008a8
- 8000560:	.word	0x080008f8
+08000b60 <bt_le_adv_start>:
+ 8000b60:	ldr	r3, [pc, #4]	; (8000b68 <bt_le_adv_start+0x8>)
+ 8000b62:	movs	r0, #0
+ 8000b64:	str	r2, [r3, #0]
+ 8000b66:	bx	lr
+ 8000b68:	.word	0x200002c4
 
-08000564 <z_cstart>:
- 8000564:	push	{r3, lr}
- 8000566:	ldr	r1, [pc, #16]	; (8000578 <z_cstart+0x14>)
- 8000568:	ldr	r0, [pc, #16]	; (800057c <z_cstart+0x18>)
- 800056a:	bl	8000496 <z_sys_init_run_level>
- 800056e:	ldmia.w	sp!, {r3, lr}
- 8000572:	b.w	8000500 <prepare_multithreading>
- 8000576:	nop
- 8000578:	.word	0x080008a8
- 800057c:	.word	0x08000898
+08000b6c <z_log_put>:
+ 8000b6c:	ldr	r2, [pc, #16]	; (8000b80 <z_log_put+0x14>)
+ 8000b6e:	ldr	r3, [r2, #0]
+ 8000b70:	adds	r3, #4
+ 8000b72:	cmp	r3, #64	; 0x40
+ 8000b74:	ittt	hi
+ 8000b76:	ldrhi	r2, [pc, #12]	; (8000b84 <z_log_put+0x18>)
+ 8000b78:	ldrhi	r3, [r2, #0]
+ 8000b7a:	addhi	r3, #1
+ 8000b7c:	str	r3, [r2, #0]
+ 8000b7e:	bx	lr
+ 8000b80:	.word	0x200002fc
+ 8000b84:	.word	0x200002f8
 
-08000580 <z_impl_k_msgq_put>:
- 8000580:	ldr	r2, [r0, #36]	; 0x24
- 8000582:	ldr	r3, [r0, #16]
- 8000584:	cmp	r2, r3
- 8000586:	push	{r4, lr}
- 8000588:	bcs.n	80005a6 <z_impl_k_msgq_put+0x26>
- 800058a:	movs	r3, #0
- 800058c:	ldr	r2, [r0, #12]
- 800058e:	cmp	r2, r3
- 8000590:	bhi.n	800059c <z_impl_k_msgq_put+0x1c>
- 8000592:	ldr	r3, [r0, #36]	; 0x24
- 8000594:	adds	r3, #1
- 8000596:	str	r3, [r0, #36]	; 0x24
- 8000598:	movs	r0, #0
- 800059a:	pop	{r4, pc}
- 800059c:	ldr	r2, [r0, #32]
- 800059e:	ldrb	r4, [r1, r3]
- 80005a0:	strb	r4, [r2, r3]
- 80005a2:	adds	r3, #1
- 80005a4:	b.n	800058c <z_impl_k_msgq_put+0xc>
- 80005a6:	mov.w	r0, #4294967295	; 0xffffffff
- 80005aa:	b.n	800059a <z_impl_k_msgq_put+0x1a>
+08000b88 <z_log_msg_simple_create_0>:
+ 8000b88:	movs	r3, #0
+ 8000b8a:	b.w	8000b6c <z_log_put>
 
-080005ac <z_impl_k_msgq_get>:
- 80005ac:	ldr	r3, [r0, #36]	; 0x24
- 80005ae:	cbz	r3, 80005cc <z_impl_k_msgq_get+0x20>
- 80005b0:	movs	r3, #0
- 80005b2:	ldr	r2, [r0, #12]
- 80005b4:	cmp	r2, r3
- 80005b6:	bhi.n	80005c2 <z_impl_k_msgq_get+0x16>
- 80005b8:	ldr	r3, [r0, #36]	; 0x24
- 80005ba:	subs	r3, #1
- 80005bc:	str	r3, [r0, #36]	; 0x24
- 80005be:	movs	r0, #0
- 80005c0:	bx	lr
- 80005c2:	ldr	r2, [r0, #28]
- 80005c4:	ldrb	r2, [r2, r3]
- 80005c6:	strb	r2, [r1, r3]
- 80005c8:	adds	r3, #1
- 80005ca:	b.n	80005b2 <z_impl_k_msgq_get+0x6>
- 80005cc:	mov.w	r0, #4294967295	; 0xffffffff
- 80005d0:	bx	lr
-
-080005d2 <z_impl_k_sem_give>:
- 80005d2:	ldrd	r3, r2, [r0, #8]
- 80005d6:	cmp	r3, r2
- 80005d8:	itt	cc
- 80005da:	addcc	r3, #1
- 80005dc:	strcc	r3, [r0, #8]
- 80005de:	bx	lr
-
-080005e0 <z_impl_k_sem_take>:
- 80005e0:	ldr	r3, [r0, #8]
- 80005e2:	cbz	r3, 80005ec <z_impl_k_sem_take+0xc>
- 80005e4:	subs	r3, #1
- 80005e6:	str	r3, [r0, #8]
- 80005e8:	movs	r0, #0
- 80005ea:	bx	lr
- 80005ec:	mov.w	r0, #4294967295	; 0xffffffff
- 80005f0:	bx	lr
-
-080005f2 <z_impl_k_sem_reset>:
- 80005f2:	movs	r3, #0
- 80005f4:	str	r3, [r0, #8]
- 80005f6:	bx	lr
-
-080005f8 <z_setup_new_thread>:
- 80005f8:	push	{r4, lr}
- 80005fa:	ldr	r4, [sp, #20]
- 80005fc:	strd	r3, r2, [r0, #16]
- 8000600:	strd	r4, r1, [r0, #8]
- 8000604:	ldr	r3, [sp, #28]
- 8000606:	ldr	r1, [sp, #24]
- 8000608:	str	r1, [r0, #4]
- 800060a:	str	r3, [r0, #24]
- 800060c:	pop	{r4, pc}
-
-0800060e <z_impl_k_thread_create>:
- 800060e:	push	{r4, r5, lr}
- 8000610:	ldr	r5, [sp, #24]
- 8000612:	strd	r3, r2, [r0, #16]
- 8000616:	strd	r5, r1, [r0, #8]
- 800061a:	movs	r3, #0
- 800061c:	ldr	r1, [sp, #28]
- 800061e:	str	r1, [r0, #4]
- 8000620:	str	r3, [r0, #24]
- 8000622:	pop	{r4, r5, pc}
-
-08000624 <z_init_static_threads>:
- 8000624:	push	{r4, r5, r6, r7, lr}
- 8000626:	ldr	r3, [pc, #40]	; (8000650 <z_init_static_threads+0x2c>)
- 8000628:	ldr	r1, [pc, #40]	; (8000654 <z_init_static_threads+0x30>)
- 800062a:	cmp	r3, r1
- 800062c:	bcc.n	8000630 <z_init_static_threads+0xc>
- 800062e:	pop	{r4, r5, r6, r7, pc}
- 8000630:	ldrd	r2, r7, [r3]
- 8000634:	ldrd	r4, r5, [r3, #8]
- 8000638:	ldrd	r6, r0, [r3, #32]
- 800063c:	ldr.w	ip, [r3, #28]
- 8000640:	str	r6, [r2, #4]
- 8000642:	strd	ip, r7, [r2, #8]
- 8000646:	strd	r5, r4, [r2, #16]
- 800064a:	str	r0, [r2, #24]
- 800064c:	adds	r3, #48	; 0x30
- 800064e:	b.n	800062a <z_init_static_threads+0x6>
- 8000650:	.word	0x080009e0
- 8000654:	.word	0x08000a40
-
-08000658 <z_impl_k_sleep>:
- 8000658:	bx	lr
+08000b8e <z_log_msg_simple_create_1>:
+ 8000b8e:	b.w	8000b6c <z_log_put>
 	...
 
-0800065c <z_impl_device_get_binding>:
- 800065c:	push	{r4, r5, r6, lr}
- 800065e:	mov	r2, r0
- 8000660:	ldr	r6, [pc, #40]	; (800068c <z_impl_device_get_binding+0x30>)
- 8000662:	ldr	r0, [pc, #44]	; (8000690 <z_impl_device_get_binding+0x34>)
- 8000664:	cmp	r0, r6
- 8000666:	bcc.n	800066c <z_impl_device_get_binding+0x10>
- 8000668:	movs	r0, #0
- 800066a:	b.n	8000688 <z_impl_device_get_binding+0x2c>
- 800066c:	ldr	r3, [r0, #0]
- 800066e:	subs	r5, r2, #1
- 8000670:	subs	r3, #1
- 8000672:	ldrb.w	r4, [r3, #1]!
- 8000676:	ldrb.w	r1, [r5, #1]!
- 800067a:	cbz	r4, 8000684 <z_impl_device_get_binding+0x28>
- 800067c:	cmp	r4, r1
- 800067e:	beq.n	8000672 <z_impl_device_get_binding+0x16>
- 8000680:	adds	r0, #20
- 8000682:	b.n	8000664 <z_impl_device_get_binding+0x8>
- 8000684:	cmp	r1, #0
- 8000686:	bne.n	8000680 <z_impl_device_get_binding+0x24>
- 8000688:	pop	{r4, r5, r6, pc}
- 800068a:	nop
- 800068c:	.word	0x08000984
- 8000690:	.word	0x080008f8
+08000b94 <shell_uart_init>:
+ 8000b94:	push	{r4, lr}
+ 8000b96:	movs	r2, #0
+ 8000b98:	sub	sp, #32
+ 8000b9a:	movs	r3, #0
+ 8000b9c:	movs	r4, #0
+ 8000b9e:	strd	r2, r3, [sp, #24]
+ 8000ba2:	movs	r3, #14
+ 8000ba4:	strd	r3, r4, [sp, #12]
+ 8000ba8:	strd	r4, r4, [sp, #4]
+ 8000bac:	ldr	r3, [pc, #20]	; (8000bc4 <shell_uart_init+0x30>)
+ 8000bae:	ldr	r1, [pc, #24]	; (8000bc8 <shell_uart_init+0x34>)
+ 8000bb0:	str	r4, [sp, #0]
+ 8000bb2:	mov.w	r2, #1536	; 0x600
+ 8000bb6:	ldr	r0, [pc, #20]	; (8000bcc <shell_uart_init+0x38>)
+ 8000bb8:	bl	800098e <z_impl_k_thread_create>
+ 8000bbc:	mov	r0, r4
+ 8000bbe:	add	sp, #32
+ 8000bc0:	pop	{r4, pc}
+ 8000bc2:	nop
+ 8000bc4:	.word	0x08000bd1
+ 8000bc8:	.word	0x20002088
+ 8000bcc:	.word	0x20000304
 
-08000694 <z_impl_device_is_ready>:
- 8000694:	ldr	r3, [r0, #12]
- 8000696:	ldrb	r0, [r3, #1]
- 8000698:	bx	lr
+08000bd0 <shell_thread>:
+ 8000bd0:	push	{r4, lr}
+ 8000bd2:	ldr	r4, [pc, #20]	; (8000be8 <shell_thread+0x18>)
+ 8000bd4:	ldr	r3, [r4, #0]
+ 8000bd6:	mov.w	r1, #4294967295	; 0xffffffff
+ 8000bda:	adds	r3, #1
+ 8000bdc:	mov.w	r0, #4294967295	; 0xffffffff
+ 8000be0:	str	r3, [r4, #0]
+ 8000be2:	bl	80009d8 <z_impl_k_sleep>
+ 8000be6:	b.n	8000bd4 <shell_thread+0x4>
+ 8000be8:	.word	0x20000300
 
-0800069a <z_impl_k_timer_start>:
- 800069a:	push	{r4, r5, lr}
- 800069c:	ldrd	r4, r5, [sp, #12]
- 80006a0:	strd	r2, r3, [r0, #8]
- 80006a4:	strd	r4, r5, [r0, #32]
- 80006a8:	pop	{r4, r5, pc}
+08000bec <shell_print_value>:
+ 8000bec:	ldr	r3, [pc, #4]	; (8000bf4 <shell_print_value+0x8>)
+ 8000bee:	movs	r0, #0
+ 8000bf0:	str	r1, [r3, #0]
+ 8000bf2:	bx	lr
+ 8000bf4:	.word	0x20000300
 
-080006aa <z_timer_expiration_handler>:
- 80006aa:	ldr	r3, [r0, #24]
- 80006ac:	cbz	r3, 80006b0 <z_timer_expiration_handler+0x6>
- 80006ae:	bx	r3
- 80006b0:	bx	lr
+08000bf8 <zbus_chan_pub>:
+ 8000bf8:	push	{r4, r5, r6, lr}
+ 8000bfa:	mov	r4, r0
+ 8000bfc:	ldr	r0, [r0, #0]
+ 8000bfe:	movs	r3, #0
+ 8000c00:	ldr	r2, [r4, #4]
+ 8000c02:	cmp	r2, r3
+ 8000c04:	bhi.n	8000c12 <zbus_chan_pub+0x1a>
+ 8000c06:	ldr	r5, [pc, #40]	; (8000c30 <zbus_chan_pub+0x38>)
+ 8000c08:	ldr	r6, [pc, #40]	; (8000c34 <zbus_chan_pub+0x3c>)
+ 8000c0a:	cmp	r5, r6
+ 8000c0c:	bcc.n	8000c1a <zbus_chan_pub+0x22>
+ 8000c0e:	movs	r0, #0
+ 8000c10:	pop	{r4, r5, r6, pc}
+ 8000c12:	ldrb	r2, [r1, r3]
+ 8000c14:	strb	r2, [r0, r3]
+ 8000c16:	adds	r3, #1
+ 8000c18:	b.n	8000c00 <zbus_chan_pub+0x8>
+ 8000c1a:	ldr	r3, [r5, #0]
+ 8000c1c:	cmp	r4, r3
+ 8000c1e:	bne.n	8000c2c <zbus_chan_pub+0x34>
+ 8000c20:	ldr	r3, [r5, #4]
+ 8000c22:	ldrb	r2, [r3, #0]
+ 8000c24:	cbnz	r2, 8000c2c <zbus_chan_pub+0x34>
+ 8000c26:	ldr	r3, [r3, #8]
+ 8000c28:	mov	r0, r4
+ 8000c2a:	blx	r3
+ 8000c2c:	adds	r5, #8
+ 8000c2e:	b.n	8000c0a <zbus_chan_pub+0x12>
+ 8000c30:	.word	0x08000e20
+ 8000c34:	.word	0x08000e28
 
-080006b2 <work_queue_main>:
- 80006b2:	push	{r4, lr}
- 80006b4:	ldr	r4, [r0, #48]	; 0x30
- 80006b6:	cbnz	r4, 80006ba <work_queue_main+0x8>
- 80006b8:	pop	{r4, pc}
- 80006ba:	ldr	r3, [r4, #4]
- 80006bc:	mov	r0, r4
- 80006be:	blx	r3
- 80006c0:	ldr	r4, [r4, #0]
- 80006c2:	b.n	80006b6 <work_queue_main+0x4>
-
-080006c4 <k_work_submit>:
- 80006c4:	ldr	r3, [pc, #8]	; (80006d0 <k_work_submit+0xc>)
- 80006c6:	str	r3, [r0, #8]
- 80006c8:	str	r0, [r3, #48]	; 0x30
- 80006ca:	movs	r0, #1
- 80006cc:	bx	lr
- 80006ce:	nop
- 80006d0:	.word	0x20000284
-
-080006d4 <k_work_schedule>:
- 80006d4:	strd	r2, r3, [r0, #24]
- 80006d8:	ldr	r3, [pc, #8]	; (80006e4 <k_work_schedule+0x10>)
- 80006da:	str	r3, [r0, #8]
- 80006dc:	str	r0, [r3, #48]	; 0x30
- 80006de:	movs	r0, #1
- 80006e0:	bx	lr
- 80006e2:	nop
- 80006e4:	.word	0x20000284
-
-080006e8 <k_work_queue_start>:
- 80006e8:	push	{r4, r5, lr}
- 80006ea:	sub	sp, #36	; 0x24
- 80006ec:	movs	r4, #0
- 80006ee:	movs	r5, #0
- 80006f0:	strd	r3, r4, [sp, #12]
- 80006f4:	strd	r4, r5, [sp, #24]
- 80006f8:	strd	r4, r4, [sp, #4]
- 80006fc:	ldr	r3, [pc, #8]	; (8000708 <k_work_queue_start+0x20>)
- 80006fe:	str	r0, [sp, #0]
- 8000700:	bl	800060e <z_impl_k_thread_create>
- 8000704:	add	sp, #36	; 0x24
- 8000706:	pop	{r4, r5, pc}
- 8000708:	.word	0x080006b3
-
-0800070c <k_sys_work_q_init>:
- 800070c:	push	{r0, r1, r4, lr}
- 800070e:	movs	r4, #0
- 8000710:	ldr	r1, [pc, #20]	; (8000728 <k_sys_work_q_init+0x1c>)
- 8000712:	ldr	r0, [pc, #24]	; (800072c <k_sys_work_q_init+0x20>)
- 8000714:	str	r4, [sp, #0]
- 8000716:	mov.w	r3, #4294967295	; 0xffffffff
- 800071a:	mov.w	r2, #1024	; 0x400
- 800071e:	bl	80006e8 <k_work_queue_start>
- 8000722:	mov	r0, r4
- 8000724:	add	sp, #8
- 8000726:	pop	{r4, pc}
- 8000728:	.word	0x20001478
- 800072c:	.word	0x20000284
-
-08000730 <smf_set_initial>:
- 8000730:	ldr	r3, [r1, #0]
- 8000732:	str	r1, [r0, #0]
- 8000734:	cbz	r3, 8000738 <smf_set_initial+0x8>
- 8000736:	bx	r3
- 8000738:	bx	lr
-
-0800073a <smf_set_state>:
- 800073a:	ldr	r3, [r0, #0]
- 800073c:	ldr	r3, [r3, #8]
- 800073e:	push	{r4, r5, r6, lr}
- 8000740:	mov	r4, r0
- 8000742:	mov	r5, r1
- 8000744:	cbz	r3, 8000748 <smf_set_state+0xe>
- 8000746:	blx	r3
- 8000748:	ldr	r3, [r4, #0]
- 800074a:	strd	r5, r3, [r4]
- 800074e:	ldr	r3, [r5, #0]
- 8000750:	cbz	r3, 800075a <smf_set_state+0x20>
- 8000752:	mov	r0, r4
- 8000754:	ldmia.w	sp!, {r4, r5, r6, lr}
- 8000758:	bx	r3
- 800075a:	pop	{r4, r5, r6, pc}
-
-0800075c <smf_run_state>:
- 800075c:	ldr	r3, [r0, #0]
- 800075e:	ldr	r3, [r3, #4]
- 8000760:	push	{r4, lr}
- 8000762:	mov	r4, r0
- 8000764:	cbz	r3, 8000768 <smf_run_state+0xc>
- 8000766:	blx	r3
- 8000768:	ldr	r0, [r4, #8]
- 800076a:	pop	{r4, pc}
-
-0800076c <bt_gatt_attr_read_service>:
- 800076c:	ldr	r3, [r1, #0]
- 800076e:	ldrh	r0, [r3, #2]
- 8000770:	bx	lr
-
-08000772 <bt_gatt_attr_read_chrc>:
- 8000772:	ldrh	r0, [r1, #16]
- 8000774:	bx	lr
-	...
-
-08000778 <rx_thread>:
- 8000778:	push	{r4, lr}
- 800077a:	ldr	r4, [pc, #20]	; (8000790 <rx_thread+0x18>)
- 800077c:	ldr	r3, [r4, #0]
- 800077e:	mov.w	r1, #4294967295	; 0xffffffff
- 8000782:	adds	r3, #1
- 8000784:	mov.w	r0, #4294967295	; 0xffffffff
- 8000788:	str	r3, [r4, #0]
- 800078a:	bl	8000658 <z_impl_k_sleep>
- 800078e:	b.n	800077c <rx_thread+0x4>
- 8000790:	.word	0x200002bc
-
-08000794 <bt_enable>:
- 8000794:	push	{r4, lr}
- 8000796:	movs	r2, #0
- 8000798:	sub	sp, #32
- 800079a:	movs	r3, #0
- 800079c:	movs	r4, #0
- 800079e:	strd	r2, r3, [sp, #24]
- 80007a2:	mvn.w	r3, #1
- 80007a6:	strd	r3, r4, [sp, #12]
- 80007aa:	strd	r4, r4, [sp, #4]
- 80007ae:	ldr	r3, [pc, #20]	; (80007c4 <bt_enable+0x30>)
- 80007b0:	ldr	r1, [pc, #20]	; (80007c8 <bt_enable+0x34>)
- 80007b2:	str	r4, [sp, #0]
- 80007b4:	mov.w	r2, #2048	; 0x800
- 80007b8:	ldr	r0, [pc, #16]	; (80007cc <bt_enable+0x38>)
- 80007ba:	bl	800060e <z_impl_k_thread_create>
- 80007be:	mov	r0, r4
- 80007c0:	add	sp, #32
- 80007c2:	pop	{r4, pc}
- 80007c4:	.word	0x08000779
- 80007c8:	.word	0x20001878
- 80007cc:	.word	0x200002c0
-
-080007d0 <bt_le_adv_start>:
- 80007d0:	ldr	r3, [pc, #4]	; (80007d8 <bt_le_adv_start+0x8>)
- 80007d2:	movs	r0, #0
- 80007d4:	str	r2, [r3, #0]
- 80007d6:	bx	lr
- 80007d8:	.word	0x200002bc
-
-080007dc <shell_uart_init>:
- 80007dc:	push	{r4, lr}
- 80007de:	movs	r2, #0
- 80007e0:	sub	sp, #32
- 80007e2:	movs	r3, #0
- 80007e4:	movs	r4, #0
- 80007e6:	strd	r2, r3, [sp, #24]
- 80007ea:	movs	r3, #14
- 80007ec:	strd	r3, r4, [sp, #12]
- 80007f0:	strd	r4, r4, [sp, #4]
- 80007f4:	ldr	r3, [pc, #20]	; (800080c <shell_uart_init+0x30>)
- 80007f6:	ldr	r1, [pc, #24]	; (8000810 <shell_uart_init+0x34>)
- 80007f8:	str	r4, [sp, #0]
- 80007fa:	mov.w	r2, #1536	; 0x600
- 80007fe:	ldr	r0, [pc, #20]	; (8000814 <shell_uart_init+0x38>)
- 8000800:	bl	800060e <z_impl_k_thread_create>
- 8000804:	mov	r0, r4
- 8000806:	add	sp, #32
- 8000808:	pop	{r4, pc}
- 800080a:	nop
- 800080c:	.word	0x08000819
- 8000810:	.word	0x20002078
- 8000814:	.word	0x200002f4
-
-08000818 <shell_thread>:
- 8000818:	push	{r4, lr}
- 800081a:	ldr	r4, [pc, #20]	; (8000830 <shell_thread+0x18>)
- 800081c:	ldr	r3, [r4, #0]
- 800081e:	mov.w	r1, #4294967295	; 0xffffffff
- 8000822:	adds	r3, #1
- 8000824:	mov.w	r0, #4294967295	; 0xffffffff
- 8000828:	str	r3, [r4, #0]
- 800082a:	bl	8000658 <z_impl_k_sleep>
- 800082e:	b.n	800081c <shell_thread+0x4>
- 8000830:	.word	0x200002f0
-
-08000834 <shell_print_value>:
- 8000834:	ldr	r3, [pc, #4]	; (800083c <shell_print_value+0x8>)
- 8000836:	movs	r0, #0
- 8000838:	str	r1, [r3, #0]
- 800083a:	bx	lr
- 800083c:	.word	0x200002f0
-
-08000840 <zbus_chan_pub>:
- 8000840:	push	{r4, r5, r6, lr}
- 8000842:	mov	r4, r0
- 8000844:	ldr	r0, [r0, #0]
- 8000846:	movs	r3, #0
- 8000848:	ldr	r2, [r4, #4]
- 800084a:	cmp	r2, r3
- 800084c:	bhi.n	800085a <zbus_chan_pub+0x1a>
- 800084e:	ldr	r5, [pc, #40]	; (8000878 <zbus_chan_pub+0x38>)
- 8000850:	ldr	r6, [pc, #40]	; (800087c <zbus_chan_pub+0x3c>)
- 8000852:	cmp	r5, r6
- 8000854:	bcc.n	8000862 <zbus_chan_pub+0x22>
- 8000856:	movs	r0, #0
- 8000858:	pop	{r4, r5, r6, pc}
- 800085a:	ldrb	r2, [r1, r3]
- 800085c:	strb	r2, [r0, r3]
- 800085e:	adds	r3, #1
- 8000860:	b.n	8000848 <zbus_chan_pub+0x8>
- 8000862:	ldr	r3, [r5, #0]
- 8000864:	cmp	r4, r3
- 8000866:	bne.n	8000874 <zbus_chan_pub+0x34>
- 8000868:	ldr	r3, [r5, #4]
- 800086a:	ldrb	r2, [r3, #0]
- 800086c:	cbnz	r2, 8000874 <zbus_chan_pub+0x34>
- 800086e:	ldr	r3, [r3, #8]
- 8000870:	mov	r0, r4
- 8000872:	blx	r3
- 8000874:	adds	r5, #8
- 8000876:	b.n	8000852 <zbus_chan_pub+0x12>
- 8000878:	.word	0x08000a68
- 800087c:	.word	0x08000a70
-
-08000880 <zbus_chan_read>:
- 8000880:	push	{r4, lr}
- 8000882:	ldr	r4, [r0, #0]
- 8000884:	movs	r3, #0
- 8000886:	ldr	r2, [r0, #4]
- 8000888:	cmp	r2, r3
- 800088a:	bhi.n	8000890 <zbus_chan_read+0x10>
- 800088c:	movs	r0, #0
- 800088e:	pop	{r4, pc}
- 8000890:	ldrb	r2, [r4, r3]
- 8000892:	strb	r2, [r1, r3]
- 8000894:	adds	r3, #1
- 8000896:	b.n	8000886 <zbus_chan_read+0x6>
+08000c38 <zbus_chan_read>:
+ 8000c38:	push	{r4, lr}
+ 8000c3a:	ldr	r4, [r0, #0]
+ 8000c3c:	movs	r3, #0
+ 8000c3e:	ldr	r2, [r0, #4]
+ 8000c40:	cmp	r2, r3
+ 8000c42:	bhi.n	8000c48 <zbus_chan_read+0x10>
+ 8000c44:	movs	r0, #0
+ 8000c46:	pop	{r4, pc}
+ 8000c48:	ldrb	r2, [r4, r3]
+ 8000c4a:	strb	r2, [r1, r3]
+ 8000c4c:	adds	r3, #1
+ 8000c4e:	b.n	8000c3e <zbus_chan_read+0x6>

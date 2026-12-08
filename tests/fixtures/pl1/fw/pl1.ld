@@ -52,6 +52,7 @@ SECTIONS
 	shell_root_cmds_area : { KEEP(*(SORT(._shell_root_cmds.static.*))) } > FLASH
 	shell_subcmds_area : { KEEP(*(SORT(._shell_subcmds.static.*))) } > FLASH
 	pl1_sm_state_area : { KEEP(*(SORT(._pl1_sm_state.static.*))) } > FLASH
+	log_const_area : { KEEP(*(SORT(._log_const.static.*))) } > FLASH
 	rodata : { *(.rodata .rodata.*) } > FLASH
 	datas : { *(.data .data.*) } > RAM AT > FLASH
 	k_msgq_area : { KEEP(*(SORT(._k_msgq.static.*))) } > RAM AT > FLASH

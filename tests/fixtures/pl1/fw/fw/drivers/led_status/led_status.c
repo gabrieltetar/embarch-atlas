@@ -1,5 +1,8 @@
 #include <zephyr/devicetree_generated.h>
+#include <zephyr/logging/log.h>
 #include <drivers/led_status.h>
+
+LOG_MODULE_REGISTER(led_status);
 
 struct led_status_data {
 	bool on;
@@ -10,6 +13,7 @@ static int led_status_set(const struct device *dev, bool on)
 	struct led_status_data *data = dev->data;
 
 	data->on = on;
+	LOG_DBG("led %u", on);
 	return 0;
 }
 
@@ -18,6 +22,7 @@ static int led_status_init(const struct device *dev)
 	struct led_status_data *data = dev->data;
 
 	data->on = false;
+	LOG_DBG("led init");
 	return 0;
 }
 

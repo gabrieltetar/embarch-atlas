@@ -88,6 +88,13 @@ static inline k_tid_t k_thread_create(struct k_thread *new_thread, k_thread_stac
 	return z_impl_k_thread_create(new_thread, stack, stack_size, entry, p1, p2, p3, prio, options, delay);
 }
 
+int64_t z_impl_k_uptime_ticks(void);
+
+static inline int64_t k_uptime_ticks(void)
+{
+	return z_impl_k_uptime_ticks();
+}
+
 int32_t z_impl_k_sleep(k_timeout_t timeout);
 
 static inline int32_t k_sleep(k_timeout_t timeout)
