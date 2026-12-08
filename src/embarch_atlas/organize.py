@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from . import features, groupfile, story as storymod
+from . import features, flow as flowmod, groupfile, story as storymod
 from .common import read_json, write_json
 from .prov import weakest
 
@@ -40,7 +40,8 @@ def story_key(ad: Path) -> str | None:
 
 class Facts:
     def __init__(self, ad: Path, docs: dict[str, dict], fdoc: dict | None, chain: dict, pins: dict, calls: set[tuple[str, str]],
-                 dt: dict, nets: dict, nodes: dict, roles_by_board: dict[str, dict] | None = None, mcu: str | None = None):
+                 dt: dict, nets: dict, nodes: dict, roles_by_board: dict[str, dict] | None = None, mcu: str | None = None,
+                 fl: dict | None = None):
         self.ad = Path(ad)
         self.docs = docs
         self.fdoc = fdoc or {"features": []}
@@ -54,6 +55,7 @@ class Facts:
         self.nodes = nodes or {}
         self.roles = roles_by_board or {}
         self.mcu = mcu
+        self.flow = fl or {}
         self.groups = {g["id"]: (b, g) for b, d in docs.items() for g in d["groups"]}
         self.galias = {a: g["id"] for b, d in docs.items() for g in d["groups"] for a in g.get("aliases") or []}
         self.feats = {f["id"]: f for f in self.fdoc["features"]}
@@ -193,6 +195,68 @@ def portal_hop(F: Facts, a: str, b: str, a_at: str) -> dict | None:
     return None
 
 
+def origin_feature(F: Facts) -> str | None:
+    if not getattr(F, "mcu", None):
+        return None
+    board, ref = F.mcu.split(":", 1)
+    gid = next((g for g, (b, x) in F.groups.items() if b == board and any(m["ref"] == ref for m in x["members"])), None)
+    home = (F.groups[gid][1].get("home") or {}).get("feature") if gid else None
+    return F.top.get(home, home) if home else None
+
+
+def shared_modules(F: Facts) -> set[str]:
+    cached = getattr(F, "_shared_modules", None)
+    if cached is not None:
+        return cached
+    origin = origin_feature(F)
+    owners: dict[str, set[str]] = collections.defaultdict(set)
+    for f in (getattr(F, "fdoc", None) or {}).get("features") or []:
+        top = F.top.get(f["id"], f["id"])
+        for link in f.get("modules") or []:
+            if not link.get("missing"):
+                owners[link["id"]].add(top)
+    out = {m for m, tops in owners.items() if len(tops) > 1 or (origin is not None and origin in tops)}
+    F._shared_modules = out
+    return out
+
+
+def hop_blocked(F: Facts, module: str) -> bool:
+    return bool(flowmod.INFRA_MODULE.match(module)) or module in shared_modules(F)
+
+
+def flow_hop(F: Facts, ma: set[str], mb: set[str]) -> dict | None:
+    fl = getattr(F, "flow", None) or {}
+    if not fl or not ma or not mb:
+        return None
+    product = {a["id"]: a for a in fl.get("activities") or [] if a.get("reach") == "product" and not hop_blocked(F, a["module"])}
+    writes: dict[str, set[str]] = collections.defaultdict(set)
+    reads: dict[str, set[str]] = collections.defaultdict(set)
+    for aid, a in product.items():
+        for s in a.get("steps") or []:
+            if s.get("via") == "msg" and s.get("object"):
+                (writes if s.get("op") == "write" else reads)[s["object"]].add(aid)
+    for obj in sorted(writes):
+        for w in sorted(writes[obj]):
+            for r in sorted(reads.get(obj, ())):
+                mw, mr = product[w]["module"], product[r]["module"]
+                if w != r and mw != mr and (mw in ma and mr in mb or mw in mb and mr in ma):
+                    return {"kind": "msg", "basis": f"{w} writes {obj}, {r} reads it; both are reached from a product entry",
+                            "via": [w, r]}
+    reach = fl.get("reach") or {}
+    for c in fl.get("calls") or []:
+        caller = (c.get("from") or [None])[0]
+        if c.get("scope") != "exact" or not caller or hop_blocked(F, caller) or (reach.get(caller) or {}).get("class") != "product":
+            continue
+        for t in c.get("targets") or []:
+            callee = (t.get("to") or [None])[0]
+            if not callee or callee == caller or hop_blocked(F, callee) or (reach.get(callee) or {}).get("class") != "product":
+                continue
+            if caller in ma and callee in mb or caller in mb and callee in ma:
+                return {"kind": "api", "basis": f"{c['from'][1]} calls {c['api'][4:]}.{c['slot']} on {t['dt'][3:]}, the one device it can name",
+                        "via": [caller, callee]}
+    return None
+
+
 def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: set[str], kind: str | None = None) -> dict | None:
     if not a or not b:
         return None
@@ -229,7 +293,8 @@ def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: s
             for pid, func in F.periph_of_pin(port):
                 if pid == dst:
                     return {"kind": "pin", "basis": f"{net.split(':')[-1]} reaches MCU pin {port} ({func})"}
-    ma, mb = F.stage_modules(a), F.stage_modules(b)
+    ma = {m for m in F.stage_modules(a) if not hop_blocked(F, m)}
+    mb = {m for m in F.stage_modules(b) if not hop_blocked(F, m)}
     for x in sorted(ma):
         for y in sorted(mb):
             if x != y and ((x, y) in F.calls or (y, x) in F.calls):
@@ -241,8 +306,11 @@ def hop(F: Facts, a: str | None, b: str | None, a_at: str, b_at: str, outputs: s
     for m in sorted(reach):
         down = set(reach[m]) | {z for y in reach[m] for z in reach.get(y, ())}
         hit_a, hit_b = sorted(down & ma), sorted(down & mb)
-        if hit_a and hit_b and m not in ma | mb:
+        if hit_a and hit_b and m not in ma | mb and not hop_blocked(F, m):
             return {"kind": "caller", "basis": f"{m} calls into {hit_a[0]} and {hit_b[0]}"}
+    by_flow = flow_hop(F, ma, mb)
+    if by_flow:
+        return by_flow
     if a.startswith("feat:") and F.top.get(b) == a or b.startswith("feat:") and F.top.get(a) == b:
         return {"kind": "contains", "basis": f"{a} holds {b}" if F.top.get(b) == a else f"{b} holds {a}"}
     return None
@@ -422,6 +490,8 @@ def build(F: Facts, story: dict | None, atlas_id: str, key: str | None) -> dict:
     from . import flight as flightmod
     doc["questions"] = questions.detect(F, story, doc, origin_hint(F, core), F.ad, flightmod.load(F.ad / "atlases" / atlas_id))
     doc["checks"] = questions.checks(F, story, doc) + questions.coverage(F, story, doc, F.ad)
+    if getattr(F, "flow", None):
+        doc["fw_marks"] = questions.fw_marks(F, story, doc["questions"])
     open_q = [q for q in doc["questions"] if q["state"] in ("open", "reopened")]
     doc["round"] = {"cap": ROUND_CAP, "open": len(open_q), "shown": sum(1 for q in open_q if q["in_round"])}
     return doc
@@ -459,6 +529,7 @@ def write(atlas: Path, doc: dict) -> Path:
 
 
 def facts_from_atlas(ad: Path, atlas: Path, graph: dict | None = None) -> Facts:
+    fl = flowmod.read(atlas)
     graph = graph if graph is not None else (read_json(atlas / "graph.json") if (atlas / "graph.json").is_file() else {})
     docs = {p.parent.name: groupfile.load(ad, p.parent.name) for p in sorted(Path(ad).glob("boards/*/netlist.json"))}
     fdoc = features.load(ad)
@@ -466,10 +537,11 @@ def facts_from_atlas(ad: Path, atlas: Path, graph: dict | None = None) -> Facts:
     features.overlay(docs, fdoc, chain)
     pins = read_json(atlas / "pins.json") if (atlas / "pins.json").is_file() else {"pins": []}
     dt = read_json(atlas / "dt.json") if (atlas / "dt.json").is_file() else {"nodes": {}}
-    return facts_from_graph(ad, docs, fdoc, chain, pins, dt, graph)
+    return facts_from_graph(ad, docs, fdoc, chain, pins, dt, graph, fl)
 
 
-def facts_from_graph(ad: Path, docs: dict, fdoc: dict | None, chain: dict, pins: dict, dt: dict, graph: dict) -> Facts:
+def facts_from_graph(ad: Path, docs: dict, fdoc: dict | None, chain: dict, pins: dict, dt: dict, graph: dict,
+                     fl: dict | None = None) -> Facts:
     from . import roles as rolesmod
     nodes = {n["id"]: n for n in graph.get("nodes") or []}
     drivers: dict[str, set[str]] = collections.defaultdict(set)
@@ -488,7 +560,7 @@ def facts_from_graph(ad: Path, docs: dict, fdoc: dict | None, chain: dict, pins:
             roles_by_board[b] = (read_json(p).get("roles") or {}) if p.is_file() else {}
         except (OSError, ValueError):
             roles_by_board[b] = {}
-    return Facts(ad, docs, fdoc, chain, pins, calls, dt, graph.get("nets") or {}, nodes, roles_by_board, mcu)
+    return Facts(ad, docs, fdoc, chain, pins, calls, dt, graph.get("nets") or {}, nodes, roles_by_board, mcu, fl)
 
 
 def dumps(doc: dict) -> str:

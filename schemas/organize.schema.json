@@ -101,7 +101,9 @@
               "module",
               "physical",
               "supply",
-              "portal"
+              "portal",
+              "msg",
+              "api"
              ]
             },
             "basis": {
@@ -283,7 +285,7 @@
      },
      "gap": {
       "type": "string",
-      "pattern": "^G([1-9]|1[0-2]|17)$"
+      "pattern": "^G([1-9]|1[0-7])$"
      },
      "key": {
       "type": "string",
@@ -419,6 +421,14 @@
    ],
    "additionalProperties": false
   },
+  "fw_marks": {
+   "description": "one per firmware finding of gaps G13 to G16: the mark the map draws, changed by the engineer's answer and never by the fact; warn (amber), planned (grey, not written yet), none (by design)",
+   "type": "array",
+   "items": {"type": "object", "required": ["key", "gap", "class", "mark", "question"], "additionalProperties": false,
+             "properties": {"key": {"type": "string"}, "gap": {"enum": ["G13", "G14", "G15", "G16"]},
+                            "class": {"enum": ["driver-bench-only", "state-starts-nothing", "handler-calls-nothing", "driver-unreached"]},
+                            "mark": {"enum": ["warn", "planned", "none"]}, "question": {"type": ["string", "null"]}}}
+  },
   "core": {
    "type": "array",
    "items": {
@@ -450,7 +460,7 @@
     },
     "gap": {
      "type": "string",
-     "pattern": "^G([1-9]|1[0-2]|17)$"
+     "pattern": "^G([1-9]|1[0-7])$"
     },
     "key": {
      "type": "string",

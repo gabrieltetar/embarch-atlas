@@ -2593,8 +2593,16 @@ group.
 a connector anchor of the next stage's groups (`connector`); to an external the story's `outputs[]` names (`declared`); a
 signal port net the two stages' groups share, or a mated pair (`net`); a net of one reaching an MCU pin whose pinctrl
 function or GPIO port is the other, a peripheral (`pin`); a call between their modules, or a module calling into both, a
-peripheral's modules being the drivers of its node and the nodes under it (`caller`); one feature holding the other
-(`contains`). None is `hop: null`, gap G5, and the chain is drawn with a break. Each stage also carries `resolved` (through
+peripheral's modules being the drivers of its node and the nodes under it (`caller`); a strict flow link (`msg` or `api`,
+below); one feature holding the other (`contains`). None is `hop: null`, gap G5, and the chain is drawn with a break.
+**The strict hop rule.** A hop never closes through a shared module: the `caller` and flow rules drop, from both stages'
+modules and from a module calling into both, every infrastructure module (`flow.INFRA_MODULE`: logging, printing, the
+clock and timer driver, assert and fatal handlers, string helpers) and every module of the origin's feature or linked by two
+top-level features (`organize.shared_modules`). `flow.json` closes a hop only by a `msg` link (an activity writes a kernel
+object that another activity reads, the two in modules of the two stages) or an `api` call of `scope: exact` from a module
+of one stage to a module of the other, and only when both ends are `product` (an activity's displayed class, a module's
+reach class): a bounded call, a callback, a `possible` or `bench-only` end never closes one. Homes, serves and supplies
+never read flow. Each stage also carries `resolved` (through
 aliases), `missing`, and `home` (its top-level feature); each chain its `pivot` (named, else the peripheral stage, the MCU's
 group or its feature), `loop`, and the side of the pivot each feature's stages fall on (`side`, for the floor).
 
@@ -2630,15 +2638,28 @@ run on every `join` and `graph` and write `organize.json` `questions[]`; nothing
 | G7 | a drafted tier records a later test in `also` |
 | G6 | once features exist, a group used by no feature whose chain reaches an MCU pin or a driver (an orphan); a supply net with no proven source (its options are the supply's `candidates`, each writing a `power_feeds` entry by the answer's `feed <net>=<group>`; a net with several drivers leads with "a shared bus", recommended, which writes a `power_feeds` entry from `bus`: the supply then carries `bus` and is not asked again) |
 | G8 | an output names no receiver (a declared sink is its own receiver and is never asked) |
+| G13 | `driver-bench-only`: drivers reached only from shell commands, folded into one question per feature ("3 drivers of pH measurement are reached only from shell commands: … Why?"; not written yet, recommended; started from the application, I will point to it; bench only, by design) |
+| G14 | `state-starts-nothing`: states of the firmware's own state machine (never a machine outside its tree) that reach no module outside it, one question per machine (not written yet; it only waits, by design; it starts something I will point to) |
+| G15 | `handler-calls-nothing`: callbacks and interface handlers that call nothing outside their module, one question per feature (not written yet; a stub, by design) |
+| G16 | `driver-unreached`: built drivers no entry point reaches, one question per feature (its user is not written yet, recommended; used from somewhere the atlas cannot follow; built for another target on purpose). Removal is never recommended |
 
 - **Phrasing.** One sentence of fact; an absence is phrased with its search ("the atlas found no devicetree use … in the
   devicetree and the call graph") and offers "It exists, I will point to it"; two to four options, the recommendation first
   with its reason; "I don't know yet" last, always. A question id is built from the feature, the chain or the net, never
   from a designator (`q:orphan:net:main:STAT_LED`).
-- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, G7, G6, G8, G17; at most seven are
-  `in_round`, the rest wait for the next round. A round never blocks the map.
+- **Ranking and the cap.** G1, G10, G2 and G12 (largest feature first), G11, G9, G3, G4, G5, the firmware gaps G13 to G16
+  (core features and the firmware's own machine first, then transport), G7, G6, G8, G17; at most seven are `in_round`, at
+  most three of them firmware questions; the rest wait for the next round. A round never blocks the map.
+- **Firmware gaps** are asked only for a core or transport feature (a driver bound, by a feature link, a devicetree link, a
+  group's driver link or a dedicated peripheral, to such a feature; a handler on one; a state of the firmware's own machine,
+  whose feature is the origin when no feature links its module); the rest stay marks. **An answer changes the mark, never
+  the fact**: `organize.json` `fw_marks[]` holds one row per G13 to G16 finding with its mark, `warn` until answered,
+  `planned` (grey) after "not written yet", `none` after "by design"; `flow.json` keeps every finding, and nothing is
+  written to a product file but the answer in `story.json`. The key hashes the sorted finding keys, so a new driver in the
+  fold reopens the question.
 - **Answer keys (RT-20).** A question's `key` hashes its gap, what it is about and the document and board facts it read
-  (cited text and document keys, members and nets), never a firmware fact: an answered G5 stays answered when a build
+  (cited text and document keys, members and nets), never a firmware fact outside the firmware gaps G13 to G16 (which hash
+  their finding keys): an answered G5 stays answered when a build
   without the hop comes back. `story.json` `answers{}` is keyed by it. A question whose gap no longer fires disappears; one
   whose key changed after an answer is `reopened`; "obsolete" and "reopened" are views, never written states.
 - **Answering.** `story ask` prints the round; `story answer Q1=2 Q3="a sentence"` (or question ids) records it, and MCP

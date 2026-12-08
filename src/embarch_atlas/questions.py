@@ -8,7 +8,12 @@ from pathlib import Path
 from . import rules, story as storymod
 from .organize import CONNECTOR_REF, ROUND_CAP, Facts
 
-RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G7", "G6", "G8", "G17")
+RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G13", "G14", "G15", "G16", "G7", "G6", "G8", "G17")
+FW_GAPS = {"driver-bench-only": "G13", "state-starts-nothing": "G14", "handler-calls-nothing": "G15", "driver-unreached": "G16"}
+FW_CAP = 3
+FW_TIERS = {"core": 2, "transport": 1}
+FW_PLANNED = "fw planned"
+FW_BY_DESIGN = "fw by-design"
 FIRMWARE_ROOT = "fw:"
 DONT_KNOW = "I don't know yet"
 POINT = "It exists, I will point to it"
@@ -416,9 +421,143 @@ def g17(F: Facts) -> list[dict]:
     return out
 
 
+def _module_features(F: Facts) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    dev_driver = {d["dt"]: d.get("driver") for d in (getattr(F, "flow", None) or {}).get("devices") or []}
+    for f in F.fdoc["features"]:
+        top = F.top.get(f["id"], f["id"])
+        for link in f.get("modules") or []:
+            if not link.get("missing"):
+                out.setdefault(link["id"], set()).add(top)
+        for link in f.get("dt") or []:
+            if dev_driver.get(link["id"]) and not link.get("missing"):
+                out.setdefault(dev_driver[link["id"]], set()).add(top)
+    for fid, kinds in ((F.chain or {}).get("links") or {}).items():
+        for link in kinds.get("modules") or []:
+            out.setdefault(link["id"], set()).add(F.top.get(fid, fid))
+    for gid, (_b, g) in F.groups.items():
+        home = (g.get("home") or {}).get("feature")
+        if not home:
+            continue
+        for link in F.group_chain(gid):
+            if link["to"].startswith("code:") and link["kind"] in ("driver", "user"):
+                out.setdefault(link["to"], set()).add(F.top.get(home, home))
+    for p in F.periphs.values():
+        tops = {F.top.get(x["id"], x["id"]) for x in p.get("features") or []}
+        if tops and p.get("scope") == "dedicated":
+            for m in F.periph_modules(p["id"]):
+                out.setdefault(m, set()).update(tops)
+    return out
+
+
+def _fw_tier(org: dict, fid: str | None) -> str | None:
+    return ((org.get("tiers") or {}).get(fid) or {}).get("tier") if fid else None
+
+
+def firmware_home(F: Facts, org: dict, finding: dict, mod_feats: dict[str, set[str]]) -> tuple[str | None, str | None, bool]:
+    fl = getattr(F, "flow", None) or {}
+    gap = FW_GAPS[finding["class"]]
+    if gap == "G14":
+        m = next((x for x in fl.get("machines") or [] if any(s["id"] == finding["key"] for s in x["states"])), None)
+        if not m or not str(m.get("module") or "").startswith("code:" + FIRMWARE_ROOT):
+            return None, None, False
+        feats = sorted(mod_feats.get(m["module"]) or (), key=lambda f: (-FW_TIERS.get(_fw_tier(org, f) or "", 0), f))
+        if not feats:
+            return None, m["id"], True
+        return feats[0], m["id"], _fw_tier(org, feats[0]) in FW_TIERS
+    if gap == "G15":
+        act = next((a for a in fl.get("activities") or [] if a["id"] == finding["key"]), None)
+        fid = F.top.get(act["feature"], act["feature"]) if act and act.get("feature") else None
+        return fid, None, _fw_tier(org, fid) in FW_TIERS
+    feats = sorted(mod_feats.get(finding["key"]) or (), key=lambda f: (-FW_TIERS.get(_fw_tier(org, f) or "", 0), f))
+    fid = feats[0] if feats else None
+    return fid, None, _fw_tier(org, fid) in FW_TIERS
+
+
+def _fw_name(F: Facts, key: str) -> str:
+    if key.startswith("st:"):
+        return key.rsplit(":", 1)[-1]
+    if key.startswith("act:"):
+        act = next((a for a in (getattr(F, "flow", None) or {}).get("activities") or [] if a["id"] == key), None)
+        return (act or {}).get("name") or key[4:]
+    return key.rstrip("/").rsplit("/", 1)[-1]
+
+
+FW_TEXT = {
+    "G13": ("{n} of {where} {verb} reached only from shell commands: {names}. Why?",
+            "The image holds no product entry point that reaches {names}; each is reached from a bench command only.",
+            [("The product code is not written yet", [FW_PLANNED], True, "a bench command written first is how bring-up usually starts", None),
+             ("It is started from the application; I will point to it", ["note exists"], False, None, "a product entry that reaches it"),
+             ("Bench only, by design", [FW_BY_DESIGN], False, None, None)], "driver"),
+    "G14": ("{n} of {where} {verb} nothing: {names}. Why?",
+            "The entry, run and exit functions of {names} reach no module outside the state machine's own.",
+            [("Not written yet", [FW_PLANNED], True, "a state machine is often laid out before its states do anything", None),
+             ("It only waits, by design", [FW_BY_DESIGN], False, None, None),
+             ("It starts something I will point to", ["note exists"], False, None, "a call from the state to another module")], "state"),
+    "G15": ("{n} of {where} {verb} nothing outside {its} module: {names}. Why?",
+            "The image holds no call from {names} into another module.",
+            [("Not written yet", [FW_PLANNED], True, "a handler is often registered before it is filled in", None),
+             ("A stub, by design", [FW_BY_DESIGN], False, None, None)], "handler"),
+    "G16": ("{n} of {where} {verb} built and no entry point reaches {them}: {names}. Is {its} user missing?",
+            "No entry point in the image reaches {names}; each is linked into the build.",
+            [("Its user is not written yet", [FW_PLANNED], True, "a driver is often brought up before the code that uses it", None),
+             ("It is used from somewhere the atlas cannot follow; I will point to it", ["note exists"], False, None,
+              "a call the image shows into it"),
+             ("It is built for another target or configuration, on purpose", [FW_BY_DESIGN], False, None, None)], "driver"),
+}
+FW_VERB = {"G13": ("is", "are"), "G14": ("starts", "start"), "G15": ("calls", "call"), "G16": ("is", "are")}
+
+
+def firmware_questions(F: Facts, doc: dict | None, org: dict) -> list[dict]:
+    fl = getattr(F, "flow", None) or {}
+    mod_feats = _module_features(F)
+    folds: dict[tuple[str, str | None, str | None], list[str]] = {}
+    for finding in fl.get("findings") or []:
+        if finding["class"] not in FW_GAPS:
+            continue
+        fid, machine, ask = firmware_home(F, org, finding, mod_feats)
+        if ask:
+            folds.setdefault((FW_GAPS[finding["class"]], fid, machine), []).append(finding["key"])
+    out = []
+    for (gap, fid, machine), keys in sorted(folds.items(), key=lambda t: (t[0][0], t[0][1] or "", t[0][2] or "")):
+        keys = sorted(set(keys))
+        ask_t, fact_t, opts, noun = FW_TEXT[gap]
+        n = len(keys)
+        names = ", ".join(_fw_name(F, k) for k in keys)
+        owner = (F.feats.get(fid) or {}).get("name", fid) if fid else (machine or "the firmware")[3:]
+        counted = f"{n} {noun}{'s' if n > 1 else ''}"
+        where = f"{owner}" if gap != "G14" or fid else f"the state machine {owner}"
+        text = ask_t.format(n=counted, where=where, verb=FW_VERB[gap][n > 1], names=names, its="its" if n == 1 else "their",
+                            them="it" if n == 1 else "them")
+        text = text[0].upper() + text[1:]
+        fact = fact_t.format(names=names) + " This is what the image holds, never a claim about run time."
+        anchor = fid or machine
+        q = question(gap, f"q:fw:{gap.lower()}:{(anchor or 'origin').split(':', 1)[1]}", [anchor] + keys, text, fact,
+                     [{"search": "the image's entry points, the calls they reach and the reach class of each module"}, {"keys": keys}],
+                     [option(0, t, applies, rec, why, revisit=rev) for t, applies, rec, why, rev in opts],
+                     ["the mark on the map: not written yet turns it grey, by design removes it"], {"gap": gap, "keys": keys},
+                     FW_TIERS.get(_fw_tier(org, fid) or "", 2 if machine else 0))
+        out.append(q)
+    return out
+
+
+def fw_marks(F: Facts, doc: dict | None, qs: list[dict]) -> list[dict]:
+    answers = (doc or {}).get("answers") or {}
+    out = []
+    for finding in (getattr(F, "flow", None) or {}).get("findings") or []:
+        gap = FW_GAPS.get(finding["class"])
+        if not gap:
+            continue
+        q = next((x for x in qs if x["gap"] == gap and finding["key"] in x["about"][1:]), None)
+        applied = set((answers.get(q["key"]) or {}).get("applied") or []) if q and q["state"] == "answered" else set()
+        mark = "planned" if FW_PLANNED in applied else "none" if FW_BY_DESIGN in applied else "warn"
+        out.append({"key": finding["key"], "gap": gap, "class": finding["class"], "mark": mark, "question": q["id"] if q else None})
+    return sorted(out, key=lambda m: (m["gap"], m["key"]))
+
+
 def detect(F: Facts, doc: dict | None, org: dict, origin: dict | None, ad: Path, flight: dict | None = None) -> list[dict]:
     qs = g1(F, doc, ad) + g10_g9(F, doc, org) + g2(F, doc, org) + g12(F) + g11(F, origin) + g3_g4(F, doc, ad) + g5(F, doc, org, flight) \
-        + g7(F, doc) + g6(F) + g8(F, doc) + g17(F)
+        + firmware_questions(F, doc, org) + g7(F, doc) + g6(F) + g8(F, doc) + g17(F)
     return rank(qs, doc, flight)
 
 
@@ -430,8 +569,10 @@ def rank(qs: list[dict], doc: dict | None, flight: dict | None = None) -> list[d
     answers = (doc or {}).get("answers") or {}
     by_q = {a.get("question"): k for k, a in answers.items()}
     order = {g: k for k, g in enumerate(RANK)}
-    qs.sort(key=lambda q: (order[q["gap"]], -q["_size"] if q["gap"] in SIZE_FIRST else 0, q["id"]))
-    shown = 0
+    fw = set(FW_GAPS.values())
+    qs.sort(key=lambda q: (order[q["gap"]] if q["gap"] not in fw else order["G13"], -q["_size"] if q["gap"] in SIZE_FIRST or q["gap"] in fw else 0,
+                           order[q["gap"]], q["id"]))
+    shown = fw_shown = 0
     for k, q in enumerate(qs):
         q["rank"] = k + 1
         a = answers.get(q["key"])
@@ -445,9 +586,10 @@ def rank(qs: list[dict], doc: dict | None, flight: dict | None = None) -> list[d
                 q["note"] = LANDED_NOTE
         elif q["id"] in by_q:
             q["state"] = "reopened"
-        if q["state"] in ("open", "reopened") and shown < ROUND_CAP:
+        if q["state"] in ("open", "reopened") and shown < ROUND_CAP and (q["gap"] not in fw or fw_shown < FW_CAP):
             q["in_round"] = True
             shown += 1
+            fw_shown += q["gap"] in fw
         del q["_size"]
     return qs
 
