@@ -1820,8 +1820,8 @@ its parent exactly, with no rounding to argue about.
 - **A tile with no hardware is a card** (`card: true`): a top-level feature with no group, no
   sub-feature and no peripheral block is sized for its name and one line of purpose, never a tall
   empty column; it raises gap G12 in the question round.
-- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 56 high and as wide as the widest name of the
-  tile's blocks at 10 units a letter plus 24, 120 at least) are laid with
+- **Peripheral blocks** (footprint kind `periph`, `of` the peripheral, 56 high and as wide as its own capped name at
+  10 units a letter plus 24, rounded up to the grid, 120 at least) are laid with
   the groups inside the tile of the feature a peripheral is dedicated to (`chain.json`
   `peripherals[]`); a shared one sits in the tile of the feature that holds the MCU's group. The peripherals no feature
   uses (scope `none`, no warning and no decided change) are one folded block there, `map:idle` (kind `periph-fold`,
@@ -1857,10 +1857,10 @@ its parent exactly, with no rounding to argue about.
   `refloor`, and nothing inside a tile moves. Inside a west core tile, kept children keep their distance from the tile's
   right edge (the keep logic runs mirrored), so a tile that grows grows away from the origin. **Inside a core tile** the
   groups that are chain stages run left to right in stage order, the rest below; a stage-order change re-lays only the
-  core tiles it touches. **Peripheral blocks** sit on the tile edge that faces the origin, wrapped four to a line or to
-  the width (height) of the tile's groups, whichever is more; on the origin tile a shared
-  block faces the zone holding most of its users (ties to the core), and one in use by no feature sits on the south
-  edge. `map.origin.faces[]` puts a face on the origin tile for every shared block on it, ordered along each edge by where
+  core tiles it touches. **Peripheral blocks** of the origin tile sit in bands on its edges, wrapped four to a line or
+  to the width (height) of the tile's groups, whichever is more: a shared block faces the zone holding most of its
+  users (ties to the core), and one in use by no feature sits on the south edge. In every other tile a block packs with
+  the tile's groups and faces nothing (engine 7). `map.origin.faces[]` puts a face on the origin tile for every shared block on it, ordered along each edge by where
   its users are, so no two faces cross; a block homed in another feature's tile has no face (the link between the two tiles
   says it). `map.origin.sides[]` gives, per edge with faces, the zone it faces (where most users sit, the origin's own
   feature left out), the face count and up to three names, chain stages first, for the first screen; `folded` counts the
@@ -1879,7 +1879,7 @@ its parent exactly, with no rounding to argue about.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
   `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
-  drawer. `LAYOUT_ENGINE` is 6 (2 the organizer's, 3 the reference canvas, 4 the firmware strip, 5 the strip at one row
+  drawer. `LAYOUT_ENGINE` is 7 (2 the organizer's, 3 the reference canvas, 4 the firmware strip, 5 the strip at one row
   and block names capped, 6 each block sized by its own name, 7 blocks outside the origin pack with their tile's groups): a kept layout of an older engine is laid afresh once, and `map.moved` says `all` with the
   reason naming every change since the kept engine (`ENGINE_CHANGE`).
 - **The firmware strip (engines 4 and 5).** Every feature tile, top level and sub-feature, holds one footprint of kind
@@ -3242,8 +3242,10 @@ parts table's card column says `card` instead of repeating the document's path. 
 rung once the organizer's matrix and this section were both in (5,243 tokens with every part list cut, 4,474 compact).
 
 The four gaps continue the question round's numbering (G1 to G12 are the organizer's). `dormant-has-driver` is not
-built yet (it will read the tiers of `story.json`) and is listed under "Not run". The questions G13 to G16 raise in
-the engineer's round, and the hop check that reads `api`, `msg` and `callback`, are unit P5b, not built yet.
+built yet (it will read the tiers of `story.json`) and is listed under "Not run". G13 to G16 also raise questions in
+the engineer's round, folded per feature and gap and ranked after G5, at most three a round (`questions.firmware_questions`,
+`FW_CAP`), and the hop check reads `api`, `msg` and `callback` links under the strict hop rule (`organize.hop_blocked`):
+both are described with the question round and the hop check above.
 
 ## The rule check and hardware configurations: the contract
 
