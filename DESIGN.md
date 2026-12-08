@@ -2242,6 +2242,17 @@ on the row (`bounded[]`), never a route. `map.plane_links.code` bundles the kern
 another's reads, for tiles no chain joins. Each lane hop is `closed` when the organizer closed it by a strict flow link,
 `break` when nothing closes it, `not-traced` otherwise. A tile's `flow_cover` is `flow.json`'s `cover`.
 
+The code plane's `map.levels` tokens copy the built `by_tier` (at Z0 a core tile adds its group and peripheral blocks and
+the block marks, every other tile draws its strip marks and counts; activity rows and cards from Z1; routes from Z2).
+`planes[code]` is drawn when `flow.json` exists, else `not-read` with the reason. `map.roster` is the origin's panel: the
+threads whose priority the image states, sorted, each with its basis; the threads it does not state; the kernel objects
+no one feature owns; the init activities; and the coverage line ("6 of 16 rows have a thread"). The lenses are
+`bench-only` and `unreached` only, each marking the activities, the cards and the cards' footprints.
+`changes.json` gains `activities {added, removed, aliases, reach_changed, reaches_changed}` and
+`threads {added, removed, aliases}`: an activity or a thread whose id changed while its entry functions (a thread's entry
+and creator) did not is an alias, never an add and a remove, and an activity claim in `features.json` is found by its id
+or any of its `aliases`. Each is also an `entities` row, so the "Changed since" lens marks it.
+
 ### The binding and product planes' data (`planedata.py`, `Plan.firmware_planes`)
 
 Computed at every `graph` from the files the join already reads (`flow.json`, `kconfig.json`, `dt.json`, the features

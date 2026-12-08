@@ -66,6 +66,43 @@ def _chain_links(chain: dict) -> set[tuple]:
     return {(l["from"], l["to"], l["kind"]) for links in (chain.get("groups") or {}).values() for l in links}
 
 
+def _renames(a: dict[str, dict], b: dict[str, dict], key) -> list[dict]:
+    gone = {key(x): i for i, x in b.items() if i not in a}
+    out = []
+    for i, x in sorted(a.items()):
+        if i not in b and key(x) in gone:
+            out.append({"was": gone.pop(key(x)), "now": i})
+    return out
+
+
+def flow_changes(fa: dict, fb: dict) -> tuple[dict, dict]:
+    if not fa or not fb:
+        return {"added": [], "removed": [], "aliases": [], "reach_changed": [], "reaches_changed": []}, \
+            {"added": [], "removed": [], "aliases": []}
+    aa = {x["id"]: x for x in fa.get("activities") or []}
+    ab = {x["id"]: x for x in fb.get("activities") or []}
+    act_alias = _renames(aa, ab, lambda x: tuple(sorted(tuple(f) for f in x.get("fns") or [])))
+    ta = {x["id"]: x for x in fa.get("threads") or []}
+    tb = {x["id"]: x for x in fb.get("threads") or []}
+    thr_alias = _renames(ta, tb, lambda x: (tuple(x.get("entry") or []), tuple(x.get("created_in") or [])))
+    was_of = {r["now"]: r["was"] for r in act_alias}
+    reach, reaches = [], []
+    for i, x in sorted(aa.items()):
+        old = ab.get(was_of.get(i, i))
+        if not old:
+            continue
+        if old.get("reach") != x.get("reach"):
+            reach.append({"id": i, "was": old.get("reach"), "now": x.get("reach")})
+        if sorted(old.get("modules") or []) != sorted(x.get("modules") or []):
+            reaches.append(i)
+    acts = {"added": sorted(set(aa) - set(ab) - set(was_of)), "removed": sorted(set(ab) - set(aa) - {r["was"] for r in act_alias}),
+            "aliases": act_alias, "reach_changed": reach, "reaches_changed": reaches}
+    thr_now = {r["now"] for r in thr_alias}
+    thrs = {"added": sorted(set(ta) - set(tb) - thr_now), "removed": sorted(set(tb) - set(ta) - {r["was"] for r in thr_alias}),
+            "aliases": thr_alias}
+    return acts, thrs
+
+
 def compute(atlas: Path, base: Path) -> dict:
     g, b = _load(atlas, "graph.json"), _load(base, "graph.json")
     sa, sb = _load(atlas, "atlas.json"), _load(base, "atlas.json")
@@ -173,6 +210,15 @@ def compute(atlas: Path, base: Path) -> dict:
                 tiles.append({"id": t, "was": list(rb), "now": list(ra)})
     ka = {problem_key(p) for p in g.get("problems") or []}
     kb = {problem_key(p) for p in b.get("problems") or []}
+    acts, thrs = flow_changes(_load(atlas, "flow.json"), _load(base, "flow.json"))
+    for i in acts["added"] + thrs["added"]:
+        entities[i] = {"kind": "added", "was": None, "now": i.split(":", 1)[1], "why": None}
+    for i in acts["removed"] + thrs["removed"]:
+        entities[i] = {"kind": "removed", "was": i.split(":", 1)[1], "now": None, "why": None}
+    for r in acts["aliases"] + thrs["aliases"]:
+        entities[r["now"]] = {"kind": "renamed", "was": r["was"], "now": r["now"], "why": "its entry function is the same"}
+    for r in acts["reach_changed"]:
+        entities.setdefault(r["id"], {"kind": "changed", "was": {"reach": r["was"]}, "now": {"reach": r["now"]}, "why": "reach class"})
     return {"schema": SCHEMA, "atlas": sa.get("id") or Path(atlas).name, "base": sb.get("id") or Path(base).name,
             "tools": {"atlas": ta, "base": tb}, "warnings": warnings,
             "parts": {"added": sorted(set(pa) - set(pb)), "removed": sorted(set(pb) - set(pa)), "changed": changed},
@@ -187,6 +233,7 @@ def compute(atlas: Path, base: Path) -> dict:
             "peripherals": _gained(per_b, per_a, ("from", "to", "kind")),
             "hops": hops, "tiles": tiles,
             "problems": {"gained": sorted(ka - kb), "cleared": sorted(kb - ka)},
+            "activities": acts, "threads": thrs,
             "entities": dict(sorted(entities.items()))}
 
 
@@ -196,7 +243,8 @@ def empty(atlas_id: str) -> dict:
             "nets": {"renamed": [], "added": [], "removed": []}, "groups": {"added": [], "removed": [], "members_changed": []},
             "homes": [], "feature_links": {"gained": [], "lost": []}, "chain_links": {"gained": [], "lost": []},
             "supplies": {"gained": [], "lost": []}, "peripherals": {"gained": [], "lost": []}, "hops": [], "tiles": [],
-            "problems": {"gained": [], "cleared": []}, "entities": {}}
+            "problems": {"gained": [], "cleared": []}, "activities": flow_changes({}, {})[0], "threads": flow_changes({}, {})[1],
+            "entities": {}}
 
 
 def write(atlas: Path, doc: dict) -> Path:
@@ -218,6 +266,7 @@ def apply(graph: dict, rows: dict, doc: dict, tombs: dict, base_graph: dict | No
     groups = {g["id"] for g in graph.get("groups") or []}
     feats = {f["id"] for f in graph.get("features") or []}
     nets = {f"net:{k}" for k in graph.get("nets") or {}}
+    nets |= {x["id"] for k in ("activities", "threads") for x in graph.get(k) or []}
     live = [a for a, e in ents.items() if e["kind"] != "removed" and (a in nodes or a in groups or a in feats or a in nets)]
     graph["map"]["lenses"].append({"id": "changed", "name": f"Changed since {doc['base']}", "on": False, "marks": sorted(live),
                                    "count": len(live), "note": doc["warnings"][0] if doc["warnings"] else None})

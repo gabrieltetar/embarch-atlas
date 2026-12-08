@@ -268,6 +268,48 @@ def plane_links(objs: list[dict], acts: list[dict], top_of_feature, fps: dict, c
     return out
 
 
+def roster(thr: list[dict], objs: list[dict], acts: list[dict]) -> dict:
+    read = sorted((t for t in thr if isinstance(t.get("prio"), int)), key=lambda t: (t["prio"], t["id"]))
+    with_thread = sum(1 for a in acts if a["thread"])
+    return {"read": [{"id": t["id"], "prio": t["prio"], "basis": t.get("prio_basis") or "read"} for t in read],
+            "not_read": sorted(t["id"] for t in thr if not isinstance(t.get("prio"), int)),
+            "objects": sorted(o["id"] for o in objs if o["feature"] is None),
+            "init": [a["id"] for a in acts if a["kind"] == "init"],
+            "coverage": f"{with_thread} of {len(acts)} rows have a thread"}
+
+
+def lenses(acts: list[dict], card_list: list[dict]) -> list[dict]:
+    bench = [a["id"] for a in acts if a["reach"] == "bench-only"] + [c["id"] for c in card_list if c["reach"] == "bench-only"]
+    gone = [c["id"] for c in card_list if c["reach"] == "unreached"] + [a["id"] for a in acts if a["reach"] == "unreached"]
+    holders = {c["id"]: c["in"] for c in card_list}
+    out = []
+    for lid, name, ids, note in (("bench-only", "Bench only", bench, flow.REACH_WORDS["bench-only"]),
+                                 ("unreached", "Unreached", gone, flow.REACH_WORDS["unreached"])):
+        marks = sorted(set(ids) | {holders[i] for i in ids if i in holders})
+        out.append({"id": lid, "name": name, "on": False, "marks": marks, "count": len(set(ids)), "note": note})
+    return out
+
+
+CODE_LEVELS = {
+    "Z0": (["feature-tile", "feature-link", "fw-strip", "strip-mark", "flow-cover", "lane-hop", "state-strip"], ["feature-name", "count"]),
+    "Z1": (["feature-tile", "fw-strip", "activity-row", "group-outline", "periph-block", "driver-card", "block-mark", "api-chip",
+            "plane-link", "state-strip", "lane-hop"], ["feature-name", "activity-name", "trigger", "reach", "count", "group-name", "periph-name"]),
+    "Z2": (["feature-tile", "fw-strip", "activity-row", "group-outline", "periph-block", "driver-card", "api-chip", "route", "state-strip"],
+           ["activity-name", "trigger", "thread-tag", "state-tag", "reach", "rate", "group-name", "periph-name"]),
+    "Z3": (["group-outline", "periph-block", "driver-card", "route"], ["activity-name", "reach", "group-name", "periph-name"]),
+}
+CODE_CORE_Z0 = (["group-block", "periph-block", "block-mark"], ["group-name", "periph-name"])
+
+
+def levels(levels_doc: list[dict], tiers) -> None:
+    for lv in levels_doc:
+        draw, label = CODE_LEVELS[lv["id"]]
+        lv["planes"]["code"] = {"draw": list(draw), "label": list(label)}
+        if lv["id"] == "Z0":
+            lv["planes"]["code"]["by_tier"] = {t: ({"draw": draw + CODE_CORE_Z0[0], "label": label + CODE_CORE_Z0[1]} if t == "core"
+                                                   else {"draw": list(draw), "label": list(label)}) for t in tiers}
+
+
 def lane_hops(lane: dict) -> list[dict]:
     out = []
     marks = lane.get("marks") or []

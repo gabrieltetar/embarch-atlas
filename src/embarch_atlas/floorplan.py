@@ -2930,6 +2930,9 @@ class Plan:
             if f["id"] in cover:
                 f["flow_cover"] = {k: int(cover[f["id"]].get(k) or 0) for k in ("entries", "unresolved_indirect", "bounded")}
         if not fl:
+            for p in graph["planes"]:
+                if p["id"] == "code":
+                    p.update({"drawn": False, "state": "not-read", "reason": "no flow.json: the atlas has no ELF, or the join that reads it has not run"})
             return
         origin_tile = self.mcu_feature if self.mcu_feature in fps else None
 
@@ -2940,7 +2943,12 @@ class Plan:
             return None if cur == origin_tile or cur not in self.feature_by else cur
 
         raw = {f["id"]: f for f in (self.inp.get("features") or {}).get("features") or [] if isinstance(f, dict) and f.get("id")}
-        claims = {c["id"]: c for f in raw.values() for c in f.get("activities") or [] if isinstance(c, dict) and c.get("id")}
+        claims = {}
+        for f in raw.values():
+            for c in f.get("activities") or []:
+                if isinstance(c, dict) and c.get("id"):
+                    for k in [c["id"], *(c.get("aliases") or [])]:
+                        claims.setdefault(k, c)
         home = {a["id"]: (a.get("feature") if a.get("feature") in self.feature_by and a.get("feature") != origin_tile else None)
                 for a in fl.get("activities") or []}
         acts = C.activities(fl, claims, home)
@@ -2969,6 +2977,15 @@ class Plan:
         m.setdefault("plane_links", {})["code"] = C.plane_links(objs, acts, lambda f: self.top_of.get(f, f), fps, chained, origin_tile)
         for lane in m.get("lanes") or []:
             lane["hops"] = C.lane_hops(lane)
+        m["roster"] = C.roster(graph["threads"], objs, acts)
+        m["lenses"] = [x for x in m.get("lenses") or [] if x["id"] not in ("bench-only", "unreached")] + C.lenses(acts, card_list)
+        from embarch_atlas.story import TIERS
+        import copy
+        m["levels"] = copy.deepcopy(m["levels"])
+        C.levels(m["levels"], TIERS)
+        for p in graph["planes"]:
+            if p["id"] == "code":
+                p.update({"drawn": True, "state": "fresh", "reason": None})
 
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,

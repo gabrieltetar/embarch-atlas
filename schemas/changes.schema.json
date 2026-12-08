@@ -557,6 +557,23 @@
    ],
    "additionalProperties": false
   },
+  "activities": {
+   "description": "the code plane's activities against the base atlas: added, removed, renamed (the same entry functions under a new id, which keeps the claim), reach class changed, reached modules changed",
+   "type": "object", "additionalProperties": false, "required": ["added", "removed", "aliases", "reach_changed", "reaches_changed"],
+   "properties": {"added": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
+                  "removed": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
+                  "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}},
+                  "reach_changed": {"type": "array", "items": {"type": "object", "required": ["id", "was", "now"], "additionalProperties": false,
+                                                                  "properties": {"id": {"type": "string"}, "was": {"type": ["string", "null"]}, "now": {"type": ["string", "null"]}}}},
+                  "reaches_changed": {"type": "array", "items": {"type": "string"}}}
+  },
+  "threads": {
+   "description": "the firmware's threads against the base atlas; a thread renamed keeps its entry function and creator",
+   "type": "object", "additionalProperties": false, "required": ["added", "removed", "aliases"],
+   "properties": {"added": {"type": "array", "items": {"type": "string", "pattern": "^thr:"}},
+                  "removed": {"type": "array", "items": {"type": "string", "pattern": "^thr:"}},
+                  "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}}}
+  },
   "entities": {
    "type": "object",
    "additionalProperties": {
@@ -611,6 +628,7 @@
  ],
  "additionalProperties": false,
  "$defs": {
+  "alias": {"type": "object", "required": ["was", "now"], "additionalProperties": false, "properties": {"was": {"type": "string"}, "now": {"type": "string"}}},
   "change": {
    "type": "object",
    "properties": {

@@ -2619,7 +2619,9 @@
          "violations",
          "firmware-coverage",
          "reworks",
-         "fixed"
+         "fixed",
+         "bench-only",
+         "unreached"
         ]
        },
        "name": {
@@ -3387,6 +3389,16 @@
                                                                                                             "properties": {"from": {"$ref": "#/$defs/address"}, "to": {"$ref": "#/$defs/address"},
                                                                                                                            "via": {"enum": ["entry", "call", "api", "msg", "callback"]}}}},
                                                                         "pts": {"$ref": "#/$defs/pts"}}}}
+    },
+    "roster": {
+     "description": "schema 4, the origin's panel on the code plane: the threads whose priority the image states, sorted, then those it does not; the kernel objects and the init entries at the origin; the tab sorts and filters nothing else",
+     "type": "object", "required": ["read", "not_read", "objects", "init", "coverage"], "additionalProperties": false,
+     "properties": {"read": {"type": "array", "items": {"type": "object", "required": ["id", "prio", "basis"], "additionalProperties": false,
+                                                          "properties": {"id": {"type": "string", "pattern": "^thr:"}, "prio": {"type": "integer"}, "basis": {"type": "string"}}}},
+                    "not_read": {"type": "array", "items": {"type": "string", "pattern": "^thr:"}},
+                    "objects": {"type": "array", "items": {"type": "string", "pattern": "^obj:"}},
+                    "init": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
+                    "coverage": {"type": "string"}}
     },
     "plane_links": {
      "description": "schema 4: per plane, the links between top-level tiles that are not on a chain, bundled per pair and kind",

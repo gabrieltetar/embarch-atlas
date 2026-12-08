@@ -122,3 +122,71 @@ def test_a_rebuild_moves_nothing(tmp_path):
     again = pl1_fw.build(ad, atlas)
     assert {k: v for k, v in again["map"].items() if k != "moved"} == {k: v for k, v in first["map"].items() if k != "moved"}
     assert again["map"]["moved"] == {"mode": "none", "ids": [], "reason": None}
+
+
+def test_the_graph_serves_levels_drawn_roster_and_the_two_lenses(tmp_path):
+    _ad, _atlas, g = built(tmp_path)
+    assert errors(dict(g, schema=4)) == []
+    code = next(p for p in g["planes"] if p["id"] == "code")
+    assert code["drawn"] and code["state"] == "fresh"
+    z0 = g["map"]["levels"][0]["planes"]["code"]
+    assert "strip-mark" in z0["draw"] and "activity-row" not in z0["draw"]
+    assert set(z0["by_tier"]) == set(g["map"]["levels"][0]["planes"]["feat"]["by_tier"])
+    assert "group-block" in z0["by_tier"]["core"]["draw"] and "group-block" not in z0["by_tier"]["power"]["draw"]
+    assert "activity-row" in g["map"]["levels"][1]["planes"]["code"]["draw"]
+    roster = g["map"]["roster"]
+    prios = [r["prio"] for r in roster["read"]]
+    assert prios == sorted(prios) and all(r["basis"] for r in roster["read"]) and "thr:idle" in roster["not_read"]
+    assert roster["coverage"].endswith(f"of {len(g['activities'])} rows have a thread")
+    lenses = {x["id"]: x for x in g["map"]["lenses"]}
+    assert {"bench-only", "unreached"} <= set(lenses) and not {"by-thread", "by-state", "modules"} & set(lenses)
+    assert {"act:shell-charger", "dt:charger", "grp:main:charger"} <= set(lenses["bench-only"]["marks"])
+    assert all(f.get("flow_cover") for f in g["features"] if f["id"] in ("feat:ph-measurement", "feat:log-storage"))
+
+
+def test_without_a_flow_file_the_code_plane_says_why_it_is_not_drawn(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    g = pl1_fw.build(ad, atlas)
+    code = next(p for p in g["planes"] if p["id"] == "code")
+    assert not code["drawn"] and code["state"] == "not-read" and "flow.json" in code["reason"]
+    assert "activities" not in g and "code" not in g["map"]["levels"][0]["planes"]
+
+
+def renamed_flow() -> dict:
+    fl = flow_doc()
+    for t in fl["threads"]:
+        if t["id"] == "thr:ph_sample":
+            t["id"], t["name"] = "thr:ph_sampler", "ph_sampler"
+    for a in fl["activities"]:
+        if a["id"] == "act:ph-sample":
+            a["id"], a["thread"] = "act:ph-sampler", "thr:ph_sampler"
+    return fl
+
+
+def test_changes_list_a_renamed_thread_as_one_alias_and_a_new_callback_as_one_added(tmp_path):
+    from embarch_atlas import changes
+    acts, thrs = changes.flow_changes(renamed_flow(), flow_doc())
+    assert acts["aliases"] == [{"was": "act:ph-sample", "now": "act:ph-sampler"}] and not acts["added"] and not acts["removed"]
+    assert thrs["aliases"] == [{"was": "thr:ph_sample", "now": "thr:ph_sampler"}] and not thrs["added"] and not thrs["removed"]
+    grown = flow_doc()
+    cb = copy.deepcopy(next(a for a in grown["activities"] if a["id"] == "act:log-fetch"))
+    cb.update({"id": "act:log-erase", "fns": [["code:fw:apps/pl1/src/ble_svc.c", "log_erase"]], "entries": ["ent:callback:log_erase"]})
+    grown["activities"].append(cb)
+    acts, thrs = changes.flow_changes(grown, flow_doc())
+    assert acts["added"] == ["act:log-erase"] and not acts["removed"] and not acts["aliases"] and thrs == {"added": [], "removed": [], "aliases": []}
+
+
+def test_a_rebuilt_atlas_marks_the_renamed_activity_in_the_changed_lens(tmp_path):
+    import shutil
+    from embarch_atlas import changes
+    ad, atlas, _g = built(tmp_path)
+    base = atlas.parent / "pl1@base00000000"
+    shutil.copytree(atlas, base)
+    write_json(atlas / "flow.json", renamed_flow())
+    g = pl1_fw.build(ad, atlas)
+    doc = changes.compute(atlas, base)
+    assert doc["activities"]["aliases"] == [{"was": "act:ph-sample", "now": "act:ph-sampler"}]
+    assert doc["entities"]["act:ph-sampler"]["kind"] == "renamed"
+    changes.apply(g, {}, doc, {}, read_json(base / "graph.json"))
+    lens = next(x for x in g["map"]["lenses"] if x["id"] == "changed")
+    assert "act:ph-sampler" in lens["marks"]
