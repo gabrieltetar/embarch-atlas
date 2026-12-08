@@ -1579,6 +1579,9 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
     map_inputs = floorplan.read_inputs(ad, boards, log=log)
     chain = featmod.read_chains(atlas)
     map_inputs["chains"] = chain.get("groups") or {}
+    from embarch_atlas import flow as flowmod
+    map_inputs["flow"] = flowmod.read(atlas)
+    map_inputs["kconfig"] = read_json(atlas / "kconfig.json") if (atlas / "kconfig.json").is_file() else None
     map_inputs["derived"] = chain
     featmod.overlay({b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"], chain)
     from embarch_atlas import organize, story as storymod
@@ -1588,9 +1591,8 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
     except OwnedFileError as e:
         log(f"graph: {e}; the map is drawn with no story")
         story_doc = None
-    from embarch_atlas import flow as flowmod
     facts = organize.facts_from_graph(ad, {b: d for b, d in map_inputs["groups"].items() if d}, map_inputs["features"],
-                                      chain, pins, dt, out, flowmod.read(atlas))
+                                      chain, pins, dt, out, map_inputs["flow"])
     try:
         org = organize.build(facts, story_doc, stamp["id"], organize.story_key(ad))
     except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:

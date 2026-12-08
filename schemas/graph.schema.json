@@ -1916,6 +1916,10 @@
         "type": "string",
         "minLength": 1
        },
+       "covered": {"description": "schema 4, the product plane: circuit, the feature homes a group; code traced (a confirmed link to an activity reached from a product entry that calls out), linked (the feature has code, not traced), no-code (none, or only bench-only, unreached or call-nothing code); drafted while a link is a draft",
+                   "type": "object", "required": ["circuit", "code", "drafted"], "additionalProperties": false,
+                   "properties": {"circuit": {"type": "boolean"}, "code": {"enum": ["traced", "linked", "no-code"]},
+                                  "drafted": {"type": "boolean"}, "by": {"type": ["string", "null"]}}},
        "text": {
         "type": "string",
         "minLength": 1
@@ -2088,8 +2092,8 @@
        "outside": {
         "type": "object",
         "description": "an outside source west of the product (where the quantity is) or an outside sink past its east edge (where the fan-in's chains are combined)",
-        "properties": {"role": {"enum": ["sink", "source"]}, "combines": {"type": ["string", "null"]}, "note": {"type": "string"},
-                       "what": {"type": "string"}},
+        "properties": {"role": {"enum": ["sink", "source", "external"]}, "combines": {"type": ["string", "null"]}, "note": {"type": "string"},
+                       "what": {"type": "string"}, "feature": {"type": "string", "pattern": "^feat:"}, "face": {"enum": ["w", "e", "n", "s"]}},
         "required": ["role"],
         "additionalProperties": false
        },
@@ -2163,6 +2167,7 @@
        "name": {
         "type": "string"
        },
+       "vendor": {"description": "schema 4: a peripheral block's name in the vendor's file, kept for lookups when the block shows its devicetree node's label", "type": "string"},
        "scope": {
         "enum": [
          "dedicated",

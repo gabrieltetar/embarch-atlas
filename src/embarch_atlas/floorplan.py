@@ -698,16 +698,11 @@ class Plan:
             self.blocks[IDLE_FOLD] = {"id": IDLE_FOLD, "kind": "periph-fold", "of": None, "aliases": [], "members": sorted(idle)}
             self.block_parent[IDLE_FOLD] = host
             self.block_side[IDLE_FOLD] = "b"
-        homed = {self.top_of[g["home"]["feature"]] for g in self.groups if g["home"]}
         for f in self.features:
             if f["parent"]:
                 continue
-            fam = {f["id"], *f["children"]}
-            own = any(self.block_parent.get(b) == f["id"] for b in self.blocks)
-            if f["id"] in homed or own or any(c in homed for c in f["children"]):
-                continue
             for per in f.get("peripherals") or []:
-                if per["scope"] == "shared" and per["id"] in self.blocks:
+                if per["scope"] == "shared" and per["id"] in self.blocks and self.block_parent.get(per["id"]) != f["id"]:
                     rid = f"ref:{f['id'][5:]}:{per['id'][7:]}"
                     self.blocks[rid] = {"id": rid, "kind": "periph-ref", "of": per["id"], "aliases": []}
                     self.block_parent[rid] = f["id"]
@@ -1320,14 +1315,34 @@ class Plan:
         sizes[fid] = (grid_up(w), grid_up(h))
 
     def _block_name(self, b: str) -> str:
+        return self._block_names(b)[0]
+
+    def _block_names(self, b: str) -> tuple[str, str]:
+        from embarch_atlas import planedata
         blk = self.blocks.get(b) or {}
         if blk.get("kind") == "periph-fold":
-            return f"{len(blk['members'])} with no feature"
+            return f"{len(blk['members'])} with no feature", ""
         of = blk.get("of") or b
-        return periph_name((self.nodes.get(of) or {}).get("label") or of.split(":", 1)[-1])
+        n = self.nodes.get(of) or {}
+        return planedata.block_name(n.get("label") or of.split(":", 1)[-1], n.get("node"), self.dt.get("nodes") or {})
 
     def _block_size(self, b: str) -> tuple[float, float]:
-        return max(float(PERIPH_W), grid_up(len(self._block_name(b)) * BLOCK_CHAR_UNITS + BLOCK_PAD_UNITS)), float(PERIPH_H)
+        if b in self.block_w:
+            return self.block_w[b], float(PERIPH_H)
+        return self._name_w(b), float(PERIPH_H)
+
+    def _name_w(self, b: str) -> float:
+        return max(float(PERIPH_W), grid_up(len(self._block_name(b)) * BLOCK_CHAR_UNITS + BLOCK_PAD_UNITS))
+
+    def size_blocks(self) -> None:
+        by_parent: dict[str, list[str]] = collections.defaultdict(list)
+        for b, parent in self.block_parent.items():
+            by_parent[parent].append(b)
+        for parent, bs in by_parent.items():
+            cells = [self._name_w(b) for b in bs if b != IDLE_FOLD] or [float(PERIPH_W)]
+            bw = max(cells)
+            for b in bs:
+                self.block_w[b] = max(bw, self._name_w(b)) if b == IDLE_FOLD else bw
 
     def _name_px(self, fid: str) -> tuple[float, float]:
         one, two = name_chars(self.feature_by[fid]["name"])
@@ -1792,6 +1807,21 @@ class Plan:
                 w = grid_up(max(OUTSIDE_W, (two * NAME_CHAR_PX + NAME_PAD_PX) * upp))
                 h = grid_up(max(OUTSIDE_H, w * OUTSIDE_ASPECT, OUTSIDE_LINES * HEAD_LINE_PX * upp))
                 out.append({"id": eid, "role": role, "name": name, "what": what, "w": w, "h": h, "fan": fan, "chains": chains})
+        named = {e["id"]: e.get("what") for e in (doc.get("inputs") or []) + (doc.get("outputs") or [])}
+        for f in self.features:
+            top = self.top_of.get(f["id"], f["id"])
+            for link in f.get("externals") or []:
+                eid = link["id"]
+                if eid in seen or eid in named or top not in self.feature_by:
+                    continue
+                seen.add(eid)
+                what = named.get(eid)
+                name = what if what and len(what) <= OUTSIDE_NAME_MAX else eid[4:].replace("-", " ")
+                one, two = name_chars(name)
+                w = grid_up(max(OUTSIDE_W, (two * NAME_CHAR_PX + NAME_PAD_PX) * upp))
+                h = grid_up(max(OUTSIDE_H, w * OUTSIDE_ASPECT, OUTSIDE_LINES * HEAD_LINE_PX * upp))
+                out.append({"id": eid, "role": "external", "name": name, "what": what, "w": w, "h": h, "feature": top,
+                            "face": ZONE_FACE.get(self.zone.get(top, ""), "s")})
         return out
 
     def _top_box(self, at: str | None, rel: dict, sizes: dict) -> tuple | None:
@@ -1809,7 +1839,10 @@ class Plan:
 
     def _outside_rel(self, rel: dict, sizes: dict, xs: tuple, axis_h: float) -> dict[str, dict]:
         out = {}
-        for spec in self._outside_specs():
+        specs = self._outside_specs()
+        for spec in specs:
+            if spec["role"] == "external":
+                continue
             fan, chains = spec["fan"], spec["chains"]
             if spec["role"] == "source":
                 boxes = [self._top_box(c["stages"][1].get("home") or c["stages"][1]["at"], rel, sizes) for c in chains if len(c["stages"]) > 2]
@@ -1822,6 +1855,23 @@ class Plan:
             x = xs[0] - 2 * FEATURE_GAP - spec["w"] if spec["role"] == "source" else xs[1] + 2 * FEATURE_GAP
             out[spec["id"]] = {"x": x, "y": y, "w": spec["w"], "h": spec["h"], "role": spec["role"], "name": spec["name"],
                                "what": spec["what"]}
+        bx0, bx1 = xs
+        by0 = min(r[1] for r in rel.values())
+        by1 = max(r[1] + sizes[t][1] for t, r in rel.items())
+        for spec in (s for s in specs if s["role"] == "external"):
+            box = self._top_box(spec["feature"], rel, sizes)
+            if box is None:
+                continue
+            fx, fy, fw, fh = box
+            face, w, h = spec["face"], spec["w"], spec["h"]
+            if face in ("w", "e"):
+                x, y, step = (bx0 - 2 * FEATURE_GAP - w if face == "w" else bx1 + 2 * FEATURE_GAP), fy + fh / 2 - h / 2, (0.0, h + FEATURE_GAP)
+            else:
+                x, y, step = fx + fw / 2 - w / 2, (by0 - 2 * FEATURE_GAP - h if face == "n" else by1 + 2 * FEATURE_GAP), (w + FEATURE_GAP, 0.0)
+            while any(hit((x, y, x + w, y + h), (o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"])) for o in out.values()):
+                x, y = x + step[0], y + step[1]
+            out[spec["id"]] = {"x": x, "y": y, "w": w, "h": h, "role": "external", "name": spec["name"], "what": spec["what"],
+                               "feature": spec["feature"], "face": face}
         return out
 
     def _moved_tiles(self, prev: dict, tops: list[str]) -> None:
@@ -1963,7 +2013,8 @@ class Plan:
                     self.footprints[k] = {"id": k, "kind": b["kind"], "parent": fid, "board": None, "x": grid(x + dx),
                                           "y": grid(y + dy), "w": self.block_w.get(k, self._block_size(k)[0]), "h": float(PERIPH_H)}
                     if b["of"]:
-                        self.footprints[k]["of"] = b["of"]
+                        name, vendor = self._block_names(b["of"] if b["kind"] == "periph-ref" else k)
+                        self.footprints[k].update({"of": b["of"], "name": name, **({"vendor": vendor} if vendor != name else {})})
                     else:
                         self.footprints[k].update({"members": b["members"], "name": self._block_name(k)})
                 else:
@@ -2389,6 +2440,11 @@ class Plan:
             self.w = max(self.w, grid_up(x1 + FEATURE_GAP))
             m["w"] = self.w
         m["lanes"], outside = self._lanes()
+        have = {f["id"] for f in outside}
+        for eid, slot in sorted(self.outside_at.items()):
+            if slot.get("role") == "external" and eid not in have:
+                extra = {"feature": slot["feature"], "face": slot["face"], **({"what": slot["what"]} if slot.get("what") else {})}
+                outside.append(self._outside_fp(eid, "external", {}, extra))
         m["footprints"] = [f for f in m["footprints"] if f["kind"] != "outside"] + outside
         if outside and m.get("home"):
             h, core = m["home"], m.get("core")
@@ -2775,6 +2831,74 @@ class Plan:
                   "refloor": "the tiers or the chains' stage order changed, so the floor was laid again; nothing inside a tile moved"}
         return {"mode": self.floor_mode, "ids": list(self.moved_ids), "reason": reason[self.floor_mode]}
 
+    def firmware_planes(self, graph: dict) -> None:
+        from embarch_atlas import planedata, supply
+        fl = self.inp.get("flow") or {}
+        m = graph["map"]
+        fps = {f["id"]: f for f in m["footprints"]}
+        raw = {f["id"]: f for f in (self.inp.get("features") or {}).get("features") or [] if isinstance(f, dict) and f.get("id")}
+        feats = {f["id"]: {**f, "activities": (raw.get(f["id"]) or {}).get("activities") or []} for f in self.features}
+        children = {f["id"]: list(f.get("children") or []) for f in self.features}
+        homed = {g["home"]["feature"] for g in self.groups if g["home"]}
+        acts = {a["id"]: a for a in fl.get("activities") or []}
+        quiet = {x["key"] for x in fl.get("findings") or [] if x["class"] == "handler-calls-nothing"}
+        shared = planedata.shared_modules(self.features, self.top_of, self.origin["tile"] if self.origin else None)
+        for e in graph["entities"]:
+            if e["kind"] == "req":
+                e["covered"] = planedata.requirement_cover(e, feats, children, homed, acts, quiet, shared)
+        rows, owned = planedata.settings(self.inp.get("kconfig"), self.features, self.top_of)
+        graph["settings"] = rows
+        fmods = {}
+        for f in self.features:
+            for link in f["modules"]:
+                if not link.get("missing"):
+                    fmods.setdefault(link["id"], self.top_of.get(f["id"], f["id"]))
+        graph["ifc"], ifc_rest = planedata.ifc_items(fl, fmods)
+        graph["modes"] = planedata.modes(self.inp.get("story"))
+        graph["counts"].update({"settings_unowned": owned, "ifc_counted": ifc_rest})
+        blocks = {b: f for b, f in fps.items() if f["kind"] == "periph"}
+        names = {f["of"][7:] for f in blocks.values() if f.get("of")}
+        node_block = {(self.nodes.get(f["of"]) or {}).get("node"): b for b, f in blocks.items() if f.get("of")}
+        node_block.pop(None, None)
+        held: dict[str, list[str]] = collections.defaultdict(list)
+        for i, n in sorted(self.nodes.items()):
+            if n.get("kind") != "pin":
+                continue
+            uses = n.get("uses") or []
+            port = n.get("label") or i[4:]
+            pid = next((p for u in uses if u.get("func") for p in [supply.periph_of_pin(port, u["func"], names)] if p), None) \
+                or (supply.periph_of_pin(port, None, names) if uses else None)
+            if pid and f"periph:{pid}" in blocks:
+                held[f"periph:{pid}"].append(i)
+        dt_nodes = self.dt.get("nodes") or {}
+        chains = self.inp.get("chains") or {}
+        for e in graph["entities"]:
+            if e["kind"] != "dt":
+                continue
+            path = e.get("node")
+            home = node_block.get(path)
+            if home is None:
+                gid = next((g for g in sorted(chains) for link in chains[g] if link.get("to") == e["id"] and link.get("kind") in ("bind", "dt")
+                            and g in fps and not (dt_nodes.get(path) or {}).get("parent") in node_block), None)
+                home = gid
+            if home is None:
+                up = path
+                while up and up not in node_block and "/" in up.strip("/"):
+                    up = up.rsplit("/", 1)[0]
+                home = node_block.get(up)
+            if home:
+                held[home].append(e["id"])
+        pos_bind, out_blocks = {}, {}
+        for holder, items in sorted(held.items()):
+            pins = [i for i in items if i.startswith("pin:")]
+            nodes = [i for i in items if i.startswith("dt:")]
+            pos_bind.update(planedata.chips(fps[holder], nodes))
+            count = " · ".join(x for x in (f"{len(pins)} pin{'s' if len(pins) != 1 else ''}" if pins else "",
+                                            f"{len(nodes)} node{'s' if len(nodes) != 1 else ''}" if nodes else "") if x)
+            out_blocks[holder] = {"mark": "◈" if nodes else "◦", "count": count, "items": sorted(items)}
+        m["pos"]["bind"] = pos_bind
+        m.setdefault("blocks", {})["bind"] = out_blocks
+
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,
                 "upp": self.upp, "west_cap": self.west_cap, "heads": {k: v for k, v in sorted(self.heads.items()) if k in self.feature_by},
@@ -2813,6 +2937,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
     plan.read_groups()
     plan.read_derived()
     plan.plan_blocks()
+    plan.size_blocks()
     plan.link_nets()
     plan.read_entities()
     plan.mark_problems()
@@ -2863,6 +2988,7 @@ def extend(graph: dict, inputs: dict, dt: dict | None = None, requirements=None,
                             "unassigned": sum(1 for g in plan.groups if not g["home"] and not g["serves"]),
                             "no_home": sum(1 for g in plan.groups if not g["home"] and g["serves"])})
     plan.organize(graph)
+    plan.firmware_planes(graph)
     log(f"graph: map {plan.w:.0f} x {plan.h:.0f}, {len(plan.groups)} groups, {len(plan.features)} features, "
         f"{graph['counts']['not_grouped']} parts not grouped, layout {'fresh' if plan.fresh else 'kept'}")
     return plan.memory()

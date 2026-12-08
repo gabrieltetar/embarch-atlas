@@ -147,6 +147,16 @@
     "$ref": "#/$defs/answer"
    }
   },
+  "modes": {
+   "description": "the product's modes, claims about the product drafted from its requirements; the link to a state of the firmware's state machine is optional and a missing one is never asked",
+   "type": "array",
+   "items": {"type": "object", "required": ["id", "name", "prov", "status"], "additionalProperties": false,
+             "properties": {"id": {"type": "string", "pattern": "^mode:[a-z0-9][a-z0-9-]*$"}, "name": {"type": "string", "minLength": 1},
+                            "requirements": {"type": "array", "items": {"type": "string", "pattern": "^req:"}},
+                            "state": {"type": ["string", "null"], "pattern": "^st:"}, "prov": {"enum": ["deterministic", "llm-unverified", "engineer-confirmed", "engineer-declared"]},
+                            "status": {"enum": ["proposed", "confirmed"]}, "basis": {"type": ["string", "null"]},
+                            "cite": {"type": ["object", "null"]}}}
+  },
   "history": {
    "type": "array",
    "description": "document sections the engineer declared history (Q8): requirement links drafted from them are kept, marked historic, and out of the coverage checks",

@@ -2216,7 +2216,40 @@ card's `module`, `api`, reach class and holder `in`.
 | `vocab.disclaimer` | the line every code-plane panel ends with: what the image holds, never a claim about run time |
 
 Every join writes the `vocab` words; the entity lists, rows, blocks, routes and links are written by the planes'
-builder. The tab's token guard (`embarch-ui/tests/atlas_map.rs`) knows the new tokens: on the firmware planes a token is
+builder.
+
+### The binding and product planes' data (`planedata.py`, `Plan.firmware_planes`)
+
+Computed at every `graph` from the files the join already reads (`flow.json`, `kconfig.json`, `dt.json`, the features
+and the story) and written only to `graph.json`:
+
+- **A shared peripheral's stand-ins.** A peripheral two top-level features use sits on the origin tile, and every
+  feature that uses it holds a stand-in (`periph-ref`), whether or not it has groups of its own; a GPIO port whose pins
+  several features claim is shared the same way. Blocks under one parent take one width, set before the layout, so a
+  kept layout and a fresh one draw them alike.
+- **A block's name is its devicetree node's.** A peripheral block with a node shows the node's first label and the
+  node name's class (`i2c21 · I2C`); `vendor` keeps the vendor file's name for lookups, and `periph:<name>` does not
+  change.
+- **Pins and nodes by member footprint.** A pin's home is the peripheral block its pinctrl function names, else its
+  GPIO port's block (`supply.periph_of_pin`); a node's is the block whose node it is, else the group whose chain binds
+  it, else the block of its nearest ancestor node. `map.blocks.bind[footprint]` lists them with one mark and one count
+  ("4 pins · 1 node"); `map.pos.bind` places at most two node chips per footprint.
+- **Settings (`settings[]`).** Only a symbol a fragment assigns, or one the firmware's own tree defines with a value.
+  Rule 1: it is defined under the directory of a module one feature links; rule 2: its `depends on` names a symbol rule 1
+  placed. A symbol two features claim sits at the origin (`feature: null`); the rest are only counted
+  (`counts.settings_unowned`).
+- **Requirement coverage (`entities[].covered`).** `circuit` when the feature (or a sub-feature) homes a group. `code`:
+  `traced` for an engineer-confirmed activity claim naming the requirement whose activity is reached from a product entry
+  and calls out; `no-code` when the feature has no module of its own (shared and origin modules do not count), when its
+  claimed activities, or all its activities, are bench-only, unreached or call nothing; `linked` otherwise. `drafted`
+  while a link or claim is a draft. A handler that calls nothing never makes a requirement traced.
+- **Outside tiles for a feature's externals.** An `ext:` a feature links, which the story names as no input or output,
+  is an `outside` footprint of role `external` on its feature's zone face (`ZONE_FACE`; south when the zone has none),
+  stacked along that face; the story's own inputs and outputs stay the fan-in's source and sink.
+- **Interface items (`ifc[]`)** from the firmware's tables: one whose table or a handler is in the firmware's own tree,
+  or the only one of its feature; the rest are counted (`counts.ifc_counted`).
+- **Modes (`modes[]`)** are product claims in `story.json` `modes[]`, drafted from requirements; the link to a state is
+  optional and a missing one is never asked. The tab's token guard (`embarch-ui/tests/atlas_map.rs`) knows the new tokens: on the firmware planes a token is
 either drawn or one the planes registry draws.
 
 ### What the tab may assume
