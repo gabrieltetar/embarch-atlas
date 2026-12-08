@@ -3421,7 +3421,7 @@
    "states": [],
    "touches": [],
    "reach": "self-driven",
-   "name": "irq 4",
+   "name": "irq 4, 5",
    "calls_out": true,
    "at": {
     "root": "fw",

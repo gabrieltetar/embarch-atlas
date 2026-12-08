@@ -1119,7 +1119,7 @@ def weakest_reach(*classes: str | None) -> str:
     return max(have, key=lambda c: DISPLAY_RANK.get(c, len(DISPLAY_RANK))) if have else "unreached"
 
 
-def short_name(e0: dict, thr_by: dict) -> str:
+def short_name(e0: dict, thr_by: dict, group: list[dict] | None = None) -> str:
     k, d = e0["kind"], e0["detail"]
     if k == "thread":
         t = thr_by.get(d.get("thread")) or {}
@@ -1131,7 +1131,7 @@ def short_name(e0: dict, thr_by: dict) -> str:
     elif k in ("work", "timer"):
         text = f"{k} {d.get('object', '').split(':')[-1]}"
     elif k == "isr":
-        text = f"irq {d.get('irq')}"
+        text = "irq " + ", ".join(str(x["detail"].get("irq")) for x in (group or [e0]))
     else:
         text = re.sub(r"_(cb|callback|handler|fn|func|entry)$", "", e0["fn"] or k).replace("_", " ")
     text = re.sub(r"\s+", " ", text).strip()
@@ -1734,7 +1734,7 @@ def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[di
                "fns": [[e["module"], e["fn"]] for e in es], "module": e0["module"], "feature": feature,
                "trigger": _trigger(e0, thr_by, sm_by, es), "mark": TRIGGER.get(e0["kind"], ""), "thread": thread,
                "steps": steps, "more_steps": more, "sinks": sinks, "rate": rate, "states": [], "touches": [],
-               "reach": WALK_CLASS.get(cls or "", "unreached"), "name": short_name(e0, thr_by),
+               "reach": WALK_CLASS.get(cls or "", "unreached"), "name": short_name(e0, thr_by, es),
                "calls_out": bool(outside), "at": e0["at"], "sentence": "", "_fs": fns, "modules": mods}
         waits = []
         for o in objs:

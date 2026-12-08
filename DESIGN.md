@@ -2233,8 +2233,8 @@ builder.
 
 From `flow.json` and the laid-out footprints, at every `graph`: the entity lists of the contract above; `map.rows.code`
 for every feature tile in one fixed order (product threads, interrupts, timers and work with a sink; callbacks; the
-state machine as one row with its state activities `folded`; the rest; init; the bench commands as one folded row,
-last; ties by id), at most three shown, the count with its `!` marks and the "≈ n calls not followed" notice from
+state machine as one row with its state activities `folded`; the rest; init; a machine of the SDK, on the tile of the
+feature linking its subsystem, as one count and never a warning; the bench rows as one folded row, last; ties by id), at most three shown, the count with its `!` marks and the "≈ n calls not followed" notice from
 `flow_cover`, and the character budgets (`Z0` 0, marks only; `Z1` the tile's width in pixels at the feature zoom over 7,
 at most 24; `Z2` twice that). A row sits in its tile's strip; an activity with no feature sits in the origin tile's.
 A driver card is a device whose node has a member footprint (P7's homes), plus one card per module tied to a peripheral

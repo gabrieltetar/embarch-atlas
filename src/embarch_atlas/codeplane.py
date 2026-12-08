@@ -177,9 +177,10 @@ def rows(tile_ids: list[str], acts: list[dict], machs: list[dict], fps: dict, co
         mine = sorted(by.get(fid, []), key=lambda a: (_rank(a), a["id"]))
         lead = [a["id"] for a in mine if _rank(a) < ROW_RANK["machine"]]
         mach = [m["id"] for m in machs if (m["feature"] == fid or (m["feature"] is None and fid == origin_tile and m["own"]))]
+        sdk = [m["id"] for m in machs if m["id"] in mach and not m["own"]]
         rest = [a["id"] for a in mine if ROW_RANK["machine"] < _rank(a) < ROW_RANK["bench"]]
         bench = [a["id"] for a in mine if _rank(a) == ROW_RANK["bench"]]
-        ids = lead + mach + rest + bench[:1]
+        ids = lead + [m for m in mach if m not in sdk] + rest + sdk + bench[:1]
         folded = {m: sorted(folded_states.get(m, [])) for m in mach}
         if len(bench) > 1:
             folded[bench[0]] = bench[1:]

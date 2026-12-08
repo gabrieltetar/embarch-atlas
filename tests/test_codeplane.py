@@ -88,6 +88,11 @@ def test_the_strip_order_is_leads_callbacks_the_machine_init_then_bench_folded_l
     assert charging[0] == "act:power-mon" and charging[-1] == "act:shell-charger"
     assert rows["feat:ph-measurement"]["ids"][:2] == ["act:ph-sample", "act:ph-logger-init"]
     assert rows["feat:charging"]["count"].endswith("!")
+    assert rows[origin]["folded"]["act:drift-check"] == ["act:shell-factory", "act:soak"]
+    ble = rows["feat:ble-link"]
+    assert ble["ids"][-1] == "sm:conn" and "sm:conn" not in rows[origin]["ids"]
+    sdk = next(m for m in g["machines"] if m["id"] == "sm:conn")
+    assert not sdk["own"] and sdk["feature"] == "feat:ble-link" and not any(s["starts_nothing"] for s in sdk["states"])
     assert all(r["chars"]["Z0"] == 0 and 0 < r["chars"]["Z1"] <= 24 and r["chars"]["Z2"] >= r["chars"]["Z1"] for r in rows.values())
 
 
