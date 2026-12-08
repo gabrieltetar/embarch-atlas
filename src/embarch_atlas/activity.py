@@ -11,13 +11,14 @@ from .common import write_json, write_text
 
 WORKLIST = "activity-worklist"
 SLUG_RE = re.compile(r"^act:[a-z0-9][a-z0-9-]*$")
-ANSWER = {"activities": [{"id": "act:<slug>", "name": "short name, the engineer's words (3 to 5 words)",
+ANSWER = {"activities": [{"id": "act:<slug>", "name": "short name, the engineer's words, at most 24 characters",
                           "purpose": "one sentence: what this activity does for the product, from what the image holds",
                           "requirements": ["req:<rid>"],
                           "cites": [{"t": "code", "root": "fw", "path": "<file>", "line": 1}]}]}
 TASK = ("Name each firmware activity below for an engineer. An activity is one entry point (a thread, a work item, a "
         "callback, a state, a shell command root, an init) with the path the image allows from it: the steps, the "
-        "devices it reaches through driver APIs, the queues and buses it writes. Write a short name and one sentence "
+        "devices it reaches through driver APIs, the queues and buses it writes. Write a short name of at most 24 "
+        "characters (a longer one is refused; the rule's own short name is given to improve on) and one sentence "
         "saying what it does for the product, using only the steps, the feature's purpose and the requirement records "
         "given; never claim a timing that is not declared, and never say what the device does at run time. Link a "
         "requirement only when its record names what the steps do. Cite the entry point's code location (given), and "
@@ -82,7 +83,10 @@ def worklist(ad: Path, atlas: Path | None, everything: bool = False) -> dict:
             continue
         f = feats.get(a["feature"] or "")
         fr = [l["id"] for l in (f or {}).get("requirements") or []]
-        items.append({"id": a["id"], "trigger": a["trigger"], "sentence": a["sentence"], "thread": a["thread"],
+        own = a.get("module")
+        items.append({"id": a["id"], "short": a.get("name") or a["id"][4:], "trigger": a["trigger"], "sentence": a["sentence"],
+                      "reaches": sorted({m for m in a.get("modules") or [] if m and m != own}, key=_layer_key(fl)),
+                      "thread": a["thread"],
                       "reach": a["reach"], "rate": a["rate"], "states": a["states"], "steps": a["steps"],
                       "sinks": a["sinks"], "entries": a["fns"], "cite": _code_cite(a),
                       "feature": {"id": f["id"], "name": f["name"], "purpose": f.get("purpose")} if f else None,
@@ -90,6 +94,12 @@ def worklist(ad: Path, atlas: Path | None, everything: bool = False) -> dict:
                       "claim": {k: have[1].get(k) for k in ("name", "purpose", "prov")} if have else None})
     return {"atlas": fl.get("atlas"), "task": TASK, "answer": ANSWER, "activities": items,
             "note": None if fl["activities"] else "no flow.json in this atlas: `join` writes it from the build's ELF"}
+
+
+def _layer_key(fl: dict):
+    reach = fl.get("reach") or {}
+    order = {"app": 0, "mw": 1, "drv": 2}
+    return lambda m: (order.get((reach.get(m) or {}).get("layer"), 1), m)
 
 
 def render_md(wl: dict) -> str:
@@ -100,6 +110,10 @@ def render_md(wl: dict) -> str:
         L += [wl["note"], ""]
     for a in wl["activities"]:
         L.append(f"## {a['id']}")
+        L.append(f"- short name (rule): {a.get('short') or a['id'][4:]}")
+        L.append(f"- trigger: {a['trigger']}")
+        L.append("- reaches (in no stated order): " + (" · ".join(m.split(':', 2)[-1] for m in a.get("reaches") or []) or "nothing outside its module"))
+        L.append("- sink: " + (", ".join(a["sinks"]) or "none"))
         L.append(f"- rule sentence: {a['sentence']}")
         L.append(f"- feature: {a['feature']['id'] + ' (' + a['feature']['name'] + ')' if a['feature'] else 'none yet'}"
                  + (f": {a['feature']['purpose']}" if a["feature"] and a["feature"].get("purpose") else ""))
@@ -159,6 +173,9 @@ def ingest(ad: Path, atlas: Path | None, answer: dict, date: str | None = None) 
             continue
         if not (e.get("name") or e.get("purpose")):
             rep["refused"].append(f"{act}: neither name nor purpose")
+            continue
+        if e.get("name") and len(str(e["name"])) > flow.SHORT_NAME_MAX:
+            rep["refused"].append(f"{act}: the name {str(e['name'])!r} is {len(str(e['name']))} characters; at most {flow.SHORT_NAME_MAX}")
             continue
         have = cl.get(act)
         if have and have[1]["prov"] in groupfile.ENGINEER_PROV:

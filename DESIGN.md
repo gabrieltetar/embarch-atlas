@@ -3177,11 +3177,14 @@ the same inputs give the same `flow.json`.
 `activities[]`: `{id, name, purpose, requirements[], cites[], status, prov, origin, drafted, confirmed}`, with the
 schema's status and provenance pairing. Nothing about a build is stored there: `flow.json` lists `absent_claims`, the
 claims whose activity this build does not have, and the lookups say "not in this build". `activity worklist` writes
-`activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule sentence,
-steps, thread, period, states, code location, its feature's purpose and requirement records, and the task and answer
-shape. `activity ingest <answer.json>` takes a name or purpose with at least one cite (a code location or a document
-page) as `llm-unverified`, stored on the activity's feature (or the answer's `feature`); it refuses an id this build
-does not have, and an activity no feature links unless `feature` is given; an engineer's claim is left as it is.
+`activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule-written short
+name, trigger, what it reaches (a set ordered by layer, "in no stated order"), its sinks, its rule sentence, steps,
+thread, period, states, code location, its feature's purpose and requirement records, and the task and answer shape (a
+name of at most 24 characters and one sentence). `activity ingest <answer.json>` takes a name or purpose with at least
+one cite (a code location or a document page) as `llm-unverified`, stored on the activity's feature (or the answer's
+`feature`); it refuses a name over 24 characters, an id this build does not have, and an activity no feature links
+unless `feature` is given; an engineer's claim is left as it is. A drafted name is printed with its tag by every
+lookup and drawn with it by the tab (`graph.json` `activities[].prov`).
 `declare-activity <act>` names (`--name`, `--purpose`), links (`--req`, `--unreq`), moves (`--feature`) or confirms
 (`--confirm`, its proposed requirement links included) a claim; an edit makes a draft `engineer-confirmed`, a new
 claim is `engineer-declared`. The rule pass never touches the claims, so a confirmed name survives every rebuild.

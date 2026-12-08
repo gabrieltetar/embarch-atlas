@@ -112,3 +112,29 @@ def test_the_worklist_carries_the_evidence(pl1):
     assert len(wl["activities"]) == 16
     assert cli.main(["--atlas-dir", str(ad), "activity", "worklist", "--atlas", ATLAS_ID]) == 0
     assert (ad / "activity-worklist.md").is_file()
+
+
+def test_the_worklist_prints_each_short_name_its_reaches_and_its_sink(pl1):
+    ad, atlas = pl1
+    wl = activity.worklist(ad, atlas)
+    ph = next(a for a in wl["activities"] if a["id"] == "act:ph-sample")
+    assert ph["short"] and len(ph["short"]) <= flow.SHORT_NAME_MAX
+    assert ph["reaches"][0] == "code:fw:lib/ph_cal" and ph["reaches"][-1].startswith("code:zephyr:drivers/")
+    md = activity.render_md(wl)
+    assert "- short name (rule): " in md and "- reaches (in no stated order): " in md and "- sink: " in md
+    assert "at most 24" in wl["task"] and "at most 24" in wl["answer"]["activities"][0]["name"]
+
+
+def test_an_ingested_name_over_24_characters_is_refused_and_a_drafted_one_is_shown_with_its_tag(pl1):
+    from embarch_atlas import flowq
+    ad, atlas = pl1
+    long = "Sample the probe and queue a calibrated reading"
+    rep = activity.ingest(ad, atlas, {"activities": [{"id": "act:ph-sample", "name": long, "purpose": "x", "cites": [CODE]},
+                                                     {"id": "act:power-mon", "name": "Battery current watch", "purpose": "y",
+                                                      "cites": [CODE]}]})
+    assert any(r.startswith("act:ph-sample: the name") and "at most 24" in r for r in rep["refused"])
+    assert rep["applied"] == ["act:power-mon"]
+    claim = activity.claims(features.load(ad))["act:power-mon"][1]
+    assert claim["prov"] == "llm-unverified" and claim["status"] == "proposed"
+    _src, text = flowq.activity_answer(ad, atlas, "act:power-mon")
+    assert "Battery current watch" in text and "(proposed, llm-unverified)" in text
