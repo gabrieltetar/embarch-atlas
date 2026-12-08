@@ -64,8 +64,9 @@ def test_a_feature_with_no_hardware_is_a_card_and_one_on_shared_peripherals_gets
     assert not schema_errors(g)
     fp = prints(g)
     card = fp["feat:fw-update"]
-    assert card["card"] is True and not [x for x in fp.values() if x["parent"] == "feat:fw-update"]
-    assert card["h"] <= floorplan.FEATURE_HEAD_MAX + 2 * floorplan.FEATURE_PAD + floorplan.CARD_BODY
+    assert card["card"] is True and [x["kind"] for x in fp.values() if x["parent"] == "feat:fw-update"] == ["strip"]
+    head = card["head"]
+    assert card["h"] <= head + floorplan.strip_h(head) + 2 * floorplan.FEATURE_PAD + floorplan.CARD_BODY
     ref = fp["ref:battery-gauge:ADC1"]
     assert ref["kind"] == "periph-ref" and ref["of"] == "periph:ADC1" and ref["parent"] == "feat:battery-gauge"
     assert fp["feat:battery-gauge"]["card"] is False

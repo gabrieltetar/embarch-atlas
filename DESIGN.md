@@ -1879,7 +1879,16 @@ its parent exactly, with no rounding to argue about.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
   `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
-  drawer. `LAYOUT_ENGINE` is 2: a kept layout of engine 1 is laid afresh once.
+  drawer. `LAYOUT_ENGINE` is 4 (2 the organizer's, 3 the reference canvas, 4 the firmware strip): a kept layout of an
+  older engine is laid afresh once.
+- **The firmware strip (engine 4).** Every feature tile, top level and sub-feature, holds one footprint of kind `strip`
+  (`strip:<slug>`) directly under its head: `STRIP_ROWS` rows of half the head's height, the tile's inner width, never
+  sized by firmware content. A tile's content starts under it and its minimum height counts it, so a tile keeps the
+  room for groups it had. The origin tile reserves one spare peripheral slot on every side that holds blocks
+  (`ORIGIN_SPARE_BLOCKS`), so a newly used peripheral lands in a free slot instead of shifting every group (D2), and
+  `map.moved.ids` lists every footprint whose place changed against the kept layout, a drawer strip below a grown tile
+  included. Measured on PL-1 at the bump, fresh layouts: 6.92 M square units before the planes' data, 7.01 M with the
+  stand-ins and node names, 8.43 M with three strip rows (+20 % for the strip); two rows give 7.90 M, one row 7.45 M.
 - **The layout is kept for the current atlas only.** `graph` writes `map_layout.json` when the
   atlas it builds is the one `current.json` names (or when there is no `current.json`); building
   any other atlas reads the kept layout and leaves the file as it was.
@@ -2217,6 +2226,21 @@ card's `module`, `api`, reach class and holder `in`.
 
 Every join writes the `vocab` words; the entity lists, rows, blocks, routes and links are written by the planes'
 builder.
+
+### The code plane's map (`codeplane.py`, `Plan.code_plane`)
+
+From `flow.json` and the laid-out footprints, at every `graph`: the entity lists of the contract above; `map.rows.code`
+for every feature tile in one fixed order (product threads, interrupts, timers and work with a sink; callbacks; the
+state machine as one row with its state activities `folded`; the rest; init; the bench commands as one folded row,
+last; ties by id), at most three shown, the count with its `!` marks and the "≈ n calls not followed" notice from
+`flow_cover`, and the character budgets (`Z0` 0, marks only; `Z1` the tile's width in pixels at the feature zoom over 7,
+at most 24; `Z2` twice that). A row sits in its tile's strip; an activity with no feature sits in the origin tile's.
+A driver card is a device whose node has a member footprint (P7's homes), plus one card per module tied to a peripheral
+block with no device; at most two cards are placed in a footprint, and `map.blocks.code` gives each one mark and one
+count. `map.routes.code` follows the exact API steps of an activity from its row to the cards; a bounded call is a chip
+on the row (`bounded[]`), never a route. `map.plane_links.code` bundles the kernel objects one tile's activity writes and
+another's reads, for tiles no chain joins. Each lane hop is `closed` when the organizer closed it by a strict flow link,
+`break` when nothing closes it, `not-traced` otherwise. A tile's `flow_cover` is `flow.json`'s `cover`.
 
 ### The binding and product planes' data (`planedata.py`, `Plan.firmware_planes`)
 

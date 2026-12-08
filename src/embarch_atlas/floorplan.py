@@ -11,7 +11,7 @@ from embarch_atlas.common import read_json, sha256_file
 from embarch_atlas.prov import weakest
 
 SCHEMA = 3
-LAYOUT_ENGINE = 3
+LAYOUT_ENGINE = 4
 LAYOUT_FILE = "map_layout.json"
 INPUT_SCHEMA = 1
 
@@ -68,6 +68,9 @@ TOMBSTONE_BUILDS = 5
 STRIP_ASPECT_FREE = 1.6
 PITCH_SLACK = 10
 PERIPH_W = 120
+STRIP_ROWS = 3
+STRIP_ROW_OF_HEAD = 0.5
+ORIGIN_SPARE_BLOCKS = 1
 LANE_GAP = 18.0
 OUTSIDE_W = 220.0
 OUTSIDE_H = 96.0
@@ -241,6 +244,10 @@ def empty_inputs(boards: list[str]) -> dict:
 def ref_order(ref: str):
     m = re.fullmatch(r"([A-Za-z_]*)(\d+)(.*)", ref)
     return (m[1], int(m[2]), m[3]) if m else (ref, 0, "")
+
+
+def strip_h(head: float) -> float:
+    return grid_up(STRIP_ROWS * head * STRIP_ROW_OF_HEAD)
 
 
 def periph_name(label: str) -> str:
@@ -1269,7 +1276,7 @@ class Plan:
             children.append((c, *sizes[c]))
         old = self._previous_id(f)
         head = self.heads.get(fid, self.head)
-        least = (FEATURE_PAD, FEATURE_PAD + head)
+        least = (FEATURE_PAD, FEATURE_PAD + head + strip_h(head))
         repack = cap is None and old and (any(k in self.snapped for k, _w, _h in children) or fid in self.restage)
         if old and cap is None and not repack:
             was = self.prev_fp[old]
@@ -1282,9 +1289,10 @@ class Plan:
                 if rel:
                     prev_w = self.prev_fp[child_old]["w"]
                     kept[k] = (was["w"] - rel[0] - prev_w, rel[1]) if mirror else rel
-            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - head - 2 * FEATURE_PAD), GROUP_GAP)
+            at = keep_and_place(children, kept, least, (was["w"] - 2 * FEATURE_PAD, was["h"] - head - strip_h(head) - 2 * FEATURE_PAD),
+                                GROUP_GAP)
             content_w = max([self._min_w(fid) + 2 * FEATURE_PAD] + [at[k][0] + cw + FEATURE_PAD for k, cw, _h in children])
-            content_h = max([FEATURE_MIN_H] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
+            content_h = max([FEATURE_MIN_H + strip_h(head)] + [at[k][1] + ch + FEATURE_PAD for k, _w, ch in children])
             repack = self._oversized(old, grid_up(content_w), grid_up(content_h))
             w, h = max(was["w"], content_w), max(was["h"], content_h)
             if mirror:
@@ -1305,11 +1313,11 @@ class Plan:
             spots, cw, ch = self._edge_blocks(fid, spots, cw, ch, edge)
             inner_w = max(cw, self._min_w(fid))
             head = self._head_for(fid, inner_w)
-            at = {k: (FEATURE_PAD + x, FEATURE_PAD + head + y) for k, (x, y) in spots.items()}
+            at = {k: (FEATURE_PAD + x, FEATURE_PAD + head + strip_h(head) + y) for k, (x, y) in spots.items()}
             w = inner_w + 2 * FEATURE_PAD
-            h = max(ch + head + 2 * FEATURE_PAD, FEATURE_MIN_H)
+            h = max(ch + head + strip_h(head) + 2 * FEATURE_PAD, FEATURE_MIN_H + strip_h(head))
             if f.get("_card"):
-                h = head + 2 * FEATURE_PAD + CARD_BODY
+                h = head + strip_h(head) + 2 * FEATURE_PAD + CARD_BODY
         self.heads[fid] = head
         inner[fid] = at
         sizes[fid] = (grid_up(w), grid_up(h))
@@ -1391,8 +1399,9 @@ class Plan:
         self.block_w.update(own)
         per_col = max(BLOCKS_PER_LINE, int((ch + GROUP_GAP) // (bh + GROUP_GAP)))
         per_row = max(BLOCKS_PER_LINE, int((cw + GROUP_GAP) // (bw + GROUP_GAP)))
-        cols = {s: math.ceil(len(sides.get(s, [])) / per_col) for s in ("l", "r")}
-        rows = {s: math.ceil(len(sides.get(s, [])) / per_row) for s in ("t", "b")}
+        spare = ORIGIN_SPARE_BLOCKS if fid == self.mcu_feature else 0
+        cols = {s: math.ceil((len(sides.get(s, [])) + (spare if sides.get(s) else 0)) / per_col) for s in ("l", "r")}
+        rows = {s: math.ceil((len(sides.get(s, [])) + (spare if sides.get(s) else 0)) / per_row) for s in ("t", "b")}
         dx = cols["l"] * (bw + GROUP_GAP)
         dy = rows["t"] * (bh + GROUP_GAP)
         out = {k: (x + dx, y + dy) for k, (x, y) in spots.items()}
@@ -2004,6 +2013,11 @@ class Plan:
             elif fid in getattr(self, "chips", ()):
                 fp["chip"] = True
             self.footprints[fid] = fp
+            if kind == "feature":
+                head = self.heads.get(fid, self.head)
+                sid = "strip:" + fid[5:]
+                self.footprints[sid] = {"id": sid, "kind": "strip", "parent": fid, "board": None, "x": grid(x + FEATURE_PAD),
+                                        "y": grid(y + FEATURE_PAD + head), "w": sizes[fid][0] - 2 * FEATURE_PAD, "h": strip_h(head)}
             for k, (dx, dy) in sorted(inner.get(fid, {}).items()):
                 if k in self.group_by:
                     self.footprints[k] = {"id": k, "kind": "group", "parent": fid, "board": self.group_by[k]["board"],
@@ -2829,7 +2843,13 @@ class Plan:
                   "inside": "containers whose kept footprint was more than 25 % larger than their content were re-packed",
                   "floor": "a top-level tile was re-packed, so the floor was re-arranged; nothing inside an unlisted tile moved",
                   "refloor": "the tiers or the chains' stage order changed, so the floor was laid again; nothing inside a tile moved"}
-        return {"mode": self.floor_mode, "ids": list(self.moved_ids), "reason": reason[self.floor_mode]}
+        ids = list(self.moved_ids)
+        if self.floor_mode != "all":
+            for fid, f in self.footprints.items():
+                was = self.prev_fp.get(fid)
+                if was and (was["x"], was["y"]) != (f["x"], f["y"]) and fid not in ids:
+                    ids.append(fid)
+        return {"mode": self.floor_mode, "ids": ids, "reason": reason[self.floor_mode]}
 
     def firmware_planes(self, graph: dict) -> None:
         from embarch_atlas import planedata, supply
@@ -2888,6 +2908,8 @@ class Plan:
                 home = node_block.get(up)
             if home:
                 held[home].append(e["id"])
+        node_home = {i: holder for holder, items in held.items() for i in items if i.startswith("dt:")}
+        self.code_plane(graph, fps, node_home, fmods, quiet)
         pos_bind, out_blocks = {}, {}
         for holder, items in sorted(held.items()):
             pins = [i for i in items if i.startswith("pin:")]
@@ -2898,6 +2920,55 @@ class Plan:
             out_blocks[holder] = {"mark": "◈" if nodes else "◦", "count": count, "items": sorted(items)}
         m["pos"]["bind"] = pos_bind
         m.setdefault("blocks", {})["bind"] = out_blocks
+
+    def code_plane(self, graph: dict, fps: dict, node_home: dict[str, str], fmods: dict[str, str], quiet: set[str]) -> None:
+        from embarch_atlas import codeplane as C
+        fl = self.inp.get("flow") or {}
+        m = graph["map"]
+        cover = fl.get("cover") or {}
+        for f in graph["features"]:
+            if f["id"] in cover:
+                f["flow_cover"] = {k: int(cover[f["id"]].get(k) or 0) for k in ("entries", "unresolved_indirect", "bounded")}
+        if not fl:
+            return
+        origin_tile = self.mcu_feature if self.mcu_feature in fps else None
+
+        def top_of_fp(holder: str) -> str | None:
+            cur = holder
+            while cur in fps and fps[cur].get("parent"):
+                cur = fps[cur]["parent"]
+            return None if cur == origin_tile or cur not in self.feature_by else cur
+
+        raw = {f["id"]: f for f in (self.inp.get("features") or {}).get("features") or [] if isinstance(f, dict) and f.get("id")}
+        claims = {c["id"]: c for f in raw.values() for c in f.get("activities") or [] if isinstance(c, dict) and c.get("id")}
+        home = {a["id"]: (a.get("feature") if a.get("feature") in self.feature_by and a.get("feature") != origin_tile else None)
+                for a in fl.get("activities") or []}
+        acts = C.activities(fl, claims, home)
+        machs = C.machines(fl, fmods)
+        objs = C.objects(fl, acts)
+        stacks = {}
+        for e in self.g.get("edges") or []:
+            if e.get("kind") == "periph" and e.get("b") in fps and fps[e["b"]]["kind"] == "periph":
+                stacks.setdefault(e["a"], e["b"])
+        card_list = C.cards(fl, node_home, stacks, top_of_fp)
+        graph.update({"activities": acts, "threads": C.threads(fl, acts), "machines": machs, "objects": objs, "apis": C.apis(fl),
+                      "cards": card_list})
+        tiles = [f["id"] for f in fps.values() if f["kind"] == "feature"]
+        row_map = C.rows(tiles, acts, machs, fps, cover, quiet, origin_tile)
+        pos = C.strip_positions(row_map, fps)
+        card_pos, blocks = C.card_positions(card_list, fps)
+        pos.update(card_pos)
+        chained = set()
+        for ch in m.get("chains") or []:
+            ins = [c.get("in") for c in ch.get("chips") or [] if c.get("in")]
+            chained |= {frozenset(p) for p in zip(ins, ins[1:]) if p[0] != p[1]}
+        m.setdefault("rows", {})["code"] = row_map
+        m["pos"]["code"] = pos
+        m.setdefault("blocks", {})["code"] = blocks
+        m.setdefault("routes", {})["code"] = C.routes(fl, pos, fps)
+        m.setdefault("plane_links", {})["code"] = C.plane_links(objs, acts, lambda f: self.top_of.get(f, f), fps, chained, origin_tile)
+        for lane in m.get("lanes") or []:
+            lane["hops"] = C.lane_hops(lane)
 
     def memory(self) -> dict:
         return {"schema": 1, "engine": LAYOUT_ENGINE, "w": self.w, "h": self.h, "head": self.head, "min_w": self.min_w,

@@ -10,7 +10,7 @@ import pl1_fw
 from test_confirmation import edit_netlist, remove_part, restore_part, run
 from test_floorplan import BOARD, assert_layout_holds, make_atlas, run_graph, schema_errors
 
-EXTRA = [f"R9{k:02d}" for k in range(10)]
+EXTRA = [f"R9{k:02d}" for k in range(24)]
 
 
 def area(g: dict) -> float:

@@ -297,10 +297,13 @@ def test_one_added_group_does_not_reshuffle_the_board(pl1):
     before = {f["id"]: f for f in first["map"]["footprints"]}
     after = {f["id"]: f for f in second["map"]["footprints"]}
     assert set(after) - set(before) == {gid} and after[gid]["parent"] == "feat:debug"
+    listed = set(second["map"]["moved"]["ids"])
     for fid, was in before.items():
         if fid.startswith("map:"):
             continue
-        assert (after[fid]["x"], after[fid]["y"]) == (was["x"], was["y"]), fid
+        if (after[fid]["x"], after[fid]["y"]) != (was["x"], was["y"]):
+            assert fid in listed and after[fid]["parent"].startswith("map:"), fid
+            continue
         assert after[fid]["w"] >= was["w"] and after[fid]["h"] >= was["h"]
     moved = {f"hw:{BOARD}:{r}" for r in EXTRA_GROUP_REFS}
     for part, was in first["map"]["pos"]["sch"].items():
