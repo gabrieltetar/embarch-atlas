@@ -5,6 +5,8 @@ from pathlib import Path
 
 from embarch_atlas.common import read_json, write_json
 
+from embarch_atlas import floorplan
+
 import pl1_fw
 import pl1_variants
 from test_confirmation import edit_netlist, run
@@ -64,15 +66,17 @@ def test_both_orphans_stay_in_the_drawer_and_every_feature_has_hardware(tmp_path
         assert any(x["parent"] in fam and x["kind"] in ("group", "periph", "periph-ref") for x in fp.values()), f["id"]
 
 
-def test_stage_groups_run_left_to_right_in_a_core_tile_and_blocks_face_the_origin(tmp_path):
+def test_stage_groups_run_left_to_right_in_a_core_tile_and_blocks_pack_inside_their_tile(tmp_path):
     _ad, _atlas, g = hearth(tmp_path)
     fp = prints(g)
     buf, gain = fp["grp:main:probe-buffer"], fp["grp:main:gain-filter"]
     assert buf["y"] == gain["y"] and buf["x"] < gain["x"]
-    radio, ble = fp["periph:RADIO"], fp["feat:ble-link"]
-    assert radio["x"] - ble["x"] < ble["x"] + ble["w"] - (radio["x"] + radio["w"])
-    spi, store = fp["periph:SPI1"], fp["feat:log-storage"]
-    assert spi["x"] - store["x"] < store["x"] + store["w"] - (spi["x"] + spi["w"])
+    for bid, tid in (("periph:RADIO", "feat:ble-link"), ("periph:SPI1", "feat:log-storage")):
+        b, t = fp[bid], fp[tid]
+        assert b["parent"] == tid and t["x"] <= b["x"] and b["x"] + b["w"] <= t["x"] + t["w"] and t["y"] <= b["y"] <= t["y"] + t["h"]
+        siblings = [f for f in fp.values() if f.get("parent") == tid and f["id"] != bid and f["kind"] != "strip"]
+        assert not any(floorplan.hit((b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]), (s["x"], s["y"], s["x"] + s["w"], s["y"] + s["h"]))
+                       for s in siblings)
 
 
 def test_faces_on_the_origin_tile_never_cross(tmp_path):

@@ -11,9 +11,10 @@ from embarch_atlas.common import read_json, sha256_file
 from embarch_atlas.prov import weakest
 
 SCHEMA = 3
-LAYOUT_ENGINE = 6
+LAYOUT_ENGINE = 7
 ENGINE_CHANGE = {4: "firmware strip added", 5: "firmware strip set to one row; block names capped at 24 characters",
-                 6: "each peripheral block sized by its own name, so the block rows were packed again"}
+                 6: "each peripheral block sized by its own name, so the block rows were packed again",
+                 7: "blocks outside the origin tile pack with their tile's groups instead of a band of their own"}
 LAYOUT_FILE = "map_layout.json"
 INPUT_SCHEMA = 1
 
@@ -1306,8 +1307,9 @@ class Plan:
             self.caps[fid] = self.prev_caps.get(old)
         if not (old and cap is None) or repack:
             cap = cap or (self.prev_caps.get(old) if old else None)
-            body = [c for c in children if c[0] not in self.blocks]
-            edge = [c for c in children if c[0] in self.blocks]
+            banded = fid == self.mcu_feature
+            body = [c for c in children if c[0] not in self.blocks or not banded]
+            edge = [c for c in children if c[0] in self.blocks and banded]
             area = sum((cw + GROUP_GAP) * (ch + GROUP_GAP) for _k, cw, ch in body)
             widest = max((cw for _k, cw, _h in body), default=0.0)
             room = max(widest, (cap - 2 * FEATURE_PAD) if cap else math.sqrt(area * aspect))
