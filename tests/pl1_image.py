@@ -34,7 +34,7 @@ def sources() -> list[Path]:
     return sorted(p for root in ROOTS for p in (FW / root).rglob("*.c"))
 
 
-def build(out: Path, bin_dir: Path) -> Path:
+def build(out: Path, bin_dir: Path, opt: str = "-Os") -> Path:
     out.mkdir(parents=True, exist_ok=True)
     gcc = str(bin_dir / (PREFIX + "gcc"))
     maps = [f"-fdebug-prefix-map={FW / root}={dest}" for root, dest in ROOTS.items()]
@@ -42,7 +42,8 @@ def build(out: Path, bin_dir: Path) -> Path:
     objs = []
     for i, src in enumerate(sources()):
         obj = out / f"{i:02d}_{src.stem}.o"
-        subprocess.run([gcc, *CFLAGS, *maps, *incs, "-c", str(src), "-o", str(obj)], check=True)
+        flags = [opt if f == "-Os" else f for f in CFLAGS]
+        subprocess.run([gcc, *flags, *maps, *incs, "-c", str(src), "-o", str(obj)], check=True)
         objs.append(str(obj))
     elf = out / "zephyr.elf"
     subprocess.run([gcc, "-mcpu=cortex-m4", "-mthumb", "-nostdlib", "-nostartfiles", "-T", str(FW / "pl1.ld"),
@@ -72,13 +73,13 @@ def write_dumps(elf: Path, bin_dir: Path, dest: Path) -> None:
     (dest / "shell.json").write_text(json.dumps(inv, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def flow_of_fixture(features: dict | None = None) -> dict:
+def flow_of_fixture(features: dict | None = None, dumps: Path = DUMPS) -> dict:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from embarch_atlas import flow, graph
     roots = graph.Roots(Path("/"), {"build": {"fw": ROOTS["fw"], "zephyr_base": ROOTS["zephyr"]}})
     if features is None:
         features = json.loads((FW.parent / "features.json").read_text(encoding="utf-8"))
-    return flow.build(flow.Dumps.from_dir(DUMPS), roots, json.loads((FW / "dt.json").read_text(encoding="utf-8")),
+    return flow.build(flow.Dumps.from_dir(dumps), roots, json.loads((FW / "dt.json").read_text(encoding="utf-8")),
                       json.loads((FW / "kconfig.json").read_text(encoding="utf-8")), features, "pl1@a1b2c3d4e5f6",
                       log=lambda *a: None)
 

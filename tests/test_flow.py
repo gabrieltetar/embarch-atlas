@@ -111,7 +111,8 @@ def test_periods_states_and_activities(flow):
     assert st["st:pl1_sm:SYNC"]["starts"] == [] and not st["st:pl1_sm:SYNC"]["reaches_out"]
     assert a["act:pl1-sm-batt-listener"]["thread"] == "thr:power_mon"
     assert a["act:logstore-flush"]["thread"] == "thr:sysworkq"
-    assert a["act:ph-sample"]["sentence"].startswith("thread ph_sample (prio 5): ph_sample_thread ▸ api adc_afe.read on ph_afe")
+    assert a["act:ph-sample"]["sentence"].startswith("thread ph_sample (prio 5): ph_sample_thread ▸ ph_cal.ph_cal_apply ▸ "
+                                                     "api adc_afe.read on ph_afe ▸ api adc.read on adc1 ▸ put ph_alarms")
     assert a["act:shell-charger"]["reach"] == "bench-only"
     assert a["act:pl1-sm-boot"]["feature"] is None and a["act:ph-sample"]["feature"] == "feat:ph-measurement"
 

@@ -153,3 +153,24 @@ def test_a_state_table_of_the_sdk_is_read_and_never_a_finding_or_a_warning(fl):
     sdk = next(m for m in codeplane.machines(fl, {"code:zephyr:subsys/bluetooth": "feat:ble-link"}) if m["id"] == "sm:conn")
     assert sdk["own"] is False and sdk["feature"] == "feat:ble-link" and sdk["count"] == 3
     assert not any(s["starts_nothing"] for s in sdk["states"])
+
+
+def test_steps_are_ordered_by_layer_and_an_O1_rebuild_gives_the_same_lists(fl, tmp_path):
+    layer = lambda m: flow.STEP_LAYER.get((fl["reach"].get(m or "") or {}).get("layer"), len(flow.STEP_LAYER))
+    for a in fl["activities"]:
+        rest = [s for s in a["steps"] if s["via"] != "entry"]
+        assert a["steps"][:len(a["steps"]) - len(rest)] == [s for s in a["steps"] if s["via"] == "entry"], a["id"]
+        keys = [(s["via"] == "msg", 0 if s["via"] == "msg" else layer(s["module"])) for s in rest]
+        assert keys == sorted(keys), a["id"]
+    ph = next(a for a in fl["activities"] if a["id"] == "act:ph-sample")
+    assert [s.get("module") or s["object"] for s in ph["steps"][1:]] == [
+        "code:fw:lib/ph_cal", "code:fw:drivers/adc_afe", "code:zephyr:drivers/adc/adc_stm32", "obj:msgq:ph_alarms", "obj:msgq:ph_readings"]
+    bin_dir = pl1_image.toolchain()
+    if bin_dir is None:
+        pytest.skip("no arm-zephyr-eabi toolchain on this machine")
+    elf = pl1_image.build(tmp_path / "o1", bin_dir, "-O1")
+    pl1_image.write_dumps(elf, bin_dir, tmp_path / "dumps")
+    o1 = pl1_image.flow_of_fixture(dumps=tmp_path / "dumps")
+    lists = lambda f: {a["id"]: (a["steps"], a["sinks"], a["modules"], a["more_steps"], a["reach"]) for a in f["activities"]}
+    assert lists(o1) == lists(fl)
+    assert o1["calls"] == fl["calls"] and o1["findings"] == fl["findings"]

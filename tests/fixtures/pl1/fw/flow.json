@@ -1903,27 +1903,6 @@
   {
    "from": [
     "code:fw:apps/pl1/src/factory.c",
-    "soak_thread"
-   ],
-   "api": "api:adc_afe_driver_api",
-   "slot": "read",
-   "via": "api",
-   "scope": "exact",
-   "targets": [
-    {
-     "dt": "dt:ph_afe",
-     "to": [
-      "code:fw:drivers/adc_afe",
-      "adc_afe_read_raw"
-     ]
-    }
-   ],
-   "sites": 1,
-   "basis": "soak_thread calls adc_afe.read (the debug information types its local `api`; the slot from its name); the device address of ph_afe is in soak_thread"
-  },
-  {
-   "from": [
-    "code:fw:apps/pl1/src/factory.c",
     "drift_check_thread"
    ],
    "api": "api:adc_afe_driver_api",
@@ -1941,6 +1920,27 @@
    ],
    "sites": 1,
    "basis": "drift_check_thread calls adc_afe.read (the debug information types its local `api`; the slot from its name); the device address of ph_afe is in drift_check_thread"
+  },
+  {
+   "from": [
+    "code:fw:apps/pl1/src/factory.c",
+    "soak_thread"
+   ],
+   "api": "api:adc_afe_driver_api",
+   "slot": "read",
+   "via": "api",
+   "scope": "exact",
+   "targets": [
+    {
+     "dt": "dt:ph_afe",
+     "to": [
+      "code:fw:drivers/adc_afe",
+      "adc_afe_read_raw"
+     ]
+    }
+   ],
+   "sites": 1,
+   "basis": "soak_thread calls adc_afe.read (the debug information types its local `api`; the slot from its name); the device address of ph_afe is in soak_thread"
   },
   {
    "from": [
@@ -1987,27 +1987,6 @@
   {
    "from": [
     "code:fw:drivers/adc_afe",
-    "adc_afe_read_raw"
-   ],
-   "api": "api:adc_driver_api",
-   "slot": "read",
-   "via": "api",
-   "scope": "exact",
-   "targets": [
-    {
-     "dt": "dt:adc1",
-     "to": [
-      "code:zephyr:drivers/adc/adc_stm32",
-      "adc_stm32_read"
-     ]
-    }
-   ],
-   "sites": 1,
-   "basis": "adc_afe_read_raw calls adc.read (the debug information types its local `api`; the slot from its name); the ROM config of code:fw:drivers/adc_afe's device holds the address of adc1"
-  },
-  {
-   "from": [
-    "code:fw:drivers/adc_afe",
     "adc_afe_init"
    ],
    "api": "api:adc_driver_api",
@@ -2025,6 +2004,27 @@
    ],
    "sites": 1,
    "basis": "adc_afe_init calls adc.channel_setup (the debug information types its local `api`; the slot from its name); the ROM config of code:fw:drivers/adc_afe's device holds the address of adc1"
+  },
+  {
+   "from": [
+    "code:fw:drivers/adc_afe",
+    "adc_afe_read_raw"
+   ],
+   "api": "api:adc_driver_api",
+   "slot": "read",
+   "via": "api",
+   "scope": "exact",
+   "targets": [
+    {
+     "dt": "dt:adc1",
+     "to": [
+      "code:zephyr:drivers/adc/adc_stm32",
+      "adc_stm32_read"
+     ]
+    }
+   ],
+   "sites": 1,
+   "basis": "adc_afe_read_raw calls adc.read (the debug information types its local `api`; the slot from its name); the ROM config of code:fw:drivers/adc_afe's device holds the address of adc1"
   },
   {
    "from": [
@@ -2440,6 +2440,11 @@
      "via": "entry"
     },
     {
+     "module": "code:fw:lib/ph_cal",
+     "fn": "ph_cal_apply",
+     "via": "call"
+    },
+    {
      "module": "code:fw:drivers/adc_afe",
      "fn": "adc_afe_read_raw",
      "via": "api",
@@ -2460,11 +2465,6 @@
      "devices": [
       "dt:adc1"
      ]
-    },
-    {
-     "module": "code:fw:lib/ph_cal",
-     "fn": "ph_cal_apply",
-     "via": "call"
     },
     {
      "module": null,
@@ -2511,12 +2511,12 @@
     "path": "apps/pl1/src/ph_logger.c",
     "line": 16
    },
-   "sentence": "thread ph_sample (prio 5): ph_sample_thread ▸ api adc_afe.read on ph_afe ▸ api adc.read on adc1 ▸ ph_cal.ph_cal_apply ▸ put ph_alarms ▸ put ph_readings; declares 10000 ms",
+   "sentence": "thread ph_sample (prio 5): ph_sample_thread ▸ ph_cal.ph_cal_apply ▸ api adc_afe.read on ph_afe ▸ api adc.read on adc1 ▸ put ph_alarms ▸ put ph_readings; declares 10000 ms",
    "modules": [
     "code:fw:apps/pl1/src/ph_logger.c",
+    "code:fw:lib/ph_cal",
     "code:fw:drivers/adc_afe",
-    "code:zephyr:drivers/adc/adc_stm32",
-    "code:fw:lib/ph_cal"
+    "code:zephyr:drivers/adc/adc_stm32"
    ],
    "waits_on": [
     {
@@ -2950,6 +2950,11 @@
      "via": "entry"
     },
     {
+     "module": "code:fw:apps/pl1/src/pl1_sm.c",
+     "fn": "boot_run",
+     "via": "entry"
+    },
+    {
      "module": "code:fw:apps/pl1/src/ble_svc.c",
      "fn": "ble_svc_start",
      "via": "call"
@@ -2966,11 +2971,6 @@
      "object": "obj:work:advertise_work",
      "op": "write",
      "word": "submit"
-    },
-    {
-     "module": "code:fw:apps/pl1/src/pl1_sm.c",
-     "fn": "boot_run",
-     "via": "entry"
     }
    ],
    "more_steps": 0,
@@ -2990,7 +2990,7 @@
     "path": "apps/pl1/src/pl1_sm.c",
     "line": 46
    },
-   "sentence": "state BOOT of pl1_sm: boot_entry ▸ ble_svc.ble_svc_start ▸ bluetooth.bt_enable ▸ submit advertise_work ▸ boot_run",
+   "sentence": "state BOOT of pl1_sm: boot_entry ▸ boot_run ▸ ble_svc.ble_svc_start ▸ bluetooth.bt_enable ▸ submit advertise_work",
    "modules": [
     "code:fw:apps/pl1/src/pl1_sm.c",
     "code:fw:apps/pl1/src/ble_svc.c",
@@ -3028,14 +3028,14 @@
      "via": "entry"
     },
     {
-     "module": "code:fw:apps/pl1/src/ph_logger.c",
-     "fn": "ph_logger_stop",
-     "via": "call"
-    },
-    {
      "module": "code:fw:apps/pl1/src/pl1_sm.c",
      "fn": "idle_run",
      "via": "entry"
+    },
+    {
+     "module": "code:fw:apps/pl1/src/ph_logger.c",
+     "fn": "ph_logger_stop",
+     "via": "call"
     },
     {
      "module": null,
@@ -3063,7 +3063,7 @@
     "path": "apps/pl1/src/pl1_sm.c",
     "line": 58
    },
-   "sentence": "state IDLE of pl1_sm: idle_entry ▸ ph_logger.ph_logger_stop ▸ idle_run ▸ start idle_timer",
+   "sentence": "state IDLE of pl1_sm: idle_entry ▸ idle_run ▸ ph_logger.ph_logger_stop ▸ start idle_timer",
    "modules": [
     "code:fw:apps/pl1/src/pl1_sm.c",
     "code:fw:apps/pl1/src/ph_logger.c"
@@ -3105,11 +3105,6 @@
      "via": "entry"
     },
     {
-     "module": "code:fw:apps/pl1/src/ph_logger.c",
-     "fn": "ph_logger_start",
-     "via": "call"
-    },
-    {
      "module": "code:fw:apps/pl1/src/pl1_sm.c",
      "fn": "logging_run",
      "via": "entry"
@@ -3118,6 +3113,11 @@
      "module": "code:fw:apps/pl1/src/pl1_sm.c",
      "fn": "logging_exit",
      "via": "entry"
+    },
+    {
+     "module": "code:fw:apps/pl1/src/ph_logger.c",
+     "fn": "ph_logger_start",
+     "via": "call"
     }
    ],
    "more_steps": 0,
@@ -3135,7 +3135,7 @@
     "path": "apps/pl1/src/pl1_sm.c",
     "line": 75
    },
-   "sentence": "state LOGGING of pl1_sm: logging_entry ▸ ph_logger.ph_logger_start ▸ logging_run ▸ logging_exit",
+   "sentence": "state LOGGING of pl1_sm: logging_entry ▸ logging_run ▸ logging_exit ▸ ph_logger.ph_logger_start",
    "modules": [
     "code:fw:apps/pl1/src/pl1_sm.c",
     "code:fw:apps/pl1/src/ph_logger.c"
@@ -3279,6 +3279,11 @@
     },
     {
      "module": "code:fw:drivers/charger",
+     "fn": "cmd_charger_current",
+     "via": "entry"
+    },
+    {
+     "module": "code:fw:drivers/charger",
      "fn": "charger_status_get",
      "via": "api",
      "api": "api:charger_driver_api",
@@ -3287,11 +3292,6 @@
      "devices": [
       "dt:charger"
      ]
-    },
-    {
-     "module": "code:fw:drivers/charger",
-     "fn": "cmd_charger_current",
-     "via": "entry"
     },
     {
      "module": "code:fw:drivers/charger",
@@ -3320,7 +3320,7 @@
     "path": "drivers/charger/charger_shell.c",
     "line": 7
    },
-   "sentence": "shell `charger`: cmd_charger_status ▸ api charger.get_status on charger ▸ cmd_charger_current ▸ api charger.set_current on charger",
+   "sentence": "shell `charger`: cmd_charger_status ▸ cmd_charger_current ▸ api charger.get_status on charger ▸ api charger.set_current on charger",
    "modules": [
     "code:fw:drivers/charger"
    ],
@@ -3460,17 +3460,17 @@
      "via": "entry"
     },
     {
+     "module": "code:fw:apps/pl1/src/ph_logger.c",
+     "fn": "ph_logger_stop",
+     "via": "call"
+    },
+    {
      "module": null,
      "fn": "pl1_sm_batt_listener",
      "via": "msg",
      "object": "obj:chan:batt_chan",
      "op": "read",
      "word": "read"
-    },
-    {
-     "module": "code:fw:apps/pl1/src/ph_logger.c",
-     "fn": "ph_logger_stop",
-     "via": "call"
     }
    ],
    "more_steps": 0,
@@ -3488,7 +3488,7 @@
     "path": "apps/pl1/src/pl1_sm.c",
     "line": 121
    },
-   "sentence": "bus listener on batt_chan: pl1_sm_batt_listener ▸ read batt_chan ▸ ph_logger.ph_logger_stop",
+   "sentence": "bus listener on batt_chan: pl1_sm_batt_listener ▸ ph_logger.ph_logger_stop ▸ read batt_chan",
    "modules": [
     "code:fw:apps/pl1/src/pl1_sm.c",
     "code:fw:apps/pl1/src/ph_logger.c"
@@ -3616,14 +3616,6 @@
      "via": "entry"
     },
     {
-     "module": null,
-     "fn": "logstore_flush",
-     "via": "msg",
-     "object": "obj:msgq:ph_readings",
-     "op": "read",
-     "word": "get"
-    },
-    {
      "module": "code:zephyr:drivers/flash/flash_stm32",
      "fn": "flash_stm32_write",
      "via": "api",
@@ -3634,6 +3626,14 @@
       "dt:flash_ctrl",
       "dt:logflash"
      ]
+    },
+    {
+     "module": null,
+     "fn": "logstore_flush",
+     "via": "msg",
+     "object": "obj:msgq:ph_readings",
+     "op": "read",
+     "word": "get"
     }
    ],
    "more_steps": 0,
@@ -3652,7 +3652,7 @@
     "path": "lib/logstore/logstore.c",
     "line": 13
    },
-   "sentence": "work flush_work: logstore_flush ▸ get ph_readings ▸ api flash.write on one of 2 devices",
+   "sentence": "work flush_work: logstore_flush ▸ api flash.write on one of 2 devices ▸ get ph_readings",
    "modules": [
     "code:fw:lib/logstore",
     "code:zephyr:drivers/flash/flash_stm32"

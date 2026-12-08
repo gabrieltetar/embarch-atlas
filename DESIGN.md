@@ -3176,10 +3176,14 @@ the last two); they are per-atlas facts and are never written into an engineer-o
 **Activities** (`activity.py`). An activity is one entry point of a module in the firmware's own tree, or a few the
 rules merge: the functions of one state, every command under one shell root. Device init entries are mechanics, not
 activities. Its rule-drafted id is `act:<slug>`: the thread's name for a thread, `<machine>-<state>` for a state,
-`shell-<root>`, else the entry function. Its steps are a depth-first walk in call order, at module grain (at most
-six, then `+n`): the entry, each API call with its devices, each call into another module, each put or get on a
-queue, semaphore, event or bus that crosses modules or lacks a side, each work submission and timer start; Zephyr
-subsystems are a step and are not entered. It also carries its home feature (the feature linking the entry's
+`shell-<root>`, else the entry function. Its steps are what a walk from its entry functions reaches, at module grain
+(at most six, then `+n`): the entry functions, each API call with its devices, each other module called (named by the
+first of its called functions by name, and not when an API call already reaches it), each put or get on a queue,
+semaphore, event or bus that crosses modules or lacks a side, each work submission and timer start; Zephyr subsystems
+are a step and are not entered. **The steps are a set, never a sequence**: after the entries they are ordered by layer
+(application, middleware, driver) and name, then the hand-offs by object, and `sinks` and `modules` follow that order,
+so the order a compiler lays the code out in never shows (an `-O1` rebuild of the fixture gives the same lists as
+`-Os`, and `calls[]` is sorted by caller for the same reason). It also carries its home feature (the feature linking the entry's
 module), its thread (the thread's own; the system work queue for work submitted to it; the thread that runs the
 state machine's module for a state; the shell's for a command; the publisher's for a bus listener), its sinks, the
 states that start it, the features it touches, its reach, what its entry waits on and, when every writer of what it

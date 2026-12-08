@@ -1193,7 +1193,8 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
                                     for s in m["states"]]} for m in sms],
            "objects": [{k: v for k, v in o.items() if not k.startswith("_")} for o in objs],
            "ifc": ifc,
-           "calls": [{k: v for k, v in c.items() if not k.startswith("_")} for c in calls],
+           "calls": sorted(({k: v for k, v in c.items() if not k.startswith("_")} for c in calls),
+                            key=lambda c: (c["from"][0] or "", c["from"][1] or "", c["api"], c["slot"] or "")),
            "flows": flows, "rates": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rates],
            "reach": dict(sorted(reach.items())),
            "activities": [{k: v for k, v in a.items() if not k.startswith("_")} for a in acts],
@@ -1520,87 +1521,100 @@ OP_WORD = {"msgq": ("put", "get"), "queue": ("put", "get"), "fifo": ("put", "get
            "work": ("submit", "run"), "timer": ("start", "expire"), "mbox": ("put", "get"), "condvar": ("signal", "wait")}
 
 
+STEP_LAYER = {"app": 0, "mw": 1, "drv": 2}
+
+
+def _layer_rank(fw: Fw, mod: str | None) -> int:
+    return STEP_LAYER.get((fw.mod_meta.get(mod or "") or {}).get("layer"), len(STEP_LAYER))
+
+
+def _step_key(fw: Fw, s: dict) -> tuple:
+    if s["via"] == "msg":
+        return (2, 0, s["object"], s["op"], "")
+    if s["via"] == "api":
+        return (1, _layer_rank(fw, s["module"]), s["module"] or "", f"{s['api']}.{s['slot']}", ",".join(s["devices"]))
+    return (1, _layer_rank(fw, s["module"]), s["module"] or "", s["fn"] or "", "")
+
+
 def _steps(fw: Fw, start_fns: list[int], api_by_fn: dict[int, list[dict]], ops: dict[int, list], stop: set[int],
            infra: set[int] = frozenset(), skipped: list | None = None) -> tuple[list[dict], list[str], list[str], int]:
-    steps: list[dict] = []
-    sinks: list[str] = []
-    mods: list[str] = []
-    seen_mod: set[str] = set()
-    seen_obj: set[tuple[str, str]] = set()
+    own: list[str] = []
+    found: list[dict] = []
+    api_seen: set[tuple] = set()
+    api_mods: set[str] = set()
+    calls_into: dict[str, set[str]] = collections.defaultdict(set)
+    msg_by: dict[tuple[str, str], tuple[dict, set[str]]] = {}
+    reached: set[str] = set()
     visited: set[int] = set()
-    more = [0]
 
-    def emit(st: dict) -> None:
-        if len(steps) < MAX_STEPS:
-            steps.append(st)
-        else:
-            more[0] += 1
+    def skip() -> None:
+        if skipped is not None:
+            skipped[0] += 1
 
     def visit(f: int, depth: int) -> None:
         if f in visited or depth > 16:
             return
         visited.add(f)
-        events = [(pc, "call", g) for pc, g in fw.call_sites.get(f, [])]
-        events += [(c["_pcs"][0] if c["_pcs"] else 0, "api", c) for c in api_by_fn.get(f, [])]
-        events.sort(key=lambda e: (e[0], e[1]))
-        done_calls: set[int] = set()
-        for _pc, kind, x in events:
-            if kind == "api":
-                devs_ = [t["dt"] for t in x["targets"]]
-                tm = next((t["to"][0] for t in x["targets"] if t["to"]), None)
-                if tm and INFRA_MODULE.match(tm):
-                    if skipped is not None:
-                        skipped[0] += 1
-                    continue
-                emit({"module": tm, "fn": x["targets"][0]["to"][1] if x["targets"] and x["targets"][0]["to"] else None,
-                      "via": "api", "api": x["api"], "slot": x["slot"], "scope": x["scope"], "devices": devs_})
-                for d in devs_:
-                    if d not in sinks:
-                        sinks.append(d)
-                if tm and tm not in seen_mod:
-                    seen_mod.add(tm)
-                    mods.append(tm)
-                for t in x["_targets"]:
-                    if t is not None:
-                        visit(t, depth + 1)
+        for x in api_by_fn.get(f, []):
+            devs_ = [t["dt"] for t in x["targets"]]
+            tm = next((t["to"][0] for t in x["targets"] if t["to"]), None)
+            if tm and INFRA_MODULE.match(tm):
+                skip()
                 continue
-            g = x
-            if g in stop or g in done_calls:
+            key = (x["api"], x["slot"], x["scope"], tuple(devs_))
+            if key not in api_seen:
+                api_seen.add(key)
+                found.append({"module": tm, "fn": x["targets"][0]["to"][1] if x["targets"] and x["targets"][0]["to"] else None,
+                              "via": "api", "api": x["api"], "slot": x["slot"], "scope": x["scope"], "devices": devs_})
+            if tm:
+                reached.add(tm)
+                api_mods.add(tm)
+            for t in x["_targets"]:
+                if t is not None:
+                    visit(t, depth + 1)
+        for g in dict.fromkeys(g for _pc, g in fw.call_sites.get(f, [])):
+            if g in stop:
                 continue
-            done_calls.add(g)
             if g in infra:
-                if skipped is not None:
-                    skipped[0] += 1
+                skip()
                 continue
             name = fw.fname(g)
             hit = [(o, op) for o, op, names in ops.get(f, []) if name in names]
             if hit:
                 for o, op in hit:
-                    if (o["id"], op) in seen_obj or not _shown(o, fw):
-                        continue
-                    seen_obj.add((o["id"], op))
-                    emit({"module": None, "fn": fw.fname(f), "via": "msg", "object": o["id"], "op": op,
-                          "word": OP_WORD.get(o["kind"], ("put", "get"))[0 if op == "write" else 1]})
-                    if op == "write" and o["id"] not in sinks:
-                        sinks.append(o["id"])
+                    if _shown(o, fw):
+                        msg_by.setdefault((o["id"], op), (o, set()))[1].add(fw.fname(f) or "")
                 continue
             m = fw.fmod(g)
-            if m and m not in seen_mod:
-                seen_mod.add(m)
-                mods.append(m)
-                emit({"module": m, "fn": name, "via": "call"})
+            if m:
+                reached.add(m)
+                calls_into[m].add(name or "")
             if m and m.startswith("code:zephyr:subsys/"):
                 continue
             visit(g, depth + 1)
 
+    entries = []
     for f in start_fns:
         m = fw.fmod(f)
-        if m and m not in seen_mod:
-            seen_mod.add(m)
-            mods.append(m)
-        emit({"module": m, "fn": fw.fname(f), "via": "entry"})
+        if m and m not in own:
+            own.append(m)
+        entries.append({"module": m, "fn": fw.fname(f), "via": "entry"})
         visit(f, 0)
-    return steps, sinks, mods, more[0]
+    for m, names in calls_into.items():
+        if m not in own and m not in api_mods:
+            found.append({"module": m, "fn": min(names), "via": "call"})
+    for (oid, op), (o, fns) in msg_by.items():
+        found.append({"module": None, "fn": min(fns), "via": "msg", "object": oid, "op": op,
+                      "word": OP_WORD.get(o["kind"], ("put", "get"))[0 if op == "write" else 1]})
+    found.sort(key=lambda s: _step_key(fw, s))
+    every = entries + found
+    sinks: list[str] = []
+    for s in every:
+        for x in (s.get("devices") or []) + ([s["object"]] if s["via"] == "msg" and s["op"] == "write" else []):
+            if x not in sinks:
+                sinks.append(x)
+    mods = own + sorted(reached - set(own), key=lambda m: (_layer_rank(fw, m), m))
+    return every[:MAX_STEPS], sinks, mods, max(0, len(every) - MAX_STEPS)
 
 
 def _activities(fw: Fw, G: Graph, entries: list[dict], walks: dict, sms: list[dict], objs: list[dict], thr: list[dict],
