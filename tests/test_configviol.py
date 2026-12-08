@@ -56,6 +56,7 @@ def test_a_confirmed_rework_fixes_a_violation_counted_under_its_own_heading(tmp_
     ad, atlas, doc = project(tmp_path, "main@A+pads", pad, lambda nl: [rw(nl, "pads", [{"op": "dnp", "ref": "J9", "expect": {"dni": False}}])])
     v = row(doc, PAD_KEY)
     assert (v["state"], v["fixed_by"], v["fixed_kind"], v["severity"]) == ("fixed", ["rw:main:pads"], "hardware-fault", "info")
+    assert v["fixed_kind_basis"] == "rule"
     assert doc["counts"]["fixed"] == 1 and doc["base"]["config"] == "main@A"
     assert doc["config"]["expr"] == "main@A+pads" and doc["config"]["primary"]
     base = other(atlas, "main@A")
@@ -107,7 +108,7 @@ def test_a_devicetree_finding_fixed_by_a_rework_reads_this_build_needs_it(tmp_pa
     ad, atlas, doc = project(tmp_path, "main@A+stat-wire", plant, lambda nl: [rw(nl, "stat-wire", ops)], stat_use)
     key = "dt-pin-not-connected||pin:PB2"
     v = row(doc, key)
-    assert (v["state"], v["fixed_kind"], v["fixed_by"]) == ("fixed", "build-dependency", ["rw:main:stat-wire"])
+    assert (v["state"], v["fixed_kind"], v["fixed_by"], v["fixed_kind_basis"]) == ("fixed", "build-dependency", ["rw:main:stat-wire"], "rule")
     assert cli.main(["--atlas-dir", str(ad), "drc", "--atlas", str(atlas)]) in (0, 1)
     assert "this build needs rework rw:main:stat-wire: on a board without it" in capsys.readouterr().out
     base = other(atlas, "main@A")

@@ -146,6 +146,7 @@
      "lapsed": {"type": ["string", "null"]}, "changed": {"type": "array"}}, "additionalProperties": false},
     "fixed_by": {"description": "the confirmed reworks that fixed it in this configuration", "type": "array", "items": {"type": "string", "pattern": "^rw:"}},
     "fixed_kind": {"description": "hardware-fault: the board as fabricated has the fault. build-dependency: this build needs the rework, and on a board without it the finding holds", "enum": ["hardware-fault", "build-dependency", null]},
+    "fixed_kind_basis": {"description": "finding: decided from what this finding read (its declared reads: any devicetree, Kconfig, code or firmware-file read makes it build-dependency); rule: its reads are not recorded, so the rule's needs decide, marked as such", "enum": ["finding", "rule", null]},
     "would_fix_by": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
     "fix": {"description": "seen from a configuration without them: the confirmed reworks that fix it", "type": "array", "items": {"type": "string", "pattern": "^rw:"}},
     "introduced_by": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},

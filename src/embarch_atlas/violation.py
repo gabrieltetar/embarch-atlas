@@ -117,7 +117,7 @@ class Ledger:
                "settle": settle or rules.settle_text(r["id"]), "settle_cmd": None,
                "waive_cmd": (f"embarch-atlas waive {r['id']} {subj[0]} --reason \"<why>\" --basis \"<who, where>\""
                              if r["waivable"] else None),
-               "waiver": None, "fixed_by": [], "fixed_kind": None, "would_fix_by": [], "fix": [], "introduced_by": [],
+               "waiver": None, "fixed_by": [], "fixed_kind": None, "fixed_kind_basis": None, "would_fix_by": [], "fix": [], "introduced_by": [],
                "not_evaluated": None, "exception": None, "built_for": None, "in_configs": [], "issue": None, "new": False,
                "tier": None, "feature": None, "question": None, "focus": f"#atlas?focus={entity or subj[0]}", "_source": source}
         self.rows[key] = row
@@ -131,7 +131,7 @@ class Ledger:
         subj = subject_of(c, self.boards, self.root)
         return self.emit(c["class"], subj, c.get("summary") or c["class"], variant=c.get("variant"), severity=c.get("severity"),
                          marks=c.get("marks"), values=c.get("values"), evidence=c.get("evidence"), settle=c.get("settle"),
-                         basis=c.get("basis"), entity=c.get("entity"), source=source)
+                         basis=c.get("basis"), entity=c.get("entity"), source=source, reads=c.get("reads"))
 
 
 def doc_check_rollup(L: Ledger, ad: Path, atlas: Path) -> None:
@@ -301,6 +301,16 @@ def needs_firmware(rule: str) -> bool:
     return bool(set(r.get("needs") or []) & set(FIRMWARE_NEEDS))
 
 
+BUILD_READS = ("dt:", "cfg:", "code:", "fw:", "build:", "kconfig:", "act:")
+
+
+def fixed_kind_of(v: dict) -> tuple[str, str]:
+    reads = v.get("reads") or []
+    if v.get("reads_declared") and reads:
+        return ("build-dependency" if any(str(r).startswith(BUILD_READS) for r in reads) else "hardware-fault"), "finding"
+    return ("build-dependency" if needs_firmware(v["rule"]) else "hardware-fault"), "rule"
+
+
 def keys_of(doc: dict | None) -> set[str]:
     return {v["key"] for v in (doc or {}).get("violations") or [] if v["state"] not in ("fixed", "would-fix", "not-evaluated")}
 
@@ -347,7 +357,7 @@ def resolution(c_doc: dict, base_doc: dict, on: list[str], minus: dict[str, dict
 
 def _copy_row(b: dict, **kw) -> dict:
     row = json.loads(json.dumps(b))
-    row.update({"waiver": None, "fix": [], "introduced_by": [], "fixed_by": [], "would_fix_by": [], "fixed_kind": None,
+    row.update({"waiver": None, "fix": [], "introduced_by": [], "fixed_by": [], "would_fix_by": [], "fixed_kind": None, "fixed_kind_basis": None,
                 "not_evaluated": None, "built_for": None, **kw})
     return row
 
@@ -418,8 +428,8 @@ def compare_all(ad: Path, rows: list[dict], results: dict[str, tuple[dict, dict]
                 if row["eff"]["preview"] and (not who or set(who) & proposed):
                     added.append(_copy_row(bv, state="would-fix", would_fix_by=who))
                 else:
-                    kind = "build-dependency" if needs_firmware(bv["rule"]) else "hardware-fault"
-                    added.append(_copy_row(bv, state="fixed", fixed_by=who, fixed_kind=kind))
+                    kind, basis = fixed_kind_of(bv)
+                    added.append(_copy_row(bv, state="fixed", fixed_by=who, fixed_kind=kind, fixed_kind_basis=basis))
             for bv, who, why in res["not_evaluated"]:
                 added.append(_copy_row(bv, state="not-evaluated",
                                        not_evaluated=f"not checked with {', '.join(who or on) or 'this configuration'}: {why}"))

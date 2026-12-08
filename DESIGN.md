@@ -3547,9 +3547,14 @@ findings. A key raised on the base and absent in `c` is **`fixed`** only when it
 otherwise it is **`not-evaluated`**, counted at the base's severity, reading "not checked with rw:…: <the rule's not-run
 reason>" (a swap to a part with no datasheet stays counted). A fixed row is copied from the base into `c`'s file with
 `fixed_by` (the single switch whose configuration without it raises the key again; with none computed, every rework on
-whose touched parts and nets meet the row's subject, marks or reads) and `fixed_kind`: `build-dependency` when the rule
-needs the devicetree, Kconfig, the image or the flow file (`drc` prints "this build needs rework R: on a board without
-it, …"), else `hardware-fault`. It is counted under its own heading (`counts.fixed`), listed in the report's FIXED BY
+whose touched parts and nets meet the row's subject, marks or reads) and `fixed_kind`, **decided per finding**
+(`violation.fixed_kind_of`): a finding that declares its `reads` is `build-dependency` when any read is a devicetree,
+Kconfig, code or firmware-file address (`dt:`, `cfg:`, `code:`, `fw:`, `build:`, `kconfig:`, `act:`; `drc` prints "this
+build needs rework R: on a board without it, …") and `hardware-fault` when it read only netlist, BOM, schematic and
+document facts; a finding whose reads are not recorded keeps the per-rule answer (`build-dependency` when its rule needs
+the devicetree, Kconfig, the image or the flow file), and `fixed_kind_basis` says which (`finding` or `rule`). The
+regulator rule declares its reads per variant: the divider, the regulator, the consumer and the reference record for
+the table, the consumer limits and the maximum output, plus the devicetree file for the claim. It is counted under its own heading (`counts.fixed`), listed in the report's FIXED BY
 REWORK fold and never hidden. A key raised in `c` and not on its base carries `introduced_by`. A live row carries `fix`,
 the confirmed reworks off in `c` whose single switch on makes it pass. In a preview (a configuration holding a proposed
 rework) nothing is fixed: the row is `would-fix` with `would_fix_by` and still counts. A claim of a confirmed rework is a

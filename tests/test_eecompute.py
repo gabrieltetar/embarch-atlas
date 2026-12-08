@@ -246,3 +246,23 @@ def test_a_bus_device_whose_compatible_names_another_variant_of_the_fitted_part(
     assert [(v["subject"], v["severity"]) for v in rows] == [(["dt:pressure", "hw:main:P5"], "warning")]
     node("acme,prs0300yg")
     assert "driver-variant-vs-fitted-part" not in batch(ad, atlas)
+
+
+def test_one_rule_two_findings_a_hardware_one_and_a_devicetree_one_get_their_own_fixed_kind(tmp_path):
+    from embarch_atlas import violation
+    ad, atlas = project(tmp_path)
+    edit(ad, NL, lambda nl: boost(nl, top="100k", bot="27k", inj=None))
+    boost_docs(ad)
+    stamp = read_json(atlas / "atlas.json")
+    stamp["build"]["from_worktree"] = {"dts_inputs_in_worktree": ["boards/pl1/pl1.dts"]}
+    write_json(atlas / "atlas.json", stamp)
+    dts = ad.parents[1] / "boards" / "pl1" / "pl1.dts"
+    dts.parent.mkdir(parents=True, exist_ok=True)
+    dts.write_text("/ {\n};\n/* R60 and R61 set the bias rail to about 6 V */\n&adc { status = \"okay\"; };\n")
+    rows = {v["variant"]: v for v in found(ad, atlas, "regulator-setpoint-vs-claim")}
+    assert rows["table"]["reads_declared"] and all(not r.startswith(violation.BUILD_READS) for r in rows["table"]["reads"])
+    assert violation.fixed_kind_of(rows["table"]) == ("hardware-fault", "finding")
+    assert any(r.startswith("fw:") for r in rows["claim"]["reads"])
+    assert violation.fixed_kind_of(rows["claim"]) == ("build-dependency", "finding")
+    undeclared = dict(rows["claim"], reads=[], reads_declared=False)
+    assert violation.fixed_kind_of(undeclared) == ("build-dependency", "rule")

@@ -202,10 +202,11 @@ def regulator_setpoint(C: Ctx) -> dict[tuple[str, str], tuple[float, float, floa
                 table[s] = (round(min(a, b), 3), round(t, 3), round(max(a, b), 3))
             rails[(lab, out)] = table["released"]
             ev = [C.cite(V, ref), f"{vr[0]} {vref['id']} p{vref.get('p')}: {lo}/{typ}/{hi} V"] + [C.cite(V, r) for r in top + bot + inj]
+            hw_reads = [f"hw:{lab}:{r}" for r in [ref] + top + bot + inj] + [f"doc:{vr[0]}"]
             text = "; ".join(f"{s}: {t[1]} V (worst {t[0]} to {t[2]})" for s, t in table.items())
             C.R.cand("regulator-setpoint-vs-claim", f"table:{lab}:{ref}", f"{lab}:{ref} sets {out} at {text}", ev, name, "info",
                      "the computed table, printed always", subject=subj, variant="table", values={"table": table, "out": out},
-                     basis="records")
+                     basis="records", reads=hw_reads)
             worst = max(t[2] for t in table.values())
             judged = set()
             for FV, cref, cn in follow(C, V, out):
@@ -220,7 +221,7 @@ def regulator_setpoint(C: Ctx) -> dict[tuple[str, str], tuple[float, float, floa
                                  f"{lab}:{ref} can set {out} to {worst} V worst case, above {FV.label}:{cref} {pname}'s {word} of {lim[key][1]} V",
                                  ev + [f"{lim[key][2]}"], name, sev, "the divider, or a consumer rated for the rail",
                                  subject=subj + [pin_addr(FV, cref, cn)], variant=key, values={"worst_v": worst, "limit_v": lim[key][1]},
-                                 basis="records")
+                                 basis="records", reads=hw_reads + [f"hw:{FV.label}:{cref}"])
                         break
             claims = _claims(V, ref, top + bot + inj, out, comments)
             rest = table["released"][1]
@@ -229,7 +230,8 @@ def regulator_setpoint(C: Ctx) -> dict[tuple[str, str], tuple[float, float, floa
                     C.R.cand("regulator-setpoint-vs-claim", f"claim:{lab}:{ref}",
                              f"{where} says {lab}:{ref}'s output is about {v} V; the divider sets {rest} V with the control released: \"{quote[:120]}\"",
                              ev + [where], name, "warning", "the comment or the divider: one of them describes another board",
-                             subject=subj, variant="claim", values={"claim_v": v, "computed_v": rest}, basis="records")
+                             subject=subj, variant="claim", values={"claim_v": v, "computed_v": rest}, basis="records",
+                             reads=hw_reads + [f"fw:{where}"])
                     break
             vmax = _vout_max(C, lab, ref)
             asks = [(s, t) for s, t in table.items() if vmax is not None and t[1] > vmax]
@@ -238,7 +240,7 @@ def regulator_setpoint(C: Ctx) -> dict[tuple[str, str], tuple[float, float, floa
                 C.R.cand("regulator-setpoint-vs-claim", f"over-max:{lab}:{ref}",
                          f"{lab}:{ref} is asked for {t[1]} V with the control at {s}, above its {vmax} V maximum output: it runs to its limit",
                          ev, name, "warning", "the control's range, or the divider", subject=subj, variant="over-max",
-                         values={"asked_v": t[1], "max_v": vmax}, basis="records")
+                         values={"asked_v": t[1], "max_v": vmax}, basis="records", reads=hw_reads)
     return rails
 
 
