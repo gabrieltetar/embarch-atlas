@@ -581,7 +581,7 @@ rule a configuration value can break. `join` evaluates every one against the pin
   (`update.rm_todo`) just before it renders the MAP, so `update` and a hand-run `build` + `join`
   both list the chapters in use; a worklist left for another atlas is rewritten, not skipped.
 - **The MCP server** is registered in a project `.mcp.json` with `alwaysLoad: true`
-  (https://code.claude.com/docs/en/mcp.md), so its thirty-five lookups skip deferred tool search.
+  (https://code.claude.com/docs/en/mcp.md), so its forty-four tools skip deferred tool search: forty-two lookups, and `story_answer` and `waive`, which write an engineer's answer.
   Claude Code asks the engineer to approve a project server on first use.
 - A tool declares `readOnlyHint` only when it cannot change the board, because a host (plan
   mode, an auto-approval rule, a permission classifier, a worker's allowlist) trusts the hint.
@@ -598,7 +598,7 @@ rule a configuration value can break. `join` evaluates every one against the pin
 
 ## Query surface
 
-`query.py` holds the thirty-five lookups as plain functions returning markdown: `part_card` (`board="all"`
+`query.py` holds the forty-four tools as plain functions returning markdown: `part_card` (`board="all"`
 adds every board's refs and nets, a label one board's; no tool documents an empty string as a value: a model
 writes `"board": }` for it, and the call never reaches the server. **With no atlas** it still answers a board
 MPN: the MPN-to-document join `pins.json` would hold is made from the netlists and `coverage.py`
@@ -732,7 +732,7 @@ answer then shows the file as it is now. Measured on an upstream Zephyr v4.4.0 U
 
 ### `refs`: the lists in one read (`refs.py`)
 
-`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the lookup count stays thirty-five. Without `--json`, a header line and one count line per list.
+`embarch-atlas refs [--json] [--atlas-dir D] [--atlas <id>]` prints what the lookups answer one at a time (`doc_toc`, `config`, `dt_node`) as three lists, so a tool that wants all of them re-implements neither four file shapes nor the rule for which atlas is current. It is read-only and quiet: no model, no network, no `usage.jsonl` row (that log records lookups an agent made; this is a list), nothing written. CLI only, not an MCP tool, so the tool count stays forty-four. Without `--json`, a header line and one count line per list.
 
 `--json` prints one object: `{"atlas_refs": 1, "atlas_dir", "atlas", "commit", "stale", "sections", "symbols", "nodes"}`.
 
@@ -984,7 +984,7 @@ scoring each declared interface.
 
 ## Live (`live.py`)
 
-The live module reads the running board. It is not part of the thirty-five lookups: the atlas never
+The live module reads the running board. It is not part of the forty-four tools: the atlas never
 touches hardware, so `reg_read` names addresses and decodes the answer, and embarch-core does the
 read (its decision 81) through the `embarch-api mem-read` subcommand, which resolves Core and its
 token the way every suite tool does. Core picks the probe and chip from the role's enrollment,
@@ -1342,14 +1342,14 @@ An atlas id is `<target>@<commit12>`.
 | `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--basis TEXT] [--feature-basis TEXT..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
 | `groups rules`, `groups worklist [--board] [--all]`, `groups ingest <file>` | `mapcli` | the rule pass alone; the LLM naming worklist; its answers as `llm-unverified` names |
 | `features worklist`, `features ingest <file>` | `mapcli` | the LLM feature-draft worklist; its features and group homes as `llm-unverified` |
-| `q <lookup>` | `query` | the thirty-five lookups (same answers as the MCP tools) |
+| `q <lookup>` | `query` | the forty-four tools (same answers as the MCP tools) |
 | `refs [--json] [--atlas-dir D] [--atlas <id>]` | `refs` | every section (each translated document's `toc.json` or `outline.json` entries, with its `kind`, `part` and first physical page), Kconfig symbol (`kconfig.json`: name, prompt, type) and devicetree node (`dt.json`: path, labels, compatibles, status, aliases) the atlas holds, in one read for another tool (the chat linker); the `atlas_refs: 1` document is the shape `embarch-promptu` `docs/contract.md` §15.3 fixes (below) |
 | `live reg-read <PERIPH[.REG] or LABEL[.REG]> [--allow-clear] [--role R]` | `live` | an MCU register or peripheral (SWD), or an external part's register (`i2c read` on the shell), read on the board through embarch-core and decoded |
 | `live core-state [--halt] [--samples N] [--build DIR] [--role R]` | `live` | where the core is: DHCSR and ICSR by field name, PC samples (or with `--halt` PC, LR and the registers) as functions and lines once the flash matches the ELF, else raw with the refusal named |
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the thirty-five lookups as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench; `--without TOOL` (repeatable) leaves a lookup out, so an eval arm can measure what it adds |
+| `mcp` | `mcp_server` | the forty-four tools as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench; `--without TOOL` (repeatable) leaves a lookup out, so an eval arm can measure what it adds |
 
 ### When `update` stops
 

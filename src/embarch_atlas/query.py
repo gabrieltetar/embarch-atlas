@@ -1,4 +1,4 @@
-"""The twenty-seven atlas lookups, as plain functions returning markdown.
+"""The forty-four atlas tools, as plain functions returning markdown.
 
 One implementation behind three doors: the `embarch-atlas q <verb>` CLI, the MCP
 server (`mcp_server.py`), and later the UI. Each answer starts with one cite header

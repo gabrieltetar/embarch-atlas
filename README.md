@@ -22,7 +22,7 @@ For one board and one firmware commit, an atlas under `<fw>/embarch/atlas/` (git
   strap, pinctrl vs net names, DT values vs BOM, driver register constants vs the
   datasheet's register map, SVD vs reference manual, a blind second reading of the facts
   the join depends on.
-- **Queries** over all of it: `embarch-atlas q ...` and the same twenty-seven lookups as an MCP
+- **Queries** over all of it: `embarch-atlas q ...` and the same forty-four tools as an MCP
   server.
 - **Derive helpers** outside the build: `embarch-atlas derive strain-budget <file>` turns a load case, a section and
   a bridge readout into section modulus, strain, deflection, bridge output and noise-limited resolution, each
