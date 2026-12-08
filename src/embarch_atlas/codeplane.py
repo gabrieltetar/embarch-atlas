@@ -293,12 +293,12 @@ def lenses(acts: list[dict], card_list: list[dict]) -> list[dict]:
 CODE_LEVELS = {
     "Z0": (["feature-tile", "feature-link", "fw-strip", "strip-mark", "flow-cover", "lane-hop", "state-strip"], ["feature-name", "count"]),
     "Z1": (["feature-tile", "fw-strip", "activity-row", "group-outline", "periph-block", "driver-card", "block-mark", "api-chip",
-            "plane-link", "state-strip", "lane-hop"], ["feature-name", "activity-name", "trigger", "reach", "count", "group-name", "periph-name"]),
+            "plane-link", "state-strip", "lane-hop", "chain-ribbon"], ["feature-name", "activity-name", "trigger", "reach", "count", "group-name", "periph-name"]),
     "Z2": (["feature-tile", "fw-strip", "activity-row", "group-outline", "periph-block", "driver-card", "api-chip", "route", "state-strip"],
            ["activity-name", "trigger", "thread-tag", "state-tag", "reach", "rate", "group-name", "periph-name"]),
     "Z3": (["group-outline", "periph-block", "driver-card", "route"], ["activity-name", "reach", "group-name", "periph-name"]),
 }
-CODE_CORE_Z0 = (["group-block", "periph-block", "block-mark"], ["group-name", "periph-name"])
+CODE_CORE_Z0 = (["group-block", "periph-block", "block-mark", "chain-ribbon"], ["group-name", "periph-name"])
 
 
 def levels(levels_doc: list[dict], tiers) -> None:

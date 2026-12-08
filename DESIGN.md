@@ -2242,8 +2242,9 @@ on the row (`bounded[]`), never a route. `map.plane_links.code` bundles the kern
 another's reads, for tiles no chain joins. Each lane hop is `closed` when the organizer closed it by a strict flow link,
 `break` when nothing closes it, `not-traced` otherwise. A tile's `flow_cover` is `flow.json`'s `cover`.
 
-The code plane's `map.levels` tokens copy the built `by_tier` (at Z0 a core tile adds its group and peripheral blocks and
-the block marks, every other tile draws its strip marks and counts; activity rows and cards from Z1; routes from Z2).
+The code plane's `map.levels` tokens copy the built `by_tier` (at Z0 a core tile adds its group and peripheral blocks, the
+block marks and the lanes, every other tile draws its strip marks and counts; activity rows, cards and the lanes with
+their hop marks from Z1; routes from Z2).
 `planes[code]` is drawn when `flow.json` exists, else `not-read` with the reason. `map.roster` is the origin's panel: the
 threads whose priority the image states, sorted, each with its basis; the threads it does not state; the kernel objects
 no one feature owns; the init activities; and the coverage line ("6 of 16 rows have a thread"). The lenses are
