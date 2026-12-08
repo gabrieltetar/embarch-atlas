@@ -32,10 +32,46 @@ def aid(ref: str) -> str:
 
 def claims(fdoc: dict | None) -> dict[str, tuple[dict, dict]]:
     out: dict[str, tuple[dict, dict]] = {}
-    for f in (fdoc or {}).get("features") or []:
-        for c in f.get("activities") or []:
-            out[c["id"]] = (f, c)
+    every = [(f, c) for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []]
+    for f, c in every:
+        out[c["id"]] = (f, c)
+    for f, c in every:
+        for a in c.get("aliases") or []:
+            out.setdefault(a, (f, c))
     return out
+
+
+def follow(ad: Path, atlas: Path | None) -> dict[str, list[str]]:
+    from . import changes
+    rep: dict[str, list[str]] = {"moved": [], "kept": []}
+    p = changes.path(atlas) if atlas else None
+    if p is None or not p.is_file():
+        rep["kept"].append("no changes.json for this atlas: build it against a base first")
+        return rep
+    renames = ((common.read_json(p).get("activities") or {}).get("aliases")) or []
+    fdoc = features.load(ad)
+    if not fdoc:
+        return rep
+    cl = claims(fdoc)
+    for r in renames:
+        was, now = r["was"], r["now"]
+        have = cl.get(was)
+        if not have or have[1]["id"] == now:
+            continue
+        if now in cl and cl[now][1] is not have[1]:
+            rep["kept"].append(f"{was} -> {now}: {now} has its own claim; merge them by hand")
+            continue
+        c = have[1]
+        c["aliases"] = sorted(set(c.get("aliases") or []) | {c["id"]})
+        c["id"] = now
+        cl[now] = have
+        rep["moved"].append(f"{was} -> {now} on {have[0]['id']}")
+    if rep["moved"]:
+        for f in fdoc["features"]:
+            if "activities" in f:
+                f["activities"] = sorted(f["activities"], key=lambda x: x["id"])
+        features.save(ad, fdoc)
+    return rep
 
 
 def new_claim(act: str, prov: str, date: str | None = None) -> dict:
@@ -289,6 +325,18 @@ def cmd_ingest(args) -> int:
     return 0 if not rep["refused"] else 1
 
 
+def cmd_follow(args) -> int:
+    ad = common.atlas_dir(getattr(args, "atlas_dir", None))
+    rep = follow(ad, _atlas(ad, args.atlas))
+    for line in rep["moved"]:
+        print(f"moved: {line}")
+    for line in rep["kept"]:
+        print(f"kept: {line}")
+    if not rep["moved"] and not rep["kept"]:
+        print("no renamed activity has a claim to move")
+    return 0
+
+
 def cmd_declare(args) -> int:
     ad = common.atlas_dir(getattr(args, "atlas_dir", None))
     try:
@@ -323,6 +371,9 @@ def register(sub, groups) -> None:
     p.add_argument("file")
     p.add_argument("--atlas")
     p.set_defaults(func=cmd_ingest)
+    p = g.add_parser("follow", help="move each claim of a renamed activity (changes.json) to its new id, keeping the old one as an alias")
+    p.add_argument("--atlas")
+    p.set_defaults(func=cmd_follow)
 
 
 def _reach_words(cls: str | None) -> str:

@@ -138,3 +138,51 @@ def test_an_ingested_name_over_24_characters_is_refused_and_a_drafted_one_is_sho
     assert claim["prov"] == "llm-unverified" and claim["status"] == "proposed"
     _src, text = flowq.activity_answer(ad, atlas, "act:power-mon")
     assert "Battery current watch" in text and "(proposed, llm-unverified)" in text
+
+
+def test_a_claim_follows_its_activity_renamed_by_a_rebuild_and_keeps_the_old_id_as_an_alias(pl1):
+    from embarch_atlas import changes, flowq
+    ad, atlas = pl1
+    activity.declare(ad, atlas, "act:ph-sample", name="Sample pH")
+    fl = json.loads((atlas / "flow.json").read_text())
+    for a in fl["activities"]:
+        if a["id"] == "act:ph-sample":
+            a["id"] = "act:ph-sampler"
+    (atlas / "flow.json").write_text(json.dumps(fl))
+    named = lambda: next(c for f in features.load(ad)["features"] for c in f.get("activities") or [] if c["name"] == "Sample pH")
+    assert activity.follow(ad, atlas)["kept"] and named()["id"] == "act:ph-sample"
+    acts, _thrs = changes.flow_changes(fl, json.loads((pl1_image.FW / "flow.json").read_text()))
+    (atlas / "changes.json").write_text(json.dumps({"activities": acts}))
+    _src, text = flowq.activity_answer(ad, atlas, "act:ph-sample")
+    assert "is now act:ph-sampler" not in text
+    assert activity.follow(ad, atlas) == {"moved": ["act:ph-sample -> act:ph-sampler on feat:ph-measurement"], "kept": []}
+    fdoc = features.load(ad)
+    validate(fdoc)
+    c = next(c for f in fdoc["features"] for c in f.get("activities") or [] if c["name"] == "Sample pH")
+    assert c["id"] == "act:ph-sampler" and c["aliases"] == ["act:ph-sample"]
+    assert activity.follow(ad, atlas) == {"moved": [], "kept": []}
+    assert activity.claims(fdoc)["act:ph-sample"][1] is activity.claims(fdoc)["act:ph-sampler"][1]
+    src, text = flowq.activity_answer(ad, atlas, "act:ph-sample")
+    assert text.startswith("act:ph-sampler  Sample pH")
+    next(f for f in fdoc["features"] if f["id"] == "feat:ph-measurement")["activities"].append(
+        dict(activity.new_claim("act:gone", "engineer-declared"), aliases=["act:ph-sample"]))
+    assert "act:gone" not in pl1_image.flow_of_fixture(fdoc)["absent_claims"]
+    assert cli.main(["--atlas-dir", str(ad), "activity", "follow", "--atlas", ATLAS_ID]) == 0
+
+
+def test_a_lookup_of_a_renamed_activity_says_how_to_move_its_claim(pl1):
+    from embarch_atlas import changes, flowq
+    ad, atlas = pl1
+    activity.declare(ad, atlas, "act:ph-sample", name="Sample pH")
+    fl = json.loads((atlas / "flow.json").read_text())
+    for a in fl["activities"]:
+        if a["id"] == "act:ph-sample":
+            a["id"] = "act:ph-sampler"
+    fdoc = features.load(ad)
+    fl["absent_claims"] = ["act:ph-sample"]
+    (atlas / "flow.json").write_text(json.dumps(fl))
+    acts, _thrs = changes.flow_changes(fl, json.loads((pl1_image.FW / "flow.json").read_text()))
+    (atlas / "changes.json").write_text(json.dumps({"activities": acts}))
+    _src, text = flowq.activity_answer(ad, atlas, "act:ph-sample")
+    assert "is now act:ph-sampler" in text and "activity follow" in text
+    assert fdoc == features.load(ad)

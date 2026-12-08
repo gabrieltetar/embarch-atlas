@@ -537,6 +537,15 @@
      "type": "string",
      "pattern": "^act:[a-z0-9][a-z0-9-]*$"
     },
+    "aliases": {
+     "description": "the activity's earlier ids: `activity follow` moves a claim to the id a rebuild renamed its activity to (changes.json, same entry functions) and keeps the old one here, so lookups and the map still find it",
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^act:[a-z0-9][a-z0-9-]*$"
+     },
+     "uniqueItems": true
+    },
     "name": {
      "type": [
       "string",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -174,3 +175,26 @@ def test_steps_are_ordered_by_layer_and_an_O1_rebuild_gives_the_same_lists(fl, t
     lists = lambda f: {a["id"]: (a["steps"], a["sinks"], a["modules"], a["more_steps"], a["reach"]) for a in f["activities"]}
     assert lists(o1) == lists(fl)
     assert o1["calls"] == fl["calls"] and o1["findings"] == fl["findings"]
+
+
+def test_entry_ids_name_the_file_and_the_function_and_never_a_position(fl):
+    import re
+    ids = [e["id"] for e in fl["entries"]]
+    assert len(set(ids)) == len(ids)
+    for e in fl["entries"]:
+        assert re.fullmatch(rf"ent:{e['kind']}:[a-z0-9_]+\.{re.escape(e['fn'])}(@[A-Za-z0-9_.:-]+)?", e["id"]), e["id"]
+    assert "ent:thread:ph_logger.ph_sample_thread" in ids and "ent:state:pl1_sm.sync_entry" in ids
+    assert {i for i in ids if "button_isr" in i} == {"ent:isr:button.button_isr@btn_log", "ent:isr:button.button_isr@btn_pair"}
+    shuffled = [dict(e, id=e["id"].split("@")[0]) for e in reversed(fl["entries"])]
+    flow._unique_ids(shuffled)
+    assert {(e["fn"], e["kind"], json.dumps(e["detail"], sort_keys=True)): e["id"] for e in shuffled} == \
+        {(e["fn"], e["kind"], json.dumps(e["detail"], sort_keys=True)): e["id"] for e in fl["entries"]}
+
+
+def test_one_function_in_two_roles_of_one_state_takes_the_role_and_only_a_true_twin_a_position():
+    e = lambda role, fn="both": {"id": f"ent:state:sm.{fn}", "kind": "state", "fn": fn,
+                                 "detail": {"machine": "sm:sm", "state": "st:sm:ON", "role": role}}
+    out = [e("entry"), e("exit"), e("run", "other"), e("entry")]
+    flow._unique_ids(out)
+    assert [x["id"] for x in out] == ["ent:state:sm.both@sm:ON.entry", "ent:state:sm.both@sm:ON.exit", "ent:state:sm.other",
+                                      "ent:state:sm.both@sm:ON.entry~2"]

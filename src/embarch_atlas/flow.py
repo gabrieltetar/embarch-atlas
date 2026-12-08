@@ -1201,7 +1201,7 @@ def build(d: Dumps, roots, dt: dict | None, kconfig: dict | None, fdoc: dict | N
            "peripherals": periphs, "clocks": clocks, "cover": _cover(entries, reach, calls, fmods)}
     built = {a["id"] for a in out["activities"]}
     out["absent_claims"] = sorted(c["id"] for f in (fdoc or {}).get("features") or [] for c in f.get("activities") or []
-                                  if c["id"] not in built)
+                                  if not ({c["id"], *(c.get("aliases") or [])} & built))
     out["findings"] = findings(out)
     log(f"flow: {len(entries)} entry points, {len(thr)} threads, {len(sms)} state machines, {len(objs)} kernel objects, "
         f"{len(calls)} API calls ({stats['api_exact']} exact), {len(acts)} activities")
@@ -1223,9 +1223,8 @@ def _entries(fw: Fw, thr, inits, sms, shells, isrs, cbs, works, timers) -> list[
     def add(kind, f, static=True, created_in=None, **detail):
         if f is None:
             return
-        out.append({"id": f"ent:{kind}:{fw.fname(f)}" + (f":{detail.get('n')}" if detail.get("n") else ""),
-                    "kind": kind, "fn": fw.fname(f), "module": fw.fmod(f), "static": static, "created_in": created_in,
-                    "detail": {k: v for k, v in detail.items() if k != "n"}, "at": fw.where(f), "_f": f})
+        out.append({"id": f"ent:{kind}:{_stem(fw, f)}.{fw.fname(f)}", "kind": kind, "fn": fw.fname(f), "module": fw.fmod(f),
+                    "static": static, "created_in": created_in, "detail": dict(detail), "at": fw.where(f), "_f": f})
 
     for t in thr:
         add("thread", t.get("_entry"), t["static"], t.get("created_in"), thread=t["id"], prio=t["prio"])
@@ -1247,12 +1246,53 @@ def _entries(fw: Fw, thr, inits, sms, shells, isrs, cbs, works, timers) -> list[
         add("work", w["fn"], w["static"], w["created_in"], object=w["object"])
     for t in timers:
         add("timer", t["fn"], t["static"], t["created_in"], object=t["object"], op=t.get("op"))
+    _unique_ids(out)
+    return out
+
+
+def _stem(fw: Fw, f: int) -> str:
+    rec = fw.funcs.get(f) or {}
+    if rec.get("file"):
+        return Path(rec["file"]).stem
+    return slug((rec.get("module") or "x").rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]).replace("-", "_")
+
+
+def _entry_qualifier(e: dict, deep: bool = False) -> str:
+    d, k = e["detail"], e["kind"]
+    if deep:
+        more = next((str(d[x]) for x in ("role", "op", "symbol", "irq") if d.get(x) is not None), "")
+        return _entry_qualifier(e) + (f".{more}" if more else "")
+    if k == "thread":
+        q = (d.get("thread") or "")[4:]
+    elif k == "init":
+        q = (d.get("device") or "")[3:] or d.get("symbol") or ""
+    elif k == "state":
+        q = (d.get("state") or "")[3:]
+    elif k == "shell":
+        q = (d.get("command") or "").replace(" ", "-")
+    elif k == "isr":
+        q = (d.get("device") or "")[3:] or f"irq{d.get('irq')}"
+    elif k == "callback":
+        q = ".".join(str(d[x]) for x in ("gatt", "attr", "op", "observer", "object", "member") if d.get(x) is not None)
+    else:
+        q = ".".join(str(x) for x in ((d.get("object") or "").split(":")[-1], d.get("op")) if x)
+    return q or "x"
+
+
+def _unique_ids(out: list[dict]) -> None:
+    base = collections.Counter(e["id"] for e in out)
+    for e in out:
+        if base[e["id"]] > 1:
+            e["id"] = f"{e['id']}@{_entry_qualifier(e)}"
+    again = collections.Counter(e["id"] for e in out)
+    for e in out:
+        if again[e["id"]] > 1:
+            e["id"] = f"{e['id'].split('@')[0]}@{_entry_qualifier(e, deep=True)}"
     seen = collections.Counter()
     for e in out:
         seen[e["id"]] += 1
         if seen[e["id"]] > 1:
-            e["id"] = f"{e['id']}:{seen[e['id']]}"
-    return out
+            e["id"] = f"{e['id']}~{seen[e['id']]}"
 
 
 def _thread_class(fw: Fw, G: Graph, e: dict, walks: dict) -> str | None:

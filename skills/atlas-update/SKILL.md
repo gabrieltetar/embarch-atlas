@@ -40,7 +40,8 @@ Current state:
 - [ ] 6c story      the join refreshed organize.json and changes.json; `embarch-atlas story ask` prints the questions the
                     new build reopened or raised (a changed cited page, a hop that vanished, a new orphan); relay them
                     as atlas-build step 6c, never answer them; `embarch-atlas q near --changed` lists what changed since
-                    the previous atlas, core first
+                    the previous atlas, core first. When changes.json renames an activity that has a claim,
+                    `embarch-atlas activity follow` moves the claim to the new id (the old one stays an alias)
 - [ ] 6d issues     when the engineer exported hardware issues into the sources folder: draft one record per issue in
                     an answer file (`id` issue:<key>, `title`, `board`, `source {file, key}`, `kind` electrical or
                     mechanical, silkscreen, layout, process; `subject` the parts, pads or declared nets it names,

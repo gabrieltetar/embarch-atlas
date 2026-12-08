@@ -96,7 +96,7 @@ def test_reach_classes(flow):
     assert r["code:fw:drivers/isense"]["class"] == "product"
     assert r["code:fw:drivers/charger"]["class"] == "bench-only"
     assert r["code:fw:drivers/led_status"]["class"] == "unreached"
-    assert "ent:thread:ph_sample_thread" in r["code:fw:drivers/adc_afe"]["by"]
+    assert "ent:thread:ph_logger.ph_sample_thread" in r["code:fw:drivers/adc_afe"]["by"]
     assert r["code:fw:lib/logstore"]["class"] == "product"
 
 

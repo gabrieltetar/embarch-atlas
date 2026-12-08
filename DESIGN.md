@@ -3061,7 +3061,11 @@ the golden `fw/flow.json`, which `tests/test_flow.py` compares with what the cod
 `smf_state`) comes from the DWARF type of the object at that address, with Zephyr 4.x's layout as the fallback when an
 image has no debug information for it.
 
-**Entry points** (`entries[]`, each `{kind, fn, module, static, created_in, detail, at}`):
+**Entry points** (`entries[]`, each `{id, kind, fn, module, static, created_in, detail, at}`). An entry's id is
+`ent:<kind>:<stem>.<function>`, the stem being the function's source file's; when one function is the entry of the
+same kind more than once (an init or an interrupt per device, a state function in two states, a handler for two
+commands) every one of them takes `@<qualifier>` from what tells them apart (the device, the state, the command,
+the object), so no id depends on where an entry sits in the image or in the list:
 
 | Kind | Found from |
 |---|---|
@@ -3203,7 +3207,11 @@ the same inputs give the same `flow.json`.
 **Names are product claims, presence is per atlas** (amendment, RT-1). `features.json` holds, per feature,
 `activities[]`: `{id, name, purpose, requirements[], cites[], status, prov, origin, drafted, confirmed}`, with the
 schema's status and provenance pairing. Nothing about a build is stored there: `flow.json` lists `absent_claims`, the
-claims whose activity this build does not have, and the lookups say "not in this build". `activity worklist` writes
+claims whose activity this build does not have (a claim is present when its id or one of its `aliases` is built), and
+the lookups say "not in this build". A claim follows its activity through a rename: when `changes.json` lists an
+activity whose id changed while its entry functions did not, `activity follow` moves the claim to the new id and keeps
+the old one in its `aliases` (the join never writes `features.json`); until then the lookup of the old id names the
+new one and the command, and every reader finds a claim by its id or an alias. `activity worklist` writes
 `activity-worklist.json` and `.md` at the atlas root: each activity not named by an engineer, with its rule-written short
 name, trigger, what it reaches (a set ordered by layer, "in no stated order"), its sinks, its rule sentence, steps,
 thread, period, states, code location, its feature's purpose and requirement records, and the task and answer shape (a

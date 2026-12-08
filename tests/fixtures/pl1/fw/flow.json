@@ -276,7 +276,7 @@
  ],
  "entries": [
   {
-   "id": "ent:thread:work_queue_main",
+   "id": "ent:thread:work.work_queue_main",
    "kind": "thread",
    "fn": "work_queue_main",
    "module": null,
@@ -296,7 +296,7 @@
    }
   },
   {
-   "id": "ent:thread:bg_thread_main",
+   "id": "ent:thread:init.bg_thread_main",
    "kind": "thread",
    "fn": "bg_thread_main",
    "module": null,
@@ -316,7 +316,7 @@
    }
   },
   {
-   "id": "ent:thread:ph_sample_thread",
+   "id": "ent:thread:ph_logger.ph_sample_thread",
    "kind": "thread",
    "fn": "ph_sample_thread",
    "module": "code:fw:apps/pl1/src/ph_logger.c",
@@ -333,7 +333,7 @@
    }
   },
   {
-   "id": "ent:thread:power_mon_thread",
+   "id": "ent:thread:power_mgr.power_mon_thread",
    "kind": "thread",
    "fn": "power_mon_thread",
    "module": "code:fw:apps/pl1/src/power_mgr.c",
@@ -350,7 +350,7 @@
    }
   },
   {
-   "id": "ent:thread:drift_check_thread",
+   "id": "ent:thread:factory.drift_check_thread",
    "kind": "thread",
    "fn": "drift_check_thread",
    "module": "code:fw:apps/pl1/src/factory.c",
@@ -367,7 +367,7 @@
    }
   },
   {
-   "id": "ent:thread:shell_thread",
+   "id": "ent:thread:shell.shell_thread",
    "kind": "thread",
    "fn": "shell_thread",
    "module": "code:zephyr:subsys/shell",
@@ -387,7 +387,7 @@
    }
   },
   {
-   "id": "ent:thread:idle",
+   "id": "ent:thread:init.idle",
    "kind": "thread",
    "fn": "idle",
    "module": null,
@@ -407,7 +407,7 @@
    }
   },
   {
-   "id": "ent:thread:rx_thread",
+   "id": "ent:thread:hci_core.rx_thread",
    "kind": "thread",
    "fn": "rx_thread",
    "module": "code:zephyr:subsys/bluetooth",
@@ -427,7 +427,7 @@
    }
   },
   {
-   "id": "ent:thread:soak_thread",
+   "id": "ent:thread:factory.soak_thread",
    "kind": "thread",
    "fn": "soak_thread",
    "module": "code:fw:apps/pl1/src/factory.c",
@@ -447,7 +447,7 @@
    }
   },
   {
-   "id": "ent:init:flash_stm32_init",
+   "id": "ent:init:flash_stm32.flash_stm32_init",
    "kind": "init",
    "fn": "flash_stm32_init",
    "module": "code:zephyr:drivers/flash/flash_stm32",
@@ -466,7 +466,7 @@
    }
   },
   {
-   "id": "ent:init:adc_stm32_init",
+   "id": "ent:init:adc_stm32.adc_stm32_init",
    "kind": "init",
    "fn": "adc_stm32_init",
    "module": "code:zephyr:drivers/adc/adc_stm32",
@@ -485,7 +485,7 @@
    }
   },
   {
-   "id": "ent:init:k_sys_work_q_init",
+   "id": "ent:init:work.k_sys_work_q_init",
    "kind": "init",
    "fn": "k_sys_work_q_init",
    "module": null,
@@ -504,7 +504,7 @@
    }
   },
   {
-   "id": "ent:init:shell_uart_init",
+   "id": "ent:init:shell.shell_uart_init",
    "kind": "init",
    "fn": "shell_uart_init",
    "module": "code:zephyr:subsys/shell",
@@ -523,7 +523,7 @@
    }
   },
   {
-   "id": "ent:init:adc_afe_init",
+   "id": "ent:init:adc_afe.adc_afe_init",
    "kind": "init",
    "fn": "adc_afe_init",
    "module": "code:fw:drivers/adc_afe",
@@ -542,7 +542,7 @@
    }
   },
   {
-   "id": "ent:init:isense_init",
+   "id": "ent:init:isense.isense_init",
    "kind": "init",
    "fn": "isense_init",
    "module": "code:fw:drivers/isense",
@@ -561,7 +561,7 @@
    }
   },
   {
-   "id": "ent:init:charger_init",
+   "id": "ent:init:charger.charger_init",
    "kind": "init",
    "fn": "charger_init",
    "module": "code:fw:drivers/charger",
@@ -580,7 +580,7 @@
    }
   },
   {
-   "id": "ent:init:led_status_init",
+   "id": "ent:init:led_status.led_status_init",
    "kind": "init",
    "fn": "led_status_init",
    "module": "code:fw:drivers/led_status",
@@ -599,7 +599,7 @@
    }
   },
   {
-   "id": "ent:init:button_init",
+   "id": "ent:init:button.button_init@btn_pair",
    "kind": "init",
    "fn": "button_init",
    "module": "code:fw:drivers/button",
@@ -618,7 +618,7 @@
    }
   },
   {
-   "id": "ent:init:button_init:2",
+   "id": "ent:init:button.button_init@btn_log",
    "kind": "init",
    "fn": "button_init",
    "module": "code:fw:drivers/button",
@@ -637,7 +637,7 @@
    }
   },
   {
-   "id": "ent:init:spi_nor_init",
+   "id": "ent:init:spi_nor.spi_nor_init",
    "kind": "init",
    "fn": "spi_nor_init",
    "module": "code:zephyr:drivers/flash/spi_nor",
@@ -656,7 +656,7 @@
    }
   },
   {
-   "id": "ent:init:logstore_init",
+   "id": "ent:init:logstore.logstore_init",
    "kind": "init",
    "fn": "logstore_init",
    "module": "code:fw:lib/logstore",
@@ -675,7 +675,7 @@
    }
   },
   {
-   "id": "ent:init:ble_svc_init",
+   "id": "ent:init:ble_svc.ble_svc_init",
    "kind": "init",
    "fn": "ble_svc_init",
    "module": "code:fw:apps/pl1/src/ble_svc.c",
@@ -694,7 +694,7 @@
    }
   },
   {
-   "id": "ent:init:ph_logger_init",
+   "id": "ent:init:ph_logger.ph_logger_init",
    "kind": "init",
    "fn": "ph_logger_init",
    "module": "code:fw:apps/pl1/src/ph_logger.c",
@@ -713,7 +713,7 @@
    }
   },
   {
-   "id": "ent:state:conn_disconnected_entry",
+   "id": "ent:state:conn.conn_disconnected_entry",
    "kind": "state",
    "fn": "conn_disconnected_entry",
    "module": "code:zephyr:subsys/bluetooth",
@@ -731,7 +731,7 @@
    }
   },
   {
-   "id": "ent:state:conn_disconnected_run",
+   "id": "ent:state:conn.conn_disconnected_run",
    "kind": "state",
    "fn": "conn_disconnected_run",
    "module": "code:zephyr:subsys/bluetooth",
@@ -749,7 +749,7 @@
    }
   },
   {
-   "id": "ent:state:conn_connecting_run",
+   "id": "ent:state:conn.conn_connecting_run",
    "kind": "state",
    "fn": "conn_connecting_run",
    "module": "code:zephyr:subsys/bluetooth",
@@ -767,7 +767,7 @@
    }
   },
   {
-   "id": "ent:state:conn_connected_exit",
+   "id": "ent:state:conn.conn_connected_exit",
    "kind": "state",
    "fn": "conn_connected_exit",
    "module": "code:zephyr:subsys/bluetooth",
@@ -785,7 +785,7 @@
    }
   },
   {
-   "id": "ent:state:boot_entry",
+   "id": "ent:state:pl1_sm.boot_entry",
    "kind": "state",
    "fn": "boot_entry",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -803,7 +803,7 @@
    }
   },
   {
-   "id": "ent:state:boot_run",
+   "id": "ent:state:pl1_sm.boot_run",
    "kind": "state",
    "fn": "boot_run",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -821,7 +821,7 @@
    }
   },
   {
-   "id": "ent:state:idle_entry",
+   "id": "ent:state:pl1_sm.idle_entry",
    "kind": "state",
    "fn": "idle_entry",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -839,7 +839,7 @@
    }
   },
   {
-   "id": "ent:state:idle_run",
+   "id": "ent:state:pl1_sm.idle_run",
    "kind": "state",
    "fn": "idle_run",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -857,7 +857,7 @@
    }
   },
   {
-   "id": "ent:state:logging_entry",
+   "id": "ent:state:pl1_sm.logging_entry",
    "kind": "state",
    "fn": "logging_entry",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -875,7 +875,7 @@
    }
   },
   {
-   "id": "ent:state:logging_run",
+   "id": "ent:state:pl1_sm.logging_run",
    "kind": "state",
    "fn": "logging_run",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -893,7 +893,7 @@
    }
   },
   {
-   "id": "ent:state:logging_exit",
+   "id": "ent:state:pl1_sm.logging_exit",
    "kind": "state",
    "fn": "logging_exit",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -911,7 +911,7 @@
    }
   },
   {
-   "id": "ent:state:low_batt_entry",
+   "id": "ent:state:pl1_sm.low_batt_entry",
    "kind": "state",
    "fn": "low_batt_entry",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -929,7 +929,7 @@
    }
   },
   {
-   "id": "ent:state:sync_entry",
+   "id": "ent:state:pl1_sm.sync_entry",
    "kind": "state",
    "fn": "sync_entry",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -947,7 +947,7 @@
    }
   },
   {
-   "id": "ent:state:sync_run",
+   "id": "ent:state:pl1_sm.sync_run",
    "kind": "state",
    "fn": "sync_run",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -965,7 +965,7 @@
    }
   },
   {
-   "id": "ent:shell:cmd_charger_status",
+   "id": "ent:shell:charger_shell.cmd_charger_status",
    "kind": "shell",
    "fn": "cmd_charger_status",
    "module": "code:fw:drivers/charger",
@@ -982,7 +982,7 @@
    }
   },
   {
-   "id": "ent:shell:cmd_charger_current",
+   "id": "ent:shell:charger_shell.cmd_charger_current",
    "kind": "shell",
    "fn": "cmd_charger_current",
    "module": "code:fw:drivers/charger",
@@ -999,7 +999,7 @@
    }
   },
   {
-   "id": "ent:shell:cmd_factory_soak",
+   "id": "ent:shell:factory.cmd_factory_soak",
    "kind": "shell",
    "fn": "cmd_factory_soak",
    "module": "code:fw:apps/pl1/src/factory.c",
@@ -1016,7 +1016,7 @@
    }
   },
   {
-   "id": "ent:shell:cmd_factory_drift",
+   "id": "ent:shell:factory.cmd_factory_drift",
    "kind": "shell",
    "fn": "cmd_factory_drift",
    "module": "code:fw:apps/pl1/src/factory.c",
@@ -1033,7 +1033,7 @@
    }
   },
   {
-   "id": "ent:isr:adc_stm32_isr",
+   "id": "ent:isr:adc_stm32.adc_stm32_isr",
    "kind": "isr",
    "fn": "adc_stm32_isr",
    "module": "code:zephyr:drivers/adc/adc_stm32",
@@ -1050,7 +1050,7 @@
    }
   },
   {
-   "id": "ent:isr:button_isr",
+   "id": "ent:isr:button.button_isr@btn_log",
    "kind": "isr",
    "fn": "button_isr",
    "module": "code:fw:drivers/button",
@@ -1067,7 +1067,7 @@
    }
   },
   {
-   "id": "ent:isr:button_isr:2",
+   "id": "ent:isr:button.button_isr@btn_pair",
    "kind": "isr",
    "fn": "button_isr",
    "module": "code:fw:drivers/button",
@@ -1084,7 +1084,7 @@
    }
   },
   {
-   "id": "ent:callback:pl1_sm_batt_listener",
+   "id": "ent:callback:pl1_sm.pl1_sm_batt_listener",
    "kind": "callback",
    "fn": "pl1_sm_batt_listener",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -1104,7 +1104,7 @@
    }
   },
   {
-   "id": "ent:callback:bt_gatt_attr_read_service",
+   "id": "ent:callback:gatt.bt_gatt_attr_read_service",
    "kind": "callback",
    "fn": "bt_gatt_attr_read_service",
    "module": "code:zephyr:subsys/bluetooth",
@@ -1123,7 +1123,7 @@
    }
   },
   {
-   "id": "ent:callback:bt_gatt_attr_read_chrc",
+   "id": "ent:callback:gatt.bt_gatt_attr_read_chrc",
    "kind": "callback",
    "fn": "bt_gatt_attr_read_chrc",
    "module": "code:zephyr:subsys/bluetooth",
@@ -1142,7 +1142,7 @@
    }
   },
   {
-   "id": "ent:callback:log_fetch",
+   "id": "ent:callback:ble_svc.log_fetch",
    "kind": "callback",
    "fn": "log_fetch",
    "module": "code:fw:apps/pl1/src/ble_svc.c",
@@ -1161,7 +1161,7 @@
    }
   },
   {
-   "id": "ent:work:advertise_handler",
+   "id": "ent:work:ble_svc.advertise_handler",
    "kind": "work",
    "fn": "advertise_handler",
    "module": "code:fw:apps/pl1/src/ble_svc.c",
@@ -1177,7 +1177,7 @@
    }
   },
   {
-   "id": "ent:work:logstore_flush",
+   "id": "ent:work:logstore.logstore_flush",
    "kind": "work",
    "fn": "logstore_flush",
    "module": "code:fw:lib/logstore",
@@ -1193,7 +1193,7 @@
    }
   },
   {
-   "id": "ent:timer:idle_timeout",
+   "id": "ent:timer:pl1_sm.idle_timeout",
    "kind": "timer",
    "fn": "idle_timeout",
    "module": "code:fw:apps/pl1/src/pl1_sm.c",
@@ -2208,9 +2208,9 @@
   "code:fw:apps/pl1/src/ble_svc.c": {
    "class": "product",
    "by": [
-    "ent:callback:log_fetch",
-    "ent:state:boot_entry",
-    "ent:init:ble_svc_init"
+    "ent:callback:ble_svc.log_fetch",
+    "ent:state:pl1_sm.boot_entry",
+    "ent:init:ble_svc.ble_svc_init"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2218,10 +2218,10 @@
   "code:fw:apps/pl1/src/factory.c": {
    "class": "product",
    "by": [
-    "ent:thread:drift_check_thread",
-    "ent:shell:cmd_factory_drift",
-    "ent:shell:cmd_factory_soak",
-    "ent:thread:soak_thread"
+    "ent:thread:factory.drift_check_thread",
+    "ent:shell:factory.cmd_factory_drift",
+    "ent:shell:factory.cmd_factory_soak",
+    "ent:thread:factory.soak_thread"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2229,7 +2229,7 @@
   "code:fw:apps/pl1/src/main.c": {
    "class": "product",
    "by": [
-    "ent:thread:bg_thread_main"
+    "ent:thread:init.bg_thread_main"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2237,10 +2237,10 @@
   "code:fw:apps/pl1/src/ph_logger.c": {
    "class": "product",
    "by": [
-    "ent:callback:pl1_sm_batt_listener",
-    "ent:state:idle_entry",
-    "ent:state:logging_entry",
-    "ent:state:logging_exit"
+    "ent:callback:pl1_sm.pl1_sm_batt_listener",
+    "ent:state:pl1_sm.idle_entry",
+    "ent:state:pl1_sm.logging_entry",
+    "ent:state:pl1_sm.logging_exit"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2248,10 +2248,10 @@
   "code:fw:apps/pl1/src/pl1_sm.c": {
    "class": "product",
    "by": [
-    "ent:callback:pl1_sm_batt_listener",
-    "ent:state:boot_entry",
-    "ent:state:boot_run",
-    "ent:state:idle_entry"
+    "ent:callback:pl1_sm.pl1_sm_batt_listener",
+    "ent:state:pl1_sm.boot_entry",
+    "ent:state:pl1_sm.boot_run",
+    "ent:state:pl1_sm.idle_entry"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2259,7 +2259,7 @@
   "code:fw:apps/pl1/src/power_mgr.c": {
    "class": "product",
    "by": [
-    "ent:thread:power_mon_thread"
+    "ent:thread:power_mgr.power_mon_thread"
    ],
    "layer": "app",
    "unresolved_indirect": 0
@@ -2267,10 +2267,10 @@
   "code:fw:drivers/adc_afe": {
    "class": "product",
    "by": [
-    "ent:thread:drift_check_thread",
-    "ent:thread:ph_sample_thread",
-    "ent:shell:cmd_factory_soak",
-    "ent:thread:soak_thread"
+    "ent:thread:factory.drift_check_thread",
+    "ent:thread:ph_logger.ph_sample_thread",
+    "ent:shell:factory.cmd_factory_soak",
+    "ent:thread:factory.soak_thread"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2278,10 +2278,10 @@
   "code:fw:drivers/button": {
    "class": "self-driven",
    "by": [
-    "ent:init:button_init",
-    "ent:init:button_init:2",
-    "ent:isr:button_isr",
-    "ent:isr:button_isr:2"
+    "ent:init:button.button_init@btn_log",
+    "ent:init:button.button_init@btn_pair",
+    "ent:isr:button.button_isr@btn_log",
+    "ent:isr:button.button_isr@btn_pair"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2289,8 +2289,8 @@
   "code:fw:drivers/charger": {
    "class": "bench-only",
    "by": [
-    "ent:shell:cmd_charger_current",
-    "ent:shell:cmd_charger_status"
+    "ent:shell:charger_shell.cmd_charger_current",
+    "ent:shell:charger_shell.cmd_charger_status"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2298,7 +2298,7 @@
   "code:fw:drivers/isense": {
    "class": "product",
    "by": [
-    "ent:thread:power_mon_thread"
+    "ent:thread:power_mgr.power_mon_thread"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2312,7 +2312,7 @@
   "code:fw:lib/logstore": {
    "class": "product",
    "by": [
-    "ent:init:logstore_init"
+    "ent:init:logstore.logstore_init"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2320,7 +2320,7 @@
   "code:fw:lib/ph_cal": {
    "class": "product",
    "by": [
-    "ent:thread:ph_sample_thread"
+    "ent:thread:ph_logger.ph_sample_thread"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2328,10 +2328,10 @@
   "code:zephyr:drivers/adc/adc_stm32": {
    "class": "product",
    "by": [
-    "ent:thread:drift_check_thread",
-    "ent:thread:ph_sample_thread",
-    "ent:thread:power_mon_thread",
-    "ent:init:adc_afe_init"
+    "ent:thread:factory.drift_check_thread",
+    "ent:thread:ph_logger.ph_sample_thread",
+    "ent:thread:power_mgr.power_mon_thread",
+    "ent:init:adc_afe.adc_afe_init"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2339,7 +2339,7 @@
   "code:zephyr:drivers/flash/flash_stm32": {
    "class": "possible",
    "by": [
-    "ent:init:logstore_init"
+    "ent:init:logstore.logstore_init"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2347,7 +2347,7 @@
   "code:zephyr:drivers/flash/spi_nor": {
    "class": "possible",
    "by": [
-    "ent:init:logstore_init"
+    "ent:init:logstore.logstore_init"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2355,10 +2355,10 @@
   "code:zephyr:drivers/timer/cortex_m_systick": {
    "class": "product",
    "by": [
-    "ent:thread:drift_check_thread",
-    "ent:thread:ph_sample_thread",
-    "ent:thread:power_mon_thread",
-    "ent:shell:cmd_factory_soak"
+    "ent:thread:factory.drift_check_thread",
+    "ent:thread:ph_logger.ph_sample_thread",
+    "ent:thread:power_mgr.power_mon_thread",
+    "ent:shell:factory.cmd_factory_soak"
    ],
    "layer": "drv",
    "unresolved_indirect": 0
@@ -2366,10 +2366,10 @@
   "code:zephyr:subsys/bluetooth": {
    "class": "product",
    "by": [
-    "ent:callback:bt_gatt_attr_read_chrc",
-    "ent:callback:bt_gatt_attr_read_service",
-    "ent:state:boot_entry",
-    "ent:state:conn_connected_exit"
+    "ent:callback:gatt.bt_gatt_attr_read_chrc",
+    "ent:callback:gatt.bt_gatt_attr_read_service",
+    "ent:state:conn.conn_connected_exit",
+    "ent:state:conn.conn_connecting_run"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2377,8 +2377,8 @@
   "code:zephyr:subsys/input": {
    "class": "product",
    "by": [
-    "ent:isr:button_isr",
-    "ent:isr:button_isr:2"
+    "ent:isr:button.button_isr@btn_log",
+    "ent:isr:button.button_isr@btn_pair"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2386,10 +2386,10 @@
   "code:zephyr:subsys/logging": {
    "class": "product",
    "by": [
-    "ent:state:boot_entry",
-    "ent:state:boot_run",
-    "ent:state:idle_entry",
-    "ent:state:idle_run"
+    "ent:state:pl1_sm.boot_entry",
+    "ent:state:pl1_sm.boot_run",
+    "ent:state:pl1_sm.idle_entry",
+    "ent:state:pl1_sm.idle_run"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2397,10 +2397,10 @@
   "code:zephyr:subsys/shell": {
    "class": "product",
    "by": [
-    "ent:thread:shell_thread",
-    "ent:init:shell_uart_init",
-    "ent:shell:cmd_charger_status",
-    "ent:shell:cmd_factory_drift"
+    "ent:thread:shell.shell_thread",
+    "ent:init:shell.shell_uart_init",
+    "ent:shell:charger_shell.cmd_charger_status",
+    "ent:shell:factory.cmd_factory_drift"
    ],
    "layer": "mw",
    "unresolved_indirect": 0
@@ -2408,8 +2408,8 @@
   "code:zephyr:subsys/zbus": {
    "class": "product",
    "by": [
-    "ent:callback:pl1_sm_batt_listener",
-    "ent:thread:power_mon_thread"
+    "ent:callback:pl1_sm.pl1_sm_batt_listener",
+    "ent:thread:power_mgr.power_mon_thread"
    ],
    "layer": "mw",
    "unresolved_indirect": 1
@@ -2420,7 +2420,7 @@
    "id": "act:ph-sample",
    "kind": "thread",
    "entries": [
-    "ent:thread:ph_sample_thread"
+    "ent:thread:ph_logger.ph_sample_thread"
    ],
    "fns": [
     [
@@ -2532,7 +2532,7 @@
    "id": "act:power-mon",
    "kind": "thread",
    "entries": [
-    "ent:thread:power_mon_thread"
+    "ent:thread:power_mgr.power_mon_thread"
    ],
    "fns": [
     [
@@ -2618,7 +2618,7 @@
    "id": "act:drift-check",
    "kind": "thread",
    "entries": [
-    "ent:thread:drift_check_thread"
+    "ent:thread:factory.drift_check_thread"
    ],
    "fns": [
     [
@@ -2704,7 +2704,7 @@
    "id": "act:soak",
    "kind": "thread",
    "entries": [
-    "ent:thread:soak_thread"
+    "ent:thread:factory.soak_thread"
    ],
    "fns": [
     [
@@ -2783,7 +2783,7 @@
    "id": "act:logstore-init",
    "kind": "init",
    "entries": [
-    "ent:init:logstore_init"
+    "ent:init:logstore.logstore_init"
    ],
    "fns": [
     [
@@ -2837,7 +2837,7 @@
    "id": "act:ble-svc-init",
    "kind": "init",
    "entries": [
-    "ent:init:ble_svc_init"
+    "ent:init:ble_svc.ble_svc_init"
    ],
    "fns": [
     [
@@ -2881,7 +2881,7 @@
    "id": "act:ph-logger-init",
    "kind": "init",
    "entries": [
-    "ent:init:ph_logger_init"
+    "ent:init:ph_logger.ph_logger_init"
    ],
    "fns": [
     [
@@ -2925,8 +2925,8 @@
    "id": "act:pl1-sm-boot",
    "kind": "state",
    "entries": [
-    "ent:state:boot_entry",
-    "ent:state:boot_run"
+    "ent:state:pl1_sm.boot_entry",
+    "ent:state:pl1_sm.boot_run"
    ],
    "fns": [
     [
@@ -3003,8 +3003,8 @@
    "id": "act:pl1-sm-idle",
    "kind": "state",
    "entries": [
-    "ent:state:idle_entry",
-    "ent:state:idle_run"
+    "ent:state:pl1_sm.idle_entry",
+    "ent:state:pl1_sm.idle_run"
    ],
    "fns": [
     [
@@ -3075,9 +3075,9 @@
    "id": "act:pl1-sm-logging",
    "kind": "state",
    "entries": [
-    "ent:state:logging_entry",
-    "ent:state:logging_run",
-    "ent:state:logging_exit"
+    "ent:state:pl1_sm.logging_entry",
+    "ent:state:pl1_sm.logging_run",
+    "ent:state:pl1_sm.logging_exit"
    ],
    "fns": [
     [
@@ -3147,7 +3147,7 @@
    "id": "act:pl1-sm-low-batt",
    "kind": "state",
    "entries": [
-    "ent:state:low_batt_entry"
+    "ent:state:pl1_sm.low_batt_entry"
    ],
    "fns": [
     [
@@ -3199,8 +3199,8 @@
    "id": "act:pl1-sm-sync",
    "kind": "state",
    "entries": [
-    "ent:state:sync_entry",
-    "ent:state:sync_run"
+    "ent:state:pl1_sm.sync_entry",
+    "ent:state:pl1_sm.sync_run"
    ],
    "fns": [
     [
@@ -3253,8 +3253,8 @@
    "id": "act:shell-charger",
    "kind": "shell",
    "entries": [
-    "ent:shell:cmd_charger_status",
-    "ent:shell:cmd_charger_current"
+    "ent:shell:charger_shell.cmd_charger_status",
+    "ent:shell:charger_shell.cmd_charger_current"
    ],
    "fns": [
     [
@@ -3331,8 +3331,8 @@
    "id": "act:shell-factory",
    "kind": "shell",
    "entries": [
-    "ent:shell:cmd_factory_soak",
-    "ent:shell:cmd_factory_drift"
+    "ent:shell:factory.cmd_factory_soak",
+    "ent:shell:factory.cmd_factory_drift"
    ],
    "fns": [
     [
@@ -3385,8 +3385,8 @@
    "id": "act:button-isr",
    "kind": "isr",
    "entries": [
-    "ent:isr:button_isr",
-    "ent:isr:button_isr:2"
+    "ent:isr:button.button_isr@btn_log",
+    "ent:isr:button.button_isr@btn_pair"
    ],
    "fns": [
     [
@@ -3440,7 +3440,7 @@
    "id": "act:pl1-sm-batt-listener",
    "kind": "callback",
    "entries": [
-    "ent:callback:pl1_sm_batt_listener"
+    "ent:callback:pl1_sm.pl1_sm_batt_listener"
    ],
    "fns": [
     [
@@ -3500,7 +3500,7 @@
    "id": "act:log-fetch",
    "kind": "callback",
    "entries": [
-    "ent:callback:log_fetch"
+    "ent:callback:ble_svc.log_fetch"
    ],
    "fns": [
     [
@@ -3544,7 +3544,7 @@
    "id": "act:advertise-handler",
    "kind": "work",
    "entries": [
-    "ent:work:advertise_handler"
+    "ent:work:ble_svc.advertise_handler"
    ],
    "fns": [
     [
@@ -3596,7 +3596,7 @@
    "id": "act:logstore-flush",
    "kind": "work",
    "entries": [
-    "ent:work:logstore_flush"
+    "ent:work:logstore.logstore_flush"
    ],
    "fns": [
     [
@@ -3671,7 +3671,7 @@
    "id": "act:idle-timeout",
    "kind": "timer",
    "entries": [
-    "ent:timer:idle_timeout"
+    "ent:timer:pl1_sm.idle_timeout"
    ],
    "fns": [
     [
@@ -3910,7 +3910,7 @@
    "gap": "G13",
    "summary": "code:fw:drivers/charger is reached from shell commands only",
    "evidence": [
-    "reached by ent:shell:cmd_charger_current, ent:shell:cmd_charger_status"
+    "reached by ent:shell:charger_shell.cmd_charger_current, ent:shell:charger_shell.cmd_charger_status"
    ]
   },
   {

@@ -4,6 +4,7 @@ import collections
 from pathlib import Path
 
 from . import activity, features, flow, groupfile
+from .common import read_json
 
 NO_FLOW = "No flow.json in this atlas: `join` writes it from the build's ELF (a target with no build has none)."
 
@@ -28,6 +29,10 @@ def _resolve(fl: dict, cl: dict, ref: str) -> list[dict]:
     hit = [a for a in acts if a["id"] == want]
     if hit:
         return hit
+    claimed = cl.get(want)
+    hit = [a for a in acts if claimed and a["id"] == claimed[1]["id"]]
+    if hit:
+        return hit
     low = ref.lower().strip()
     hit = [a for a in acts if ((cl.get(a["id"]) or (None, {}))[1].get("name") or "").lower() == low]
     if hit:
@@ -38,6 +43,18 @@ def _resolve(fl: dict, cl: dict, ref: str) -> list[dict]:
         return hit
     return [a for a in acts if low and (low in a["id"] or low in (a["module"] or "") or
                                         any(low == fn.lower() for _m, fn in a["fns"]))]
+
+
+def _renamed_to(atlas: Path | None, act: str) -> str | None:
+    from . import changes
+    p = changes.path(atlas) if atlas else None
+    if p is None or not p.is_file():
+        return None
+    try:
+        doc = read_json(p)
+    except (OSError, ValueError):
+        return None
+    return next((r["now"] for r in (doc.get("activities") or {}).get("aliases") or [] if r["was"] == act), None)
 
 
 def activity_answer(ad: Path, atlas: Path | None, name: str | None = None) -> tuple[str | None, str]:
@@ -63,10 +80,13 @@ def activity_answer(ad: Path, atlas: Path | None, name: str | None = None) -> tu
         if fl.get("absent_claims"):
             L.append("claimed and not in this build: " + ", ".join(fl["absent_claims"]))
         return src, "\n".join(L) + "\n"
+    if activity.aid(name) in (fl.get("absent_claims") or []):
+        now = _renamed_to(atlas, activity.aid(name))
+        return src, f"{activity.aid(name)} is claimed in features.json and this build has no such entry point" + (
+            f"; changes.json says it is now {now} (same entry functions): `embarch-atlas activity follow` moves its claim"
+            if now else "") + ".\n"
     hits = _resolve(fl, cl, name)
     if not hits:
-        if activity.aid(name) in (fl.get("absent_claims") or []):
-            return src, f"{activity.aid(name)} is claimed in features.json and this build has no such entry point.\n"
         return None, f"No activity matches {name!r}; `activity` with no name lists them."
     if len(hits) > 1:
         return src, f"{len(hits)} activities match {name!r}:\n" + "\n".join(f"  {a['id']}  {a['trigger']}" for a in hits) + "\n"
