@@ -1879,9 +1879,9 @@ its parent exactly, with no rounding to argue about.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
   `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
-  drawer. `LAYOUT_ENGINE` is 5 (2 the organizer's, 3 the reference canvas, 4 the firmware strip, 5 the strip at one row
-  and block names capped): a kept layout of an older engine is laid afresh once, and `map.moved` says `all` with the
-  reason naming the change (`ENGINE_CHANGE`).
+  drawer. `LAYOUT_ENGINE` is 6 (2 the organizer's, 3 the reference canvas, 4 the firmware strip, 5 the strip at one row
+  and block names capped, 6 each block sized by its own name): a kept layout of an older engine is laid afresh once, and `map.moved` says `all` with the
+  reason naming every change since the kept engine (`ENGINE_CHANGE`).
 - **The firmware strip (engines 4 and 5).** Every feature tile, top level and sub-feature, holds one footprint of kind
   `strip` (`strip:<slug>`) directly under its head: `STRIP_ROWS` rows of half the head's height (one, the owner's
   choice), the tile's inner width, never sized by firmware content. The rows a strip shows sit in its lines side by
@@ -2271,8 +2271,9 @@ and the story) and written only to `graph.json`:
 - **A block's name is its devicetree node's.** A peripheral block with a node shows the node's first label and the
   node name's class (`i2c21 · I2C`), capped at 24 characters like an activity's short name: past 24 the class is
   dropped, and a label past 24 is cut with an ellipsis. `full` keeps the whole name for the panel and the tooltip,
-  `vendor` the vendor file's name for lookups, and `periph:<name>` does not change. Blocks under one parent still share
-  one width (the widest capped name): sizing each block by its own name would change the edge grid's packing.
+  `vendor` the vendor file's name for lookups, and `periph:<name>` does not change. Each block takes its own name's
+  width (engine 6): a column of blocks is as wide as its widest block, and a row of blocks advances by each block's
+  width, so one long name no longer widens every block under its parent.
 - **Pins and nodes by member footprint.** A pin's home is the peripheral block its pinctrl function names, else its
   GPIO port's block (`supply.periph_of_pin`); a node's is the block whose node it is, else a group whose chain binds it
   or reaches it (a `bind` link before a `dt` link, a group homed in a feature that links the node first, and among

@@ -11,8 +11,9 @@ from embarch_atlas.common import read_json, sha256_file
 from embarch_atlas.prov import weakest
 
 SCHEMA = 3
-LAYOUT_ENGINE = 5
-ENGINE_CHANGE = {4: "firmware strip added", 5: "firmware strip set to one row; block names capped at 24 characters"}
+LAYOUT_ENGINE = 6
+ENGINE_CHANGE = {4: "firmware strip added", 5: "firmware strip set to one row; block names capped at 24 characters",
+                 6: "each peripheral block sized by its own name, so the block rows were packed again"}
 LAYOUT_FILE = "map_layout.json"
 INPUT_SCHEMA = 1
 
@@ -1354,10 +1355,8 @@ class Plan:
         for b, parent in self.block_parent.items():
             by_parent[parent].append(b)
         for parent, bs in by_parent.items():
-            cells = [self._name_w(b) for b in bs if b != IDLE_FOLD] or [float(PERIPH_W)]
-            bw = max(cells)
             for b in bs:
-                self.block_w[b] = max(bw, self._name_w(b)) if b == IDLE_FOLD else bw
+                self.block_w[b] = self._name_w(b)
 
     def _name_px(self, fid: str) -> tuple[float, float]:
         one, two = name_chars(self.feature_by[fid]["name"])
@@ -1402,28 +1401,40 @@ class Plan:
         cells = [w for k, w, _h in edge if k != IDLE_FOLD] or [float(PERIPH_W)]
         bw = max(cells)
         bh = max(h for _k, _w, h in edge)
-        own = {k: (max(bw, w) if k == IDLE_FOLD else bw) for k, w, _h in edge}
+        own = {k: w for k, w, _h in edge}
         self.block_w.update(own)
         per_col = max(BLOCKS_PER_LINE, int((ch + GROUP_GAP) // (bh + GROUP_GAP)))
         per_row = max(BLOCKS_PER_LINE, int((cw + GROUP_GAP) // (bw + GROUP_GAP)))
         spare = ORIGIN_SPARE_BLOCKS if fid == self.mcu_feature else 0
         cols = {s: math.ceil((len(sides.get(s, [])) + (spare if sides.get(s) else 0)) / per_col) for s in ("l", "r")}
         rows = {s: math.ceil((len(sides.get(s, [])) + (spare if sides.get(s) else 0)) / per_row) for s in ("t", "b")}
-        dx = cols["l"] * (bw + GROUP_GAP)
+        ordered = {s: sorted(items, key=lambda it: (it[0] == IDLE_FOLD, block_order(self._block_name(it[0]), it[0])))
+                   for s, items in sides.items()}
+        colw: dict[tuple, float] = {}
+        for s in ("l", "r"):
+            for n, (k, w, _h) in enumerate(ordered.get(s, [])):
+                colw[(s, n // per_col)] = max(colw.get((s, n // per_col), 0.0), w)
+
+        def span(s: str, upto: int) -> float:
+            return sum(colw.get((s, j), bw) + GROUP_GAP for j in range(upto))
+
+        dx = span("l", cols["l"])
         dy = rows["t"] * (bh + GROUP_GAP)
         out = {k: (x + dx, y + dy) for k, (x, y) in spots.items()}
         right = dx + cw + (GROUP_GAP if cw else 0.0)
         bottom = dy + ch + (GROUP_GAP if ch else 0.0)
-        for side, items in sides.items():
-            for n, (k, _w, _h) in enumerate(sorted(items, key=lambda it: (it[0] == IDLE_FOLD, block_order(self._block_name(it[0]), it[0])))):
+        for side, items in ordered.items():
+            run = {}
+            for n, (k, w, _h) in enumerate(items):
                 if side in ("l", "r"):
                     c, r = divmod(n, per_col)
-                    x = c * (bw + GROUP_GAP) if side == "l" else right + c * (bw + GROUP_GAP)
+                    x = span("l", c) if side == "l" else right + span("r", c)
                     out[k] = (x, dy + r * (bh + GROUP_GAP))
                 else:
                     r, c = divmod(n, per_row)
                     y = r * (bh + GROUP_GAP) if side == "t" else bottom + r * (bh + GROUP_GAP)
-                    out[k] = (dx + c * (bw + GROUP_GAP), y)
+                    out[k] = (dx + run.get(r, 0.0), y)
+                    run[r] = run.get(r, 0.0) + w + GROUP_GAP
         w = max([cw + dx] + [out[k][0] + own.get(k, bw) for k in out if k in own] + [x for x, _y in out.values()])
         h = max([ch + dy] + [out[k][1] + bh for k in out if k in own] + [y for _x, y in out.values()])
         return out, w, h
@@ -2851,7 +2862,8 @@ class Plan:
     def moved(self) -> dict:
         bump = getattr(self, "engine_was", None)
         reason = {"none": None, "all": "laid out afresh" + (" (graph --relayout)" if self.relayout else "") +
-                  (f": layout engine {bump} to {LAYOUT_ENGINE}, {ENGINE_CHANGE.get(LAYOUT_ENGINE, 'a new layout rule')}" if bump else ""),
+                  (f": layout engine {bump} to {LAYOUT_ENGINE}, " + "; ".join(ENGINE_CHANGE.get(e, "a new layout rule") for e in range(int(bump) + 1, LAYOUT_ENGINE + 1))
+                   if bump else ""),
                   "inside": "containers whose kept footprint was more than 25 % larger than their content were re-packed",
                   "floor": "a top-level tile was re-packed, so the floor was re-arranged; nothing inside an unlisted tile moved",
                   "refloor": "the tiers or the chains' stage order changed, so the floor was laid again; nothing inside a tile moved"}

@@ -204,8 +204,9 @@ def test_a_kept_layout_of_the_three_row_engine_is_laid_afresh_once_and_says_why(
     kept = read_json(ad / floorplan.LAYOUT_FILE)
     write_json(ad / floorplan.LAYOUT_FILE, dict(kept, engine=4))
     g = pl1_fw.build(ad, atlas)
-    assert g["map"]["moved"]["mode"] == "all" and "layout engine 4 to 5" in g["map"]["moved"]["reason"]
-    assert "one row" in g["map"]["moved"]["reason"]
+    reason = g["map"]["moved"]["reason"]
+    assert g["map"]["moved"]["mode"] == "all" and f"layout engine 4 to {floorplan.LAYOUT_ENGINE}" in reason
+    assert "one row" in reason and "its own name" in reason
     again = pl1_fw.build(ad, atlas)
     assert again["map"]["moved"]["mode"] == "none"
 
@@ -232,3 +233,16 @@ def test_a_card_starts_under_its_group_s_name_row_and_the_roster_counts_sdk_obje
     assert all(o.startswith("obj:") for o in roster["objects"])
     own = {o["id"] for o in g["objects"] if (o["module"] or "").startswith("code:fw:") and o["feature"] is None}
     assert set(roster["objects"]) == own
+
+
+def test_each_block_takes_its_own_name_s_width_and_blocks_never_overlap(tmp_path):
+    _ad, _atlas, g = built(tmp_path)
+    fp = fps(g)
+    blocks = [f for f in fp.values() if f["kind"] in ("periph", "periph-ref")]
+    for b in blocks:
+        name = b.get("name") or b["id"]
+        assert b["w"] == max(floorplan.PERIPH_W, floorplan.grid_up(len(name) * floorplan.BLOCK_CHAR_UNITS + floorplan.BLOCK_PAD_UNITS)), b["id"]
+    for a in blocks:
+        for c in blocks:
+            if a is not c and a["parent"] == c["parent"]:
+                assert not floorplan.hit((a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]), (c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
