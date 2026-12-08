@@ -11,7 +11,8 @@ from embarch_atlas.common import read_json, sha256_file
 from embarch_atlas.prov import weakest
 
 SCHEMA = 3
-LAYOUT_ENGINE = 4
+LAYOUT_ENGINE = 5
+ENGINE_CHANGE = {4: "firmware strip added", 5: "firmware strip set to one row; block names capped at 24 characters"}
 LAYOUT_FILE = "map_layout.json"
 INPUT_SCHEMA = 1
 
@@ -68,7 +69,7 @@ TOMBSTONE_BUILDS = 5
 STRIP_ASPECT_FREE = 1.6
 PITCH_SLACK = 10
 PERIPH_W = 120
-STRIP_ROWS = 3
+STRIP_ROWS = 1
 STRIP_ROW_OF_HEAD = 0.5
 ORIGIN_SPARE_BLOCKS = 1
 LANE_GAP = 18.0
@@ -1334,6 +1335,11 @@ class Plan:
         n = self.nodes.get(of) or {}
         return planedata.block_name(n.get("label") or of.split(":", 1)[-1], n.get("node"), self.dt.get("nodes") or {})
 
+    def _block_full(self, of: str) -> str:
+        from embarch_atlas import planedata
+        n = self.nodes.get(of) or {}
+        return planedata.block_full_name(n.get("label") or of.split(":", 1)[-1], n.get("node"), self.dt.get("nodes") or {})
+
     def _block_size(self, b: str) -> tuple[float, float]:
         if b in self.block_w:
             return self.block_w[b], float(PERIPH_H)
@@ -1636,6 +1642,7 @@ class Plan:
     def lay_floor(self) -> None:
         prev = self.inp.get("previous") or {}
         usable = isinstance(prev, dict) and prev.get("engine") == LAYOUT_ENGINE and not self.relayout
+        self.engine_was = prev.get("engine") if isinstance(prev, dict) and prev.get("engine") not in (None, LAYOUT_ENGINE) and not self.relayout else None
         self.prev_fp = {f["id"]: f for f in prev.get("footprints", [])} if usable else {}
         self.prev_pos = (prev.get("pos") or {}).get("sch", {}) if usable else {}
         self.prev_ext = (prev.get("ext") or {}) if usable else {}
@@ -2028,7 +2035,9 @@ class Plan:
                                           "y": grid(y + dy), "w": self.block_w.get(k, self._block_size(k)[0]), "h": float(PERIPH_H)}
                     if b["of"]:
                         name, vendor = self._block_names(b["of"] if b["kind"] == "periph-ref" else k)
-                        self.footprints[k].update({"of": b["of"], "name": name, **({"vendor": vendor} if vendor != name else {})})
+                        full = self._block_full(b["of"])
+                        self.footprints[k].update({"of": b["of"], "name": name, **({"full": full} if full != name else {}),
+                                                   **({"vendor": vendor} if vendor != name else {})})
                     else:
                         self.footprints[k].update({"members": b["members"], "name": self._block_name(k)})
                 else:
@@ -2839,7 +2848,9 @@ class Plan:
         return {"x": x0, "y": y0, "w": max(b["x"] + b["w"] for b in boxes) - x0, "h": max(b["y"] + b["h"] for b in boxes) - y0}
 
     def moved(self) -> dict:
-        reason = {"none": None, "all": "laid out afresh" + (" (graph --relayout)" if self.relayout else ""),
+        bump = getattr(self, "engine_was", None)
+        reason = {"none": None, "all": "laid out afresh" + (" (graph --relayout)" if self.relayout else "") +
+                  (f": layout engine {bump} to {LAYOUT_ENGINE}, {ENGINE_CHANGE.get(LAYOUT_ENGINE, 'a new layout rule')}" if bump else ""),
                   "inside": "containers whose kept footprint was more than 25 % larger than their content were re-packed",
                   "floor": "a top-level tile was re-packed, so the floor was re-arranged; nothing inside an unlisted tile moved",
                   "refloor": "the tiers or the chains' stage order changed, so the floor was laid again; nothing inside a tile moved"}
@@ -2991,8 +3002,8 @@ class Plan:
         graph.update({"activities": acts, "threads": C.threads(fl, acts), "machines": machs, "objects": objs, "apis": C.apis(fl),
                       "cards": card_list})
         tiles = [f["id"] for f in fps.values() if f["kind"] == "feature"]
-        row_map = C.rows(tiles, acts, machs, fps, cover, quiet, origin_tile)
-        pos = C.strip_positions(row_map, fps)
+        row_map = C.rows(tiles, acts, machs, fps, cover, quiet, origin_tile, STRIP_ROWS)
+        pos = C.strip_positions(row_map, fps, STRIP_ROWS)
         card_pos, blocks = C.card_positions(card_list, fps)
         pos.update(card_pos)
         chained = set()

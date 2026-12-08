@@ -12,6 +12,7 @@ import re
 from embarch_atlas import addresses
 
 FW_ROOT = "fw:"
+SHORT_NAME_MAX = 24
 NODE_CHIPS = 2
 CHIP_H = 22.0
 CHIP_PAD = 8.0
@@ -31,14 +32,24 @@ def node_class(path: str) -> str:
     return CLASS_WORD.sub(" ", base).strip().upper()
 
 
-def block_name(label: str, node: str | None, dt_nodes: dict) -> tuple[str, str]:
-    vendor = vendor_name(label)
+def block_full_name(label: str, node: str | None, dt_nodes: dict) -> str:
     n = dt_nodes.get(node) if node else None
     labels = (n or {}).get("labels") or []
     if not labels:
-        return vendor, vendor
+        return vendor_name(label)
     cls = node_class(node)
-    return (f"{labels[0]} · {cls}" if cls else labels[0]), vendor
+    return f"{labels[0]} · {cls}" if cls else labels[0]
+
+
+def short_block_name(full: str) -> str:
+    if len(full) <= SHORT_NAME_MAX:
+        return full
+    head = full.split(" · ", 1)[0]
+    return head if len(head) <= SHORT_NAME_MAX else head[:SHORT_NAME_MAX - 1] + "…"
+
+
+def block_name(label: str, node: str | None, dt_nodes: dict) -> tuple[str, str]:
+    return short_block_name(block_full_name(label, node, dt_nodes)), vendor_name(label)
 
 
 def _module_dir(mod: str) -> str | None:

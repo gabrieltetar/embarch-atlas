@@ -2168,6 +2168,7 @@
         "type": "string"
        },
        "vendor": {"description": "schema 4: a peripheral block's name in the vendor's file, kept for lookups when the block shows its devicetree node's label", "type": "string"},
+       "full": {"description": "schema 4: a peripheral block's whole devicetree name when the drawn name is its 24-character short form; the panel and the tooltip show it", "type": "string"},
        "scope": {
         "enum": [
          "dedicated",

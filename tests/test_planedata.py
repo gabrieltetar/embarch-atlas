@@ -126,3 +126,12 @@ def test_a_rebuild_writes_no_product_file(tmp_path):
     before = pl1_fw.root_bytes(ad)
     pl1_fw.build(ad, atlas)
     assert pl1_fw.root_bytes(ad) == before
+
+
+def test_a_block_name_on_the_map_is_capped_at_24_characters_and_the_whole_name_is_kept():
+    nodes = {"/soc/interrupt-controller@e000e100": {"labels": ["cpuapp_nvic"]}, "/soc/x@1": {"labels": ["a" * 30]}}
+    assert planedata.block_name("NVIC", "/soc/interrupt-controller@e000e100", nodes) == ("cpuapp_nvic", "NVIC")
+    assert planedata.block_full_name("NVIC", "/soc/interrupt-controller@e000e100", nodes) == "cpuapp_nvic · INTERRUPT CONTROLLER"
+    short, _v = planedata.block_name("X", "/soc/x@1", nodes)
+    assert len(short) == 24 and short.endswith("…")
+    assert planedata.short_block_name("i2c21 · I2C") == "i2c21 · I2C"

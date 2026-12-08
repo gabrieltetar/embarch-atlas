@@ -1879,16 +1879,18 @@ its parent exactly, with no rounding to argue about.
 - **Schema 3 from now on.** Before the Hearth runs, `graph.json` is schema 3 with `story` null,
   `map.origin` null, `map.zones` the `untiered` zone of every top-level tile and the `drawer`,
   `map.home` the top-level tiles' box, `map.core` null and `map.panel` the untiered tiles then the
-  drawer. `LAYOUT_ENGINE` is 4 (2 the organizer's, 3 the reference canvas, 4 the firmware strip): a kept layout of an
-  older engine is laid afresh once.
-- **The firmware strip (engine 4).** Every feature tile, top level and sub-feature, holds one footprint of kind `strip`
-  (`strip:<slug>`) directly under its head: `STRIP_ROWS` rows of half the head's height, the tile's inner width, never
-  sized by firmware content. A tile's content starts under it and its minimum height counts it, so a tile keeps the
+  drawer. `LAYOUT_ENGINE` is 5 (2 the organizer's, 3 the reference canvas, 4 the firmware strip, 5 the strip at one row
+  and block names capped): a kept layout of an older engine is laid afresh once, and `map.moved` says `all` with the
+  reason naming the change (`ENGINE_CHANGE`).
+- **The firmware strip (engines 4 and 5).** Every feature tile, top level and sub-feature, holds one footprint of kind
+  `strip` (`strip:<slug>`) directly under its head: `STRIP_ROWS` rows of half the head's height (one, the owner's
+  choice), the tile's inner width, never sized by firmware content. The rows a strip shows sit in its lines side by
+  side (`codeplane.slots`), so one line holds up to three names, each with its own character budget. A tile's content starts under it and its minimum height counts it, so a tile keeps the
   room for groups it had. The origin tile reserves one spare peripheral slot on every side that holds blocks
   (`ORIGIN_SPARE_BLOCKS`), so a newly used peripheral lands in a free slot instead of shifting every group (D2), and
   `map.moved.ids` lists every footprint whose place changed against the kept layout, a drawer strip below a grown tile
   included. Measured on PL-1 at the bump, fresh layouts: 6.92 M square units before the planes' data, 7.01 M with the
-  stand-ins and node names, 8.43 M with three strip rows (+20 % for the strip); two rows give 7.90 M, one row 7.45 M.
+  stand-ins and node names, 8.43 M with three strip rows (+20 % for the strip), 7.45 M with the one row kept (+6 %).
 - **The layout is kept for the current atlas only.** `graph` writes `map_layout.json` when the
   atlas it builds is the one `current.json` names (or when there is no `current.json`); building
   any other atlas reads the kept layout and leaves the file as it was.
@@ -2264,8 +2266,10 @@ and the story) and written only to `graph.json`:
   several features claim is shared the same way. Blocks under one parent take one width, set before the layout, so a
   kept layout and a fresh one draw them alike.
 - **A block's name is its devicetree node's.** A peripheral block with a node shows the node's first label and the
-  node name's class (`i2c21 · I2C`); `vendor` keeps the vendor file's name for lookups, and `periph:<name>` does not
-  change.
+  node name's class (`i2c21 · I2C`), capped at 24 characters like an activity's short name: past 24 the class is
+  dropped, and a label past 24 is cut with an ellipsis. `full` keeps the whole name for the panel and the tooltip,
+  `vendor` the vendor file's name for lookups, and `periph:<name>` does not change. Blocks under one parent still share
+  one width (the widest capped name): sizing each block by its own name would change the edge grid's packing.
 - **Pins and nodes by member footprint.** A pin's home is the peripheral block its pinctrl function names, else its
   GPIO port's block (`supply.periph_of_pin`); a node's is the block whose node it is, else a group whose chain binds it
   or reaches it (a `bind` link before a `dt` link, a group homed in a feature that links the node first, and among

@@ -149,8 +149,13 @@ def px_width(w: float, h: float, zoom: float = 1.0) -> float:
     return w * min(VIEW_W * FILL / w, VIEW_H * FILL / h) * zoom
 
 
+def slots(shown: int, strip_rows: int) -> tuple[int, int]:
+    lines = max(1, min(strip_rows, shown))
+    return lines, max(1, -(-shown // lines))
+
+
 def rows(tile_ids: list[str], acts: list[dict], machs: list[dict], fps: dict, cover: dict, quiet: set[str],
-         origin_tile: str | None) -> dict[str, dict]:
+         origin_tile: str | None, strip_rows: int = SHOWN_ROWS) -> dict[str, dict]:
     by: dict[str, list[dict]] = collections.defaultdict(list)
     for a in acts:
         tile = a["feature"] if a["feature"] in fps else origin_tile
@@ -182,7 +187,7 @@ def rows(tile_ids: list[str], acts: list[dict], machs: list[dict], fps: dict, co
         total = len(mine) + sum(len(v) for k, v in folded.items() if k in mach)
         unresolved = (cover.get(fid) or {}).get("unresolved_indirect") or 0
         shown = min(SHOWN_ROWS, len(ids))
-        z1 = px_width(f["w"], f["h"])
+        z1 = px_width(f["w"], f["h"]) / slots(shown, strip_rows)[1]
         row = {"strip": "strip:" + fid[5:], "ids": ids, "shown": shown, "more": len(ids) - shown,
                "count": f"{total}" + (f" · {warn} !" if warn else ""),
                "notice": f"≈ {unresolved} calls not followed" if unresolved else None,
@@ -193,15 +198,16 @@ def rows(tile_ids: list[str], acts: list[dict], machs: list[dict], fps: dict, co
     return out
 
 
-def strip_positions(row_map: dict[str, dict], fps: dict) -> dict[str, dict]:
+def strip_positions(row_map: dict[str, dict], fps: dict, strip_rows: int = SHOWN_ROWS) -> dict[str, dict]:
     out = {}
     for fid, row in row_map.items():
         s = fps.get(row["strip"])
         if not s:
             continue
-        h = round(s["h"] / SHOWN_ROWS, 1)
+        lines, cols = slots(row["shown"], strip_rows)
+        h, w = round(s["h"] / lines, 1), round(s["w"] / cols, 1)
         for k, i in enumerate(row["ids"][:row["shown"]]):
-            out[i] = {"in": s["id"], "x": 0.0, "y": round(k * h, 1), "w": s["w"], "h": h}
+            out[i] = {"in": s["id"], "x": round((k % cols) * w, 1), "y": round((k // cols) * h, 1), "w": w, "h": h}
     return out
 
 

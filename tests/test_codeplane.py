@@ -197,3 +197,22 @@ def test_a_device_card_sits_on_the_group_of_its_feature_on_the_net_of_the_pin_it
     cards = {c["id"]: c["in"] for c in g["cards"]}
     assert cards["dt:isense"] == "grp:main:charge-sense" and cards["dt:charger"] == "grp:main:charger"
     assert cards["dt:adc1"] == "periph:ADC1" and cards["dt:logflash"] == "periph:SPI1"
+
+
+def test_a_kept_layout_of_the_three_row_engine_is_laid_afresh_once_and_says_why(tmp_path):
+    ad, atlas, _g = built(tmp_path)
+    kept = read_json(ad / floorplan.LAYOUT_FILE)
+    write_json(ad / floorplan.LAYOUT_FILE, dict(kept, engine=4))
+    g = pl1_fw.build(ad, atlas)
+    assert g["map"]["moved"]["mode"] == "all" and "layout engine 4 to 5" in g["map"]["moved"]["reason"]
+    assert "one row" in g["map"]["moved"]["reason"]
+    again = pl1_fw.build(ad, atlas)
+    assert again["map"]["moved"]["mode"] == "none"
+
+
+def test_one_strip_line_holds_the_shown_rows_side_by_side():
+    assert codeplane.slots(2, 1) == (1, 2) and codeplane.slots(3, 3) == (3, 1) and codeplane.slots(0, 1) == (1, 1)
+    fps = {"strip:a": {"id": "strip:a", "x": 0, "y": 0, "w": 300.0, "h": 20.0}}
+    pos = codeplane.strip_positions({"feat:a": {"strip": "strip:a", "ids": ["act:x", "act:y", "act:z"], "shown": 2}}, fps, 1)
+    assert pos["act:x"] == {"in": "strip:a", "x": 0.0, "y": 0.0, "w": 150.0, "h": 20.0} and pos["act:y"]["x"] == 150.0
+    assert "act:z" not in pos
