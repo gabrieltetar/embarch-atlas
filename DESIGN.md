@@ -3242,6 +3242,9 @@ full file, then the two lists of untranslated and undocumented parts cut to 20, 
 rung, where each feature's activities become one line of counts by kind and reach with their declared periods, and the
 parts table's card column says `card` instead of repeating the document's path. The small client atlas needed the last
 rung once the organizer's matrix and this section were both in (5,243 tokens with every part list cut, 4,474 compact).
+On the compact rung the rule check is its counts per severity, the three rules with the most live errors and warnings
+and the pointer to `drc`, and the hardware configuration counts each board's reworks and the proposed ones instead of
+naming them: a client atlas at a later commit came out at 5,043 tokens on that rung while both still printed in full.
 
 The four gaps continue the question round's numbering (G1 to G12 are the organizer's). `dormant-has-driver` is not
 built yet (it will read the tiers of `story.json`) and is listed under "Not run". G13 to G16 also raise questions in

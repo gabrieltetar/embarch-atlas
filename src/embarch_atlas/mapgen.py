@@ -196,7 +196,7 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     blk = hwq.map_block(ad, stamp.get("target"), compact)
     if blk:
         L += [""] + blk
-    rc = drc.map_section(violation.load(atlas))
+    rc = drc.map_section(violation.load(atlas), compact=compact)
     if rc:
         L += [""] + rc
     return "\n".join(L).rstrip() + "\n"

@@ -13,11 +13,14 @@ from embarch_atlas import boardfiles, configs, graphpatch, hw, hwview, overlay
 from embarch_atlas.common import read_json, real_ad, write_json
 
 
-def config_line(ad: Path, e: overlay.Expr, info: dict, target: str | None = None) -> str:
+def config_line(ad: Path, e: overlay.Expr, info: dict, target: str | None = None, compact: bool = False) -> str:
     ad = real_ad(ad)
     parts = []
     for lab, rev, rws in e.boards:
-        parts.append(f"{lab} rev {rev}" + (" + " + ", ".join(rws) if rws else ""))
+        if compact:
+            parts.append(f"{lab} rev {rev}" + (f" + {len(rws)} rework{'s' if len(rws) != 1 else ''}" if rws else ""))
+        else:
+            parts.append(f"{lab} rev {rev}" + (" + " + ", ".join(rws) if rws else ""))
     var = e.variant or (hw.default_variant(ad) or "default").split(":", 1)[-1]
     try:
         primary = overlay.canon(hw.resolve(ad, None, target)[0])
@@ -30,7 +33,7 @@ def config_line(ad: Path, e: overlay.Expr, info: dict, target: str | None = None
     else:
         what = f"not the primary ({primary}): the firmware was built for that one" if primary else "asked"
     proposed = [r for r in e.reworks() if (hw.rework(ad, r) or {}).get("status") == "proposed"]
-    tail = f" · preview: {', '.join(proposed)} proposed, fixes nothing" if proposed else ""
+    tail = (f" · preview: {len(proposed)} proposed, fixes nothing" if compact else f" · preview: {', '.join(proposed)} proposed, fixes nothing") if proposed else ""
     return f"config: {'; '.join(parts)} · variant {var} · {what}{tail}"
 
 
@@ -197,7 +200,7 @@ def map_block(ad: Path, target: str | None, compact: bool = False) -> list[str]:
             f"{len(hw.variants_doc(ad).get('variants') or [])} variants" if hw.variants_doc(ad).get("variants") else None,
             f"{len(hw.units(ad))} units" if hw.units(ad) else None, ("revisions " + ", ".join(multi)) if multi else None]
     if compact:
-        return ["## Hardware configuration", config_line(ad, e, info, target) + "; `embarch-atlas q hardware` lists the others."]
+        return ["## Hardware configuration", config_line(ad, e, info, target, compact=True) + "; `embarch-atlas q hardware` lists the others."]
     L = ["## Hardware configuration", config_line(ad, e, info, target),
          "; ".join(b for b in bits if b) + ". Answers are for this configuration: `--config` (CLI) or `config` (MCP) for "
          "another, `embarch-atlas q hardware` lists them."]

@@ -167,10 +167,24 @@ def entity_lines(doc: dict | None, entity: str) -> list[str]:
     return out
 
 
-def map_section(doc: dict | None) -> list[str]:
+COMPACT_TOP_RULES = 3
+
+
+def top_rules(doc: dict, n: int = COMPACT_TOP_RULES) -> list[tuple[str, int]]:
+    by = collections.Counter(v["rule"] for v in doc["violations"] if v["state"] in LIVE and v["severity"] != "info"
+                             and not v.get("built_for"))
+    return sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+
+def map_section(doc: dict | None, compact: bool = False) -> list[str]:
     if not doc:
         return []
     c = doc["counts"]
+    if compact:
+        top = top_rules(doc)
+        return ["## Rule check", f"{c['error']} errors, {c['warning']} warnings, {c['info']} info ({doc['build_kind']} build)."
+                + (" Top rules: " + ", ".join(f"{r} {k}" for r, k in top) + "." if top else ""),
+                "Full list: `embarch-atlas drc`, or the `violations` lookup.", ""]
     L = ["## Rule check", f"{c['error']} errors, {c['warning']} warnings, {c['info']} info; {c['fixed']} fixed by rework, "
                           f"{c['waived']} waived, {c['excepted']} excepted ({doc['build_kind']} build)."]
     errs = [v for v in doc["violations"] if v["state"] in LIVE and v["severity"] == "error"][:3]

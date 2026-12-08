@@ -111,3 +111,45 @@ def test_map_links_each_boards_issues_file(tmp_path):
     run_join(ad, atlas)
     text = (atlas / "MAP.md").read_text()
     assert "issues: `boards/M/issues.md`" in text and "issues: `boards/S/issues.md`" in text
+
+
+def test_the_compact_rung_keeps_a_large_rule_check_and_a_long_configuration_under_the_cap(tmp_path, monkeypatch):
+    import pl1_fw
+    import pl1_hardware
+    from embarch_atlas import join, violation
+    ad, atlas = pl1_fw.make(tmp_path)
+    pl1_fw.build(ad, atlas)
+    extra = [f"rw:main:bench-fix-{k:02d}-with-a-long-descriptive-name" for k in range(40)]
+    (ad / "atlas.toml").write_text('[[targets]]\nname = "pl1"\nhardware = "cfg:a-lab"\n')
+    pl1_hardware.install(ad)
+    rw = read_json(ad / "boards" / pl1_hardware.BOARD / "reworks.json")
+    rw["reworks"] += [{"id": r, "kind": "rework", "name": f"Bench fix {k}", "base": "A", "order": f"2026-11-{k % 28 + 1:02d}",
+                       "status": "proposed", "prov": "llm-unverified", "ops": [{"op": "note", "text": "a bench note"}],
+                       "claims": [], "requires": [], "excludes": [], "supersedes": []} for k, r in enumerate(extra)]
+    write_json(ad / "boards" / pl1_hardware.BOARD / "reworks.json", rw)
+    cfg = read_json(ad / "boards" / "configs.json")
+    cfg["configs"][0]["expr"] = pl1_hardware.PRIMARY + "".join("+" + r.split(":")[2] for r in extra)
+    write_json(ad / "boards" / "configs.json", cfg)
+    big = pl1_hardware.violations()
+    long = "hw:main:" + "X" * 120
+    big["violations"] += [pl1_hardware.violation(5 + k, f"rule-number-{k % 30:02d}-with-a-long-name", "electrical",
+                                                 "error" if k % 3 else "warning", "open", f"k{k}||", [f"{long}{k}"],
+                                                 "a long summary " * 12, feature=f"feat:feature-{k % 9}-with-a-long-name")
+                          for k in range(600)]
+    big = violation.recount({**big, "rules": []})
+    real = mapgen.render
+
+    def compact(ad_, atlas_, J, stamp, pins, report, max_parts=None, compact=False):
+        with monkeypatch.context() as m:
+            m.setattr(violation, "load", lambda _a: big)
+            return real(ad_, atlas_, J, stamp, pins, report, max_parts=0, compact=True)
+    monkeypatch.setattr(mapgen, "render", compact)
+    join.run(ad, atlas, log=lambda *a: None)
+    text = (atlas / "MAP.md").read_text()
+    rc = text.split("## Rule check", 1)[1].split("\n## ", 1)[0].strip().splitlines()
+    hwc = text.split("## Hardware configuration", 1)[1].split("\n## ", 1)[0].strip().splitlines()
+    assert mapgen.est_tokens(text) <= mapgen.BUDGET
+    assert len(rc) == 2 and rc[-1].startswith("Full list: `embarch-atlas drc`") and "Top rules: rule-number-" in rc[0]
+    assert len(hwc) == 1 and "+ 42 reworks" in hwc[0] and "preview: 40 proposed" in hwc[0] and "bench-fix" not in hwc[0]
+    assert long not in text and "feature-0-with-a-long-name" not in text
+    assert mapgen.est_tokens("\n".join(rc + hwc)) < 200
