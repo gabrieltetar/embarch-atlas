@@ -2892,20 +2892,32 @@ class Plan:
                 held[f"periph:{pid}"].append(i)
         dt_nodes = self.dt.get("nodes") or {}
         chains = self.inp.get("chains") or {}
-        for e in graph["entities"]:
-            if e["kind"] != "dt":
-                continue
-            path = e.get("node")
+        def home_of(eid: str, path: str | None) -> str | None:
             home = node_block.get(path)
             if home is None:
-                gid = next((g for g in sorted(chains) for link in chains[g] if link.get("to") == e["id"] and link.get("kind") in ("bind", "dt")
-                            and g in fps and not (dt_nodes.get(path) or {}).get("parent") in node_block), None)
-                home = gid
+                home = next((g for g in sorted(chains) for link in chains[g] if link.get("to") == eid and link.get("kind") in ("bind", "dt")
+                             and g in fps and not (dt_nodes.get(path) or {}).get("parent") in node_block), None)
             if home is None:
                 up = path
                 while up and up not in node_block and "/" in up.strip("/"):
                     up = up.rsplit("/", 1)[0]
                 home = node_block.get(up)
+            return home
+
+        by_label = {lab: p for p, n in sorted(dt_nodes.items()) for lab in n.get("labels") or []}
+        known = {e["id"] for e in graph["entities"]}
+        for d in fl.get("devices") or []:
+            path = by_label.get(d["dt"][3:]) or (d["dt"][3:] if d["dt"][3:] in dt_nodes else None)
+            if d["dt"] not in known and path and home_of(d["dt"], path):
+                n = dt_nodes[path]
+                graph["entities"].append({"id": d["dt"], "kind": "dt", "label": d["dt"][3:], "node": path,
+                                          "compat": (n.get("compats") or [None])[0], "okay": bool(n.get("okay", n.get("status") == "okay")),
+                                          "features": [], "status": "ok"})
+                known.add(d["dt"])
+        for e in graph["entities"]:
+            if e["kind"] != "dt":
+                continue
+            home = home_of(e["id"], e.get("node"))
             if home:
                 held[home].append(e["id"])
         node_home = {i: holder for holder, items in held.items() for i in items if i.startswith("dt:")}

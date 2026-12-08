@@ -1,4 +1,4 @@
 product  PL-1 pocket pH logger ?   [product · -]
  up      -
- down    feat:ph-measurement pH measurement · feat:log-storage Log storage ? · feat:ble-link BLE link ? · feat:charging  · +3
+ down    feat:ph-measurement pH measurement · feat:log-storage Log storage ? · feat:ble-link BLE link ? · feat:charging  · +4
  read    why product · map #atlas?focus=product

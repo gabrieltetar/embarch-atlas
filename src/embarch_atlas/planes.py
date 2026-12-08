@@ -38,6 +38,7 @@ BREAK = {
     "no-peripheral": "no peripheral reaches this circuit",
     "no-node": "no devicetree node binds it",
     "no-driver": "no driver serves the node",
+    "no-device": "reaches no device the image names",
     "bench-only": "reached from shell commands only",
     "unreached": "no entry point reaches it",
     "no-activity": "no activity is linked",

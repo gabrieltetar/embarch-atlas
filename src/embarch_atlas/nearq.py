@@ -28,7 +28,8 @@ def find(rows: dict, query: str) -> str | None:
     if q in rows:
         return q
     low = q.lower()
-    for prefix in ("grp:", "hw:", "feat:", "net:", "periph:", "pin:", "dt:", "code:", "req:"):
+    for prefix in ("grp:", "hw:", "feat:", "net:", "periph:", "pin:", "dt:", "code:", "req:", "act:", "thr:", "sm:", "st:", "obj:",
+                   "api:", "cfg:", "ifc:", "mode:"):
         hits = [a for a in rows if a.startswith(prefix) and a.rsplit(":", 1)[-1].lower() == low]
         if len(hits) == 1:
             return hits[0]
@@ -37,6 +38,8 @@ def find(rows: dict, query: str) -> str | None:
 
 
 def pointer(p: list, words: int = 3) -> str:
+    if p[0] is None:
+        return f"{p[2]} {p[1]}"
     parts = str(p[1]).split()
     if parts and parts[0].lower() == p[0].rsplit(":", 1)[-1].lower():
         parts = parts[1:]
@@ -86,7 +89,7 @@ def path_to(rows: dict, a: str, b: str) -> list[tuple[str, str, list]] | None:
                 continue
             for p in rows[cur][m]:
                 nxt = p[0]
-                if nxt in prev or nxt == "product" or nxt.startswith(("q:", "check:", "prob:")):
+                if nxt is None or nxt in prev or nxt == "product" or nxt.startswith(("q:", "check:", "prob:")):
                     continue
                 if m in ("next", "prev") and not (rows.get(nxt) or {}).get("at", {}).get("stage"):
                     continue
@@ -104,7 +107,7 @@ def path_to(rows: dict, a: str, b: str) -> list[tuple[str, str, list]] | None:
 
 
 def crosses_open_hop(rows: dict, a: str, b: str) -> bool:
-    return any(m in ("next", "prev") and p[2] == "?" for _f, m, p in path_to(rows, a, b) or [])
+    return any(m in ("next", "prev") and p[2] in ("?", nearmod.BREAK_MARK) for _f, m, p in path_to(rows, a, b) or [])
 
 
 def render_path(rows: dict, a: str, b: str) -> str:
@@ -114,7 +117,11 @@ def render_path(rows: dict, a: str, b: str) -> str:
                 f"a requirement down to its features, the chain from stage to stage)\n")
     r = rows[a]
     line = [f"{a} {r['label']}" + (f" {r['mark']}" if r["mark"] else "")]
-    for _frm, m, p in steps:
+    for k, (frm, m, p) in enumerate(steps):
+        if m in ("next", "prev") and p[2] == nearmod.BREAK_MARK:
+            line.append(f"\n {nearmod.BREAK_MARK} break: no link the atlas reads closes the hop from {frm} to {p[0]} "
+                        f"(path ends; {len(steps) - k} hops short of {b})")
+            return "  ".join(line) + "\n"
         line.append(f"─{m}→ {p[0]} {p[1]}" + (f" {p[2]}" if p[2] else ""))
     return "  ".join(line) + "\n"
 

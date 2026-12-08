@@ -51,8 +51,10 @@ def test_a_path_prints_every_hop_with_its_mark_and_a_far_target_has_no_path(tmp_
     _ad, _atlas, _g, a = lookups(tmp_path)
     near_path = body(query.near(a, "hw:main:R4", to="feat:ph-measurement"))
     assert "─up→ grp:main:gain-filter Gain and anti-alias filter ?" in near_path and "─up→ feat:ph-measurement pH measurement ?" in near_path
-    far = body(query.near(a, "hw:main:R17", to="req:PL-003"))
-    assert far.startswith("no path from hw:main:R17 to req:PL-003")
+    up = body(query.near(a, "hw:main:R17", to="req:PL-003"))
+    assert up.startswith("hw:main:R17") and "─above→ pin:PA1" in up
+    far = body(query.near(a, "hw:main:R17", to="grp:main:swd"))
+    assert far.startswith("no path from hw:main:R17 to grp:main:swd")
 
 
 def test_product_and_chain_lookups_tell_the_story(tmp_path):

@@ -55,7 +55,7 @@ def test_near_gains_a_flight_move_and_reads_an_in_flight_only_address(tmp_path):
     listed = body(query.near(a, in_flight=True))
     assert "code:fw:apps/pl1/src/log_sync.c" in listed and listed.splitlines()[0].startswith("core")
     path = body(query.near(a, "feat:log-storage", to="feat:ble-link"))
-    assert path.startswith("feat:log-storage") and "─next→ feat:ble-link BLE link ?" in path
+    assert path.startswith("feat:log-storage") and "⌿ break: no link the atlas reads closes the hop from feat:log-storage to feat:ble-link" in path
     assert "a path exists in flight through `feature/log-sync` (link)" in path
 
 

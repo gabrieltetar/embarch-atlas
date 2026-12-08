@@ -2776,6 +2776,25 @@ person and an agent move the same way and the tab computes no neighbour.
   west), null on the packed floor. A group or block carries its tile's cell.
 - **Size**: a synthetic 2,000-part board gives a 1.3 MB `near.json` (the budget is 2 MB); two builds of the same inputs give
   the same bytes, and `graph --relayout` leaves the two copies equal.
+- **The firmware planes' rows** (`planes_rows`). The built `above` and `below` above stand; the delta is:
+  - M1: a part climbs to the MCU pins its own nets reach, else to its group's pins, else to the devicetree node bound to
+    it; with none of these its `above` is a break `no-peripheral`.
+  - M4 and M5: a pin climbs first to the devicetree node whose property claims it (the device before the pinctrl owner),
+    then to the peripheral block that claims it, so a peripheral's `below` lists its pins.
+  - M6: a devicetree node with a driver card climbs to the card's module first.
+  - Rows for the nine new kinds: an activity goes `up` to its feature (the origin tile when it has none) and its thread,
+    `above` to the requirement it traces or its feature's requirements (else a break `no-requirement`), `below` to the
+    driver cards of its sinks (else a break `no-device`), `next` to the objects it writes; an object's `next` is its
+    readers; a state goes `up` to its machine, `next` to the activities it starts and `above` to the mode linked to it;
+    a thread, machine, object, setting and interface item go `up` to their feature or the origin tile; a setting climbs
+    to the modules it gates; an API's devices climb to it; threads of one priority are `beside`. A feature's externals
+    are rows, children of `product`.
+  - **A break is a pointer** `[null, "<class>: <words>", "⌿"]` (classes in `vocab.break`), exempt from the mirror check;
+    a chain stage's `next` across a hop nothing closes is marked `⌿`, and `near A --to B` stops there: "⌿ break: no link
+    the atlas reads closes the hop from X to Y (path ends; n hops short of B)".
+  - A footprint row's (feature, group, peripheral) `above` and `below` are ordered binding, code, product and capped at
+    six; `more {above, below}` counts the rest, and the mirror check accepts a capped side.
+  - `near.PLANE` is `addresses.PLANE`, so every kind has its home plane in `at.plane`.
 
 ### The organizer's lookups (`nearq.py`, `query.py`)
 

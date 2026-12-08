@@ -29,7 +29,7 @@ def test_every_pointer_resolves_and_every_move_mirrors(tmp_path):
     for a, row in rows.items():
         for move in near.MOVES:
             for p in row[move]:
-                assert p[0] in known, (a, move, p)
+                assert p[0] in known or (p[0] is None and p[2] == near.BREAK_MARK and move in ("above", "below")), (a, move, p)
         for d in ("w", "e", "n", "s"):
             assert row[d] is None or row[d][0] in rows
     assert rows["product"]["down"][0][0] == "feat:ph-measurement"

@@ -47,10 +47,11 @@
  "additionalProperties": false,
  "$defs": {
   "pointer": {
+   "description": "[address, label, mark]; a break is [null, '<class>: <words>', '⌿'], where a plane move stops, exempt from the mirror check; a next pointer marked ⌿ crosses a chain hop nothing closes",
    "type": "array",
    "prefixItems": [
     {
-     "type": "string"
+     "type": ["string", "null"]
     },
     {
      "type": "string"
@@ -61,7 +62,8 @@
       "?",
       "!",
       "~",
-      "Δ"
+      "Δ",
+      "⌿"
      ]
     }
    ],
@@ -279,7 +281,9 @@
     },
     "loop": {
      "type": "boolean"
-    }
+    },
+    "more": {"description": "a footprint's above or below past the cap of six: how many more", "type": "object", "additionalProperties": false,
+             "properties": {"above": {"type": "integer", "minimum": 1}, "below": {"type": "integer", "minimum": 1}}}
    },
    "required": [
     "label",

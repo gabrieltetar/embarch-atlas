@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from embarch_atlas import addresses, planes as planesmod
 
 SCHEMA = 1
 FILE = "near.json"
@@ -15,8 +16,12 @@ UP_LATE = 5
 DRAFT = ("deterministic", "llm-unverified")
 ROW_OF_ZONE = {"interface": -1, "auxiliary": -1, "west-core": 0, "origin": 0, "east-core": 0, "transport": 0, "platform": 1,
                "power": 1, "service": 1, "dormant": 1, "untiered": 2, "drawer": 3}
-PLANE = {"hw": "sch", "net": "sch", "grp": "sch", "feat": "feat", "periph": "bind", "pin": "bind", "dt": "bind", "code": "code",
-         "req": "prod", "prob": None, "ext": "feat"}
+PLANE = dict(addresses.PLANE)
+FOOTPRINT_CAP = 6
+FOOTPRINT_KINDS = ("feature", "group", "periph")
+PLANE_RANK = {"bind": 0, "code": 1, "prod": 2}
+BREAK_MARK = "⌿"
+OPEN_HOP = "open-hop"
 
 
 def path(atlas: Path) -> Path:
@@ -102,6 +107,10 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
         if f["kind"] == "outside":
             note(f["id"], f.get("name") or f["id"], "outside")
             T.link("up", f["id"], "product", "deterministic", (UP_LATE,))
+    for f in feats.values():
+        for link in f.get("externals") or []:
+            note(link["id"], link["id"][4:].replace("-", " "), "outside")
+            T.link("up", link["id"], "product", "deterministic", (UP_LATE,))
     for i, n in nodes.items():
         if n["kind"] == "module":
             for l in n.get("features") or []:
@@ -166,7 +175,7 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
             if not (a and b and _known(a, label) and _known(b, label)):
                 continue
             hop = bool(c["stages"][k].get("hop"))
-            T.link("next", a, b, "llm-unverified", (0 if hop else 1, k))
+            T.link("next", a, b, "llm-unverified" if hop else OPEN_HOP, (0 if hop else 1, k))
             ta, tb = tile_of(a), tile_of(b)
             if ta != tb:
                 if ta != a and _known(ta, label):
@@ -239,6 +248,7 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
             if a in label:
                 T.link("flags", a, f"check:{c['key']}", None, (2,))
                 note(f"check:{c['key']}", c["summary"][:60], "check")
+    breaks = planes_rows(graph, T, nodes, entities, fps, note, origin)
     problem_of = {a for a, fl in T.rel["flags"].items() if any(x.startswith("prob:") for x in fl)}
     mark = {a: _mark(state.get(a), a in problem_of) for a in label}
     grid = _grid(graph)
@@ -274,6 +284,14 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
                 key = (src, b, a) if move in inverse else (move, a, b)
                 return (T.order.get(key, (9,)), b)
             row[move] = [[b, label.get(b, b), _pointer_mark(mark.get(b, ""), prov)] for b, prov in sorted(items.items(), key=lambda kv: rank(kv[0]))]
+            if not row[move] and move in breaks.get(a, {}):
+                row[move] = [breaks[a][move]]
+        if row["kind"] in FOOTPRINT_KINDS:
+            for move in ("above", "below"):
+                ordered = sorted(row[move], key=lambda p: PLANE_RANK.get(PLANE.get(str(p[0]).split(":", 1)[0]) or "", 3))
+                if len(ordered) > FOOTPRINT_CAP:
+                    row.setdefault("more", {})[move] = len(ordered) - FOOTPRINT_CAP
+                row[move] = ordered[:FOOTPRINT_CAP]
         for d in ("w", "e", "n", "s"):
             row[d] = None
         rows[a] = row
@@ -283,6 +301,129 @@ def build(graph: dict, chains: dict[str, list[dict]] | None, organize: dict | No
         if o:
             rows["origin"] = {**o, "kind": "origin", "label": o.get("label", "origin")}
     return {"schema": SCHEMA, "atlas": atlas_id, "keys": keys, "rows": rows}
+
+
+def brk(cls: str) -> list:
+    return [None, f"{cls}: {planesmod.BREAK.get(cls, cls)}", BREAK_MARK]
+
+
+def planes_rows(graph: dict, T: Table, nodes: dict, entities: dict, fps: dict, note, origin: dict | None) -> dict[str, dict[str, list]]:
+    from embarch_atlas import supply
+    breaks: dict[str, dict[str, list]] = collections.defaultdict(dict)
+    by_path = {e["node"]: e["id"] for e in entities.values() if e["kind"] == "dt" and e.get("node")}
+    pins_by_net: dict[str, list[str]] = collections.defaultdict(list)
+    for i, n in nodes.items():
+        if n["kind"] == "pin" and n.get("net"):
+            pins_by_net[n["net"]].append(i)
+    names = {i[7:] for i in nodes if i.startswith("periph:")}
+    for i, n in sorted(nodes.items()):
+        if n["kind"] != "pin":
+            continue
+        uses = n.get("uses") or []
+        for k, u in enumerate(sorted(uses, key=lambda u: (u.get("kind") == "pinctrl", u.get("label") or ""))):
+            if by_path.get(u.get("node")):
+                T.link("above", i, by_path[u["node"]], "deterministic", (0, k))
+        port = n.get("label") or i[4:]
+        func = next((u["func"] for u in uses if u.get("func")), None)
+        pid = supply.periph_of_pin(port, func, names) or (supply.periph_of_pin(port, None, names) if uses else None)
+        if pid and f"periph:{pid}" in nodes:
+            T.link("above", i, f"periph:{pid}", "deterministic", (1,))
+        devices = [by_path[u["node"]] for u in uses if u.get("kind") != "pinctrl" and by_path.get(u.get("node"))]
+        owners = [by_path[u["node"]] for u in uses if u.get("kind") == "pinctrl" and by_path.get(u.get("node"))]
+        for b in T.rel["above"].get(i, {}):
+            T.order[("above", i, b)] = (0, devices.index(b)) if b in devices else (1, owners.index(b)) if b in owners else \
+                (2,) if b.startswith("periph:") else (3,)
+    for i, n in sorted(nodes.items()):
+        if n["kind"] != "part":
+            continue
+        nets = {p.get("net") for p in (n.get("sym") or {}).get("pins") or [] if p.get("net")}
+        pins = sorted({p for net in nets for p in pins_by_net.get(net, [])})
+        if not pins and n.get("group"):
+            pins = sorted(b for b in T.rel["above"].get(n["group"], {}) if b.startswith("pin:"))
+        for p in pins:
+            T.link("above", i, p, "deterministic", (0,))
+        if not pins and not any(b.startswith("dt:") for b in T.rel["above"].get(i, {})):
+            breaks[i]["above"] = brk("no-peripheral")
+    acts = {a["id"]: a for a in graph.get("activities") or []}
+    if not acts:
+        return breaks
+    tile = origin["tile"] if origin and origin.get("tile") in fps else "product"
+    feats = {f["id"]: f for f in graph.get("features") or []}
+
+    def home(f: str | None) -> str:
+        return f if f in feats else tile
+
+    for c in graph.get("cards") or []:
+        if c["id"].startswith("dt:") and c["module"] in nodes:
+            T.link("above", c["id"], c["module"], "deterministic", (-1,))
+    traced = {e["covered"]["by"]: e["id"] for e in entities.values() if e["kind"] == "req" and (e.get("covered") or {}).get("by")}
+    cards = {c["id"] for c in graph.get("cards") or []}
+    for aid, a in sorted(acts.items()):
+        note(aid, a["name"], "activity", a.get("prov"))
+        T.link("up", aid, home(a["feature"]), a.get("prov"), (0,))
+        if a.get("thread"):
+            T.link("up", aid, a["thread"], "deterministic", (1,))
+        reqs = [traced[aid]] if aid in traced else [l["id"] for l in (feats.get(a["feature"]) or {}).get("requirements") or []
+                                                    if l["id"] in entities]
+        for r in reqs:
+            T.link("above", aid, r, "deterministic" if aid in traced else "llm-unverified", (0,))
+        if not reqs:
+            breaks[aid]["above"] = brk("no-requirement")
+        hw = [s for s in a["sinks"] if s in cards]
+        for s in hw:
+            T.link("above", s, aid, "deterministic", (2,))
+        if not hw:
+            breaks[aid]["below"] = brk("no-device")
+    for t in graph.get("threads") or []:
+        note(t["id"], t["name"], "thread")
+        T.link("up", t["id"], home(t["feature"]), "deterministic", (0,))
+    prio: dict[int, list[str]] = collections.defaultdict(list)
+    for t in graph.get("threads") or []:
+        if isinstance(t.get("prio"), int):
+            prio[t["prio"]].append(t["id"])
+    for ids in prio.values():
+        for x in ids:
+            for y in ids:
+                if x < y:
+                    T.link("beside", x, y, "deterministic", (0,))
+    modes = {m["state"]: m["id"] for m in graph.get("modes") or [] if m.get("state")}
+    for m in graph.get("machines") or []:
+        note(m["id"], m["name"], "machine")
+        T.link("up", m["id"], home(m["feature"]) if m["own"] or m["feature"] else home(None), "deterministic", (0,))
+        for s in m["states"]:
+            note(s["id"], f"{m['name']} {s['name']}", "state")
+            T.link("up", s["id"], m["id"], "deterministic", (0,))
+            for x in s["starts"]:
+                if x in acts:
+                    T.link("next", s["id"], x, "deterministic", (0,))
+            if s["id"] in modes:
+                T.link("above", s["id"], modes[s["id"]], "llm-unverified", (0,))
+    for o in graph.get("objects") or []:
+        note(o["id"], o["name"], "object")
+        T.link("up", o["id"], home(o["feature"]), "deterministic", (0,))
+        for w in o["writers"]:
+            T.link("next", w, o["id"], "deterministic", (0,))
+        for r in o["readers"]:
+            T.link("next", o["id"], r, "deterministic", (0,))
+    for x in graph.get("apis") or []:
+        note(x["id"], x["name"], "api")
+        T.link("up", x["id"], "product", "deterministic", (9,))
+        for d in x["devices"]:
+            if d in entities:
+                T.link("above", d, x["id"], "deterministic", (1,))
+    for s in graph.get("settings") or []:
+        note(s["id"], s["name"], "setting")
+        T.link("up", s["id"], home(s["feature"]), "deterministic", (0,))
+        for g in s.get("gates") or []:
+            if g in nodes:
+                T.link("above", s["id"], g, "deterministic", (0,))
+    for i in graph.get("ifc") or []:
+        note(i["id"], i["name"], "interface")
+        T.link("up", i["id"], home(i["feature"]), "deterministic", (0,))
+    for m in graph.get("modes") or []:
+        note(m["id"], m["name"], "mode", m.get("prov"))
+        T.link("up", m["id"], "product", m.get("prov"), (0,))
+    return breaks
 
 
 def _known(a: str, label: dict) -> bool:
@@ -301,6 +442,8 @@ def _mark(prov: str | None, problem: bool) -> str:
 
 
 def _pointer_mark(target: str, prov: str | None) -> str:
+    if prov == OPEN_HOP:
+        return BREAK_MARK
     if target == "!":
         return "!"
     if prov in DRAFT or target == "?":
@@ -406,10 +549,10 @@ def mirror_errors(rows: dict) -> list[str]:
             continue
         for fwd, back in PAIRS:
             for b, _l, _m in row[fwd]:
-                if b in rows and not any(x[0] == a for x in rows[b][back]):
+                if b in rows and not any(x[0] == a for x in rows[b][back]) and not (rows[b].get("more") or {}).get(back):
                     out.append(f"{a} {fwd} {b}, but {b} {back} lacks {a}")
             for b, _l, _m in row[back]:
-                if b in rows and not any(x[0] == a for x in rows[b][fwd]):
+                if b in rows and not any(x[0] == a for x in rows[b][fwd]) and not (rows[b].get("more") or {}).get(fwd):
                     out.append(f"{a} {back} {b}, but {b} {fwd} lacks {a}")
         for b, _l, _m in row["beside"]:
             if b in rows and not any(x[0] == a for x in rows[b]["beside"]):

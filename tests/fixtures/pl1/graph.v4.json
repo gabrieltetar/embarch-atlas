@@ -457,6 +457,10 @@
     "name": "no driver serves the node",
     "mark": "⌿"
    },
+   "no-device": {
+    "name": "reaches no device the image names",
+    "mark": "⌿"
+   },
    "bench-only": {
     "name": "reached from shell commands only",
     "mark": "⌿"
