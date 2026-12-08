@@ -47,6 +47,12 @@ BREAK = {
     "no-writer": "read and written by nothing",
 }
 
+COVER = {
+    "traced": ("traced", "●", "ok"),
+    "linked": ("linked, not traced", "◐", "dim"),
+    "no-code": ("no code", "○", "warn"),
+}
+
 HOP = {
     "closed": ("closed by a traced link", "━", "solid", "ok"),
     "break": ("the image shows a break", "⌿", "none", "warn"),
@@ -62,5 +68,6 @@ def vocab() -> dict:
         "trigger": {k: {"name": TRIGGER_WORDS[k], "mark": m} for k, m in flow.TRIGGER.items()},
         "break": {k: {"name": n, "mark": "⌿"} for k, n in BREAK.items()},
         "hop": {k: {"name": n, "mark": m, "line": ln, "tone": t} for k, (n, m, ln, t) in HOP.items()},
+        "cover": {k: {"name": n, "mark": m, "tone": t} for k, (n, m, t) in COVER.items()},
         "disclaimer": DISCLAIMER,
     }

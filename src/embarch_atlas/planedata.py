@@ -171,12 +171,182 @@ def modes(story: dict | None) -> list[dict]:
     return out
 
 
-def chips(holder: dict, ids: list[str]) -> dict[str, dict]:
+def chips(holder: dict, ids: list[str], top: float = CHIP_PAD) -> dict[str, dict]:
     out = {}
     w = round(max(min(holder["w"] - 2 * CHIP_PAD, CHIP_W), 1.0), 1)
     for k, i in enumerate(ids[:NODE_CHIPS]):
-        y = CHIP_PAD + k * (CHIP_H + 4)
+        y = top + k * (CHIP_H + 4)
         if y + CHIP_H > holder["h"]:
             break
         out[i] = {"in": holder["id"], "x": CHIP_PAD, "y": y, "w": w, "h": CHIP_H}
     return out
+
+
+SHOWN = 3
+PIN_CHIP_PX = 40.0
+ROW_LINE = 14.0
+TINTS = 6
+NATURAL = re.compile(r"(\d+)")
+
+
+def natural(i: str) -> list:
+    return [int(x) if x.isdigit() else x for x in NATURAL.split(i)]
+
+
+def descendants(fid: str, children: dict[str, list[str]]) -> set[str]:
+    out, todo = set(), [fid]
+    while todo:
+        cur = todo.pop()
+        if cur not in out:
+            out.add(cur)
+            todo += children.get(cur, [])
+    return out
+
+
+def _chars(f: dict, shown: int) -> dict[str, int]:
+    from embarch_atlas import codeplane as C
+    z1 = C.px_width(f["w"], f["h"]) / max(1, shown)
+    return {"Z0": 0, "Z1": min(SHORT_NAME_MAX, int(z1 / C.CHAR_PX)), "Z2": int(z1 * C.Z2_ZOOM / C.CHAR_PX)}
+
+
+def pinout(blocks: dict[str, dict], fps: dict, pin_feature: dict[str, str | None], tops: list[str]) -> dict:
+    groups = []
+    for holder in sorted((h for h, b in blocks.items() if fps.get(h, {}).get("kind") == "periph"),
+                         key=lambda h: natural(fps[h].get("vendor") or h)):
+        pins = sorted((i for i in blocks[holder].get("items") or [] if i.startswith("pin:")), key=natural)
+        if pins:
+            groups.append({"periph": holder, "name": fps[holder].get("name") or holder[7:], "pins": pins})
+    used = [t for t in tops if any(pin_feature.get(p) == t for g in groups for p in g["pins"])]
+    tint = {p: used.index(pin_feature[p]) % TINTS for g in groups for p in g["pins"] if pin_feature.get(p) in used}
+    return {"groups": groups, "tint": tint, "tints": used}
+
+
+def mismatches(problems: list[dict], held: set[str]) -> list[dict]:
+    return [p for p in problems if p.get("sev") == "mis" and held & set(p.get("marks") or p.get("nodes") or [])]
+
+
+def bind_rows(tiles: list[str], fps: dict, settings_rows: list[dict], blocks: dict[str, dict], problems: list[dict],
+              origin: str | None, pins_out: dict, members: dict[str, set[str]]) -> dict[str, dict]:
+    def under(h: str, fid: str) -> bool:
+        cur = fps.get(h, {}).get("parent")
+        while cur:
+            if cur == fid:
+                return True
+            cur = fps.get(cur, {}).get("parent")
+        return False
+
+    out = {}
+    for fid in tiles:
+        f, strip = fps[fid], "strip:" + fid[5:]
+        if strip not in fps:
+            continue
+        mine = [h for h in blocks if under(h, fid)]
+        items = {i for h in mine for i in blocks[h].get("items") or []}
+        pins = sorted(i for i in items if i.startswith("pin:"))
+        nodes = sorted(i for i in items if i.startswith("dt:"))
+        mis = [p["id"] for p in mismatches(problems, items | {m for h in mine for m in members.get(h, ())})]
+        if fid == origin:
+            from embarch_atlas import codeplane as C
+            ids = [p for g in pins_out["groups"] for p in g["pins"]]
+            strip_px = C.px_width(f["w"], f["h"]) * fps[strip]["w"] / f["w"]
+            shown = min(len(ids), max(1, int(strip_px // PIN_CHIP_PX)))
+            count = f"{len(ids)} pins · {len(pins_out['groups'])} peripherals" if ids else "no pin used"
+        else:
+            ids = [s["id"] for s in settings_rows if s["feature"] == fid]
+            shown = min(SHOWN, len(ids))
+            bits = [f"{n} {w}{'s' if n != 1 else ''}" for n, w in ((len(pins), "pin"), (len(nodes), "node"), (len(ids), "setting")) if n]
+            count = " · ".join(bits) or "no pin, node or setting"
+        if mis:
+            count += f" · {len(mis)} ✗"
+        row = {"strip": strip, "ids": ids, "shown": shown, "more": len(ids) - shown, "count": count, "chars": _chars(f, shown or 1),
+               "mis": mis}
+        if fid == origin:
+            row.update({"groups": pins_out["groups"], "tint": pins_out["tint"], "tints": pins_out["tints"]})
+        out[fid] = row
+    return out
+
+
+def bind_detail(blocks: dict[str, dict], fps: dict, pos_bind: dict[str, dict], problems: list[dict], pin_nodes: dict[str, dict],
+                net_groups: dict[str, list[str]], members: dict[str, set[str]], net_name) -> None:
+    for holder, b in blocks.items():
+        f = fps.get(holder)
+        if not f:
+            continue
+        items = set(b.get("items") or [])
+        rows = [{"mis": p["id"], "title": p.get("title") or p["id"],
+                 "sides": [{"src": r.get("src") or "", "says": r.get("says") or ""} for r in p.get("rows") or []]}
+                for p in mismatches(problems, items | members.get(holder, set()))]
+        if f["kind"] == "group":
+            pins = sorted((i for i, n in pin_nodes.items() if holder in net_groups.get(n.get("net") or "", ())), key=natural)
+        else:
+            pins = sorted((i for i in items if i.startswith("pin:")), key=natural)
+        for i in pins:
+            n = pin_nodes.get(i) or {}
+            uses = n.get("uses") or []
+            rows.append({"pin": i, "net": net_name(n.get("net")), "func": next((u["func"] for u in uses if u.get("func")), None),
+                         "uses": [f"{u.get('label') or u.get('node')}.{u.get('prop')}" for u in uses]})
+        if not rows:
+            continue
+        b["rows"] = rows
+        chips = [p for p in pos_bind.values() if p["in"] == holder]
+        y = max([p["y"] + p["h"] for p in chips] + [CHIP_PAD]) + 4
+        h = f["h"] - y - CHIP_PAD
+        if h >= ROW_LINE:
+            b["at"] = {"x": CHIP_PAD, "y": round(y, 1), "w": round(max(f["w"] - 2 * CHIP_PAD, 1.0), 1), "h": round(h, 1)}
+
+
+def prod_rows(tiles: list[str], fps: dict, reqs: list[dict], children: dict[str, list[str]], origin: str | None,
+              mode_rows: list[dict]) -> dict[str, dict]:
+    home = {}
+    for e in reqs:
+        home[e["id"]] = next((x for x in e.get("features") or [] if "strip:" + x[5:] in fps), None)
+    out = {}
+    for fid in tiles:
+        f, strip = fps[fid], "strip:" + fid[5:]
+        if strip not in fps:
+            continue
+        fam = descendants(fid, children)
+        mine = [e["id"] for e in reqs if home.get(e["id"]) == fid]
+        allr = [e for e in reqs if fam & set(e.get("features") or [])]
+        bar = collections.Counter((e.get("covered") or {}).get("code") or NO_CODE for e in allr)
+        ids = ([m["id"] for m in mode_rows] if fid == origin else []) + mine
+        shown = min(SHOWN, len(ids))
+        count = f"{bar[TRACED]} of {len(allr)} traced" if allr else "no requirement"
+        if fid == origin and mode_rows:
+            count = f"{len(mode_rows)} mode{'s' if len(mode_rows) != 1 else ''}" + (" · " + count if allr else "")
+        out[fid] = {"strip": strip, "ids": ids, "shown": shown, "more": len(ids) - shown, "count": count,
+                    "chars": _chars(f, shown or 1), "bar": {k: bar[k] for k in (TRACED, LINKED, NO_CODE)},
+                    "drafted": any((e.get("covered") or {}).get("drafted") for e in allr)}
+    return out
+
+
+BIND_LEVELS = {
+    "Z0": (["feature-tile", "feature-link", "fw-strip"], ["feature-name", "count"]),
+    "Z1": (["feature-tile", "fw-strip", "group-outline", "periph-block", "block-mark", "node-chip", "setting-chip", "pinout",
+            "chain-ribbon"], ["feature-name", "count", "group-name", "periph-name"]),
+    "Z2": (["feature-tile", "fw-strip", "group-outline", "periph-block", "node-chip", "setting-chip", "pinout", "pin-chip"],
+           ["count", "group-name", "periph-name", "prop-value"]),
+    "Z3": (["group-outline", "periph-block", "node-chip", "pin-chip"], ["group-name", "periph-name", "prop-value"]),
+}
+PROD_LEVELS = {
+    "Z0": (["feature-tile", "feature-link", "fw-strip", "coverage-bar"], ["feature-name", "count"]),
+    "Z1": (["feature-tile", "fw-strip", "req-card", "coverage-bar", "mode-chip", "group-outline", "periph-block", "chain-ribbon"],
+           ["feature-name", "req-text", "count", "group-name", "periph-name"]),
+    "Z2": (["feature-tile", "fw-strip", "req-card", "coverage-bar", "mode-chip", "group-outline", "periph-block"],
+           ["req-text", "count", "group-name", "periph-name"]),
+    "Z3": (["group-outline", "periph-block", "req-card"], ["req-text", "group-name", "periph-name"]),
+}
+CORE_Z0 = {"bind": (["group-block", "periph-block", "block-mark", "chain-ribbon"], ["group-name", "periph-name"]),
+           "prod": (["group-block", "periph-block", "chain-ribbon"], ["group-name", "periph-name"])}
+
+
+def levels(levels_doc: list[dict], tiers, planes: tuple[str, ...] = ("bind", "prod")) -> None:
+    for plane in planes:
+        table = BIND_LEVELS if plane == "bind" else PROD_LEVELS
+        for lv in levels_doc:
+            draw, label = table[lv["id"]]
+            lv["planes"][plane] = {"draw": list(draw), "label": list(label)}
+            if lv["id"] == "Z0":
+                extra = CORE_Z0[plane]
+                lv["planes"][plane]["by_tier"] = {t: ({"draw": draw + extra[0], "label": label + extra[1]} if t == "core"
+                                                      else {"draw": list(draw), "label": list(label)}) for t in tiers}

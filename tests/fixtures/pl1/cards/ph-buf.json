@@ -11,7 +11,7 @@
   "stale": [],
   "planes": {
    "hardware": "not-tracked",
-   "firmware": "not-tracked"
+   "firmware": "fresh"
   }
  },
  "label": "PH_BUF",
@@ -78,7 +78,7 @@
   "file": "boards/main/nets.md",
   "line": 5
  },
- "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"210.5\" y=\"1\" width=\"108.5\" height=\"186\" rx=\"4\" fill=\"none\" stroke=\"#3a3d41\" stroke-width=\"1.5\"/><text x=\"214.5\" y=\"11\" font-size=\"8\" fill=\"#8b8b8b\">Gain and anti-alias filter</text><g data-id=\"hw:main:TP1\" transform=\"translate(40.9,147.9)\"><circle r=\"2.5\" fill=\"#e5c07b\"/><line x1=\"0\" y1=\"2.4\" x2=\"0\" y2=\"7.3\" stroke=\"#6a9955\"/><text x=\"2\" y=\"5.3\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><text x=\"4.4\" y=\"-3.4\" font-size=\"8\" fill=\"#d4d4d4\">TP1</text></g><g data-id=\"hw:main:U3\" transform=\"translate(34.2,45)\"><rect x=\"-15.3\" y=\"-12.2\" width=\"30.6\" height=\"24.5\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-15.3\" y1=\"-6.1\" x2=\"-20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><text x=\"-22.2\" y=\"-8.1\" font-size=\"7\" text-anchor=\"end\" fill=\"#6a9955\">PH_BUF</text><line x1=\"-15.3\" y1=\"0\" x2=\"-20.2\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"6.1\" x2=\"-20.2\" y2=\"6.1\" stroke=\"#6a9955\"/><line x1=\"15.3\" y1=\"-6.1\" x2=\"20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><text x=\"22.2\" y=\"-8.1\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><line x1=\"15.3\" y1=\"0\" x2=\"20.2\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"17.3\" y=\"-13.2\" font-size=\"8\" fill=\"#d4d4d4\">U3</text></g><g data-id=\"hw:main:U8\" transform=\"translate(285.8,45)\"><rect x=\"-15.3\" y=\"-12.2\" width=\"30.6\" height=\"24.5\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-15.3\" y1=\"-6.1\" x2=\"-20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"0\" x2=\"-20.2\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"6.1\" x2=\"-20.2\" y2=\"6.1\" stroke=\"#6a9955\"/><text x=\"-22.2\" y=\"4.1\" font-size=\"7\" text-anchor=\"end\" fill=\"#6a9955\">PH_BUF</text><line x1=\"15.3\" y1=\"-6.1\" x2=\"20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><line x1=\"15.3\" y1=\"0\" x2=\"20.2\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"17.3\" y=\"-13.2\" font-size=\"8\" fill=\"#d4d4d4\">U8</text></g><g><rect x=\"4\" y=\"185\" width=\"98\" height=\"12\" rx=\"3\" fill=\"#2c313a\" stroke=\"#6a9955\"/><text x=\"7\" y=\"194\" font-size=\"8\" fill=\"#d4d4d4\">→ Probe input buffer</text></g><g><rect x=\"260\" y=\"4\" width=\"41.9\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"264.4\" cy=\"10.5\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
+ "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"210.5\" y=\"1\" width=\"108.5\" height=\"186\" rx=\"4\" fill=\"none\" stroke=\"#3a3d41\" stroke-width=\"1.5\"/><text x=\"214.5\" y=\"11\" font-size=\"8\" fill=\"#8b8b8b\">Gain and anti-alias filter</text><g data-id=\"hw:main:TP1\" transform=\"translate(40.9,147.9)\"><circle r=\"2.5\" fill=\"#e5c07b\"/><line x1=\"0\" y1=\"2.4\" x2=\"0\" y2=\"7.3\" stroke=\"#6a9955\"/><text x=\"2\" y=\"5.3\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><text x=\"4.4\" y=\"-3.4\" font-size=\"8\" fill=\"#d4d4d4\">TP1</text></g><g data-id=\"hw:main:U3\" transform=\"translate(34.2,45)\"><rect x=\"-15.3\" y=\"-12.2\" width=\"30.6\" height=\"24.5\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-15.3\" y1=\"-6.1\" x2=\"-20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><text x=\"-22.2\" y=\"-8.1\" font-size=\"7\" text-anchor=\"end\" fill=\"#6a9955\">PH_BUF</text><line x1=\"-15.3\" y1=\"0\" x2=\"-20.2\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"6.1\" x2=\"-20.2\" y2=\"6.1\" stroke=\"#6a9955\"/><line x1=\"15.3\" y1=\"-6.1\" x2=\"20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><text x=\"22.2\" y=\"-8.1\" font-size=\"7\" text-anchor=\"start\" fill=\"#6a9955\">PH_BUF</text><line x1=\"15.3\" y1=\"0\" x2=\"20.2\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"17.3\" y=\"-13.2\" font-size=\"8\" fill=\"#d4d4d4\">U3</text></g><g data-id=\"hw:main:U8\" transform=\"translate(285.8,45)\"><rect x=\"-15.3\" y=\"-12.2\" width=\"30.6\" height=\"24.5\" fill=\"#2c313a\" stroke=\"#d4d4d4\"/><line x1=\"-15.3\" y1=\"-6.1\" x2=\"-20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"0\" x2=\"-20.2\" y2=\"0\" stroke=\"#6a9955\"/><line x1=\"-15.3\" y1=\"6.1\" x2=\"-20.2\" y2=\"6.1\" stroke=\"#6a9955\"/><text x=\"-22.2\" y=\"4.1\" font-size=\"7\" text-anchor=\"end\" fill=\"#6a9955\">PH_BUF</text><line x1=\"15.3\" y1=\"-6.1\" x2=\"20.2\" y2=\"-6.1\" stroke=\"#6a9955\"/><line x1=\"15.3\" y1=\"0\" x2=\"20.2\" y2=\"0\" stroke=\"#6a9955\"/><text x=\"17.3\" y=\"-13.2\" font-size=\"8\" fill=\"#d4d4d4\">U8</text></g><g><rect x=\"4\" y=\"185\" width=\"98\" height=\"12\" rx=\"3\" fill=\"#2c313a\" stroke=\"#6a9955\"/><text x=\"7\" y=\"194\" font-size=\"8\" fill=\"#d4d4d4\">→ Probe input buffer</text></g><g><rect x=\"260\" y=\"4\" width=\"44.3\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"268.4\" cy=\"11.5\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
  "svg_view": {
   "w": 320,
   "h": 200,
@@ -92,8 +92,8 @@
    "locator"
   ],
   "scale": 0.612159,
-  "x0": 286.0,
-  "y0": 298.0,
+  "x0": 536.0,
+  "y0": 329.0,
   "ox": 14.0,
   "oy": 32.7841
  }

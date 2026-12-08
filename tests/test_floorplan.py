@@ -152,7 +152,8 @@ def test_pl1_graph_is_schema_3_and_validates(pl1):
     assert not schema_errors(g)
     assert len(g["groups"]) == 18 and len(g["features"]) == 8 and g["counts"]["not_grouped"] == 3
     assert [p["id"] for p in g["planes"]] == ["sch", "feat", "bind", "code", "prod"]
-    assert [p["drawn"] for p in g["planes"]] == [True, True, False, False, False]
+    assert [p["drawn"] for p in g["planes"]] == [True, True, True, False, True]
+    assert g["planes"][3]["state"] == "not-read" and g["planes"][3]["reason"].startswith("no flow.json")
     feat = g["planes"][1]
     assert feat["state"] == "moved" and "3 parts not grouped" in feat["reason"] and feat["key"].startswith("features#")
 

@@ -2299,7 +2299,27 @@ and the story) and written only to `graph.json`:
 - **Interface items (`ifc[]`)** from the firmware's tables: one whose table or a handler is in the firmware's own tree,
   or the only one of its feature; the rest are counted (`counts.ifc_counted`).
 - **Modes (`modes[]`)** are product claims in `story.json` `modes[]`, drafted from requirements; the link to a state is
-  optional and a missing one is never asked. The tab's token guard (`embarch-ui/tests/atlas_map.rs`) knows the new tokens: on the firmware planes a token is
+  optional and a missing one is never asked.
+- **What the two planes draw (`map.rows.bind`, `map.rows.prod`, `Plan.bind_and_product`).** Each feature tile's strip
+  gets a row in the code plane's shape (`ids` in the backend's order, `shown`, `more`, `count`, `chars`; at most three
+  shown, side by side in the strip's one line, placed by `codeplane.strip_positions`). On the binding plane a tile's row
+  lists its settings and counts the pins, nodes and settings of its member footprints, sub-features' included, with
+  `mis[]` and "· n ✗" for the mismatches whose marks touch them. The origin's row is **the pinout**: every pin a
+  peripheral block holds, grouped by block (`groups[]`, natural order), as stand-ins in the origin's strip that fly to
+  the block; `tint` gives each pin the index in `tints` of the top-level feature whose circuit its net reaches, and as
+  many as fit at the feature zoom (40 px a chip) are shown. A node chip sits under its group's name row, and on a
+  peripheral block in its lower half, the same place as the device's driver card on the code plane. At Z2,
+  `map.blocks.bind[footprint].rows` lists the mismatches touching the footprint with both sides (`sides[{src, says}]`)
+  and a row per pin (net, pin, function, the `label.property` uses that claim it; for a group, the pins on the nets
+  that reach it), and `at` is the box below its chips they fill, absent when there is no room. On the product plane a
+  tile's row lists the requirement cards homed there (a requirement's home is its first feature with a strip; the
+  origin lists the modes first) and its `bar` counts the tile's requirements, its sub-features' included, by
+  `vocab.cover` class: the count reads "0 of 2 traced", and only `traced` fills the bar; `drafted` is set while any
+  link behind it is a draft. Outside tiles are footprints valid on every plane, so no plane draws its own copy.
+  `map.levels` gets `bind` and `prod` tokens (`planedata.levels`, at Z0 the core tiles add their blocks), and
+  `planes[bind]` is drawn when the devicetree was read, `planes[prod]` when there is a requirement record or a mode.
+
+The tab's token guard (`embarch-ui/tests/atlas_map.rs`) knows the new tokens: on the firmware planes a token is
 either drawn or one the planes registry draws.
 
 ### What the tab may assume

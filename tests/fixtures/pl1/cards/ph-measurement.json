@@ -11,7 +11,7 @@
   "stale": [],
   "planes": {
    "hardware": "not-tracked",
-   "firmware": "not-tracked"
+   "firmware": "fresh"
   }
  },
  "label": "pH measurement",
@@ -55,7 +55,7 @@
  "problems": [],
  "open": "#atlas?focus=feat%3Aph-measurement&atlas=pl1%40a1b2c3d4e5f6",
  "board_entry": null,
- "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"75.6\" y=\"14\" width=\"168.9\" height=\"160\" rx=\"6\" fill=\"none\" stroke=\"#e5c07b\" stroke-width=\"2\"/><text x=\"80.6\" y=\"26\" font-size=\"10\" fill=\"#d4d4d4\">pH measurement</text><g data-id=\"feat:ph-temp-comp\"><rect x=\"79.2\" y=\"105.9\" width=\"72.7\" height=\"64.5\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"82.2\" y=\"114.9\" font-size=\"7\" fill=\"#d4d4d4\">ph-temp-comp</text></g><g data-id=\"grp:main:gain-filter\"><rect x=\"160\" y=\"35\" width=\"80.8\" height=\"67.3\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"163\" y=\"44\" font-size=\"7\" fill=\"#d4d4d4\">Gain and anti-alias filter</text></g><g data-id=\"grp:main:probe-buffer\"><rect x=\"79.2\" y=\"35\" width=\"77.2\" height=\"67.1\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"82.2\" y=\"44\" font-size=\"7\" fill=\"#d4d4d4\">Probe input buffer</text></g><g data-id=\"grp:main:u5\"><rect x=\"155.6\" y=\"105.9\" width=\"62.7\" height=\"45.3\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"158.6\" y=\"114.9\" font-size=\"7\" fill=\"#d4d4d4\">pH front end · REF3025 (U5)</text></g><g><rect x=\"260\" y=\"4\" width=\"41.9\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"268.1\" cy=\"10.9\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
+ "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"200\" viewBox=\"0 0 320 200\" font-family=\"sans-serif\"><rect width=\"320\" height=\"200\" fill=\"#1e1f22\"/><rect x=\"87.4\" y=\"14\" width=\"145.1\" height=\"160\" rx=\"6\" fill=\"none\" stroke=\"#e5c07b\" stroke-width=\"2\"/><text x=\"92.4\" y=\"26\" font-size=\"10\" fill=\"#d4d4d4\">pH measurement</text><g data-id=\"strip:ph-measurement\"><rect x=\"90.6\" y=\"30.6\" width=\"138.9\" height=\"6.8\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"93.6\" y=\"39.6\" font-size=\"7\" fill=\"#d4d4d4\">ph-measurement</text></g><g data-id=\"feat:ph-temp-comp\"><rect x=\"90.6\" y=\"98.3\" width=\"57.1\" height=\"72.6\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"93.6\" y=\"107.3\" font-size=\"7\" fill=\"#d4d4d4\">ph-temp-comp</text></g><g data-id=\"grp:main:gain-filter\"><rect x=\"160\" y=\"37.4\" width=\"69.4\" height=\"57.8\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"163\" y=\"46.4\" font-size=\"7\" fill=\"#d4d4d4\">Gain and anti-alias filter</text></g><g data-id=\"grp:main:probe-buffer\"><rect x=\"90.6\" y=\"37.4\" width=\"66.3\" height=\"57.7\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"93.6\" y=\"46.4\" font-size=\"7\" fill=\"#d4d4d4\">Probe input buffer</text></g><g data-id=\"grp:main:u5\"><rect x=\"150.8\" y=\"98.3\" width=\"53.9\" height=\"39\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"153.8\" y=\"107.3\" font-size=\"7\" fill=\"#d4d4d4\">pH front end · REF3025 (U5)</text></g><g data-id=\"ref:ph-measurement:ADC1\"><rect x=\"150.8\" y=\"140.4\" width=\"21.5\" height=\"9.7\" rx=\"3\" fill=\"#2c313a\" stroke=\"#8b8b8b\"/><text x=\"153.8\" y=\"149.4\" font-size=\"7\" fill=\"#d4d4d4\">ADC1</text></g><g><rect x=\"260\" y=\"4\" width=\"44.3\" height=\"34\" fill=\"none\" stroke=\"#8b8b8b\"/><circle cx=\"272.5\" cy=\"12.4\" r=\"2\" fill=\"#e5c07b\"/></g></svg>",
  "svg_view": {
   "w": 320,
   "h": 200,
@@ -64,10 +64,10 @@
    "box",
    "locator"
   ],
-  "scale": 0.201511,
-  "x0": 188.0,
+  "scale": 0.17316,
+  "x0": 438.0,
   "y0": 116.0,
-  "ox": 75.5668,
+  "ox": 87.4459,
   "oy": 14.0
  }
 }

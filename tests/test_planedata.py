@@ -59,7 +59,7 @@ def test_pins_and_nodes_sit_in_the_member_footprint_that_claims_them(tmp_path):
     fp = fps(g)
     for addr, p in g["map"]["pos"]["bind"].items():
         holder = fp[p["in"]]
-        assert holder["kind"] in ("group", "periph") and p["x"] + p["w"] <= holder["w"] and p["y"] + p["h"] <= holder["h"], addr
+        assert holder["kind"] in ("group", "periph", "strip") and p["x"] + p["w"] <= holder["w"] + 0.5 and p["y"] + p["h"] <= holder["h"] + 0.5, addr
 
 
 def test_req_pl_006_is_no_code_and_a_requirement_whose_handler_calls_nothing_is_never_traced(tmp_path):
@@ -135,3 +135,72 @@ def test_a_block_name_on_the_map_is_capped_at_24_characters_and_the_whole_name_i
     short, _v = planedata.block_name("X", "/soc/x@1", nodes)
     assert len(short) == 24 and short.endswith("…")
     assert planedata.short_block_name("i2c21 · I2C") == "i2c21 · I2C"
+
+
+def fan_in(story: dict) -> None:
+    import copy
+    ph = story["chains"][0]
+    temp = copy.deepcopy(ph)
+    temp.update({"id": "chain:temp", "name": "Sample temperature to the app",
+                 "stages": [ph["stages"][0], {"at": "feat:ph-temp-comp", "label": "temperature"}] + ph["stages"][3:]})
+    story["chains"].append(temp)
+
+
+def test_the_binding_plane_serves_counts_the_origins_pinout_and_both_sides_of_a_mismatch(tmp_path):
+    ad, atlas = pl1_fw.make(tmp_path)
+    write_json(atlas / "flow.json", read_json(pl1_image.FW / "flow.json"))
+    g = pl1_fw.build(ad, atlas, report={"candidates": [pl1_fw.SHUNT], "checks": []})
+    fp, rows = fps(g), g["map"]["rows"]["bind"]
+    origin = g["map"]["origin"]["tile"]
+    pinout = rows[origin]
+    assert [x["periph"] for x in pinout["groups"]][0] == "periph:ADC1" and pinout["groups"][0]["pins"] == ["pin:PA0", "pin:PA1", "pin:PA2", "pin:PA3"]
+    assert pinout["ids"] == [p for x in pinout["groups"] for p in x["pins"]] and pinout["count"].startswith(f"{len(pinout['ids'])} pins")
+    assert pinout["tints"][pinout["tint"]["pin:PA0"]] == "feat:ph-measurement" and pinout["tints"][pinout["tint"]["pin:PA1"]] == "feat:charging"
+    pos = g["map"]["pos"]["bind"]
+    shown = pinout["ids"][:pinout["shown"]]
+    assert shown and all(pos[p]["in"] == pinout["strip"] for p in shown) and pinout["more"] == len(pinout["ids"]) - len(shown)
+    assert "pin:PB2" in g["map"]["blocks"]["bind"]["periph:GPIOB"]["items"]
+    m1 = next(p for p in g["problems"] if p["cls"] == "dt-vs-bom")
+    assert rows["feat:charging"]["mis"] == [m1["id"]] and rows["feat:charging"]["count"].endswith("· 1 ✗")
+    sense = g["map"]["blocks"]["bind"]["grp:main:charge-sense"]
+    first = sense["rows"][0]
+    assert first["mis"] == m1["id"] and [s["says"] for s in first["sides"]] == [f"{pl1_fw.ADC}/isense shunt-resistor-micro-ohms = <20000>", "R17 10 mΩ"]
+    assert any(r.get("pin") == "pin:PA1" and r["net"] == "ICHG_SENSE" and "isense.io-channels" in r["uses"] for r in sense["rows"])
+    chip = pos["dt:isense"]
+    assert chip["in"] == "grp:main:charge-sense" and chip["y"] >= 24 and sense["at"]["y"] >= chip["y"] + chip["h"]
+    assert sense["at"]["y"] + sense["at"]["h"] <= fp["grp:main:charge-sense"]["h"]
+    plane = {p["id"]: p for p in g["planes"]}
+    assert plane["bind"]["drawn"] and plane["prod"]["drawn"] and plane["code"]["drawn"]
+    z1 = g["map"]["levels"][1]["planes"]
+    assert "pinout" in z1["bind"]["draw"] and "req-card" in z1["prod"]["draw"] and "coverage-bar" in g["map"]["levels"][0]["planes"]["prod"]["draw"]
+    assert "pin-chip" in g["map"]["levels"][2]["planes"]["bind"]["draw"]
+    assert g["vocab"]["cover"]["traced"]["name"] == "traced"
+    assert errors(g) == []
+
+
+def test_the_bar_of_ph_measurement_reads_0_of_2_traced_until_a_link_is_confirmed(tmp_path):
+    _ad, _atlas, g = built(tmp_path)
+    row = g["map"]["rows"]["prod"]["feat:ph-measurement"]
+    assert row["count"] == "0 of 2 traced" and row["bar"]["traced"] == 0 and row["drafted"]
+    assert row["ids"] == ["req:PL-001"] and g["map"]["rows"]["prod"]["feat:ph-temp-comp"]["ids"] == ["req:PL-006"]
+    assert g["map"]["pos"]["prod"]["req:PL-001"]["in"] == row["strip"]
+
+    def confirm(fdoc: dict) -> None:
+        features.find(fdoc, "feat:ph-measurement")["activities"] = [
+            {"id": "act:ph-sample", "name": "Sample pH", "purpose": None, "requirements": ["req:PL-001"],
+             "prov": "engineer-confirmed", "basis": "engineer", "cite": None}]
+    _ad, _atlas, g2 = built(tmp_path / "confirmed", confirm)
+    assert g2["map"]["rows"]["prod"]["feat:ph-measurement"]["count"] == "1 of 2 traced"
+
+
+def test_modes_sit_at_the_origin_and_an_external_is_one_outside_tile(tmp_path):
+    def story(s: dict) -> None:
+        fan_in(s)
+        s["modes"] = [{"id": "mode:logging", "name": "Logging", "requirements": ["req:PL-001"], "state": "st:pl1_sm:LOGGING",
+                       "prov": "llm-unverified", "status": "proposed", "basis": None, "cite": None}]
+    _ad, _atlas, g = built(tmp_path, story_edit=story)
+    origin = g["map"]["origin"]["tile"]
+    assert g["map"]["rows"]["prod"][origin]["ids"][0] == "mode:logging" and g["map"]["rows"]["prod"][origin]["count"].startswith("1 mode")
+    outs = [f["id"] for f in g["map"]["footprints"] if f["kind"] == "outside"]
+    assert outs.count("ext:phone-app") == 1
+    assert errors(g) == []

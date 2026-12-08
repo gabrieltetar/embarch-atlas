@@ -126,10 +126,15 @@ def map_step(ad: Path, atlas: Path, state: str = "A") -> dict:
     return mapdata.run(ad, atlas, J, stamp, pins, code, log=lambda *a: None)
 
 
-def build(ad: Path, atlas: Path, state: str = "A", relayout: bool = False) -> dict:
+SHUNT = {"class": "dt-vs-bom", "severity": "check", "key": "dt-vs-bom:code:fw:drivers/isense,dt:isense,hw:main:R17",
+         "summary": "Devicetree shunt 20 mΩ, BOM R17 10 mΩ",
+         "evidence": [f"{ADC}/isense shunt-resistor-micro-ohms = <20000> @ fw:boards/pl1/pl1.dts:88", "schematic/BOM R17 10 mΩ"]}
+
+
+def build(ad: Path, atlas: Path, state: str = "A", relayout: bool = False, report: dict | None = None) -> dict:
     map_step(ad, atlas, state)
     J, stamp, pins, code = load(ad, atlas, state)
-    return graph.run(ad, atlas, J, stamp, pins, {"candidates": [], "checks": []}, log=lambda *a: None, code=code,
+    return graph.run(ad, atlas, J, stamp, pins, report or {"candidates": [], "checks": []}, log=lambda *a: None, code=code,
                      relayout=relayout)
 
 

@@ -2969,12 +2969,50 @@ class Plan:
         for holder, items in sorted(held.items()):
             pins = [i for i in items if i.startswith("pin:")]
             nodes = [i for i in items if i.startswith("dt:")]
-            pos_bind.update(planedata.chips(fps[holder], nodes))
+            top = GROUP_HEAD + CARD_GAP_UNITS if fps[holder]["kind"] == "group" else PERIPH_H - planedata.CHIP_H - CARD_GAP_UNITS
+            pos_bind.update(planedata.chips(fps[holder], nodes, top))
             count = " · ".join(x for x in (f"{len(pins)} pin{'s' if len(pins) != 1 else ''}" if pins else "",
                                             f"{len(nodes)} node{'s' if len(nodes) != 1 else ''}" if nodes else "") if x)
             out_blocks[holder] = {"mark": "◈" if nodes else "◦", "count": count, "items": sorted(items)}
+        self.bind_and_product(graph, fps, pos_bind, out_blocks)
+
+    def bind_and_product(self, graph: dict, fps: dict, pos_bind: dict, out_blocks: dict) -> None:
+        import copy
+        from embarch_atlas import codeplane as C, planedata
+        from embarch_atlas.story import TIERS
+        m = graph["map"]
+        origin = self.mcu_feature if self.mcu_feature in fps else None
+        tiles = [f["id"] for f in fps.values() if f["kind"] == "feature"]
+        members = {g["id"]: {x["id"] for x in g.get("members") or [] if not x.get("missing")} for g in self.groups}
+        pin_nodes = {i: n for i, n in self.nodes.items() if n.get("kind") == "pin"}
+        net_groups = {k: list(v.get("groups") or []) for k, v in (graph.get("nets") or {}).items()}
+        group_top = {g["id"]: self.top_of.get(g["home"]["feature"], g["home"]["feature"]) for g in self.groups if g["home"]}
+        pin_feature = {}
+        for i, n in pin_nodes.items():
+            on = sorted(g for g in net_groups.get(n.get("net") or "", []) if g in group_top)
+            pin_feature[i] = group_top[on[0]] if on else None
+        tops = [f["id"] for f in self.features if f["id"] in fps and not fps[f["id"]].get("parent")]
+        problems = graph.get("problems") or []
+        pins_out = planedata.pinout(out_blocks, fps, pin_feature, tops)
+        bind = planedata.bind_rows(tiles, fps, graph.get("settings") or [], out_blocks, problems, origin, pins_out, members)
+        planedata.bind_detail(out_blocks, fps, pos_bind, problems, pin_nodes, net_groups, members,
+                              lambda k: str(k or "").split(":", 1)[-1] or None)
+        pos_bind.update(C.strip_positions(bind, fps, STRIP_ROWS))
+        reqs = [e for e in graph["entities"] if e["kind"] == "req"]
+        children = {f["id"]: list(f.get("children") or []) for f in self.features}
+        prod = planedata.prod_rows(tiles, fps, reqs, children, origin, graph.get("modes") or [])
         m["pos"]["bind"] = pos_bind
+        m["pos"]["prod"] = C.strip_positions(prod, fps, STRIP_ROWS)
         m.setdefault("blocks", {})["bind"] = out_blocks
+        m.setdefault("rows", {}).update({"bind": bind, "prod": prod})
+        m["levels"] = copy.deepcopy(m["levels"])
+        planedata.levels(m["levels"], TIERS)
+        drawn = {"bind": (bool((self.dt or {}).get("nodes")), "no dt.json: the join has not read the devicetree"),
+                 "prod": (bool(reqs or graph.get("modes")), "no requirement record and no mode yet")}
+        for p in graph["planes"]:
+            if p["id"] in drawn:
+                ok, why = drawn[p["id"]]
+                p.update({"drawn": True, "state": "fresh", "reason": None} if ok else {"drawn": False, "state": "not-read", "reason": why})
 
     def code_plane(self, graph: dict, fps: dict, node_home: dict[str, str], fmods: dict[str, str], quiet: set[str]) -> None:
         from embarch_atlas import codeplane as C

@@ -298,6 +298,7 @@
     "via": {"description": "schema 4: how one step reaches the next (entry, call, api, msg, callback, bounded)", "$ref": "#/$defs/words"},
     "trigger": {"description": "schema 4: an activity's trigger kind, with its mark", "$ref": "#/$defs/words"},
     "hop": {"description": "schema 4: a lane hop's code state", "$ref": "#/$defs/words"},
+    "cover": {"description": "schema 4: a requirement's code state on the product plane (traced, linked, no-code); the bar counts traced only", "$ref": "#/$defs/words"},
     "disclaimer": {"description": "schema 4: the line every code-plane panel ends with", "type": "string", "minLength": 1},
     "entity_kinds": {
      "type": "object",
@@ -3372,14 +3373,22 @@
                                                                       "shown": {"type": "integer", "minimum": 0}, "more": {"type": "integer", "minimum": 0},
                                                                       "count": {"type": "string"}, "notice": {"type": ["string", "null"]},
                                                                       "chars": {"type": "object", "propertyNames": {"$ref": "#/$defs/level"},
-                                                                                "additionalProperties": {"type": "integer", "minimum": 0}}}}}
+                                                                                "additionalProperties": {"type": "integer", "minimum": 0}},
+                                                                      "mis": {"description": "binding: the mismatches touching the tile's member footprints", "type": "array", "items": {"type": "string"}},
+                                                                      "groups": {"description": "binding, the origin: the pinout, every used pin by its peripheral block, in the backend's order", "type": "array", "items": {"type": "object", "required": ["periph", "name", "pins"], "additionalProperties": false, "properties": {"periph": {"$ref": "#/$defs/address"}, "name": {"type": "string"}, "pins": {"type": "array", "items": {"$ref": "#/$defs/address"}}}}},
+                                                                      "tint": {"description": "binding, the origin: per pin, the index in tints of the top-level feature whose circuit its net reaches", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+                                                                      "tints": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                                                                      "bar": {"description": "product: the tile's requirements, its sub-features' included, by vocab.cover class; the bar counts traced only", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+                                                                      "drafted": {"description": "product: a link or claim behind the bar is still a draft", "type": "boolean"}}}}
     },
     "blocks": {
      "description": "schema 4: per plane, what a member footprint (a group or a peripheral block) draws there: one mark and one count, never a size; what it holds is listed at Z2 and in the panel",
      "type": "object", "propertyNames": {"$ref": "#/$defs/plane"},
      "additionalProperties": {"type": "object", "additionalProperties": {"type": "object", "required": ["mark", "count"], "additionalProperties": false,
                                                                          "properties": {"mark": {"type": "string"}, "count": {"type": "string"},
-                                                                                        "items": {"type": "array", "items": {"$ref": "#/$defs/address"}}}}}
+                                                                                        "items": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                                                                                        "rows": {"description": "binding, Z2: the mismatches touching the footprint with both sides, then a row per pin: net, pin, function and the properties that claim it", "type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"mis": {"type": "string"}, "title": {"type": "string"}, "sides": {"type": "array", "items": {"type": "object", "required": ["src", "says"], "additionalProperties": false, "properties": {"src": {"type": "string"}, "says": {"type": "string"}}}}, "pin": {"$ref": "#/$defs/address"}, "net": {"type": ["string", "null"]}, "func": {"type": ["string", "null"]}, "uses": {"type": "array", "items": {"type": "string"}}}}},
+                                                                                        "at": {"description": "binding, Z2: the box the rows fill, relative to the footprint, below its chips", "type": "object", "required": ["x", "y", "w", "h"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}}}}}}
     },
     "routes": {
      "description": "schema 4: per plane, the routes of exact links only (a scope: class call is never a route): one per activity, its hops and the points the tab draws",
