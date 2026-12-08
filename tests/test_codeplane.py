@@ -216,3 +216,19 @@ def test_one_strip_line_holds_the_shown_rows_side_by_side():
     pos = codeplane.strip_positions({"feat:a": {"strip": "strip:a", "ids": ["act:x", "act:y", "act:z"], "shown": 2}}, fps, 1)
     assert pos["act:x"] == {"in": "strip:a", "x": 0.0, "y": 0.0, "w": 150.0, "h": 20.0} and pos["act:y"]["x"] == 150.0
     assert "act:z" not in pos
+
+
+def test_a_card_starts_under_its_group_s_name_row_and_the_roster_counts_sdk_objects(tmp_path):
+    fl = flow_doc()
+    fl["objects"].append({"id": "obj:sem:hci_rx_sem", "kind": "sem", "symbol": "hci_rx_sem", "module": "code:zephyr:subsys/bluetooth",
+                          "at": None, "writers": [], "readers": []})
+    _ad, _atlas, g = built(tmp_path, fl)
+    fp, pos = fps(g), g["map"]["pos"]["code"]
+    for c in g["cards"]:
+        if c["id"] in pos and fp[c["in"]]["kind"] == "group":
+            assert pos[c["id"]]["y"] >= floorplan.GROUP_HEAD + floorplan.CARD_GAP_UNITS
+    roster = g["map"]["roster"]
+    assert "obj:sem:hci_rx_sem" not in roster["objects"] and roster["sdk_objects"] == 1
+    assert all(o.startswith("obj:") for o in roster["objects"])
+    own = {o["id"] for o in g["objects"] if (o["module"] or "").startswith("code:fw:") and o["feature"] is None}
+    assert set(roster["objects"]) == own

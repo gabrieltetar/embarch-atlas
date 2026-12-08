@@ -14,6 +14,7 @@ CARD_H = 22.0
 CARD_GAP = 4.0
 CARD_PAD = 8.0
 CARD_W = 160.0
+OWN_TREE = "code:fw:"
 CHAR_PX = 7.0
 VIEW_W, VIEW_H, FILL = 1076.0, 704.0, 0.6
 Z2_ZOOM = 2.0
@@ -211,7 +212,7 @@ def strip_positions(row_map: dict[str, dict], fps: dict, strip_rows: int = SHOWN
     return out
 
 
-def card_positions(card_list: list[dict], fps: dict) -> tuple[dict[str, dict], dict[str, dict]]:
+def card_positions(card_list: list[dict], fps: dict, heads: dict[str, float] | None = None) -> tuple[dict[str, dict], dict[str, dict]]:
     pos, blocks = {}, {}
     by = collections.defaultdict(list)
     for c in card_list:
@@ -219,8 +220,9 @@ def card_positions(card_list: list[dict], fps: dict) -> tuple[dict[str, dict], d
     for holder, cs in sorted(by.items()):
         f = fps[holder]
         w = round(max(min(f["w"] - 2 * CARD_PAD, CARD_W), 1.0), 1)
+        top = (heads or {}).get(holder, CARD_PAD)
         for k, c in enumerate(cs[:CARDS_PER_MEMBER]):
-            y = CARD_PAD + k * (CARD_H + CARD_GAP)
+            y = top + k * (CARD_H + CARD_GAP)
             if y + CARD_H <= f["h"]:
                 pos[c["id"]] = {"in": holder, "x": CARD_PAD, "y": y, "w": w, "h": CARD_H}
         n = len(cs)
@@ -274,12 +276,17 @@ def plane_links(objs: list[dict], acts: list[dict], top_of_feature, fps: dict, c
     return out
 
 
+def own(module: str | None) -> bool:
+    return str(module or "").startswith(OWN_TREE)
+
+
 def roster(thr: list[dict], objs: list[dict], acts: list[dict]) -> dict:
     read = sorted((t for t in thr if isinstance(t.get("prio"), int)), key=lambda t: (t["prio"], t["id"]))
     with_thread = sum(1 for a in acts if a["thread"])
     return {"read": [{"id": t["id"], "prio": t["prio"], "basis": t.get("prio_basis") or "read"} for t in read],
             "not_read": sorted(t["id"] for t in thr if not isinstance(t.get("prio"), int)),
-            "objects": sorted(o["id"] for o in objs if o["feature"] is None),
+            "objects": sorted(o["id"] for o in objs if o["feature"] is None and own(o.get("module"))),
+            "sdk_objects": sum(1 for o in objs if o["feature"] is None and not own(o.get("module"))),
             "init": [a["id"] for a in acts if a["kind"] == "init"],
             "coverage": f"{with_thread} of {len(acts)} rows have a thread"}
 

@@ -3398,6 +3398,7 @@
                                                           "properties": {"id": {"type": "string", "pattern": "^thr:"}, "prio": {"type": "integer"}, "basis": {"type": "string"}}}},
                     "not_read": {"type": "array", "items": {"type": "string", "pattern": "^thr:"}},
                     "objects": {"type": "array", "items": {"type": "string", "pattern": "^obj:"}},
+                    "sdk_objects": {"description": "objects no one feature owns that the SDK defines: a count only", "type": "integer", "minimum": 0},
                     "init": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
                     "coverage": {"type": "string"}}
     },

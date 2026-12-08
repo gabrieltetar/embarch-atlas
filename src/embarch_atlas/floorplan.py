@@ -72,6 +72,7 @@ PERIPH_W = 120
 STRIP_ROWS = 1
 STRIP_ROW_OF_HEAD = 0.5
 ORIGIN_SPARE_BLOCKS = 1
+CARD_GAP_UNITS = 4
 LANE_GAP = 18.0
 OUTSIDE_W = 220.0
 OUTSIDE_H = 96.0
@@ -3004,7 +3005,9 @@ class Plan:
         tiles = [f["id"] for f in fps.values() if f["kind"] == "feature"]
         row_map = C.rows(tiles, acts, machs, fps, cover, quiet, origin_tile, STRIP_ROWS)
         pos = C.strip_positions(row_map, fps, STRIP_ROWS)
-        card_pos, blocks = C.card_positions(card_list, fps)
+        heads = {f["id"]: (GROUP_HEAD + CARD_GAP_UNITS if f["kind"] == "group" else PERIPH_H - C.CARD_H - CARD_GAP_UNITS)
+                 for f in fps.values() if f["kind"] in ("group", "periph")}
+        card_pos, blocks = C.card_positions(card_list, fps, heads)
         pos.update(card_pos)
         chained = set()
         for ch in m.get("chains") or []:

@@ -2249,7 +2249,10 @@ block marks and the lanes, every other tile draws its strip marks and counts; ac
 their hop marks from Z1; routes from Z2).
 `planes[code]` is drawn when `flow.json` exists, else `not-read` with the reason. `map.roster` is the origin's panel: the
 threads whose priority the image states, sorted, each with its basis; the threads it does not state; the kernel objects
-no one feature owns; the init activities; and the coverage line ("6 of 16 rows have a thread"). The lenses are
+no one feature owns; the init activities; and the coverage line ("6 of 16 rows have a thread"). The roster lists only the objects
+defined in the firmware's own tree; the SDK's are one count (`sdk_objects`, "+ n in the SDK"). A driver card starts
+under its group's name row (`GROUP_HEAD` plus a gap), and on a peripheral block in its lower half, under the block's
+name. The lenses are
 `bench-only` and `unreached` only, each marking the activities, the cards and the cards' footprints.
 `changes.json` gains `activities {added, removed, aliases, reach_changed, reaches_changed}` and
 `threads {added, removed, aliases}`: an activity or a thread whose id changed while its entry functions (a thread's entry
