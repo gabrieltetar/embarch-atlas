@@ -33,6 +33,7 @@ import subprocess
 from pathlib import Path
 
 from embarch_atlas.common import no_build, read_json, read_jsonl, real_ad, write_json
+from embarch_atlas import planes
 
 SCHEMA = 3
 
@@ -1558,7 +1559,7 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         "fw": str(Roots(ad, stamp).fw_repo) if Roots(ad, stamp).fw_repo else None,
         "zephyr": (stamp.get("build") or {}).get("zephyr_base"),
         "vocab": {"layers": LAYERS, "kinds": KINDS, "status": STATUS, "edges": EDGE_KINDS, "symbols": SYMBOLS,
-                  "flight": flightmod.VOCAB},
+                  "flight": flightmod.VOCAB, **planes.vocab()},
         "layout": lay,
         "clusters": cl,
         "nodes": sorted(G.nodes.values(), key=lambda n: (LAYER_IX[n["layer"]], n["id"])),

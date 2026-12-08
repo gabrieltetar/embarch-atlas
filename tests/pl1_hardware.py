@@ -216,7 +216,7 @@ def hardware_section(current: str) -> dict:
 
 
 def graph_v4(current: str = PRIMARY) -> dict:
-    g = load("graph.v3.json")
+    g = load("graph.v4.json")
     v = violations(primary=current == PRIMARY)
     g["schema"] = 4
     g["build_kind"] = "bring-up"

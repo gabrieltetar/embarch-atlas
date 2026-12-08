@@ -18,6 +18,8 @@ SECTION_KIND = {
     "groups": "list", "features": "list", "entities": "list", "planes": "list", "map": "dict", "why": "dict",
     "trails": "list", "story": "dict", "changes": "replace", "near": "dict", "portals": "list",
     "violations": "dict", "rules": "list", "hardware": "dict", "build_kind": "replace",
+    "activities": "list", "threads": "list", "machines": "list", "objects": "list", "apis": "list", "cards": "list",
+    "settings": "list", "ifc": "list", "modes": "list",
 }
 
 

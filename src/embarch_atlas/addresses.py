@@ -15,8 +15,30 @@ FORMS = {
     "pin": re.compile(r"^pin:[A-Za-z0-9_.]+$"),
     "periph": re.compile(r"^periph:[A-Za-z0-9_]+$"),
     "chain": re.compile(r"^chain:[a-z0-9][a-z0-9-]*$"),
+    "act": re.compile(r"^act:[a-z0-9][a-z0-9-]*$"),
+    "thr": re.compile(r"^thr:[A-Za-z0-9_.-]+$"),
+    "sm": re.compile(r"^sm:[A-Za-z0-9_.-]+$"),
+    "st": re.compile(r"^st:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$"),
+    "obj": re.compile(r"^obj:(msgq|sem|queue|fifo|lifo|event|pipe|mutex|work|timer|chan|mbox|condvar):[A-Za-z0-9_.]+$"),
+    "api": re.compile(r"^api:[A-Za-z0-9_]+$"),
+    "cfg": re.compile(r"^cfg:([A-Z0-9_]+|[a-z0-9][a-z0-9-]*)$"),
+    "ifc": re.compile(r"^ifc:[a-z0-9_-]+:[^\s]+$"),
+    "mode": re.compile(r"^mode:[a-z0-9][a-z0-9-]*$"),
 }
 LINK_PREFIX = {"modules": "code:", "dt": "dt:", "requirements": "req:", "externals": "ext:"}
+PLANE = {"hw": "sch", "net": "sch", "pad": "sch", "grp": "sch", "feat": "feat", "ext": "feat", "periph": "bind", "pin": "bind",
+         "dt": "bind", "cfg": "bind", "code": "code", "act": "code", "thr": "code", "sm": "code", "st": "code", "obj": "code",
+         "api": "code", "req": "prod", "ifc": "prod", "mode": "prod", "prob": None}
+KCONFIG = re.compile(r"^cfg:[A-Z0-9_]+$")
+
+
+def plane_of(addr: str | None) -> str | None:
+    if not isinstance(addr, str) or ":" not in addr:
+        return None
+    kind = addr.partition(":")[0]
+    if kind == "cfg" and not KCONFIG.match(addr):
+        return None
+    return PLANE.get(kind)
 
 
 def well_formed(addr: str | None) -> bool:

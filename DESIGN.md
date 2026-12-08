@@ -2169,6 +2169,56 @@ never a tier's name.
 `organize.json`, `near.json` and `changes.json` are described in their schemas; their builders are in the sections that
 follow ("The product story", "The neighbour table", "Changed since").
 
+### The firmware planes' contract: `graph.json` schema 4 additions
+
+The binding, code and product planes join the rule check's schema 4 additively: every field below is optional, so a
+schema-3 reader and a schema-3 file stand, and each new top-level list has its own `graphpatch.SECTION_KIND` entry, so a
+configuration's per-section patch carries it. The hand-made fixture is `tests/fixtures/pl1/graph.v4.json` (the
+schema-3 fixture plus the planes; `pl1_hardware.graph_v4()` adds the rule check's sections on top of it).
+
+**One address pattern.** `$defs/address` is defined once and every address field refers to it. It adds nine kinds:
+
+| Kind | Address | Home plane |
+|---|---|---|
+| Activity | `act:<slug>` | code |
+| Thread | `thr:<name>` | code |
+| State machine, state | `sm:<name>`, `st:<machine>:<state>` | code |
+| Kernel object | `obj:<kind>:<symbol>` (`msgq`, `sem`, `queue`, `fifo`, `lifo`, `event`, `pipe`, `mutex`, `work`, `timer`, `chan`, `mbox`, `condvar`) | code |
+| API | `api:<structure type>` | code |
+| Kconfig symbol | `cfg:<SYMBOL>`, in capitals | binding |
+| Interface item | `ifc:<kind>:<name>` | product |
+| Mode | `mode:<slug>` | product |
+
+A lower-case `cfg:<slug>` is a named hardware configuration (above, "Hardware configurations"): it is well formed and
+has no plane. `addresses.FORMS` holds each kind's form and `addresses.plane_of` its home plane.
+
+**A driver card is a device.** On the code plane a driver's card is keyed by its device's `dt:` address, never by its
+module, so two devices of one driver are two cards, each in the member footprint (group or peripheral block) its node
+binds: `map.pos.code[dt:<node>]` is the card and `map.pos.bind[dt:<node>]` the node chip, in the same footprint. A stack
+with no device (a protocol stack on the radio block) is one card keyed by its `code:` address. `cards[]` names each
+card's `module`, `api`, reach class and holder `in`.
+
+| Field | Holds |
+|---|---|
+| `activities[]` | `{id, name (at most 24 characters), feature, prov, status, aliases[], kind, mark, trigger, sentence, module, thread, reach, gated, rate, reaches[] (a set, ordered by layer), sinks[], states[], bounded[{api, n, candidates[]}], calls_out, bench}` |
+| `threads[]`, `machines[]`, `objects[]`, `apis[]` | the runtime entities; `feature` null means the origin. A machine says `own` (in the firmware's own tree) and `transitions_read`, and each state `starts[]` and `starts_nothing` |
+| `cards[]` | above |
+| `settings[]`, `ifc[]`, `modes[]` | the binding plane's settings and the product plane's interface items and modes |
+| `features[].flow_cover` | `{entries, unresolved_indirect, bounded}`: what the image lets the code plane follow in the feature's modules |
+| `map.footprints[]` | kind `strip` (id `strip:<feature slug>`, parent the feature): the fixed firmware strip under a feature tile's head. No `loft`, no `margin`, no `map.need`, no `map.proxies` |
+| `map.rows.<plane>[feature]` | `{strip, ids[] (in the backend's fixed order), folded{row: [ids]}, shown, more, count, notice, chars{Z0, Z1, Z2}}`: the tab computes no order, count or character budget |
+| `map.blocks.<plane>[footprint]` | `{mark, count, items[]}`: what a member footprint draws on that plane, one mark and one count, never a size |
+| `map.routes.<plane>[]` | `{of, hops[{from, to, via}], pts}`, exact links only: a bounded call is never a route |
+| `map.plane_links.<plane>[]` | `{a, b, kind (msg, call, event, bus), items[], n, pts, through_origin}`, links between top-level tiles that are on no chain |
+| `map.lanes[].hops[]` | `{i, code (closed, break, not-traced), via, basis}`: whether a strict flow link closes the hop leaving mark `i` |
+| `map.levels[].planes.<plane>` | the new draw tokens (`fw-strip`, `strip-mark`, `activity-row`, `driver-card`, `state-strip`, `route`, `plane-link`, `api-chip`, `lane-hop`, `flow-cover`, `block-mark`, `pin-chip`, `node-chip`, `setting-chip`, `pinout`, `req-card`, `coverage-bar`, `ifc-item`, `mode-chip`, `outside-tile`) and label tokens (`activity-name`, `trigger`, `thread-tag`, `state-tag`, `reach`, `rate`, `count`, `prop-value`, `req-text`) |
+| `vocab.reach`, `.via`, `.trigger`, `.break`, `.hop` | `{name, short, mark, line, tone}` per class, from `planes.vocab()`: `product` is "reached from a product entry", never "runs" or "used" |
+| `vocab.disclaimer` | the line every code-plane panel ends with: what the image holds, never a claim about run time |
+
+Every join writes the `vocab` words; the entity lists, rows, blocks, routes and links are written by the planes'
+builder. The tab's token guard (`embarch-ui/tests/atlas_map.rs`) knows the new tokens: on the firmware planes a token is
+either drawn or one the planes registry draws.
+
 ### What the tab may assume
 
 - Every address in the file resolves by the table above, except a group member or a feature link with `missing: true`.
@@ -3261,10 +3311,9 @@ of a draft; the variants; every computed configuration with its patch file, and 
 build command; the units; the issues' states; the reworks-by-revision table and one row per configuration with its live
 and fixed counts), the `reworks` lens (on when a rework is on) and `map.marks[]`, one per operation of every rework of
 the drawn revision, `on`, `off` or `absorbed`, with the part it sits on and the world points to draw (a wire's two ends).
-The configurations' graphs are upgraded before they are diffed, so each patch carries its own panel and bar. **Schema 4
-is open for the map builder's planned fields** (address defs, the strip, `map.rows`, `flow_cover`, `vocab.reach`): they
-join this same schema 4 additively, as optional properties beside these, with their own entries in
-`graphpatch.SECTION_KIND` when they are top-level; nothing here reads them.
+The configurations' graphs are upgraded before they are diffed, so each patch carries its own panel and bar. **The
+firmware planes' fields join this same schema 4 additively** ("The firmware planes' contract" above): optional
+properties beside these, each top-level list with its own `graphpatch.SECTION_KIND` entry; nothing here reads them.
 
 ## Hardware configurations
 

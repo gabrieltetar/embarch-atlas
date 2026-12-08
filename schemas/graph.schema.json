@@ -90,6 +90,91 @@
     "matrix": {"type": "object"}
    }
   },
+  "activities": {
+   "description": "schema 4, the code plane: what the image holds as entry points and what they reach; a claim about run time is never made",
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["kind", "mark", "trigger", "reach", "sentence"],
+             "properties": {"id": {"type": "string", "pattern": "^act:[a-z0-9][a-z0-9-]*$"}, "name": {"maxLength": 24},
+                            "kind": {"enum": ["thread", "isr", "work", "timer", "callback", "state", "shell", "init"]},
+                            "mark": {"type": "string"}, "trigger": {"type": "string"}, "sentence": {"type": "string"},
+                            "module": {"type": ["string", "null"]}, "thread": {"type": ["string", "null"], "pattern": "^thr:"},
+                            "reach": {"$ref": "#/$defs/reach_class"}, "gated": {"anyOf": [{"$ref": "#/$defs/reach_class"}, {"type": "null"}]},
+                            "rate": {"anyOf": [{"type": "null"}, {"type": "object", "required": ["value", "unit", "on"], "additionalProperties": false,
+                                                                  "properties": {"value": {"type": "number"}, "unit": {"type": "string"}, "on": {"type": "string"}}}]},
+                            "reaches": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                            "sinks": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                            "states": {"type": "array", "items": {"type": "string", "pattern": "^st:"}},
+                            "bounded": {"type": "array", "items": {"type": "object", "required": ["api", "n", "candidates"], "additionalProperties": false,
+                                                                    "properties": {"api": {"type": "string", "pattern": "^api:"}, "n": {"type": "integer", "minimum": 2},
+                                                                                   "candidates": {"type": "array", "items": {"$ref": "#/$defs/address"}}}}},
+                            "calls_out": {"type": "boolean"}, "bench": {"type": "boolean"}}}
+  },
+  "threads": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["entry", "prio", "prio_basis", "activities"],
+             "properties": {"id": {"type": "string", "pattern": "^thr:"}, "entry": {"type": ["string", "null"]},
+                            "prio": {"type": ["integer", "null"]}, "prio_basis": {"type": ["string", "null"]},
+                            "static": {"type": "boolean"}, "created_in": {"type": ["string", "null"]},
+                            "reach": {"anyOf": [{"$ref": "#/$defs/reach_class"}, {"type": "null"}]},
+                            "activities": {"type": "array", "items": {"type": "string", "pattern": "^act:"}}}}
+  },
+  "machines": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["module", "own", "states", "transitions_read"],
+             "properties": {"id": {"type": "string", "pattern": "^sm:"}, "module": {"type": ["string", "null"]},
+                            "own": {"type": "boolean", "description": "the machine's module is in the firmware's own tree; one that is not is a count on its feature, never at the origin or in a question"},
+                            "transitions_read": {"type": "boolean"}, "count": {"type": "integer", "minimum": 0},
+                            "states": {"type": "array", "items": {"type": "object", "required": ["id", "name", "starts"], "additionalProperties": false,
+                                                                   "properties": {"id": {"type": "string", "pattern": "^st:"}, "name": {"type": "string"},
+                                                                                  "starts": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
+                                                                                  "starts_nothing": {"type": "boolean"}}}}}}
+  },
+  "objects": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["kind", "writers", "readers"],
+             "properties": {"id": {"type": "string", "pattern": "^obj:"}, "kind": {"type": "string"}, "module": {"type": ["string", "null"]},
+                            "writers": {"type": "array", "items": {"type": "string", "pattern": "^act:"}},
+                            "readers": {"type": "array", "items": {"type": "string", "pattern": "^act:"}}}}
+  },
+  "apis": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["devices"],
+             "properties": {"id": {"type": "string", "pattern": "^api:"}, "devices": {"type": "array", "items": {"$ref": "#/$defs/address"}}}}
+  },
+  "cards": {
+   "description": "schema 4, the code plane: a driver card is a device, keyed by its devicetree address, never by its module; a stack with no device is one card keyed by its module",
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["module", "reach", "in"],
+             "properties": {"id": {"type": "string", "pattern": "^(dt|code):"}, "module": {"type": "string", "pattern": "^code:"},
+                            "api": {"type": ["string", "null"], "pattern": "^api:"}, "reach": {"$ref": "#/$defs/reach_class"},
+                            "in": {"type": "string", "minLength": 1}}}
+  },
+  "settings": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["value"],
+             "properties": {"id": {"type": "string", "pattern": "^cfg:[A-Z0-9_]+$"}, "value": {"type": ["string", "number", "boolean", "null"]},
+                            "gates": {"type": "array", "items": {"$ref": "#/$defs/address"}}, "rule": {"type": "string"}}}
+  },
+  "ifc": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "required": ["kind", "handlers"],
+             "properties": {"id": {"type": "string", "pattern": "^ifc:"}, "kind": {"type": "string"}, "own": {"type": "boolean"},
+                            "handlers": {"type": "array", "items": {"type": "string"}}, "ext": {"type": ["string", "null"]}}}
+  },
+  "modes": {
+   "type": "array",
+   "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
+             "properties": {"id": {"type": "string", "pattern": "^mode:"}, "state": {"type": ["string", "null"], "pattern": "^st:"},
+                            "cite": {"type": ["object", "null"]}, "requirements": {"type": "array", "items": {"type": "string", "pattern": "^req:"}}}}
+  },
   "atlas": {
    "type": "string",
    "minLength": 1
@@ -208,6 +293,12 @@
       "minLength": 1
      }
     },
+    "reach": {"description": "schema 4: the display words of every flow reach class; product reads 'reached from a product entry', never 'runs' or 'used'", "$ref": "#/$defs/words"},
+    "break": {"description": "schema 4: the classes of a break pointer, the place a plane move or a chain stops", "$ref": "#/$defs/words"},
+    "via": {"description": "schema 4: how one step reaches the next (entry, call, api, msg, callback, bounded)", "$ref": "#/$defs/words"},
+    "trigger": {"description": "schema 4: an activity's trigger kind, with its mark", "$ref": "#/$defs/words"},
+    "hop": {"description": "schema 4: a lane hop's code state", "$ref": "#/$defs/words"},
+    "disclaimer": {"description": "schema 4: the line every code-plane panel ends with", "type": "string", "minLength": 1},
     "entity_kinds": {
      "type": "object",
      "additionalProperties": {
@@ -628,7 +719,7 @@
       "type": "array",
       "items": {
        "type": "string",
-       "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       "$ref": "#/$defs/address"
       }
      },
      "tier": {
@@ -904,7 +995,7 @@
          "type": "array",
          "items": {
           "type": "string",
-          "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+          "$ref": "#/$defs/address"
          }
         },
         "x": {
@@ -1690,6 +1781,7 @@
         "prov": {"type": "string"}, "basis": {"type": ["string", "null"]}},
        "additionalProperties": false, "required": ["target", "cites", "prov"]}
      },
+     "flow_cover": {"$ref": "#/$defs/flow_cover"},
      "peripherals": {
       "type": "array",
       "items": {
@@ -1921,7 +2013,7 @@
       "type": "array",
       "items": {
        "type": "string",
-       "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+       "$ref": "#/$defs/address"
       }
      },
      "reason": {
@@ -1966,7 +2058,7 @@
       "properties": {
        "id": {
         "type": "string",
-        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|map:idle|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*|portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+)$"
+        "pattern": "^(grp:[A-Za-z0-9_]+:[a-z0-9][a-z0-9-]*|feat:[a-z0-9][a-z0-9-]*|map:unassigned|map:no-home|map:not-grouped:[A-Za-z0-9_]+|map:origin|map:idle|periph:[A-Za-z0-9_]+|ref:[a-z0-9][a-z0-9-]*:[A-Za-z0-9_]+|ext:[A-Za-z0-9][A-Za-z0-9_.-]*|portal:[A-Za-z0-9_]+:[A-Za-z0-9_.-]+|strip:[a-z0-9][a-z0-9-]*)$"
        },
        "kind": {
         "enum": [
@@ -1980,7 +2072,8 @@
          "origin-card",
          "outside",
          "periph-fold",
-         "portal"
+         "portal",
+         "strip"
         ]
        },
        "members": {
@@ -2132,7 +2225,7 @@
       "sch": {
        "type": "object",
        "propertyNames": {
-        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        "$ref": "#/$defs/address"
        },
        "additionalProperties": {
         "type": "object",
@@ -2165,7 +2258,7 @@
       "feat": {
        "type": "object",
        "propertyNames": {
-        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        "$ref": "#/$defs/address"
        },
        "additionalProperties": {
         "type": "object",
@@ -2198,7 +2291,7 @@
       "bind": {
        "type": "object",
        "propertyNames": {
-        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        "$ref": "#/$defs/address"
        },
        "additionalProperties": {
         "type": "object",
@@ -2231,7 +2324,7 @@
       "code": {
        "type": "object",
        "propertyNames": {
-        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        "$ref": "#/$defs/address"
        },
        "additionalProperties": {
         "type": "object",
@@ -2264,7 +2357,7 @@
       "prod": {
        "type": "object",
        "propertyNames": {
-        "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+        "$ref": "#/$defs/address"
        },
        "additionalProperties": {
         "type": "object",
@@ -2376,7 +2469,7 @@
              "origin-face",
              "chain-ribbon",
              "zone-heading",
-             "card"
+             "card", "fw-strip", "strip-mark", "activity-row", "driver-card", "state-strip", "route", "plane-link", "api-chip", "lane-hop", "flow-cover", "block-mark", "pin-chip", "node-chip", "setting-chip", "pinout", "req-card", "coverage-bar", "ifc-item", "mode-chip", "outside-tile"
             ]
            }
           },
@@ -2402,7 +2495,7 @@
              "cite",
              "tier-tag",
              "periph-name",
-             "chip-label"
+             "chip-label", "activity-name", "trigger", "thread-tag", "state-tag", "reach", "rate", "count", "prop-value", "req-text"
             ]
            }
           },
@@ -2443,7 +2536,7 @@
                 "origin-face",
                 "chain-ribbon",
                 "zone-heading",
-                "card"
+                "card", "fw-strip", "strip-mark", "activity-row", "driver-card", "state-strip", "route", "plane-link", "api-chip", "lane-hop", "flow-cover", "block-mark", "pin-chip", "node-chip", "setting-chip", "pinout", "req-card", "coverage-bar", "ifc-item", "mode-chip", "outside-tile"
                ]
               }
              },
@@ -2469,7 +2562,7 @@
                 "cite",
                 "tier-tag",
                 "periph-name",
-                "chip-label"
+                "chip-label", "activity-name", "trigger", "thread-tag", "state-tag", "reach", "rate", "count", "prop-value", "req-text"
                ]
               }
              }
@@ -2535,7 +2628,7 @@
         "type": "array",
         "items": {
          "type": "string",
-         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail|link):.+$"
+         "$ref": "#/$defs/address_or_link"
         }
        },
        "count": {
@@ -2648,7 +2741,7 @@
         "anyOf": [
          {
           "type": "string",
-          "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+          "$ref": "#/$defs/address"
          },
          {
           "type": "null"
@@ -3017,7 +3110,11 @@
                                                                              "label": {"type": "string"}, "name": {"type": "string"},
                                                                              "hop": {"type": ["object", "null"]}},
                                                "required": ["i", "at", "label", "hop"], "additionalProperties": false}},
-       "breaks": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+       "breaks": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+       "hops": {"description": "schema 4, the code plane: one per hop between two marks, i the mark it leaves; code says whether a strict flow link closes it",
+                "type": "array", "items": {"type": "object", "required": ["i", "code"], "additionalProperties": false,
+                                           "properties": {"i": {"type": "integer", "minimum": 0}, "code": {"$ref": "#/$defs/hop_code"},
+                                                          "via": {"type": ["string", "null"]}, "basis": {"type": ["string", "null"]}}}}
       },
       "required": ["chain", "lane", "sink", "pts", "marks", "breaks"],
       "additionalProperties": false
@@ -3255,6 +3352,47 @@
                               "pts": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
                               "text": {"type": "string"}}}
     },
+    "rows": {
+     "description": "schema 4, the firmware planes: per plane, per feature tile, the rows its strip lists in the backend's fixed order, how many it shows, how many fold into +n, the count text and the notice drawn before any row, and the text budget in characters per zoom level; the tab computes no order, count or budget",
+     "type": "object", "propertyNames": {"$ref": "#/$defs/plane"},
+     "additionalProperties": {"type": "object", "propertyNames": {"pattern": "^feat:"},
+                              "additionalProperties": {"type": "object", "required": ["ids", "shown", "more", "chars"], "additionalProperties": false,
+                                                       "properties": {"strip": {"type": "string", "pattern": "^strip:"},
+                                                                      "ids": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                                                                      "folded": {"type": "object", "propertyNames": {"$ref": "#/$defs/address"},
+                                                                                 "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/address"}}},
+                                                                      "shown": {"type": "integer", "minimum": 0}, "more": {"type": "integer", "minimum": 0},
+                                                                      "count": {"type": "string"}, "notice": {"type": ["string", "null"]},
+                                                                      "chars": {"type": "object", "propertyNames": {"$ref": "#/$defs/level"},
+                                                                                "additionalProperties": {"type": "integer", "minimum": 0}}}}}
+    },
+    "blocks": {
+     "description": "schema 4: per plane, what a member footprint (a group or a peripheral block) draws there: one mark and one count, never a size; what it holds is listed at Z2 and in the panel",
+     "type": "object", "propertyNames": {"$ref": "#/$defs/plane"},
+     "additionalProperties": {"type": "object", "additionalProperties": {"type": "object", "required": ["mark", "count"], "additionalProperties": false,
+                                                                         "properties": {"mark": {"type": "string"}, "count": {"type": "string"},
+                                                                                        "items": {"type": "array", "items": {"$ref": "#/$defs/address"}}}}}
+    },
+    "routes": {
+     "description": "schema 4: per plane, the routes of exact links only (a scope: class call is never a route): one per activity, its hops and the points the tab draws",
+     "type": "object", "propertyNames": {"$ref": "#/$defs/plane"},
+     "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["of", "hops", "pts"], "additionalProperties": false,
+                                                         "properties": {"of": {"$ref": "#/$defs/address"},
+                                                                        "hops": {"type": "array", "items": {"type": "object", "required": ["from", "to", "via"], "additionalProperties": false,
+                                                                                                            "properties": {"from": {"$ref": "#/$defs/address"}, "to": {"$ref": "#/$defs/address"},
+                                                                                                                           "via": {"enum": ["entry", "call", "api", "msg", "callback"]}}}},
+                                                                        "pts": {"$ref": "#/$defs/pts"}}}}
+    },
+    "plane_links": {
+     "description": "schema 4: per plane, the links between top-level tiles that are not on a chain, bundled per pair and kind",
+     "type": "object", "propertyNames": {"$ref": "#/$defs/plane"},
+     "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["a", "b", "kind", "items", "n", "pts", "through_origin"], "additionalProperties": false,
+                                                         "properties": {"a": {"type": "string", "pattern": "^feat:"}, "b": {"type": "string", "pattern": "^feat:"},
+                                                                        "kind": {"enum": ["msg", "call", "event", "bus"]},
+                                                                        "items": {"type": "array", "items": {"$ref": "#/$defs/address"}},
+                                                                        "n": {"type": "integer", "minimum": 1}, "pts": {"$ref": "#/$defs/pts"},
+                                                                        "through_origin": {"type": "boolean"}}}}
+    },
     "ghosts": {
      "type": "array",
      "items": {
@@ -3320,7 +3458,7 @@
   "why": {
    "type": "object",
    "propertyNames": {
-    "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+    "$ref": "#/$defs/address"
    },
    "additionalProperties": {
     "type": "array",
@@ -3382,7 +3520,7 @@
        "anyOf": [
         {
          "type": "string",
-         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         "$ref": "#/$defs/address"
         },
         {
          "type": "null"
@@ -3422,7 +3560,7 @@
        "properties": {
         "entity": {
          "type": "string",
-         "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail):.+$"
+         "$ref": "#/$defs/address"
         },
         "caption": {
          "type": [
@@ -3731,6 +3869,25 @@
   }
  },
  "$defs": {
+  "address": {"description": "every address kind the map knows, defined once: the hardware and feature kinds, and the firmware planes' act (activity), thr (thread), sm (state machine), st (state), obj (kernel object), api (API structure type), cfg (a Kconfig symbol in capitals; a lower-case cfg: slug is a named hardware configuration, never on a plane), ifc (interface item) and mode",
+              "type": "string", "pattern": "^(hw|net|pad|pin|periph|code|ext|grp|feat|dt|req|prob|trail|act|thr|sm|st|obj|api|cfg|ifc|mode):.+$"},
+  "address_or_link": {"anyOf": [{"$ref": "#/$defs/address"}, {"type": "string", "pattern": "^link:.+$"}]},
+  "plane": {"enum": ["sch", "feat", "bind", "code", "prod"]},
+  "level": {"enum": ["Z0", "Z1", "Z2", "Z3"]},
+  "reach_class": {"description": "flow.json's reach classes; the words the tab prints are vocab.reach",
+                  "enum": ["product", "bench-only", "init-only", "possible", "self-driven", "start-not-traced", "unreached"]},
+  "hop_code": {"description": "a lane hop on the code plane: closed by a strict flow link, a break the image shows, or not traced", "enum": ["closed", "break", "not-traced"]},
+  "pts": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
+  "words": {"type": "object", "additionalProperties": {"type": "object", "required": ["name", "mark"], "additionalProperties": false,
+            "properties": {"name": {"type": "string", "minLength": 1}, "short": {"type": "string", "minLength": 1}, "mark": {"type": "string"},
+                           "line": {"enum": ["solid", "dashed", "dotted", "none"]}, "tone": {"enum": ["ok", "warn", "dim", "info"]}}}},
+  "flow_cover": {"description": "schema 4: what the image lets the code plane follow in this feature's modules: entry points, indirect calls not followed, bounded API calls",
+                 "type": "object", "required": ["entries", "unresolved_indirect", "bounded"], "additionalProperties": false,
+                 "properties": {"entries": {"type": "integer", "minimum": 0}, "unresolved_indirect": {"type": "integer", "minimum": 0}, "bounded": {"type": "integer", "minimum": 0}}},
+  "plane_entity": {"type": "object", "required": ["id", "name", "feature"],
+                   "properties": {"id": {"$ref": "#/$defs/address"}, "name": {"type": "string", "minLength": 1},
+                                  "feature": {"type": ["string", "null"], "pattern": "^feat:"}, "prov": {"type": "string"}, "status": {"type": "string"},
+                                  "aliases": {"type": "array", "items": {"$ref": "#/$defs/address"}}}},
   "prov": {
    "description": "Who formed it. deterministic: a rule. llm-unverified: an LLM draft. engineer-confirmed: an engineer confirmed a draft. engineer-declared: an engineer wrote it with no draft.",
    "enum": [
