@@ -34,7 +34,8 @@ if cmd == "list":
             continue
         ap = top / p["path"]
         print(fmt.format(name=p["name"], path=p["path"], revision=p.get("revision", "main"), sha=p.get("sha", "N/A"),
-                         abspath=str(ap), cloned="cloned" if (ap / ".git").exists() else "not-cloned"))
+                         abspath=str(ap), cloned="cloned" if (ap / ".git").exists() else "not-cloned",
+                         url=p.get("url", "https://example.invalid/" + p["name"])))
 elif cmd == "config":
     key = argv[-1]
     val = conf.get("config", {}).get(key)
@@ -50,8 +51,24 @@ elif cmd == "build":
         f.write(json.dumps(rec) + "\n")
     d = Path(argv[argv.index("-d") + 1]); s = Path(argv[argv.index("-s") + 1])
     mods = next(x for x in argv if x.startswith("-DZEPHYR_MODULES=")).split("=", 1)[1].split(";")
-    fwmod = next(m for m in mods if (Path(m) / "boards").is_dir())
-    zb = Path(zbase or conf["config"].get("zephyr.base-abs") or top / "zephyr")
+    fwmod = next((m for m in mods if (Path(m) / "boards").is_dir()), str(s))
+    def workspace_of(start):
+        cur = Path(os.path.abspath(start))
+        while True:
+            if (cur / ".west").is_dir():
+                return cur
+            if cur.parent == cur:
+                return None
+            cur = cur.parent
+    found = workspace_of(s) or (workspace_of(zbase) if zbase else None)
+    if found is None:
+        print("FATAL ERROR: Could not find a west workspace in this or any parent directory")
+        sys.exit(1)
+    top = found
+    wscfg = (found / ".west" / "config").read_text() if (found / ".west" / "config").is_file() else ""
+    import re as _re
+    mb = _re.search(r"^base = (\S+)", wscfg, _re.M)
+    zb = Path(zbase) if zbase else found / (mb.group(1) if mb else "zephyr")
     edit = conf.get("edit_during_build")
     if edit:
         Path(edit[0]).write_text(edit[1])
@@ -182,6 +199,8 @@ def zephyr_files(tag: str, hal_sha: str, cmsis_sha: str) -> dict[str, str]:
         "drivers/adc/adc_tern.c": "int adc_tern_read(int ch) {\n\treturn ch;\n}\n",
         "dts/bindings/adc/tern,saadc.yaml": binding(tag),
         "subsys/logging/Kconfig.swo": "config LOG_SWO\n\tbool\n",
+        "samples/hello_world/CMakeLists.txt": "project(hello_world)\n",
+        "samples/hello_world/src/main.c": "int main(void) { return 0; }\n",
     }
 
 
@@ -332,3 +351,43 @@ def git_listing(repo: Path) -> list[tuple[str, int, int, str]]:
             st = p.stat()
             out.append((str(p.relative_to(gd)), st.st_size, st.st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest()))
     return out
+
+
+def separate_manifest_yml(tag: str, proto_sha: str) -> str:
+    return ("manifest:\n  remotes:\n    - name: upstream\n      url-base: https://example.invalid/zephyrproject-rtos\n"
+            "    - name: tern\n      url-base: https://example.invalid/tern\n"
+            "  projects:\n"
+            f"    - name: zephyr\n      remote: upstream\n      revision: {tag}\n      import: true\n"
+            f"    - name: tern-proto\n      remote: tern\n      revision: {proto_sha}\n      path: tern-proto\n"
+            "    - name: tern-fw\n      remote: tern\n      revision: main\n      path: tern-fw\n"
+            "  self:\n    path: tern-manifest\n")
+
+
+@dataclass
+class Separate:
+    t: Tern
+    manifest: Path
+    m_commits: list[str]
+    f_commits: list[str]
+
+
+def make_separate(root: Path) -> Separate:
+    t = make(root)
+    clock = Clock()
+    clock.i = 100
+    mrepo = t.top / "tern-manifest"
+    init(mrepo)
+    patch_files = {"zephyr/patches/zephyr/local/adc-settle.patch": ADC_SETTLE,
+                   "zephyr/patches.yml": patches_yml([("zephyr/local/adc-settle.patch", ADC_SETTLE, "local")])}
+    m1 = commit(mrepo, clock, "pin v4.4.2", {"west.yml": separate_manifest_yml("v4.4.2", t.proto_sha), **patch_files})
+    f1 = commit(t.fw, clock, "firmware on v4.4.2", {"app/src/main.c": "int main(void) { return 4; }\n"})
+    m2 = commit(mrepo, clock, "pin v4.5.0", {"west.yml": separate_manifest_yml("v4.5.0", t.proto_sha)})
+    f2 = commit(t.fw, clock, "firmware on v4.5.0", {"app/src/main.c": "int main(void) { return 5; }\n"})
+    (t.top / ".west" / "config").write_text("[manifest]\npath = tern-manifest\nfile = west.yml\n\n[zephyr]\nbase = zephyr\n")
+    conf = t.stub_conf()
+    conf["config"]["manifest.path"] = "tern-manifest"
+    conf["projects"] = [{"name": "manifest", "path": "tern-manifest", "revision": "HEAD"},
+                        {"name": "tern-fw", "path": "tern-fw", "revision": "main"}] + [
+        p for p in conf["projects"] if p["name"] not in ("manifest",)]
+    t.stub(**conf)
+    return Separate(t=t, manifest=mrepo, m_commits=[m1, m2], f_commits=[f1, f2])

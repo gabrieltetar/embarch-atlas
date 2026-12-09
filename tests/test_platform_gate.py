@@ -53,28 +53,74 @@ def test_a_route_file_with_no_passing_route_is_refused_by_name(tmp_path):
         PR.recorded(f)
 
 
-def test_the_gate_end_to_end_with_a_stub_west_and_cmake_records_a_route_and_writes_nothing_in_the_clones(tmp_path):
+def gate_fixture(tmp_path: Path, sdks: tuple[str, ...] = ("1.0.0",)) -> tuple[T.Tern, Path]:
     t = T.make(tmp_path / "tern")
     cm = t.west.parent / "cmake"
     cm.write_text(FAKE_CMAKE.replace("{python}", sys.executable))
     cm.chmod(cm.stat().st_mode | stat.S_IEXEC)
-    before = T.git_listing(t.zephyr)
-    gate = load_gate()
+    (t.fw / "embarch" / "atlas").mkdir(parents=True)
+    root = tmp_path / "sdks"
+    for v in sdks:
+        (root / f"zephyr-sdk-{v}").mkdir(parents=True)
+        (root / f"zephyr-sdk-{v}" / "sdk_version").write_text(v + "\n")
+    return t, root
+
+
+def run_gate(t: T.Tern, tmp_path: Path, sdk_root: Path, *extra: str) -> tuple[int, dict]:
     record = tmp_path / "route.json"
-    rc = gate.main(["--workspace", str(t.top), "--west", str(t.west), "--out", str(tmp_path / "gate"),
-                    "--record", str(record), "--replace", "cmsis_6"])
-    doc = json.loads(record.read_text())
+    rc = load_gate().main(["--workspace", str(t.top), "--west", str(t.west), "--out", str(tmp_path / "gate"),
+                           "--record", str(record), "--sdk-root", str(sdk_root), "--revision", "v4.4.2", *extra])
+    return rc, json.loads(record.read_text())
+
+
+def test_the_gate_end_to_end_with_a_stub_west_and_cmake_records_a_route_and_writes_nothing_in_the_clones(tmp_path):
+    t, sdks = gate_fixture(tmp_path)
+    before = T.git_listing(t.zephyr)
+    rc, doc = run_gate(t, tmp_path, sdks)
     by = {r["route"]: r for r in doc["routes"]}
-    assert rc == 0 and doc["route"] == "west-z" and doc["clones_untouched"] is True
-    assert by["west-z"]["passed"] and by["cmake"]["passed"]
-    assert not by["thin"]["passed"] and "cache_zephyr_base" in by["thin"]["why"]
+    assert rc == 0 and doc["route"] == "west-z" and doc["clones_untouched"] is True, doc
+    assert all(by[r]["passed"] for r in ("west-z", "thin", "cmake")), doc
+    assert doc["zephyr"]["version"] == "4.4.2" and doc["modules"] == [{"name": "gate_none", "placeholder": True}]
+    assert doc["toolchain"]["wants"] == "1.0.1" and doc["toolchain"]["chosen"].endswith("zephyr-sdk-1.0.0")
     assert T.git_listing(t.zephyr) == before
     base = tmp_path / "gate" / "store" / "zephyr" / "zephyr"
     assert (base / "VERSION").is_file() and not (base / ".git").exists()
-    assert (tmp_path / "gate" / "store" / "cmsis_6" / "cmsis_6" / "zephyr" / "module.yml").is_file()
-    assert PR.recorded(record)["route"] == "west-z"
-    call = t.calls()[0]
-    assert call["argv"][:2] == ["-z", str(base)] and "ZEPHYR_BASE" not in call["env"]
+    assert PR.recorded(tmp_path / "route.json")["route"] == "west-z"
+    first = t.calls()[0]
+    app = t.fw / "embarch" / "atlas" / ".work" / "platform-gate" / "hello_world"
+    assert first["argv"][:2] == ["-z", str(base)] and first["cwd"] == str(t.top) and str(app) in first["argv"]
+    assert "ZEPHYR_BASE" not in first["env"] and first["env"]["ZEPHYR_SDK_INSTALL_DIR"].endswith("zephyr-sdk-1.0.0")
+    thin = tmp_path / "gate" / "thin"
+    assert "west-commands: scripts/west-commands.yml" in (thin / "manifest" / "west.yml").read_text()
+    assert t.calls()[1]["cwd"] == str(thin)
+
+
+def test_a_module_comes_from_the_revisions_own_pin_as_a_plain_tree(tmp_path):
+    t, sdks = gate_fixture(tmp_path)
+    t.checkout(t.hal, t.hal_shas[1])
+    rc, doc = run_gate(t, tmp_path, sdks, "--module", "hal_tern")
+    assert rc == 0 and doc["route"] == "west-z", doc
+    (mod,) = doc["modules"]
+    assert mod["name"] == "hal_tern" and mod["sha"] == t.hal_shas[0]
+    assert (Path(mod["path"]) / "src" / "hal_adc.c").read_text() == "int hal_adc(void) { return 1; }\n"
+    mods = next(x for x in t.calls()[0]["argv"] if x.startswith("-DZEPHYR_MODULES="))
+    assert mods == "-DZEPHYR_MODULES=" + mod["path"]
+
+
+def test_a_missing_sdk_is_named_and_no_route_is_built(tmp_path):
+    t, sdks = gate_fixture(tmp_path, sdks=("0.17.4",))
+    rc, doc = run_gate(t, tmp_path, sdks)
+    assert rc == 3 and doc["routes"] == [] and doc["route"] is None
+    assert doc["toolchain"]["missing"] == "platform-toolchain-missing" and "1.0.1" in doc["why"]
+    assert t.calls() == []
+
+
+def test_west_build_outside_a_workspace_is_what_the_app_copy_avoids(tmp_path):
+    t, sdks = gate_fixture(tmp_path)
+    rc, doc = run_gate(t, tmp_path, sdks, "--app-root", str(t.top / "tern-fw" / "embarch" / "atlas" / ".work"))
+    assert rc == 0
+    with pytest.raises(SystemExit, match="app-root"):
+        run_gate(t, tmp_path, sdks, "--app-root", str(tmp_path / "outside"))
 
 
 def test_the_check_names_a_replaced_file_the_build_read(tmp_path):
