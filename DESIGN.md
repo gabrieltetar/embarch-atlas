@@ -160,6 +160,7 @@ atlases/<target>@<commit12>/
                                 (kind `clock`). A Nordic pinctrl use is compared by its function
                                 (`NRF_FUN_n` -> `UART_TX`, `PWM_OUT0`), never by its group label; a
                                 function the check does not know is folded, not compared
+  used.jsonl.gz                 the platform files the build compiled or read, one row each with its blob ("The platform")
   shell.json                    the Zephyr shell commands the image has (`shellcmds.py`), read from its ELF
   kconfig.json                  every Kconfig symbol: value, assigning fragment, depends on (met?),
                                 selected/implied by, the default that applies, where defined.
@@ -272,6 +273,21 @@ hashed again: a project that changed during the build is `mixed: moved during th
 - how this run made it, `run`: `route` (`in-place`), `manifest` (`exact`, `differs` or `unknown`: the workspace
   against the lock), `fetched[]`, `evicted[]`, the workspace's heads and trees, `moved[]`. `run` is never part of the
   atlas's identity and never diffed.
+
+**The used-file ledger** (`usedfiles.py`, `atlases/<id>/used.jsonl.gz`): after the build, one row per platform file
+the build compiled or read, `{image, project, path, blob, role}`, for every image directory of the build (`application`
+for the image the atlas describes, the others by their directory). Roles: `tu` (`compile_commands.json`), `header`
+(`.ninja_deps`), `dts` (`zephyr.dts.d`), `binding` (the nodes' binding files in `edt.pickle`, read with the build's
+Python and the built Zephyr's devicetree package) and `kconfig` (`zephyr/kconfig/sources.txt`). Every path is resolved
+through links before it is classified by the longest project root that holds it. A file from the main checkout of the
+firmware repo, a binding or a Kconfig source included, fails the build like any other leak, and so does a module list
+whose firmware module is not the worktree. Each used file's blob is checked against the project's expected tree: a
+file that differs turns `exact` into `mixed` (an edit `diff-files` cannot see, behind `assume-unchanged`, is caught
+here); a used file the expected tree does not hold (an ignored file) is counted in `platform.used.unproven`. `key`
+covers the projects the application image used, so a project the build never read can move without moving it; such a
+project is listed with `used: false` and makes no finding. A project the workspace has and the commit's manifest does
+not name is `unpinned`, and `mixed` (`not pinned`) only when the build used it. The ledger never reads the ELF: "used"
+means compiled or read, not linked. The file is gzip with no timestamp, so one build's ledger is the same bytes again.
 
 **Findings** (rule class `platform`, `platform.emit` into the violation ledger): `platform-mixed` (warning, not
 waivable, subject `sw:<project>`, the kind of difference and up to twenty paths), `platform-unverified` (info),

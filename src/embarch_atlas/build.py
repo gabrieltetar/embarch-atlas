@@ -320,6 +320,8 @@ def verify_from_worktree(bdir: Path, fw: Path, wt: Path, ad: Path, also: Path | 
         ev["zephyr_modules"] = {m[0]: m[1] for m in mods if len(m) >= 2}
         leaks += [f"zephyr_modules.txt: {m[0]} -> {m[1]}" for m in mods if len(m) >= 2 and leak(m[1])]
         ev["fw_module_is_worktree"] = any(len(m) >= 2 and Path(m[1]).resolve() == wt for m in mods)
+        if is_zephyr_module(wt) and not ev["fw_module_is_worktree"]:
+            leaks.append(f"zephyr_modules.txt: the firmware repo's module is not the worktree {wt}")
     cc = bdir / "compile_commands.json"
     if not cc.is_file():
         raise BuildError(f"{cc} missing")
@@ -548,6 +550,12 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     except FileNotFoundError as e:
         raise BuildError(str(e)) from e
     ev = verify_from_worktree(zdir, fw, wt, ad, also=cur)
+    tools = _cmake_tools(zdir)
+    from . import usedfiles as UF
+    fw_roots = [fw] + ([cur] if cur != fw else [])
+    led = UF.ledger_for_build(bdir, cfg["app"], pplan, topdir, wt, fw_roots, ad, zb, tools.get("Python3_EXECUTABLE"))
+    if led["leaks"]:
+        raise BuildError("the build did not come (only) from the worktree:\n  " + "\n  ".join(led["leaks"][:10]))
     ev["board_definitions"] = defs
     ev["main_checkout_board_definitions_excluded"] = main_defs
     dst = out / "build"
@@ -560,13 +568,13 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
             copied.append(name)
         elif name in REQUIRED:
             raise BuildError(f"build artifact missing: {src}")
-    tools = _cmake_tools(zdir)
+    UF.write(out / UF.FILE, led["rows"])
     extra = {"build": {"worktree": os.path.relpath(wt, ad), "dir": os.path.relpath(bdir, ad),
                        "command": [os.path.relpath(c, ad) if c.startswith(str(ad)) else c for c in cmd],
                        "zephyr_modules": mods, "artifacts": copied, "tools": tools,
                        "zephyr_base": str(zb) if zb else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
                        "from_worktree": ev},
-             "platform": PF.stamp_object(pplan, moved)}
+             "platform": PF.stamp_object(pplan, moved, led)}
     for line in PF.mixed_lines(extra["platform"]):
         log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)
