@@ -16,7 +16,7 @@
                  "properties": {"letter": {"type": "string"}, "title": {"type": "string"}}}}
  },
  "$defs": {
-  "cls": {"enum": ["electrical", "supply", "datasheet", "dt-vs-hardware", "firmware-coverage", "firmware-vs-hardware", "documentation", "map"]},
+  "cls": {"enum": ["electrical", "supply", "datasheet", "dt-vs-hardware", "firmware-coverage", "firmware-vs-hardware", "documentation", "map", "platform"]},
   "need": {"enum": ["netlist", "bom", "records", "dt", "kconfig", "elf", "flow", "chain", "features", "story", "requirements", "issues", "build", "config-pair"]},
   "rule": {
    "type": "object",

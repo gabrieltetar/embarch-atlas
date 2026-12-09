@@ -7,8 +7,7 @@ atlas it:
    file, a distillation whose frozen units rest on changed pages (`doc thaw-check`), a board's
    netlist made from an older PDF. Fixing that needs `/atlas-translate-docs` or `schematic`, steps
    this command does not take. A new or changed document with no distillation does not stop it:
-   it is listed, with its kind, as added to or changed since the previous atlas. It also stops,
-   before building, when a west project is not at the manifest's revision (`workspace_drift`);
+   it is listed, with its kind, as added to or changed since the previous atlas;
 2. builds the new commit (an existing atlas for it is reused, never edited);
 3. joins it;
 4. writes the reference manual's worklist and counts the units still to distil;
@@ -27,7 +26,6 @@ fields the second look checks), so a bump costs what changed and nothing else.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -226,48 +224,6 @@ def _sha(repo: Path, rev: str) -> str | None:
     return r.stdout.strip() or None if r.returncode == 0 else None
 
 
-def workspace_drift(cfg: dict) -> tuple[list[str], list[str]]:
-    """(projects of the west workspace that are not at the manifest's revisions, uncloned projects).
-
-    A bump builds the firmware commit from a worktree but every other module from the workspace as it is
-    checked out, so a module the manifest moved and nobody `west update`d builds the commit against the wrong
-    code. A cloned project whose HEAD is not its manifest revision (a SHA or a tag, resolved in its clone; a
-    branch is compared with `manifest-rev`, what `west update` last checked out) is drift; a revision the clone
-    does not have is drift. An uncloned project is listed but not drift: a manifest can name projects the build
-    never uses, and a build that needs one fails, which the bump records. The manifest is the one west reads
-    (the manifest repo's working tree). The firmware repo itself is skipped: the atlas builds it at the commit."""
-    from .build import BuildError, find_west, west_projects
-    if cfg.get("no_board") or not cfg.get("west_topdir") or not Path(cfg["west_topdir"]).is_dir():
-        return [], []
-    try:
-        projects = west_projects(find_west(cfg), Path(cfg["west_topdir"]).resolve())
-    except (BuildError, OSError) as e:
-        return [f"the west workspace could not be listed: {e}"], []
-    from .project import resolve_fw
-    skip = {Path(cfg["fw"]).resolve(), resolve_fw(Path(cfg["fw"])).resolve()} if cfg.get("fw") else set()
-    drift, uncloned = [], []
-    for p in projects:
-        ap = Path(p["abspath"]).resolve()
-        if ap in skip:
-            continue
-        if not p.get("cloned"):
-            uncloned.append(p["name"])
-            continue
-        head, rev = p.get("head"), str(p.get("revision") or "")
-        if not head or not rev or rev == "HEAD":
-            continue                                    # not a git clone, or the manifest repo itself
-        if re.fullmatch(r"[0-9a-f]{7,40}", rev):
-            want = _sha(ap, rev)
-        else:
-            want = _sha(ap, f"refs/tags/{rev}") or p.get("sha")
-        if not want:
-            drift.append(f"west project {p['name']}: its clone does not have the manifest's revision {rev}")
-        elif want != head:
-            drift.append(f"west project {p['name']} is at {head[:12]}, the manifest says {rev}"
-                         + (f" ({want[:12]})" if want[:12] != rev[:12] else ""))
-    return drift, uncloned
-
-
 def run(ad: Path, target: str, commit: str = "HEAD", log=print, locked: bool = False, via: str = "update") -> int:
     """Bump `target` to `commit` (exit 0 done, 1 failed, 2 stopped, 3 refused: another bump holds the lock).
 
@@ -317,13 +273,6 @@ def _run(ad: Path, target: str, commit: str, log, via: str) -> int:
         log("stopped: " + "; ".join(behind) + ". Finish the translation (/atlas-translate-docs) or re-run the "
             "schematic, then update again.")
         return done("stopped", 2, "a translation is behind its source: " + "; ".join(behind))
-    drift, uncloned = workspace_drift(cfg)
-    if uncloned:
-        log(f"note: west projects not cloned (a build that needs one fails): {', '.join(uncloned)}")
-    if drift:
-        log("stopped before building: the west workspace is not at the manifest's revisions: " + "; ".join(drift)
-            + ". Run `west update` in the workspace, then update again.")
-        return done("stopped", 2, "the west workspace is not at the manifest's revisions (`west update`): " + "; ".join(drift))
     try:
         atlas = run_build(ad, cfg, commit, log=log)
     except BuildError as e:

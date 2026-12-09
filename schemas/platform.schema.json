@@ -78,6 +78,83 @@
     "patches": {"type": "array", "items": {"$ref": "#/$defs/patch"}}
    }
   },
+  "tree": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+  "zephyr": {
+   "type": "object",
+   "required": ["project", "version", "describe", "fork", "distribution"],
+   "additionalProperties": false,
+   "properties": {
+    "project": {"type": ["string", "null"]},
+    "version": {"type": ["string", "null"]},
+    "describe": {"type": ["string", "null"]},
+    "fork": {"type": ["object", "null"], "properties": {"url": {"type": "string"}, "revision": {"type": ["string", "null"]}}},
+    "distribution": {"type": ["object", "null"]}
+   }
+  },
+  "stamp_patch": {
+   "type": "object",
+   "required": ["path", "sha256", "class", "state"],
+   "properties": {
+    "path": {"type": "string"},
+    "sha256": {"type": ["string", "null"]},
+    "class": {"enum": ["local", "backport"]},
+    "state": {"enum": ["applied", "carried", "not applied"]},
+    "comments": {"type": "string"}
+   }
+  },
+  "stamp_project": {
+   "type": "object",
+   "required": ["name", "path", "root", "pinned", "patches", "expect_tree", "built", "status", "difference"],
+   "properties": {
+    "name": {"type": "string"},
+    "path": {"type": "string"},
+    "root": {"description": "the root of this project's `code:<root>:` addresses: its directory's name", "type": "string"},
+    "pinned": {"type": "object", "required": ["revision", "sha"], "properties": {"revision": {"type": "string"},
+               "sha": {"oneOf": [{"$ref": "#/$defs/sha"}, {"type": "null"}]}}},
+    "patches": {"type": "array", "items": {"$ref": "#/$defs/stamp_patch"}},
+    "expect_tree": {"$ref": "#/$defs/tree"},
+    "built": {"type": "object", "required": ["from", "tree"], "properties": {"from": {"enum": ["workspace", "store"]},
+              "tree": {"$ref": "#/$defs/tree"}, "entry": {"type": "string"}}},
+    "status": {"enum": ["exact", "mixed", "missing", "unverified", "floating", "inactive", "unpinned"]},
+    "difference": {"type": ["object", "null"], "required": ["kind"], "properties": {
+     "kind": {"enum": ["revision", "patch set", "stray edit", "moved during the build", "unverified", "not pinned"]},
+     "paths": {"type": "array", "items": {"type": "string"}}, "n_paths": {"type": "integer"}, "why": {"type": ["string", "null"]}}},
+    "used": {"type": "boolean"},
+    "counts": {"type": "object", "additionalProperties": {"type": "integer"}}
+   }
+  },
+  "run": {
+   "description": "how this run made the atlas: never part of its identity, never diffed",
+   "type": "object",
+   "required": ["route", "manifest", "fetched", "evicted"],
+   "properties": {
+    "route": {"enum": ["in-place", "store"]},
+    "manifest": {"enum": ["exact", "differs", "unknown"]},
+    "fetched": {"type": "array"},
+    "evicted": {"type": "array"},
+    "workspace": {"type": "array"},
+    "moved": {"type": "array", "items": {"type": "string"}}
+   }
+  },
+  "stamp": {
+   "description": "atlas.json `platform`: what the atlas is (every key but `run`) and how this run made it (`run`)",
+   "type": "object",
+   "required": ["schema", "key", "lock_key", "build", "image", "basis", "zephyr", "projects", "problems", "run"],
+   "additionalProperties": false,
+   "properties": {
+    "schema": {"const": 1},
+    "key": {"oneOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]},
+    "lock_key": {"oneOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]},
+    "build": {"enum": ["exact", "mixed", "unverified"]},
+    "image": {"const": "application"},
+    "basis": {"$ref": "#/$defs/basis"},
+    "zephyr": {"$ref": "#/$defs/zephyr"},
+    "projects": {"type": "array", "items": {"$ref": "#/$defs/stamp_project"}},
+    "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}},
+    "used": {"type": "object"},
+    "run": {"$ref": "#/$defs/run"}
+   }
+  },
   "lock": {
    "type": "object",
    "required": ["version", "basis", "projects", "problems"],

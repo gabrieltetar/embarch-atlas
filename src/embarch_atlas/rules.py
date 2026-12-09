@@ -11,12 +11,12 @@ import re
 import sys
 
 CLASSES = ("electrical", "supply", "datasheet", "dt-vs-hardware", "firmware-coverage", "firmware-vs-hardware",
-           "documentation", "map")
+           "documentation", "map", "platform")
 REACH = ("product", "bench-only", "init-only", "possible", "self-driven", "start-not-traced", "unreached")
 MIGRATE = {"check": "warning", "error": "error", "warning": "warning", "info": "info", "pass": "passed", "mis": "warning",
            "warn": "warning", "unv": "warning"}
 LEVELS = ("info", "warning", "error")
-UNWAIVABLE = ("second-look", "doc-check-failing", "periph-change-decided")
+UNWAIVABLE = ("second-look", "doc-check-failing", "periph-change-decided", "platform-mixed")
 HW_NEEDS = ("netlist", "bom")
 
 
@@ -45,6 +45,7 @@ NET, BOM, REC, DT, KC, ELF, FLOW, CHAIN, FEAT, STORY, REQ, ISS = (
 MIS, MAP, FLW, ORG, CC, LIM, FWC, MV, GR = ("mismatch", "mapcheck", "flow", "questions", "codecheck", "limits", "fwcheck",
                                             "measuredview", "graph")
 EE = "eerules"
+BLD, PLAT = "build", "platform"
 
 BUILT = [
     _row("cross-board-net-name", "electrical", "a net keeps its name across a board connector", (NET,), "warning", ("net",), MIS, designed="warning"),
@@ -125,6 +126,12 @@ BUILT = [
     _row("core-stage-no-circuit", "map", "a core chain stage has a circuit", (STORY, FEAT), "info", ("feat",), ORG),
     _row("chain-broken-hop", "map", "every chain hop is linked", (STORY, NET, FLOW), "info", ("feat",), ORG),
     _row("api-ambiguous", "map", "an API call names one device", (ELF, FLOW), "info", ("code",), FLW),
+    _row("platform-mixed", "platform", "every project the build used is the tree the commit pins", (BLD,), "warning", ("sw",), PLAT),
+    _row("platform-unverified", "platform", "the commit's platform is known and checked", (BLD,), "info", ("sw",), PLAT),
+    _row("platform-floating", "platform", "the manifest pins a commit, not a branch", (BLD,), "info", ("sw",), PLAT),
+    _row("platform-patch-carried", "platform", "a listed patch is not already in its base", (BLD,), "info", ("sw",), PLAT),
+    _row("platform-patch-hash", "platform", "a listed patch's sha256 is the file's", (BLD,), "warning", ("sw",), PLAT),
+    _row("platform-patch-fails", "platform", "every listed patch applies to its pinned revision", (BLD,), "error", ("sw",), PLAT),
 ]
 
 PROPOSED = [

@@ -568,6 +568,9 @@ def _cmd_status(args) -> int:
     if head:
         m = st["current"]["matches"]
         print("current.json: " + (", ".join(x["atlas"] for x in m) if m else "no atlas matches HEAD"))
+    from .platform import status_lines
+    for line in status_lines(adir):
+        print(line)
     b = st["bump"]
     print("bump on HEAD moves: " + (f"hooks {', '.join(b['hooks'])}" if b["hooks"] else
                                     "off (`embarch-atlas hook install <target>` turns it on)"))

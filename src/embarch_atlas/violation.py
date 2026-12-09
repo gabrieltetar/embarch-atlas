@@ -16,7 +16,7 @@ LIVE = ("open", "lapsed", "not-evaluated", "would-fix", "exception-lapsed")
 ORDER = ("error", "warning", "info")
 PASSED = "passed"
 ADDRESS_PREFIXES = ("grp:", "feat:", "net:", "req:", "dt:", "hw:", "pin:", "pad:", "periph:", "code:", "act:", "st:", "sm:",
-                    "thr:", "obj:", "api:", "ent:", "issue:", "rw:", "record:", "doc:", "chain:", "q:", "product")
+                    "thr:", "obj:", "api:", "ent:", "issue:", "rw:", "record:", "doc:", "chain:", "q:", "sw:", "product")
 PAD_RE = re.compile(r"^([A-Za-z0-9_]+):([A-Z]+\d+\w*)-(\w+)$")
 EXTI_RE = re.compile(r"^EXTI(\d+)$")
 RAW_PREFIX = {"reg-": "const", "api-ambiguous": "call", "dt-limit-over-abs-max": "prop", "dt-l": "prop"}
@@ -245,6 +245,8 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
     doc_check_rollup(L, ad, atlas)
     from embarch_atlas import fwcover, hwissues
     fwcover.run(L, ad, atlas, build_kind(ad, (stamp or {}).get("target")))
+    from embarch_atlas import platform as PF
+    PF.emit(L, stamp or {})
     st = hwissues.emit(L, hwissues.load(ad)["issues"], list(L.rows.values()))
     kind = build_kind(ad, (stamp or {}).get("target"))
     doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(config or DEFAULT_CONFIG), build_kind=kind, report=report)

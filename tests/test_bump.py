@@ -187,16 +187,12 @@ def _module(top: Path, name: str, commits: int) -> list[str]:
     return shas
 
 
-def test_a_west_workspace_off_the_manifest_stops_the_bump_before_building(tmp_path, monkeypatch):
+def test_a_west_workspace_off_the_manifest_no_longer_stops_the_bump(tmp_path, monkeypatch):
     ad, _ = make_project(tmp_path)
     fw = ad.parents[1]
     top = tmp_path / "ws"
-    hal = _module(top, "hal", 2)                          # checked out at its second commit; the manifest says the first
-    lib = _module(top, "lib", 1)
-    git(top / "lib", "tag", "v1.0")                       # a tag revision, checked out where the tag is
-    projects = [{"name": "hal", "path": "hal", "revision": hal[0]},
-                {"name": "lib", "path": "lib", "revision": "v1.0", "sha": lib[0]},
-                {"name": "tools", "path": "tools", "revision": "main", "cloned": False}]
+    hal = _module(top, "hal", 2)
+    projects = [{"name": "hal", "path": "hal", "revision": hal[0]}]
     west = tmp_path / "bin" / "west"
     west.parent.mkdir()
     west.write_text(FAKE_WEST.replace("{python}", sys.executable))
@@ -204,18 +200,15 @@ def test_a_west_workspace_off_the_manifest_stops_the_bump_before_building(tmp_pa
     monkeypatch.setenv("FAKE_WEST_DRIFT", json.dumps(projects))
     (ad / "atlas.toml").write_text(f'[project]\nfw = "{fw}"\nwest_topdir = "{top}"\nwest = "{west}"\n\n'
                                    '[[targets]]\nname = "demo"\nboard = "demo_board"\napp = "app"\n', encoding="utf-8")
-    monkeypatch.setattr(build, "run_build", lambda *a, **k: pytest.fail("built against a workspace off its manifest"))
-    lines: list[str] = []
-    assert update.run(ad, "demo", log=lines.append) == 2
-    said = "\n".join(lines)
-    assert f"west project hal is at {hal[1][:12]}, the manifest says {hal[0]}" in said and "west update" in said
-    assert "lib" not in said.split("stopped")[1] and "not cloned" in said and "tools" in said
-    st = bump.read_state(ad)["demo"]
-    assert st["result"] == "stopped" and "not at the manifest's revisions" in st["reason"] and "hal" in st["reason"]
+    built = []
 
-    git(top / "hal", "checkout", "-q", hal[0])            # `west update` would do this
-    drift, uncloned = update.workspace_drift(build.target_config(ad, "demo"))
-    assert drift == [] and uncloned == ["tools"]
+    def fake_build(*a, **k):
+        built.append(a)
+        raise build.BuildError("stub build")
+    monkeypatch.setattr(build, "run_build", fake_build)
+    assert update.run(ad, "demo", log=lambda *_: None) == 1
+    assert built and bump.read_state(ad)["demo"]["result"] == "failed"
+    assert not hasattr(update, "workspace_drift")
 
 
 # ---------------------------------------------------------------- the second look from use

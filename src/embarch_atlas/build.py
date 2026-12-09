@@ -503,6 +503,13 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     zb = _zephyr_base(topdir, west)
     wt = ensure_worktree(cur, ad, commit, fw.name)
     log(f"worktree {wt}")
+    from . import platform as PF
+    pplan = PF.plan(cur, commit, topdir, west, projects, zb, scratch=ad / ".work")
+    bad = PF.failed_patches(pplan)
+    if bad:
+        raise BuildError("platform-patch-fails: " + "; ".join(f"{b['project']}: {b['patch']} does not apply to the pinned "
+                                                          f"revision: {b['why'][:200]}" for b in bad))
+    log(f"platform: workspace against {commit[:12]}'s lock: {PF.summary_line(pplan)}")
     mods = module_list(projects, fw, wt, zb)
     app_dir = wt / cfg["app"]
     if not app_dir.is_dir():
@@ -517,7 +524,8 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     if _under(str(bdir), eng_build.resolve()):
         raise BuildError(f"refusing to build into the engineer's {eng_build}")
     cmd = west_command(west, bdir, cfg["board"], app_dir, cfg.get("extra_args", []), mods)
-    env = {k: v for k, v in os.environ.items() if k not in ("ZEPHYR_EXTRA_MODULES", "EXTRA_ZEPHYR_MODULES", "ZEPHYR_MODULES")}
+    env = {k: v for k, v in os.environ.items() if k not in ("ZEPHYR_EXTRA_MODULES", "EXTRA_ZEPHYR_MODULES", "ZEPHYR_MODULES",
+                                                             "ZEPHYR_BASE")}
     # west from a venv: that venv's tools (cmake, ninja, the Python with Zephyr's requirements) come first,
     # as they do for the engineer's own builds.
     wbin = str(Path(west).resolve().parent) if os.sep in west else None
@@ -533,6 +541,7 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     if r.returncode:
         tail = logf.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
         raise BuildError(f"west build failed ({r.returncode}); last lines of {logf}:\n" + "\n".join(tail))
+    moved = PF.rehash(pplan)
     from .kconfig import image_dir
     try:
         zdir = image_dir(bdir, "edt.pickle", cfg["app"])    # sysbuild: the application image, not MCUboot's
@@ -556,7 +565,10 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
                        "command": [os.path.relpath(c, ad) if c.startswith(str(ad)) else c for c in cmd],
                        "zephyr_modules": mods, "artifacts": copied, "tools": tools,
                        "zephyr_base": str(zb) if zb else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
-                       "from_worktree": ev}}
+                       "from_worktree": ev},
+             "platform": PF.stamp_object(pplan, moved)}
+    for line in PF.mixed_lines(extra["platform"]):
+        log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)
     from .dt import rel_bases
     from .kconfig import extract

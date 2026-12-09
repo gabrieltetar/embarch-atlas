@@ -1,0 +1,316 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+
+from . import platformlock as PL
+from . import treehash as TH
+
+SCHEMA = 1
+UPSTREAM_ZEPHYR = "zephyrproject-rtos/zephyr"
+CONFIG_KEYS = ("manifest.path", "manifest.file", "zephyr.base", "manifest.group-filter")
+IMAGE = "application"
+MOVED = "moved during the build"
+HASHED = ("pinned",)
+
+
+def west_config(west: str, topdir: Path) -> dict:
+    out = {}
+    for k in CONFIG_KEYS:
+        try:
+            r = subprocess.run([west, "config", k], cwd=topdir, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0 and r.stdout.strip():
+            out[k] = r.stdout.strip()
+    return out
+
+
+def clones_of(projects: list[dict]) -> dict[str, Path]:
+    return {p["name"]: Path(p["abspath"]) for p in projects if p.get("cloned") and (Path(p["abspath"]) / ".git").exists()}
+
+
+def _digest(rows) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
+
+
+def zephyr_name(lock: dict, topdir: Path, zb: Path | None) -> str | None:
+    if zb is not None:
+        for p in lock["projects"]:
+            if (topdir / p["path"]).resolve() == zb.resolve():
+                return p["name"]
+    return "zephyr" if any(p["name"] == "zephyr" for p in lock["projects"]) else None
+
+
+def parse_version(text: str) -> str | None:
+    vals = dict(re.findall(r"^\s*(VERSION_MAJOR|VERSION_MINOR|PATCHLEVEL|EXTRAVERSION)\s*=\s*(\S*)\s*$", text, re.M))
+    if "VERSION_MAJOR" not in vals:
+        return None
+    v = f"{vals['VERSION_MAJOR']}.{vals.get('VERSION_MINOR', '0')}.{vals.get('PATCHLEVEL', '0')}"
+    return v + (f"-{vals['EXTRAVERSION']}" if vals.get("EXTRAVERSION") else "")
+
+
+def zephyr_identity(p: dict | None, clone: Path | None, zb: Path | None) -> dict:
+    version = describe = None
+    if p and clone and p.get("sha"):
+        data = PL.show(clone, p["sha"], "VERSION")
+        version = parse_version(data.decode("utf-8", "replace")) if data else None
+        if p.get("resolved") == "tag":
+            describe = p["revision"]
+        else:
+            rc, out = PL.git_read(clone, "describe", "--tags", "--always", "--abbrev=12", p["sha"])
+            describe = out.decode().strip() if rc == 0 else None
+    elif zb is not None and (zb / "VERSION").is_file():
+        version = parse_version((zb / "VERSION").read_text(encoding="utf-8", errors="replace"))
+    url = (p or {}).get("url") or ""
+    upstream = not url or url.rstrip("/").removesuffix(".git").endswith(UPSTREAM_ZEPHYR)
+    fork = None if upstream else {"url": url, "revision": (p or {}).get("revision")}
+    return {"project": (p or {}).get("name"), "version": version, "describe": describe, "fork": fork, "distribution": None}
+
+
+def plan(fw_checkout: Path, commit: str, topdir: Path, west: str, projects: list[dict], zb: Path | None,
+         scratch: Path | None = None) -> dict:
+    wcfg = west_config(west, topdir)
+    clones = clones_of(projects)
+    lock = PL.lock_at(fw_checkout, commit, topdir, clones, wcfg)
+    rows = []
+    for lp in lock["projects"]:
+        row = {"name": lp["name"], "path": lp["path"], "root": Path(lp["path"]).name, "revision": lp["revision"],
+               "sha": lp.get("sha"), "lock_status": lp["status"], "patches": lp["patches"]}
+        clone = PL.clone_of(lp["name"], lp["path"], clones, topdir)
+        row["clone"] = str(clone) if clone else None
+        if lp["status"] in HASHED and clone is not None:
+            patches = [{**x, "data": PL.patch_data(fw_checkout, commit, x) or b""} for x in lp["patches"]]
+            exp = TH.expected_state(clone, lp["sha"], patches, scratch_root=scratch)
+            ws = TH.workspace_state(clone)
+            listed = {q for x in patches for q in TH.touched_paths(x["data"], TH.apply_options(x["apply"]))}
+            row.update(expected=exp, workspace=ws, verdict=TH.verdict(exp, ws, lp["sha"], listed))
+        elif lp["status"] == "missing":
+            ws = TH.workspace_state(clone) if clone is not None else None
+            row.update(expected=None, workspace=ws,
+                       verdict={"status": "differs", "kind": "revision", "paths": [],
+                                "why": f"{lp['revision']} is not in {'the clone' if clone else 'any local clone'}"})
+        rows.append(row)
+    pinned = {r["name"] for r in rows}
+    fw_real = fw_checkout.resolve()
+    for wp in projects:
+        ap = Path(wp["abspath"]).resolve()
+        if (wp["name"] in pinned or ap == fw_real or not wp.get("cloned") or wp.get("revision") == "HEAD"
+                or lock["basis"]["kind"] == "none"):
+            continue
+        try:
+            rel = str(ap.relative_to(topdir.resolve()))
+        except ValueError:
+            rel = str(ap)
+        rows.append({"name": wp["name"], "path": rel, "root": ap.name, "revision": wp.get("revision") or "", "sha": None,
+                     "lock_status": "unpinned", "patches": [], "clone": str(ap)})
+    zname = zephyr_name(lock, topdir, zb)
+    zrow = next((r for r in lock["projects"] if r["name"] == zname), None)
+    return {"lock": lock, "rows": rows, "config": wcfg, "zephyr": zephyr_identity(
+        zrow, PL.clone_of(zname, zrow["path"], clones, topdir) if zrow else None, zb)}
+
+
+def failed_patches(p: dict) -> list[dict]:
+    return [{"project": r["name"], **r["expected"]["failed"]} for r in p["rows"]
+            if r.get("expected") and r["expected"].get("failed")]
+
+
+def rehash(p: dict) -> dict[str, str]:
+    moved = {}
+    for r in p["rows"]:
+        if r.get("workspace") and r.get("clone"):
+            now = TH.workspace_state(Path(r["clone"]))
+            if now["tree"] != r["workspace"]["tree"]:
+                moved[r["name"]] = now["tree"]
+    return moved
+
+
+def _patch_rows(r: dict) -> list[dict]:
+    exp = r.get("expected") or {}
+    carried = set(exp.get("carried") or [])
+    applied = set(exp.get("applied") or [])
+    out = []
+    for x in r["patches"]:
+        state = "carried" if x["path"] in carried else "applied" if x["path"] in applied else "not applied"
+        row = {"path": x["path"], "sha256": x["sha256"], "class": x["class"], "state": state}
+        if x.get("comments"):
+            row["comments"] = x["comments"]
+        out.append(row)
+    return out
+
+
+def project_status(r: dict, moved: dict[str, str]) -> tuple[str, dict | None]:
+    if r["lock_status"] == "inactive":
+        return "inactive", None
+    if r["lock_status"] == "floating":
+        return "floating", None
+    if r["lock_status"] == "unpinned":
+        return "unpinned", None
+    if r["name"] in moved:
+        return "mixed", {"kind": MOVED, "paths": [], "n_paths": 0}
+    v = r.get("verdict")
+    if v is None:
+        return "missing", None
+    if v["status"] == "exact":
+        return "exact", None
+    if v["status"] == "unverified":
+        return "unverified", {"kind": "unverified", "why": v.get("why"), "paths": []}
+    diff = {"kind": v["kind"], "paths": v.get("paths", []), "n_paths": v.get("n_paths", len(v.get("paths", [])))}
+    if v.get("why"):
+        diff["why"] = v["why"]
+    return "mixed", diff
+
+
+def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dict:
+    lock = p["lock"]
+    used, app_counts = None, {}
+    if led:
+        from . import usedfiles as UF
+        used = UF.used_projects(led, UF.APP)
+        app_counts = led["counts"].get(UF.APP, {})
+    projects = []
+    for r in p["rows"]:
+        status, diff = project_status(r, moved)
+        if led and status == "unpinned" and r["name"] in used:
+            status, diff = "mixed", {"kind": "not pinned", "paths": [], "n_paths": 0,
+                                     "why": "the build used it and the commit's manifest does not name it"}
+        if led and status == "exact" and (led.get("mismatch") or {}).get(r["name"]):
+            paths = led["mismatch"][r["name"]]
+            status, diff = "mixed", {"kind": "stray edit", "paths": paths[:TH.MAX_PATHS], "n_paths": len(paths),
+                                     "why": "a file the build read is not the lock's"}
+        exp = r.get("expected") or {}
+        ws = r.get("workspace") or {}
+        built_tree = ws.get("tree")
+        row = {"name": r["name"], "path": r["path"], "root": r["root"],
+               "pinned": {"revision": r["revision"], "sha": r["sha"]}, "patches": _patch_rows(r),
+               "expect_tree": exp.get("tree"), "built": {"from": "workspace", "tree": built_tree}, "status": status,
+               "difference": diff}
+        if used is not None:
+            row["used"] = r["name"] in used
+            if r["name"] in app_counts:
+                row["counts"] = app_counts[r["name"]]
+        projects.append(row)
+    scope = [x for x in projects if x["status"] not in ("inactive", "unpinned") and (used is None or x.get("used"))]
+    if lock["basis"]["kind"] == "none":
+        build = "unverified"
+    elif any(x["status"] in ("mixed", "missing") for x in scope):
+        build = "mixed"
+    elif any(x["status"] == "unverified" for x in scope):
+        build = "unverified"
+    else:
+        build = "exact"
+    differs = any(r.get("verdict", {}).get("status") == "differs" for r in p["rows"] if r["lock_status"] != "inactive")
+    manifest = "unknown" if lock["basis"]["kind"] == "none" else "differs" if differs else "exact"
+    key = _digest([[x["name"], x["built"]["tree"]] for x in scope]) if scope and lock["basis"]["kind"] != "none" else None
+    obj = {
+        "schema": SCHEMA, "key": key, "lock_key": PL.lock_key(lock), "build": build, "image": IMAGE,
+        "basis": lock["basis"], "zephyr": p["zephyr"], "projects": projects, "problems": lock["problems"],
+        "run": {"route": "in-place", "manifest": manifest, "fetched": [], "evicted": [],
+                "workspace": [{"name": r["name"], "head": (r.get("workspace") or {}).get("head"),
+                               "tree": (r.get("workspace") or {}).get("tree")} for r in p["rows"] if r.get("workspace")],
+                "moved": sorted(moved)},
+    }
+    if led:
+        obj["used"] = {"file": "used.jsonl.gz", "images": sorted(led["counts"]), "outside": led["outside"],
+                       "unproven": led["unproven"], "notes": led["notes"]}
+    return obj
+
+
+def stable(obj: dict) -> dict:
+    return {k: v for k, v in obj.items() if k != "run"}
+
+
+def describe_difference(x: dict) -> str:
+    d = x.get("difference") or {}
+    kind = d.get("kind") or x["status"]
+    if kind == MOVED:
+        return "the workspace moved during the build"
+    paths = d.get("paths") or []
+    more = f" ({', '.join(paths[:3])}{', …' if d.get('n_paths', len(paths)) > 3 else ''})" if paths else ""
+    return f"{kind}{more}" + (f": {d['why']}" if d.get("why") else "")
+
+
+def mixed_lines(obj: dict) -> list[str]:
+    out = []
+    for x in obj.get("projects") or []:
+        if x["status"] in ("mixed", "missing", "unverified") and x.get("used", True):
+            out.append(f"{x['name']}: {describe_difference(x)}")
+    return out
+
+
+def summary_line(p: dict) -> str:
+    lock = p["lock"]
+    if lock["basis"]["kind"] == "none":
+        return f"unknown ({lock['basis'].get('why')})"
+    bad = []
+    for r in p["rows"]:
+        st, diff = project_status(r, {})
+        if st in ("mixed", "missing", "unverified"):
+            bad.append(f"{r['name']}: {describe_difference({'status': st, 'difference': diff})}")
+    return "exact" if not bad else "differs: " + "; ".join(bad)
+
+
+def emit(L, stamp: dict) -> None:
+    obj = stamp.get("platform")
+    if not obj:
+        return
+    ev = [{"src": "atlas.json platform", "says": f"build {obj['build']}, basis {obj['basis']['kind']}"}]
+    if obj["basis"]["kind"] == "none":
+        L.emit("platform-unverified", ["sw:zephyr"], f"the platform is unverified: {obj['basis'].get('why')}",
+               values={"basis": "none"}, evidence=ev,
+               settle="pair the commit with its manifest (`embarch-atlas platform declare`), then build again")
+    for x in obj["projects"]:
+        subj = [f"sw:{x['name']}"]
+        if x.get("used") is False:
+            continue
+        if x["status"] in ("mixed", "missing"):
+            d = x.get("difference") or {}
+            L.emit("platform-mixed", subj, f"{x['name']} built from the workspace: {describe_difference(x)}; the commit pins "
+                   f"{x['pinned']['revision']}" + (f" ({x['pinned']['sha'][:12]})" if x['pinned'].get('sha') else ""),
+                   values={"kind": d.get("kind"), "paths": d.get("paths") or [], "pinned": x["pinned"]}, evidence=ev,
+                   settle="bring the workspace to the commit's lock, or build the commit's own platform")
+        elif x["status"] == "unverified":
+            L.emit("platform-unverified", subj, f"{x['name']}: {describe_difference(x)}", values={"basis": obj["basis"]["kind"]},
+                   evidence=ev)
+        elif x["status"] == "floating":
+            L.emit("platform-floating", subj, f"{x['name']} is pinned to the branch {x['pinned']['revision']}: the commit "
+                   "does not say which commit of it", evidence=ev)
+        for patch in x.get("patches") or []:
+            if patch["state"] == "carried":
+                L.emit("platform-patch-carried", subj, f"{patch['path']} is already in {x['pinned']['revision']}: drop it",
+                       variant=patch["path"], evidence=ev)
+    owner = {pt["path"]: x["name"] for x in obj["projects"] for pt in x.get("patches") or []}
+    for prob in obj.get("problems") or []:
+        if prob["kind"] == "patch-hash":
+            L.emit("platform-patch-hash", [f"sw:{owner.get(prob['patch'], 'zephyr')}"], f"{prob['patch']}: the patch list says sha256 {prob['listed'][:12]}, "
+                   f"the file is {str(prob.get('file_sha256'))[:12]}", variant=prob["patch"], evidence=ev)
+
+
+def workspace_against_head(cfg: dict) -> str:
+    from .build import BuildError, _zephyr_base, find_west, resolve_commit, west_projects
+    from .project import resolve_fw
+    try:
+        topdir = Path(cfg["west_topdir"]).resolve()
+        west = find_west(cfg)
+        projects = west_projects(west, topdir)
+        cur = resolve_fw(Path(cfg["fw"]).resolve())
+        p = plan(cur, resolve_commit(cur, "HEAD"), topdir, west, projects, _zephyr_base(topdir, west))
+    except (BuildError, OSError, KeyError, TypeError) as e:
+        return f"not checked: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}"
+    return summary_line(p)
+
+
+def status_lines(ad: Path) -> list[str]:
+    from .build import load_toml, target_config
+    out = []
+    for t in load_toml(ad).get("targets") or []:
+        if not t.get("name") or t.get("no_board"):
+            continue
+        cfg = target_config(ad, t["name"])
+        if not cfg.get("west_topdir") or not cfg.get("fw"):
+            continue
+        out.append(f"platform {t['name']}: the workspace against HEAD's lock: {workspace_against_head(cfg)}")
+    return out

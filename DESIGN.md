@@ -197,8 +197,8 @@ bump/                           bumping on HEAD moves (below): state.json (each 
 false` (a worktree is always clean), `west` (every project's path, revision and
 `head`), `sources` (sha256 of `inventory/manifest.json`), `schematics` (sha256 per
 board PDF), `build{...}` with the from-worktree evidence (a target with no board yet has `board: null`
-and `build: {built: false, reason, fw, west_topdir}`), `tool` (embarch-atlas
-version + git sha), `created` (UTC). An atlas is **stale** when HEAD or any source
+and `build: {built: false, reason, fw, west_topdir}`), `platform` (the Zephyr and modules the atlas was built
+on, "The platform" below), `tool` (embarch-atlas version + git sha), `created` (UTC). An atlas is **stale** when HEAD or any source
 hash differs, when a document was confirmed or rejected since its last join, or (an atlas with no
 build) when `atlas.toml` now names a board for its target; it is
 never edited, only superseded. Documents and schematics are what `join` reads, so the
@@ -226,6 +226,56 @@ is itself a Zephyr module and west lists the *main* checkout, so `build` passes
 `-DZEPHYR_MODULES=<every other west module>;<worktree>` and then proves the result:
 no TU, include path or DTS input from the main checkout (`atlas.json`
 `build.from_worktree`). A leak fails the build.
+
+### The platform (`platformlock.py`, `treehash.py`, `platform.py`)
+
+The platform is everything in the image that is not the firmware repo's own code: Zephyr, the west projects the
+build draws from, and the patches applied on top of them. Every atlas says which platform it was built on, and
+whether that is the one its commit pins.
+
+**The lock** (`platformlock.lock_at`, `schemas/platform.schema.json` `lock`): the commit's own west manifest, read
+with `git show <commit>:<file>` where the firmware repo is the manifest repo (basis `commit`; `west config
+manifest.path` says which repo that is). Imports are resolved through the projects' clones (`git show
+<revision>:west.yml`, the subset of west's rules the atlas follows: `import` as a boolean, a file or a mapping with
+`file`, the name and path allow and block lists and `path-prefix`; `self: import`; the first definition of a name
+wins; `group-filter` makes a project `inactive`). Each revision resolves in its clone: a SHA or a tag to a commit, a
+branch to `floating` (the commit does not say which commit of it), anything the clone lacks to `missing`. The patch
+list (`<manifest repo>/zephyr/patches.yml`, the files under `zephyr/patches/`) is read at the commit: each patch's
+`module` (a workspace path, a project name or a module name), its `apply-command` (`git apply` and `git am` with their
+options; any other command makes its project `unverified`), its class (`backport` when `merge-status` is true or the
+path holds `/upstream/`, else `local`) and its sha256 as west computes it (newlines normalized). A listed hash that is
+not the file's is the named problem `patch-hash`. With the manifest outside the firmware repo the basis is `none`.
+`lock_key` hashes every active project's commit and patch hashes: it is known before the build.
+
+**The trees** (`treehash.py`). Nothing is written in an engineer's clone, not even an object's modification time:
+no git command that can write an object runs where a clone's objects are visible. The *expected* tree of a project
+is its pinned commit's tree (`git ls-tree`) with the commit's patches applied in their listed order, in a scratch
+directory that holds only the files the patches touch, read with `git cat-file --batch`. A patch that already
+reverse-applies is skipped, as `west patch apply` skips it, and recorded as `carried`; a patch that applies neither way
+is `failed`. The *workspace* tree is the clone's index (`git ls-files -s`, so a tracked file that matches an ignore rule
+stays), with the files `git diff-files` reports and the untracked ones (`git ls-files --others --exclude-standard`)
+hashed by `git hash-object` without `-w`. Both tree hashes are computed in Python, so they equal what `git write-tree`
+would print and nothing is stored. A project whose trees differ differs by a `revision` (HEAD is not the pin), a
+`patch set` (only files the listed patches touch differ, or the patches are not applied) or a `stray edit`.
+
+**The build** (`build.run_build`, `platform.plan`): before building, the lock and both trees of every pinned project;
+a patch that fails stops the build (`platform-patch-fails`, no atlas). The build runs in place as before, with
+`ZEPHYR_BASE` dropped from its environment so west takes the workspace's own Zephyr. After the build every tree is
+hashed again: a project that changed during the build is `mixed: moved during the build`. The stamp's `platform`:
+
+- what the atlas is: `key` (over each project's built tree), `lock_key`, `build` (`exact` when every project's
+  built tree is its expected tree, `mixed` when one is not, `unverified` with no basis or a project that cannot be
+  checked), `image` (`application`: the application image of a sysbuild), `basis`, `zephyr` (`version` from the
+  pinned `VERSION`, `describe` the tag or `git describe`, `fork` when the manifest's URL is not upstream's),
+  `projects[]` (`name`, `path`, `root`, `pinned`, `patches[]` with their state `applied` / `carried`, `expect_tree`,
+  `built`, `status`, `difference`), `problems[]`;
+- how this run made it, `run`: `route` (`in-place`), `manifest` (`exact`, `differs` or `unknown`: the workspace
+  against the lock), `fetched[]`, `evicted[]`, the workspace's heads and trees, `moved[]`. `run` is never part of the
+  atlas's identity and never diffed.
+
+**Findings** (rule class `platform`, `platform.emit` into the violation ledger): `platform-mixed` (warning, not
+waivable, subject `sw:<project>`, the kind of difference and up to twenty paths), `platform-unverified` (info),
+`platform-floating` (info), `platform-patch-carried` (info: drop the patch), `platform-patch-hash` (warning).
 
 ### Which `fw` a process uses
 
@@ -1303,7 +1353,7 @@ An atlas id is `<target>@<commit12>`.
 | Verb | Module | Does |
 |---|---|---|
 | `init <fw>` | `project` | writes `atlas.toml` with defaults; wires `CLAUDE.local.md` and `.mcp.json` |
-| `status` | `project` | atlases, which is current, which are stale; for an atlas with no build, the outputs absent for that reason and the ones reduced |
+| `status` | `project` | atlases, which is current, which are stale; for an atlas with no build, the outputs absent for that reason and the ones reduced; one line per target with the west workspace against HEAD's platform lock, naming each project that differs and whether by a revision, a patch set or a stray edit |
 | `inventory` | `inventory` | manifest + per-page hashes + diff vs last |
 | `cad <project dir \| .PrjPcb> [--rev <commit>] [--variant <name>] [--json]` | `cad` | reads an Altium project's `.SchDoc` sources (sheets from the `.PrjPcb`) and prints components (designator, part number, value, unique ID) and per-pin nets; with `--variant` the not-fitted parts, matched by unique ID; `--json` is `netlist.json`-shaped with `method: "altium-schdoc"`; read-only, writes no atlas state; needs the `cad` extra (`olefile`); refuses in one line (exit 2) a missing `olefile`, an unknown variant, a missing or ambiguous project |
 | `board-diff --cad <project dir \| .PrjPcb> --board <label> [--rev <commit>] [--variant <name>] [--json]` | `boarddiff` | diffs `cad`'s read of an Altium project against `boards/<label>/netlist.json`: parts on one side only, part number or value differing, pins on one side only, pins on another net, a renamed net as a name-only difference; a PDF-auto-named net the CAD names is not a difference; `--variant` lists the parts it does not fit, against the PDF's all-fitted view, uncounted; exit 0 clean, 1 differs, 2 refused; writes no atlas state |
@@ -1336,7 +1386,7 @@ An atlas id is `<target>@<commit12>`.
 | (in `join`) | `fwcheck` | every `fw_check` of a requirement or check record vs the build's devicetree, Kconfig and `atlas.toml` `[standards]`: one checks row per rule, `config-vs-standard` candidates, the guard-skipped rules folded ("Firmware configuration against a standard") |
 | `codecheck <atlas>` | `codecheck` | driver register constants (addresses, masks, resets, comment claims) vs the datasheet's register/field records, joined by (address, bit range); also run by `join` |
 | `diff <atlas> <atlas>` | `diff` | what changed between two atlases |
-| `update <target> [commit]` | `update` | bump, one at a time (the bump lock; a second is refused, exit 3), its outcome and reason in `bump/state.json`: stop while a translation is behind its source or the west workspace is not at the manifest's revisions (below), build, join, RM worklist, a second-look queue whose batches hold only the diff (new or changed facts, told by `(id, key)`; only the previous atlas's unchanged backlog is counted), the diff written into the new atlas |
+| `update <target> [commit]` | `update` | bump, one at a time (the bump lock; a second is refused, exit 3), its outcome and reason in `bump/state.json`: stop while a translation is behind its source (below), build, join, RM worklist, a second-look queue whose batches hold only the diff (new or changed facts, told by `(id, key)`; only the previous atlas's unchanged backlog is counted), the diff written into the new atlas |
 | `hook install <target>... [--debounce S]` / `hook uninstall` / `hook run <target>...` | `bump` | opt-in bump on HEAD moves (below): write or remove the `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` hooks; `run` is what a hook starts, detached |
 | `declare-group <board> <group> [--confirm] [--new] [--name] [--purpose] [--rename SLUG] [--merge G..] [--split REF.. --into SLUG] [--move REF..] [--home F\|none] [--serves F..] [--drop-serves F..] [--cite DOC:PAGE..]` | `mapcli` | the engineer's edits to `boards/<board>/groups.json` ("Who writes the map files") |
 | `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--basis TEXT] [--feature-basis TEXT..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
@@ -1353,8 +1403,7 @@ An atlas id is `<target>@<commit12>`.
 
 ### When `update` stops
 
-`update` stops only for a translation that exists and is behind its source, or for a west workspace off its
-manifest, and names the fix:
+`update` stops only for a translation that exists and is behind its source, and names the fix:
 
 - a `docs/<id>` whose `doc.json` hash is not the manifest file's (`doc prep` has not run on the new
   file). The distillation of a manifest file is `docs/<doc_id>`, else the one prepped from the same
@@ -1362,14 +1411,12 @@ manifest, and names the fix:
 - a distillation whose newest freeze has units on pages that changed (`doc thaw-check`). The
   reference manual's units are the worklist's, which `update` writes itself;
 - a board whose `netlist.json` was made from another PDF than the one `atlas.toml` names;
-- before building, a west workspace that is not at the manifest's revisions (`update.workspace_drift`): the
-  atlas builds the firmware commit from a worktree but every other module as the workspace has it checked out,
-  so a module the manifest moved and nobody `west update`d would be built against the wrong code. A cloned
-  project whose HEAD is not its revision (a SHA or a tag resolved in its clone; a branch compared with
-  `manifest-rev`, what `west update` last checked out), or whose clone lacks that revision, stops it, named.
-  An uncloned project is listed and does not stop it: a manifest can name projects the build never uses, and
-  a build that needs one fails and says so. The manifest compared is the one west reads (the manifest repo's
-  working tree); the firmware repo itself is skipped, since the atlas builds it at the commit.
+- a listed patch that does not apply to its pinned revision (`platform-patch-fails`): the commit's platform
+  does not exist, so there is no atlas of it.
+
+A west workspace that is not the commit's platform no longer stops it (it did until the platform lock): the
+build compares every project with the lock of the commit being built, builds as before, and an atlas whose
+used projects differ is `mixed`, with one `platform-mixed` finding per project ("The platform").
 
 Every stop and every failure is recorded in `bump/state.json` with its reason, so the stale line and `src:` carry
 it (above), whether the bump came from the hook or from a hand-run `update`.
