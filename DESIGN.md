@@ -397,6 +397,17 @@ devicetree package of the Zephyr the atlas was built with by the same rule: the 
 when every file is the pinned commit's, else a copy written from git objects under `cache/dtpkg/<key>/`, else it stops
 and names the restore command. A file the ledger does not list (an atlas built before the ledger) is read as before.
 
+**Version-specific decoding** (`platformdecode.py`, `data/decode.toml`). A layout that moved between Zephyr versions
+is a row of one table, keyed by a version range (and a fork, when one needs its own), each with a probe that checks the
+row against the image itself. The row whose range holds the built Zephyr's version is tried first, then the others; the
+first whose probe passes is used, so an image is read right even when its version is wrong or withheld. When no probe
+passes, the row the version names is used and the reading is `decode-unproven` (info): `shell.json` records the
+`decoder{table, row, proven, why}`, the `shell_commands` lookup's `src:` line says so, and the rule check lists it. The
+version ranges say where a row is known to be used, not where its layout began. Today's table holds the shell's two
+layouts: `union-pointer` (a `union shell_cmd_entry` is one pointer, static or dynamic by its section) and
+`bool-then-union` (an `is_dynamic` flag, then the union, pointer-aligned). The readers of kernel objects in `flow.py`
+read source code, not ELF layouts, so they have no row.
+
 **Findings** (rule class `platform`, `platform.emit` into the violation ledger): `platform-mixed` (warning, not
 waivable, subject `sw:<project>`, the kind of difference and up to twenty paths), `platform-unverified` (info),
 `platform-floating` (info), `platform-patch-carried` (info: drop the patch), `platform-patch-hash` (warning).

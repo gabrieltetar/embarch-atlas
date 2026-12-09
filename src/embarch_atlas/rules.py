@@ -132,6 +132,7 @@ BUILT = [
     _row("platform-patch-carried", "platform", "a listed patch is not already in its base", (BLD,), "info", ("sw",), PLAT),
     _row("platform-patch-hash", "platform", "a listed patch's sha256 is the file's", (BLD,), "warning", ("sw",), PLAT),
     _row("platform-patch-fails", "platform", "every listed patch applies to its pinned revision", (BLD,), "error", ("sw",), PLAT),
+    _row("decode-unproven", "platform", "a version-specific decoder row was proven by its probe", (ELF,), "info", ("sw",), "decode"),
     _row("platform-toolchain-missing", "platform", "the Zephyr SDK the pinned Zephyr wants is installed", (BLD,), "error", ("sw",), PLAT),
 ]
 

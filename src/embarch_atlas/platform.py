@@ -405,6 +405,20 @@ def summary_line(p: dict) -> str:
     return "exact" if not bad else "differs: " + "; ".join(bad)
 
 
+def emit_decoders(L, atlas) -> None:
+    from .common import read_json
+    f = Path(atlas) / "shell.json"
+    try:
+        dec = (read_json(f) if f.is_file() else {}).get("decoder") or {}
+    except (OSError, ValueError):
+        return
+    if dec and not dec.get("proven"):
+        L.emit("decode-unproven", ["sw:zephyr"], f"the shell tables were read with the {dec.get('table')} row "
+               f"{dec.get('row')}, whose probe did not pass: {dec.get('why')}", variant=str(dec.get("table")),
+               evidence=[{"src": "shell.json decoder", "says": str(dec.get("why"))}],
+               settle="add a row for this layout to data/decode.toml, with a probe that passes")
+
+
 def emit(L, stamp: dict) -> None:
     obj = stamp.get("platform")
     if not obj:

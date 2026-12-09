@@ -1,0 +1,15 @@
+[[shell]]
+id = "union-pointer"
+zephyr = ">=4.3"
+probe = "union-pointer"
+union_at = 0
+dynamic = "section"
+source = "include/zephyr/shell/shell.h: a union shell_cmd_entry is one pointer; a set's section says static or dynamic"
+
+[[shell]]
+id = "bool-then-union"
+zephyr = "<4.3"
+probe = "bool-then-union"
+union_at = "pointer"
+dynamic = "flag"
+source = "include/zephyr/shell/shell.h: struct shell_cmd_entry is a bool is_dynamic, then the union, pointer-aligned"

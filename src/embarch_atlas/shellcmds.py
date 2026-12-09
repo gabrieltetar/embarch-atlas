@@ -9,8 +9,7 @@ the mandatory and optional argument counts as two bytes, then `Z_SHELL_STATIC_EN
 bytes on a 64-bit x86 image and 0 elsewhere). A subcommand set is a pointer to such a union, and
 which kind it is decides the section the union sits in, as Zephyr's `is_dynamic_cmd` does: in
 `shell_subcmds` the pointer is an array of static entries ending in an all-zero one, in
-`shell_dynamic_subcmds` it is a getter function called at run time. The older layout, a bool
-before the union, is not read. The tables are read with the stdlib ELF reader of `dt.py`; the source file and line of each
+`shell_dynamic_subcmds` it is a getter function called at run time. The tables are read with the stdlib ELF reader of `dt.py`; the source file and line of each
 table or getter come from `nm -l` through `footprint.image`, which `stacks` already uses.
 
 A dynamic set is not run. Its getter is named, and when it is the one that walks the device list
@@ -60,6 +59,20 @@ class _Image:
         self.p = 8 if elf.is64 else 4
         self.e = elf.end
         self.secs = [s for s in elf.sections if s["type"] == SHT_PROGBITS and s["flags"] & SHF_ALLOC and s["size"]]
+        self.layout: dict = {"union_at": 0, "dynamic": "section"}
+
+    @property
+    def union_off(self) -> int:
+        return self.p if self.layout.get("union_at") == "pointer" else 0
+
+    def union_ptr(self, cmd_entry: int) -> int | None:
+        return self.ptr(cmd_entry + self.union_off)
+
+    def is_dynamic(self, cmd_entry: int) -> bool:
+        if self.layout.get("dynamic") == "flag":
+            flag = self.read(cmd_entry, 1)
+            return bool(flag and flag[0])
+        return self.section_name(cmd_entry).startswith(DYNAMIC_SECTION)
 
     def read(self, addr: int, n: int) -> bytes | None:
         for s in self.secs:
@@ -131,8 +144,8 @@ def _table(im: _Image, cmd_entry: int) -> int | None:
     `SHELL_SUBCMD_SET_CREATE` and filled by `SHELL_SUBCMD_ADD` (the `kernel` and `kernel thread` sets) is not a union at
     all: it is a zero entry in `shell_subcmds` with the added entries laid after it, which Zephyr's `z_shell_cmd_get` reads
     as the array starting at that address, skipping the first (null) element, and ending at the first null syntax."""
-    target = im.ptr(cmd_entry)
-    if not target and im.section_name(cmd_entry).startswith(SUBCMDS_SECTION):
+    target = im.union_ptr(cmd_entry)
+    if not target and im.union_off == 0 and im.section_name(cmd_entry).startswith(SUBCMDS_SECTION):
         return cmd_entry + im.entry_size
     return target
 
@@ -145,7 +158,7 @@ def _walk(im: _Image, funcs: dict[int, str], lines: dict[int, tuple[str, int]], 
     target = _table(im, cmd_entry)
     if not target:
         return None, None
-    if im.section_name(cmd_entry).startswith(DYNAMIC_SECTION):
+    if im.is_dynamic(cmd_entry):
         name = funcs.get(target & ~1) or f"0x{target:x}"
         info: dict[str, Any] = {"getter": name, "at": _where(lines, target)}
         if "device" in name.lower():
@@ -185,7 +198,7 @@ def _entry(im: _Image, funcs: dict[int, str], lines: dict[int, tuple[str, int]],
     subs, dyn = _walk(im, funcs, lines, devices, sub, depth + 1, seen)
     if subs is not None:
         out["subcommands"] = subs
-        out["at"] = _where(lines, im.ptr(sub) or sub)
+        out["at"] = _where(lines, im.union_ptr(sub) or sub)
     if dyn is not None:
         out["dynamic"] = dyn
         out["at"] = dyn["at"]
@@ -198,8 +211,26 @@ def elf_stamp(elf: Path) -> dict:
             "sha256": hashlib.sha256(Path(elf).read_bytes()).hexdigest()[:16]}
 
 
-def inventory(elf: Path, lines: dict[int, tuple[str, int]] | None = None, config: dict[str, str] | None = None) -> dict:
-    """The shell inventory of one ELF. `lines` maps an address to (file, line), `config` is the build's .config."""
+def _names_an_entry(im: _Image, entry: int | None) -> bool:
+    if not entry:
+        return False
+    syn = im.ptr(entry)
+    return bool(syn) and bool(im.text(syn)) and len(im.text(syn)) < MAX_STR
+
+
+def layout_probes(im: _Image, roots: list[int]) -> dict:
+    def union_pointer(_row: dict) -> bool:
+        return bool(roots) and all(_names_an_entry(im, im.ptr(a)) for a in roots)
+
+    def bool_then_union(_row: dict) -> bool:
+        return bool(roots) and all((im.read(a, 1) or b"\x02")[0] in (0, 1) and _names_an_entry(im, im.ptr(a + im.p))
+                                   for a in roots)
+    return {"union-pointer": union_pointer, "bool-then-union": bool_then_union}
+
+
+def inventory(elf: Path, lines: dict[int, tuple[str, int]] | None = None, config: dict[str, str] | None = None,
+              version: str | None = None, fork: str | None = None) -> dict:
+    from .platformdecode import pick
     lines = lines or {}
     e = Elf(elf)
     im = _Image(e)
@@ -215,8 +246,12 @@ def inventory(elf: Path, lines: dict[int, tuple[str, int]] | None = None, config
     shell_cfg = (config or {}).get("SHELL")
     out: dict[str, Any] = {"schema": SCHEMA, "elf": elf_stamp(elf), "commands": {},
                            "config": {"SHELL": shell_cfg if shell_cfg is not None else "unknown"}}
+    if roots:
+        chosen = pick("shell", version, fork, layout_probes(im, roots))
+        im.layout = chosen.pop("layout")
+        out["decoder"] = chosen
     for addr in roots:
-        entry = im.ptr(addr)
+        entry = im.union_ptr(addr)
         root = _entry(im, funcs, lines, devices, entry, 0, {entry}) if entry else None
         if root is None:
             continue
@@ -236,7 +271,7 @@ def lines_from_image(img: dict) -> dict[int, tuple[str, int]]:
     return {s["a"]: (s["f"], s["l"]) for s in img.get("symbols", []) if s.get("f") and s.get("l")}
 
 
-def for_build(elf: Path, tools: dict[str, str], cache: Path, rel, dotconfig: Path | None) -> dict:
+def for_build(elf: Path, tools: dict[str, str], cache: Path, rel, dotconfig: Path | None, version: str | None = None) -> dict:
     """The inventory of a build's ELF with source lines from its own `nm -l`; without binutils, without lines."""
     from . import footprint as F
     from . import kconfig as KC
@@ -245,7 +280,7 @@ def for_build(elf: Path, tools: dict[str, str], cache: Path, rel, dotconfig: Pat
     except Exception:       # no nm, or nm failing on an odd ELF must not lose the tables, which need no binutils
         lines = {}
     config = KC.read_dotconfig(dotconfig) if dotconfig and Path(dotconfig).is_file() else {}
-    return inventory(elf, lines, config)
+    return inventory(elf, lines, config, version)
 
 
 def stale(rec: dict, elf: Path | None, label: str) -> str | None:
@@ -298,6 +333,9 @@ def answer(rec: dict, command: str | None) -> tuple[str, str]:
     """(head extra for the src line, markdown body) for one root command, or the list of roots."""
     el = rec.get("elf") or {}
     extra = f"elf={el.get('name', '?')} mtime={_iso(el.get('mtime'))}"
+    dec = rec.get("decoder") or {}
+    if dec and not dec.get("proven"):
+        extra += f" decode-unproven: {dec.get('why')}"
     if not rec.get("shell"):
         return extra, rec.get("why") or "No shell is compiled into this image."
     cmds = rec["commands"]

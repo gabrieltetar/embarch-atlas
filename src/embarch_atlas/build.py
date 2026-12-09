@@ -628,7 +628,8 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     bases = rel_bases(extra, ad)
     try:
         write_json(out / "shell.json", shellcmds.for_build(dst / "zephyr.elf", tools, ad / "cache",
-                                                           lambda p: KC._rel(p, "/", bases), dst / ".config"))
+                                                           lambda p: KC._rel(p, "/", bases), dst / ".config",
+                                                           ((extra.get("platform") or {}).get("zephyr") or {}).get("version")))
         extra["build"]["shell"] = "shell.json"
     except (OSError, ValueError, RuntimeError, struct.error) as e:
         extra["build"]["shell"] = f"not extracted: {str(e)[-300:]}"
