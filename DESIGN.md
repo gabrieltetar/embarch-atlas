@@ -2831,6 +2831,17 @@ person and an agent move the same way and the tab computes no neighbour.
     six; `more {above, below}` counts the rest, and the mirror check accepts a capped side.
   - `near.PLANE` is `addresses.PLANE`, so every kind has its home plane in `at.plane`.
 
+**The core sample (`graph.json` `sample`, `near.samples`).** Per address with a plane move or a feature, its cut through
+the planes, top plane first (product, code, binding, feature, schematic): the address itself, its feature, and the
+closure of its `above` and `below` pointers to depth 4, at most three chips a plane with the rest counted. A cell with
+no chip carries the break where the cut stops: a break pointer's class and words, or, when the closure going up ends on
+the code or binding plane with no break met, `no-requirement` or `no-driver` on the plane above it. The feature cell
+also carries `hop` when the feature's chain hop to the next stage is one nothing closes (`⌿`), worded by `vocab.hop`.
+The tab draws these cells as they are; `test_near_planes` checks every chip is in the closure and that the `]` walk's
+first pointers are the cut's first chips. On PL-1, U6's cut breaks twice: no requirement above the SPI controller's
+driver, and the hop from Log storage to BLE link. The sample adds 0.8 MB to the large local client atlas's 11.2 MB
+`graph.json` (+7.5 %), 0.23 MB to the small one's 3.5 MB.
+
 ### The organizer's lookups (`nearq.py`, `query.py`)
 
 - **`near <entity> [move] [--to <entity>] [--matrix]`** (a `q` verb and an MCP tool, the cheap first call). With no move it

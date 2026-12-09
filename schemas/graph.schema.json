@@ -3896,6 +3896,16 @@
    "additionalProperties": {
     "type": "object"
    }
+  },
+  "sample": {
+   "description": "schema 4, the core sample: per address, its cut through the planes, top plane first, from the closure of near's above and below pointers: up to three chips a plane, the rest counted, and the break where the cut stops (a break pointer's class, a chain hop nothing closes, or the plane above the last one reached)",
+   "type": "object",
+   "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["plane", "chips", "more", "break"], "additionalProperties": false,
+                                                    "properties": {"plane": {"$ref": "#/$defs/plane"},
+                                                                   "chips": {"type": "array", "items": {"type": "array", "minItems": 3, "maxItems": 3}},
+                                                                   "more": {"type": "integer", "minimum": 0},
+                                                                   "break": {"type": ["object", "null"], "required": ["class", "words"], "additionalProperties": false,
+                                                                             "properties": {"class": {"type": "string"}, "words": {"type": "string"}}}}}}
   }
  },
  "$defs": {

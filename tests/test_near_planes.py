@@ -78,3 +78,34 @@ def test_a_path_across_a_chain_hop_nothing_closes_ends_on_the_break(tmp_path):
     assert text.startswith("hw:main:U6") and "⌿ break: no link the atlas reads closes the hop from feat:log-storage to feat:ble-link" in text
     assert "hops short of ext:phone-app" in text
     assert nearq.crosses_open_hop(rows, "hw:main:U6", "ext:phone-app")
+
+
+def closure(rows: dict, a: str) -> set[str]:
+    out = {a}
+    for move in ("above", "below"):
+        frontier = [a]
+        for _ in range(near.SAMPLE_DEPTH):
+            frontier = [p[0] for x in frontier for p in rows.get(x, {}).get(move) or [] if p[0] and p[0] not in out]
+            out |= set(frontier)
+    return out
+
+
+def test_the_core_sample_is_the_plane_closure_top_first_and_says_where_it_breaks(tmp_path):
+    _ad, _atlas, g, rows = built(tmp_path, "B")
+    s = g["sample"]
+    assert s and all(c["plane"] in near.SAMPLE_PLANES for cells in s.values() for c in cells)
+    for a, cells in s.items():
+        order = [c["plane"] for c in cells]
+        assert order == [p for p in near.SAMPLE_PLANES if p in order], a
+        feat = (rows[a].get("at") or {}).get("feature")
+        assert {ch[0] for c in cells for ch in c["chips"]} <= closure(rows, a) | {feat}, a
+    r17 = {c["plane"]: c for c in s["hw:main:R17"]}
+    walk, at = [], "hw:main:R17"
+    for _ in range(3):
+        at = rows[at]["above"][0][0]
+        walk.append(at)
+    assert walk[0] in [x[0] for x in r17["bind"]["chips"]] and walk[1] in [x[0] for x in r17["bind"]["chips"]]
+    assert walk[2] in [x[0] for x in r17["code"]["chips"]] and r17["prod"]["chips"] and not any(c["break"] for c in r17.values())
+    u6 = {c["plane"]: c for c in s["hw:main:U6"]}
+    assert u6["feat"]["break"]["class"] == "hop" and "Log storage to BLE link" in u6["feat"]["break"]["words"]
+    assert u6["prod"]["chips"] == [] and u6["prod"]["break"]["class"] == "no-requirement"

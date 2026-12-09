@@ -1620,6 +1620,7 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         diff = chg.empty(stamp["id"])
     chg.write(atlas, diff)
     out["near"] = table["rows"]
+    out["sample"] = near.samples(table["rows"], planes.HOP["break"][0])
     near.write(atlas, table)
     write_json(atlas / "graph.json", out)
     if floorplan.keeps_layout(ad, atlas):

@@ -558,3 +558,75 @@ def mirror_errors(rows: dict) -> list[str]:
             if b in rows and not any(x[0] == a for x in rows[b]["beside"]):
                 out.append(f"{a} beside {b}, not back")
     return out
+
+
+SAMPLE_PLANES = ("prod", "code", "bind", "feat", "sch")
+SAMPLE_CHIPS = 3
+SAMPLE_DEPTH = 4
+MISSING_ABOVE = {"code": "no-requirement", "bind": "no-driver"}
+
+
+def sample(rows: dict, a: str, hop_words: str) -> list[dict] | None:
+    r = rows.get(a)
+    home = addresses.plane_of(a)
+    if not r or home not in SAMPLE_PLANES:
+        return None
+    cells: dict[str, dict] = {p: {"chips": [], "seen": set(), "break": None} for p in SAMPLE_PLANES}
+
+    def put(p: list) -> None:
+        cell = cells.get(addresses.plane_of(p[0]) or "")
+        if cell is not None and p[0] not in cell["seen"]:
+            cell["seen"].add(p[0])
+            cell["chips"].append(list(p))
+
+    def broke(plane: str | None, cls: str, words: str) -> None:
+        if plane in cells and cells[plane]["break"] is None:
+            cells[plane]["break"] = {"class": cls, "words": words}
+
+    put([a, r.get("label") or a, r.get("mark") or ""])
+    feat = (r.get("at") or {}).get("feature")
+    if feat and home != "feat" and feat in rows:
+        put([feat, rows[feat].get("label") or feat, rows[feat].get("mark") or ""])
+    for f in [x for x in [feat or (a if home == "feat" else None)] if x in rows]:
+        for p in rows[f].get("next") or []:
+            if p[0] and p[2] == BREAK_MARK:
+                broke("feat", "hop", f"{hop_words}: {rows[f].get('label') or f} to {p[1]}")
+    for move, step in (("above", -1), ("below", 1)):
+        frontier, seen = [a], {a}
+        for _ in range(SAMPLE_DEPTH):
+            nxt = []
+            for x in frontier:
+                for p in rows.get(x, {}).get(move) or []:
+                    if p[0] is None:
+                        cls, _, words = str(p[1]).partition(": ")
+                        here = SAMPLE_PLANES.index(addresses.plane_of(x)) if addresses.plane_of(x) in SAMPLE_PLANES else None
+                        if here is not None and 0 <= here + step < len(SAMPLE_PLANES):
+                            broke(SAMPLE_PLANES[here + step], cls, words)
+                    elif p[0] not in seen and addresses.plane_of(p[0]) in cells:
+                        seen.add(p[0])
+                        put(p)
+                        nxt.append(p[0])
+            frontier = nxt
+            if not frontier:
+                break
+    reached = [p for p in SAMPLE_PLANES if cells[p]["chips"] and p != "feat"]
+    top = reached[0] if reached else None
+    if top in MISSING_ABOVE and not any(cells[p]["break"] for p in SAMPLE_PLANES[:SAMPLE_PLANES.index(top)]):
+        broke(SAMPLE_PLANES[SAMPLE_PLANES.index(top) - 1], MISSING_ABOVE[top], planesmod.BREAK.get(MISSING_ABOVE[top], MISSING_ABOVE[top]))
+    out = []
+    for p in SAMPLE_PLANES:
+        c = cells[p]
+        stop = c["break"] if not c["chips"] or p == "feat" else None
+        if c["chips"] or stop:
+            out.append({"plane": p, "chips": c["chips"][:SAMPLE_CHIPS], "more": max(0, len(c["chips"]) - SAMPLE_CHIPS), "break": stop})
+    return out
+
+
+def samples(rows: dict, hop_words: str) -> dict[str, list[dict]]:
+    out = {}
+    for a, r in rows.items():
+        if r.get("above") or r.get("below") or (r.get("at") or {}).get("feature"):
+            s = sample(rows, a, hop_words)
+            if s and len(s) > 1:
+                out[a] = s
+    return out
