@@ -9,6 +9,7 @@ from pathlib import Path
 BASE_TOOLS = ("Read", "Grep", "Glob", "Bash")
 SERVER = "embarch-atlas"
 ORGANIZER_TOOLS = ("near", "product", "chain")
+RULE_CONFIG_TOOLS = ("violations", "rule", "hardware", "connected")
 LIST_TOOLS = ("import asyncio, sys\nfrom pathlib import Path\nfrom embarch_atlas.mcp_server import build_server\n"
               "s = build_server(Path(sys.argv[1]), sys.argv[2] or None, live=False)\n"
               "print('\\n'.join(sorted(t.name for t in asyncio.run(s.list_tools()))))\n")
@@ -22,7 +23,7 @@ class Arm:
     requires_tools: tuple[str, ...] = ()
     requires_files: tuple[str, ...] = ()
     without: tuple[str, ...] = ()
-    prompt_extra: str = ""
+    prompt_extra: tuple[str, ...] = ()
 
 
 ARMS = {
@@ -30,7 +31,10 @@ ARMS = {
     "B": Arm("B", "atlas", True, without=ORGANIZER_TOOLS),
     "C": Arm("C", "neighbours", True, requires_tools=ORGANIZER_TOOLS, requires_files=("near.json",)),
     "C2": Arm("C2", "neighbours, named in the prompt", True, requires_tools=ORGANIZER_TOOLS,
-               requires_files=("near.json",), prompt_extra="neighbours.md"),
+               requires_files=("near.json",), prompt_extra=("neighbours.md",)),
+    "C3": Arm("C3", "neighbours and the rule and configuration lookups, named in the prompt", True,
+               requires_tools=ORGANIZER_TOOLS + RULE_CONFIG_TOOLS, requires_files=("near.json", "violations.json"),
+               prompt_extra=("neighbours.md", "rules-configs.md")),
 }
 TOOLS_CACHE: dict[tuple, tuple[list[str], str | None]] = {}
 
