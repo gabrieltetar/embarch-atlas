@@ -248,7 +248,8 @@ def _git_apply(scratch: Path, options: list[str], patch: Path, *extra: str) -> s
     return subprocess.run(["git", "apply", *extra, *options, str(patch)], cwd=scratch, capture_output=True, env=env)
 
 
-def expected_state(repo: Path, sha: str, patches: list[dict], scratch_root: Path | None = None) -> dict:
+def expected_state(repo: Path, sha: str, patches: list[dict], scratch_root: Path | None = None,
+                   keep_contents: bool = False) -> dict:
     fmt = object_format(repo)
     pristine = pinned_flat(repo, sha)
     if pristine is None:
@@ -256,7 +257,7 @@ def expected_state(repo: Path, sha: str, patches: list[dict], scratch_root: Path
                 "unverified": f"commit {sha[:12]} is not in the clone", "touched": [], "format": fmt}
     flat = dict(pristine)
     out = {"tree": None, "pristine_tree": tree_id(pristine, fmt), "flat": None, "applied": [], "carried": [],
-           "failed": None, "unverified": None, "touched": [], "format": fmt}
+           "failed": None, "unverified": None, "touched": [], "format": fmt, "contents": {}}
     if not patches:
         out.update(tree=out["pristine_tree"], flat=flat)
         return out
@@ -301,6 +302,8 @@ def expected_state(repo: Path, sha: str, patches: list[dict], scratch_root: Path
             m = file_mode(st)
             data = os.readlink(f).encode() if m == SYMLINK else f.read_bytes()
             flat[path] = (m, blob_id(data, fmt))
+            if keep_contents:
+                out["contents"][path] = data
     finally:
         blobs.close()
         shutil.rmtree(work, ignore_errors=True)

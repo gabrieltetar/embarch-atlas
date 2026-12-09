@@ -286,6 +286,19 @@ hashed by `git hash-object` without `-w`. Both tree hashes are computed in Pytho
 would print and nothing is stored. A project whose trees differ differs by a `revision` (HEAD is not the pin), a
 `patch set` (only files the listed patches touch differ, or the patches are not applied) or a `stray edit`.
 
+**The store** (`modstore.py`): the trees the atlas builds from when the workspace is not the commit's platform. One
+per product, outside every west workspace: `[platform] cache` in `atlas.toml`, else `$EMBARCH_ATLAS_CACHE`, else
+`~/.cache/embarch-atlas/<fw dir>-<hash of its path>/store`. An entry is a plain directory, no git repository, at
+`<store>/<project>/<tree12>/<the project's own directory name>/`, so Zephyr names a module without `name:` as before and
+every `code:` address is the one an in-place build gives. Its files are written from the expected tree: each blob read
+from the clone with `git cat-file --batch` (nothing written there), the patched files from the scratch apply. The
+patched blobs are kept in a bare object repository per project, `<store>/objects/<project>.git`, with no alternates
+file. Beside the entry, `<tree12>.tree.json` lists every path with its mode and blob: `verify` hashes the files against
+it and needs no object, so an entry stays provable after its clone is re-cloned, pruned or deleted. An entry is written
+beside its final place and renamed into it, under one lock file per store, so two builds asking for one entry leave
+one whole entry. `restore` rebuilds a removed entry from the object repository and a clone given; what neither holds
+is named, with the commit a clone must hold. `index.json` records each entry and whether it is on disk.
+
 **The build** (`build.run_build`, `platform.plan`): before building, the lock and both trees of every pinned project;
 a patch that fails stops the build (`platform-patch-fails`, no atlas). The build runs in place as before, with
 `ZEPHYR_BASE` dropped from its environment so west takes the workspace's own Zephyr. After the build every tree is
