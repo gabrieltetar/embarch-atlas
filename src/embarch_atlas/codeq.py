@@ -721,8 +721,10 @@ def _stat(p: str) -> list[int] | None:
     return [s.st_size, s.st_mtime_ns]
 
 
-def _file_extract(path: str, cache: Path) -> tuple[str, dict]:
-    data = Path(path).read_bytes()
+def _file_extract(path: str, cache: Path, reader=None) -> tuple[str, dict]:
+    data = reader(path) if reader else Path(path).read_bytes()
+    if data is None:
+        data = b""
     key = _sha16(data)
     cf = cache / "f" / f"{key}.json"
     got = _load(cf)
@@ -740,6 +742,7 @@ class Index:
                  how: str, rel, built_at: float | None, config: dict[str, str]):
         self.files, self.units, self.includes, self.ex, self.how = files, units, includes, ex, how
         self.rel_fn = rel
+        self.reader = None
         self.by_name: dict[str, list[tuple[int, int]]] = {}
         for fi, e in enumerate(ex):
             for di, d in enumerate(e.get("d") or []):
@@ -786,6 +789,11 @@ class Index:
 
     def text(self, fi: int) -> str:
         try:
+            if self.reader is not None:
+                data = self.reader.read(self.files[fi])
+                if data is None:
+                    return f"platform file not available: {self.rel(fi)} ({self.reader.restore})\n"
+                return data.decode("utf-8", errors="replace")
             return Path(self.files[fi]).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return ""
@@ -809,7 +817,8 @@ def built_at(stamp_created: str | None, elf: Path | None) -> float | None:
     return None
 
 
-def index(cc_path: Path, bdir: Path | None, cache: Path, rel, when: float | None, config: dict[str, str]) -> Index:
+def index(cc_path: Path, bdir: Path | None, cache: Path, rel, when: float | None, config: dict[str, str],
+          reader=None) -> Index:
     """The build's index, from `cache/code/` when its inputs have not changed."""
     cc_bytes = cc_path.read_bytes()
     dep = (bdir / ".ninja_deps") if bdir else None
@@ -819,7 +828,7 @@ def index(cc_path: Path, bdir: Path | None, cache: Path, rel, when: float | None
     hit = _MEMO.get(memo_key)
     if hit and hit[0][0] == stamp:
         idx = hit[1]
-        if all(_stat(f) == s for f, s in zip(idx.files, hit[0][1])):
+        if all(_stat(f) == s for f, s in zip(idx.files, hit[0][1])) and idx.reader is reader:
             idx.refresh(when, config)
             return idx
     dep_bytes = dep.read_bytes() if dep_stat else b""
@@ -839,12 +848,13 @@ def index(cc_path: Path, bdir: Path | None, cache: Path, rel, when: float | None
                 dirty = True
             continue
         if st != got["stat"][fi] or got["ex"][fi] is None:
-            k, ex = _file_extract(f, cache)
+            k, ex = _file_extract(f, cache, reader.read if reader else None)
             got["stat"][fi], got["keys"][fi], got["ex"][fi] = st, k, ex
             dirty = True
     if dirty:
         _dump(bf, got)
     idx = Index(got["files"], got["units"], got["includes"], got["ex"], got["how"], rel, when, config)
+    idx.reader = reader
     _MEMO[memo_key] = ((stamp, [got["stat"][i] for i in range(len(got["files"]))]), idx)
     return idx
 
@@ -1488,11 +1498,13 @@ def for_source(src) -> Index:
                                 "sources it lists")
     cfg = KC.read_dotconfig(src.dotconfig) if src.dotconfig and src.dotconfig.is_file() else {}
     return index(src.cc, src.bdir if src.bdir and (src.bdir / ".ninja_deps").is_file() else None,
-                 src.cache / "code", src.rel, src.built, cfg)
+                 src.cache / "code", src.rel, src.built, cfg, getattr(src, "reader", None))
 
 
 def src_line(src, idx: Index) -> str:
     """The `src:` text: the build, its Zephyr version, the source set and how its headers were found."""
     label = src.label if "zephyr " in src.label else f"{src.label} (zephyr {src.zephyr or '?'})"
     changed = f"; {len(idx.changed)} changed since the build" if idx.changed else ""
-    return f"{label} sources, {idx.units} units + {len(idx.files) - idx.units} headers by {idx.how}{changed}"
+    note = idx.reader.note() if getattr(idx, "reader", None) is not None else ""
+    return (f"{label} sources, {idx.units} units + {len(idx.files) - idx.units} headers by {idx.how}{changed}"
+            + (f"; {note}" if note else ""))

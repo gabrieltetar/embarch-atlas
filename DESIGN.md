@@ -356,6 +356,16 @@ project is listed with `used: false` and makes no finding. A project the workspa
 not name is `unpinned`, and `mixed` (`not pinned`) only when the build used it. The ledger never reads the ELF: "used"
 means compiled or read, not linked. The file is gzip with no timestamp, so one build's ledger is the same bytes again.
 
+**Lookups on an older atlas** (`platformfiles.py`): an atlas's platform files are read through its ledger, never
+trusted by path. `code` and `states` (`codeq.Index.text` and the per-file extraction) read a platform file from its
+path only when its blob is the one the ledger recorded; otherwise from git objects, the workspace's clone first, then
+the store's object repository; otherwise the lookup prints `platform file not available` with `embarch-atlas
+platform restore <atlas>`. The `src:` line says how many platform files came from git objects and how many were not
+available, so an answer never shows today's text under an older atlas's line. `join` loads `edt.pickle` with the
+devicetree package of the Zephyr the atlas was built with by the same rule: the package under the stamp's Zephyr base
+when every file is the pinned commit's, else a copy written from git objects under `cache/dtpkg/<key>/`, else it stops
+and names the restore command. A file the ledger does not list (an atlas built before the ledger) is read as before.
+
 **Findings** (rule class `platform`, `platform.emit` into the violation ledger): `platform-mixed` (warning, not
 waivable, subject `sw:<project>`, the kind of difference and up to twenty paths), `platform-unverified` (info),
 `platform-floating` (info), `platform-patch-carried` (info: drop the patch), `platform-patch-hash` (warning).

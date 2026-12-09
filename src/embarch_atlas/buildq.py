@@ -67,6 +67,7 @@ class Source:
         self.cc: Path | None = None            # compile_commands.json
         self.built: float | None = None        # when it was built (epoch s), for "changed since the build"
         self.zephyr: str | None = None         # the Zephyr version it was built from
+        self.reader = None
 
     def rel(self, path: str) -> str:
         return KC._rel(path, "/", self.bases)
@@ -102,6 +103,8 @@ def pinned(a) -> Source:
             src.dt_why = f"{a.atlas.name} has no dt.json"
     src.load_kconfig, src.load_dt = load_kconfig, load_dt
     src.elf, src.tools, src.cache = bd / "zephyr.elf", (stamp.get("build") or {}).get("tools") or {}, a.dir / "cache"
+    from .platformfiles import resolver_for
+    src.reader = resolver_for(a.dir, a.atlas, stamp)
     _pinned_sources(src, a, stamp)
     return src
 

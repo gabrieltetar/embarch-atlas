@@ -666,6 +666,11 @@ def run(atlas: Path, ad: Path, svd: str | None = None) -> tuple[dict, dict]:
     b = stamp.get("build", {})
     bd = atlas / "build"
     zb = Path(b.get("zephyr_base") or Path(b.get("west_topdir", ".")) / "zephyr")
+    from .platformfiles import NotAvailable, devicetree_base
+    try:
+        zb = devicetree_base(ad, atlas, stamp, zb)
+    except NotAvailable as e:
+        raise SystemExit(str(e)) from e
     bases = rel_bases(stamp, ad)
     rel = Rel(bases)
     raw = raw_from_pickle(bd / "edt.pickle", zb, bases, b.get("tools", {}).get("Python3_EXECUTABLE"))
