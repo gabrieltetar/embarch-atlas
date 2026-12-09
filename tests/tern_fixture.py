@@ -24,6 +24,8 @@ while argv and argv[0] in ("-z", "--zephyr-base"):
     argv = argv[2:]
 if not argv:
     sys.exit(2)
+if conf.get("ignore_z"):
+    zbase = None
 cmd = argv[0]
 top = Path(conf["topdir"])
 if cmd == "list":

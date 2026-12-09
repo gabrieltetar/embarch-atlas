@@ -113,8 +113,8 @@
                "sha": {"oneOf": [{"$ref": "#/$defs/sha"}, {"type": "null"}]}}},
     "patches": {"type": "array", "items": {"$ref": "#/$defs/stamp_patch"}},
     "expect_tree": {"$ref": "#/$defs/tree"},
-    "built": {"type": "object", "required": ["from", "tree"], "properties": {"from": {"enum": ["workspace", "store"]},
-              "tree": {"$ref": "#/$defs/tree"}, "entry": {"type": "string"}}},
+    "built": {"type": "object", "required": ["tree"], "additionalProperties": false,
+              "properties": {"tree": {"$ref": "#/$defs/tree"}}},
     "status": {"enum": ["exact", "mixed", "missing", "unverified", "floating", "inactive", "unpinned"]},
     "difference": {"type": ["object", "null"], "required": ["kind"], "properties": {
      "kind": {"enum": ["revision", "patch set", "stray edit", "moved during the build", "unverified", "not pinned"]},
@@ -133,6 +133,9 @@
     "fetched": {"type": "array"},
     "evicted": {"type": "array"},
     "workspace": {"type": "array"},
+    "built": {"description": "where each project's tree came from in this run", "type": "array", "items": {"type": "object",
+              "required": ["name", "from"], "properties": {"name": {"type": "string"}, "from": {"enum": ["workspace", "store"]},
+              "entry": {"type": "string"}}}},
     "moved": {"type": "array", "items": {"type": "string"}}
    }
   },

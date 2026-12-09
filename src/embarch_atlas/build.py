@@ -114,6 +114,7 @@ def target_config(ad: Path, target: str, args=None) -> dict:
         "boards": {**{b.get("label"): b.get("pdf") for b in toml.get("boards", []) if b.get("label")},
                    **dict(x.split("=", 1) for x in (getattr(a, "board_pdf", None) or []))},
         "from_toml": bool(toml),
+        "platform": dict(toml.get("platform") or {}),
     }
     return cfg
 
@@ -420,11 +421,14 @@ def split_extra(extra: list[str]) -> tuple[list[str], list[str]]:
     return list(extra), []
 
 
-def west_command(west: str, bdir: Path, board: str, app_dir: Path, extra: list[str], modules: list[str]) -> list[str]:
+def west_command(west: str, bdir: Path, board: str, app_dir: Path, extra: list[str], modules: list[str],
+                 zephyr_base: Path | None = None, build_version: str | None = None) -> list[str]:
     west_args, cmake_args = split_extra(extra)
-    cmake_args = [a for a in cmake_args if not a.startswith("-DZEPHYR_MODULES=")]
-    return [west, "build", "-d", str(bdir), "-b", board, "-s", str(app_dir), "-p", "auto", *west_args,
-            "--", *cmake_args, "-DZEPHYR_MODULES=" + ";".join(modules)]
+    cmake_args = [a for a in cmake_args if not a.startswith(("-DZEPHYR_MODULES=", "-DBUILD_VERSION="))]
+    head = [west, "-z", str(zephyr_base)] if zephyr_base else [west]
+    tail = [f"-DBUILD_VERSION={build_version}"] if build_version else []
+    return [*head, "build", "-d", str(bdir), "-b", board, "-s", str(app_dir), "-p", "auto", *west_args,
+            "--", *cmake_args, *tail, "-DZEPHYR_MODULES=" + ";".join(modules)]
 
 
 def build_dir_name(cfg: dict, c12: str) -> str:
@@ -512,11 +516,17 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         raise BuildError("platform-patch-fails: " + "; ".join(f"{b['project']}: {b['patch']} does not apply to the pinned "
                                                           f"revision: {b['why'][:200]}" for b in bad))
     log(f"platform: workspace against {commit[:12]}'s lock: {PF.summary_line(pplan)}")
-    mods = module_list(projects, fw, wt, zb)
+    from .modstore import StoreError
+    try:
+        swap, route = PF.route_through_store(pplan, fw, cfg, ad, log)
+    except StoreError as e:
+        raise BuildError(f"the store could not make the commit's platform: {e}") from e
+    zb_build = PF.swapped_base(pplan, swap, zb)
+    mods = PF.swap_modules(module_list(projects, fw, wt, zb), pplan, swap, topdir)
     app_dir = wt / cfg["app"]
     if not app_dir.is_dir():
         raise BuildError(f"app {cfg['app']} not found at {commit[:12]} ({app_dir})")
-    defs = board_definitions(cfg["board"], board_roots(mods, zb, app_dir))
+    defs = board_definitions(cfg["board"], board_roots(mods, zb_build, app_dir))
     if len(defs) > 1:
         raise BuildError(f"board {cfg['board']} is defined {len(defs)} times: {defs}")
     main_defs = board_definitions(cfg["board"], board_roots([str(fw)] if is_zephyr_module(fw) else [], None, fw))
@@ -525,7 +535,10 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     eng_build = fw / "embarch" / "build"
     if _under(str(bdir), eng_build.resolve()):
         raise BuildError(f"refusing to build into the engineer's {eng_build}")
-    cmd = west_command(west, bdir, cfg["board"], app_dir, cfg.get("extra_args", []), mods)
+    swapped_zephyr = zb_build != zb
+    cmd = west_command(west, bdir, cfg["board"], app_dir, cfg.get("extra_args", []), mods,
+                       zephyr_base=zb_build if swapped_zephyr else None,
+                       build_version=PF.build_version(pplan) if swapped_zephyr else None)
     env = {k: v for k, v in os.environ.items() if k not in ("ZEPHYR_EXTRA_MODULES", "EXTRA_ZEPHYR_MODULES", "ZEPHYR_MODULES",
                                                              "ZEPHYR_BASE")}
     # west from a venv: that venv's tools (cmake, ninja, the Python with Zephyr's requirements) come first,
@@ -543,17 +556,23 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     if r.returncode:
         tail = logf.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
         raise BuildError(f"west build failed ({r.returncode}); last lines of {logf}:\n" + "\n".join(tail))
-    moved = PF.rehash(pplan)
+    moved = PF.rehash(pplan, swap)
     from .kconfig import image_dir
     try:
         zdir = image_dir(bdir, "edt.pickle", cfg["app"])    # sysbuild: the application image, not MCUboot's
     except FileNotFoundError as e:
         raise BuildError(str(e)) from e
+    wrong = PF.route_problems(zdir, zb_build, swap, pplan, topdir)
+    if wrong:
+        raise BuildError("built the wrong Zephyr or module: " + "; ".join(wrong))
     ev = verify_from_worktree(zdir, fw, wt, ad, also=cur)
     tools = _cmake_tools(zdir)
     from . import usedfiles as UF
     fw_roots = [fw] + ([cur] if cur != fw else [])
-    led = UF.ledger_for_build(bdir, cfg["app"], pplan, topdir, wt, fw_roots, ad, zb, tools.get("Python3_EXECUTABLE"))
+    led = UF.ledger_for_build(bdir, cfg["app"], pplan, topdir, wt, fw_roots, ad, zb_build, tools.get("Python3_EXECUTABLE"),
+                              replaced={k: v["path"] for k, v in swap.items()})
+    if led["replaced"]:
+        raise BuildError("built the wrong tree: read from a workspace tree the plan replaced: " + "; ".join(led["replaced"][:10]))
     if led["leaks"]:
         raise BuildError("the build did not come (only) from the worktree:\n  " + "\n  ".join(led["leaks"][:10]))
     ev["board_definitions"] = defs
@@ -572,9 +591,9 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     extra = {"build": {"worktree": os.path.relpath(wt, ad), "dir": os.path.relpath(bdir, ad),
                        "command": [os.path.relpath(c, ad) if c.startswith(str(ad)) else c for c in cmd],
                        "zephyr_modules": mods, "artifacts": copied, "tools": tools,
-                       "zephyr_base": str(zb) if zb else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
+                       "zephyr_base": str(zb_build) if zb_build else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
                        "from_worktree": ev},
-             "platform": PF.stamp_object(pplan, moved, led)}
+             "platform": PF.stamp_object(pplan, moved, led, swap)}
     for line in PF.mixed_lines(extra["platform"]):
         log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)

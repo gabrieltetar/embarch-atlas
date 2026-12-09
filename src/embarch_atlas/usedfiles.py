@@ -11,7 +11,7 @@ from .treehash import blob_id
 
 FILE = "used.jsonl.gz"
 ROLES = ("tu", "header", "dts", "binding", "kconfig")
-FW, BUILD, MAIN = "fw", "build", "main-checkout"
+FW, BUILD, MAIN, REPLACED = "fw", "build", "main-checkout", "replaced"
 APP = "application"
 EDT_SNIPPET = ("import json, pickle, sys\nsys.path.insert(0, sys.argv[2])\n"
                "edt = pickle.load(open(sys.argv[1], 'rb'))\n"
@@ -101,6 +101,7 @@ def collect(images: list[tuple[str, Path]], roots: Roots, expected: dict[str, di
     mismatch: dict[str, list[str]] = {}
     unproven: dict[str, int] = {}
     seen: set[tuple[str, str]] = set()
+    replaced: list[str] = []
     outside = 0
     notes: list[str] = []
     for image, zdir in images:
@@ -112,6 +113,9 @@ def collect(images: list[tuple[str, Path]], roots: Roots, expected: dict[str, di
                 owner, rel = roots.classify(path)
                 if owner == MAIN:
                     leaks.append(f"{role} {path}")
+                    continue
+                if owner == REPLACED:
+                    replaced.append(f"{role} {path}")
                     continue
                 if owner is None:
                     outside += 1
@@ -133,7 +137,8 @@ def collect(images: list[tuple[str, Path]], roots: Roots, expected: dict[str, di
                     unproven[owner] = unproven.get(owner, 0) + 1
                 elif blob != want[1]:
                     mismatch.setdefault(owner, []).append(rel)
-    return {"rows": [rows[k] for k in sorted(rows)], "leaks": sorted(set(leaks)), "counts": counts,
+    return {"rows": [rows[k] for k in sorted(rows)], "leaks": sorted(set(leaks)), "replaced": sorted(set(replaced)),
+            "counts": counts,
             "mismatch": {k: sorted(v) for k, v in mismatch.items()}, "unproven": unproven, "outside": outside,
             "notes": notes, "main_roots": main_roots}
 
@@ -158,12 +163,14 @@ def read(path: Path) -> list[dict]:
 
 
 def ledger_for_build(bdir: Path, app: str | None, plan: dict, topdir: Path, wt: Path, fw_roots: list[Path], ad: Path,
-                     zephyr_base: Path | None, python: str | None) -> dict:
+                     zephyr_base: Path | None, python: str | None, replaced: dict[str, Path] | None = None) -> dict:
+    replaced = replaced or {}
     from .kconfig import image_dir
     app_dir = image_dir(bdir, "edt.pickle", app)
     imgs = image_dirs(bdir) or [app_dir]
     named = [(APP if Path(z).resolve() == Path(app_dir).resolve() else Path(z).name, z) for z in imgs]
-    roots = [(str(topdir / r["path"]), r["name"]) for r in plan["rows"]]
+    roots = [(str(topdir / r["path"]), REPLACED if r["name"] in replaced else r["name"]) for r in plan["rows"]]
+    roots += [(str(path), name) for name, path in replaced.items()]
     roots += [(str(wt), FW), (str(bdir), BUILD)]
     roots += [(str(r), MAIN) for r in fw_roots]
     expected = {r["name"]: r.get("expected") or {} for r in plan["rows"]}

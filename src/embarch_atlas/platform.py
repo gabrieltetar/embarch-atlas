@@ -15,6 +15,7 @@ CONFIG_KEYS = ("manifest.path", "manifest.file", "zephyr.base", "manifest.group-
 IMAGE = "application"
 MOVED = "moved during the build"
 HASHED = ("pinned",)
+STORE_ROUTE = "west-z"
 
 
 def west_config(west: str, topdir: Path) -> dict:
@@ -96,7 +97,7 @@ def plan(ad: Path, fw_checkout: Path, commit: str, topdir: Path, west: str, proj
             if PB.firmness(lock["basis"]) == "partial" and v["status"] == "differs" and v["kind"] != "revision":
                 v = {"status": "unverified", "kind": None, "paths": [],
                      "why": "the recorded pairing holds no patch list, so only the revision is checked"}
-            row.update(expected=exp, workspace=ws, verdict=v)
+            row.update(expected=exp, workspace=ws, verdict=v, patch_data=patches)
         elif lp["status"] in ("missing",) + HASHED:
             ws = TH.workspace_state(clone) if clone is not None else None
             what = (lp.get("sha") or lp["revision"])[:12]
@@ -128,9 +129,95 @@ def failed_patches(p: dict) -> list[dict]:
             if r.get("expected") and r["expected"].get("failed")]
 
 
-def rehash(p: dict) -> dict[str, str]:
+def store_candidates(p: dict) -> list[dict]:
+    return [r for r in p["rows"] if r["lock_status"] in HASHED and (r.get("verdict") or {}).get("status") == "differs"
+            and (r.get("expected") or {}).get("tree") and r.get("clone")]
+
+
+def route_through_store(p: dict, fw: Path, cfg: dict, ad: Path, log) -> tuple[dict, str]:
+    from . import modstore as MS
+    from . import platformroute as PR
+    cands = store_candidates(p)
+    if not cands:
+        return {}, "in-place"
+    try:
+        rec = PR.recorded()
+    except PR.RouteMissing as e:
+        log(f"warning: {e}; building in place, so the atlas is mixed")
+        return {}, "in-place"
+    if rec["route"] != STORE_ROUTE:
+        log(f"warning: the recorded route {rec['route']} is not one the atlas builds by; building in place")
+        return {}, "in-place"
+    store = MS.product_store(fw, (cfg.get("platform") or {}).get("cache"))
+    swap = {}
+    for r in cands:
+        e = MS.materialize(store, r["name"], Path(r["path"]).name, Path(r["clone"]), r["sha"], r.get("patch_data") or [],
+                           scratch=ad / ".work")
+        swap[r["name"]] = {**e, "store": store}
+        log(f"platform: {r['name']} from the store, {e['entry']}" + ("" if e["made"] else " (already there)"))
+    return swap, "store"
+
+
+def swapped_base(p: dict, swap: dict, zb: Path | None) -> Path | None:
+    name = (p.get("zephyr") or {}).get("project")
+    return Path(swap[name]["path"]) if name in swap else zb
+
+
+def swap_modules(mods: list[str], p: dict, swap: dict, topdir: Path) -> list[str]:
+    if not swap:
+        return mods
+    by_path = {str((topdir / r["path"]).resolve()): str(swap[r["name"]]["path"]) for r in p["rows"] if r["name"] in swap}
+    return [by_path.get(str(Path(m).resolve()), m) for m in mods]
+
+
+def build_version(p: dict) -> str | None:
+    name = (p.get("zephyr") or {}).get("project")
+    row = next((r for r in p["rows"] if r["name"] == name), None)
+    if not row or not row.get("clone") or not row.get("sha"):
+        return None
+    rc, out = PL.git_read(Path(row["clone"]), "describe", "--abbrev=12", "--always", row["sha"])
+    return out.decode().strip() or None if rc == 0 else None
+
+
+def _cache_value(zdir: Path, key: str) -> str | None:
+    for d in (zdir, zdir.parent):
+        cc = d / "CMakeCache.txt"
+        if cc.is_file():
+            for line in cc.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith(f"{key}:"):
+                    return line.split("=", 1)[1]
+    return None
+
+
+def route_problems(zdir: Path, zb_build: Path | None, swap: dict, p: dict, topdir: Path) -> list[str]:
+    import os
+    out = []
+    got = _cache_value(zdir, "ZEPHYR_BASE")
+    if zb_build is not None and got is not None and os.path.realpath(got) != os.path.realpath(str(zb_build)):
+        out.append(f"the build's cache names ZEPHYR_BASE {got}, the plan {zb_build}")
+    zm = zdir / "zephyr_modules.txt"
+    if swap and zm.is_file():
+        listed = {os.path.realpath(x.split('":"')[1]) for x in zm.read_text(encoding="utf-8").splitlines() if '":"' in x}
+        zname = (p.get("zephyr") or {}).get("project")
+        for r in p["rows"]:
+            if r["name"] not in swap or r["name"] == zname:
+                continue
+            if os.path.realpath(str((topdir / r["path"]))) in listed:
+                out.append(f"the module list names the workspace's {r['name']}, the plan its store entry")
+            elif os.path.realpath(str(swap[r["name"]]["path"])) not in listed:
+                out.append(f"the module list lacks {r['name']}'s store entry")
+    return out
+
+
+def rehash(p: dict, swap: dict | None = None) -> dict[str, str]:
+    from . import modstore as MS
     moved = {}
+    for name, e in (swap or {}).items():
+        if MS.verify(e["store"], name, e["tree"]):
+            moved[name] = "store entry changed"
     for r in p["rows"]:
+        if r["name"] in (swap or {}):
+            continue
         if r.get("workspace") and r.get("clone"):
             now = TH.workspace_state(Path(r["clone"]))
             if now["tree"] != r["workspace"]["tree"]:
@@ -174,7 +261,8 @@ def project_status(r: dict, moved: dict[str, str]) -> tuple[str, dict | None]:
     return "mixed", diff
 
 
-def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dict:
+def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None, swap: dict | None = None) -> dict:
+    swap = swap or {}
     lock = p["lock"]
     used, app_counts = None, {}
     if led:
@@ -184,6 +272,8 @@ def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dic
     projects = []
     for r in p["rows"]:
         status, diff = project_status(r, moved)
+        if r["name"] in swap and r["name"] not in moved:
+            status, diff = "exact", None
         if led and status == "unpinned" and r["name"] in used:
             status, diff = "mixed", {"kind": "not pinned", "paths": [], "n_paths": 0,
                                      "why": "the build used it and the commit's manifest does not name it"}
@@ -193,10 +283,10 @@ def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dic
                                      "why": "a file the build read is not the lock's"}
         exp = r.get("expected") or {}
         ws = r.get("workspace") or {}
-        built_tree = ws.get("tree")
+        built_tree = swap[r["name"]]["tree"] if r["name"] in swap else ws.get("tree")
         row = {"name": r["name"], "path": r["path"], "root": r["root"],
                "pinned": {"revision": r["revision"], "sha": r["sha"]}, "patches": _patch_rows(r),
-               "expect_tree": exp.get("tree"), "built": {"from": "workspace", "tree": built_tree}, "status": status,
+               "expect_tree": exp.get("tree"), "built": {"tree": built_tree}, "status": status,
                "difference": diff}
         if used is not None:
             row["used"] = r["name"] in used
@@ -221,7 +311,10 @@ def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dic
     obj = {
         "schema": SCHEMA, "key": key, "lock_key": PL.lock_key(lock), "build": build, "image": IMAGE,
         "basis": lock["basis"], "zephyr": p["zephyr"], "projects": projects, "problems": lock["problems"],
-        "run": {"route": "in-place", "manifest": manifest, "fetched": [], "evicted": [],
+        "run": {"route": "store" if swap else "in-place", "manifest": manifest, "fetched": [], "evicted": [],
+                "built": [{"name": r["name"], "from": "store" if r["name"] in swap else "workspace",
+                           **({"entry": swap[r["name"]]["entry"]} if r["name"] in swap else {})}
+                          for r in p["rows"] if r["lock_status"] != "inactive"],
                 "workspace": [{"name": r["name"], "head": (r.get("workspace") or {}).get("head"),
                                "tree": (r.get("workspace") or {}).get("tree")} for r in p["rows"] if r.get("workspace")],
                 "moved": sorted(moved)},

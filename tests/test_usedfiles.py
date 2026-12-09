@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import tern_fixture as T
-from embarch_atlas import build, usedfiles as UF
+from embarch_atlas import build, platformroute as PR, usedfiles as UF
 from embarch_atlas.common import read_json
 
 
@@ -24,6 +24,7 @@ def stub_bindings(zdir, zephyr_base, python):
 @pytest.fixture
 def tern(tmp_path, monkeypatch) -> T.Tern:
     monkeypatch.setattr(UF, "edt_binding_paths", stub_bindings)
+    monkeypatch.setattr(PR, "ROUTE_FILE", tmp_path / "no-route.json")
     t = T.make(tmp_path)
     apply_in(t.zephyr, T.ADC_SETTLE)
     return t

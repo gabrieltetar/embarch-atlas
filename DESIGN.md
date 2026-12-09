@@ -300,18 +300,30 @@ one whole entry. `restore` rebuilds a removed entry from the object repository a
 is named, with the commit a clone must hold. `index.json` records each entry and whether it is on disk.
 
 **The build** (`build.run_build`, `platform.plan`): before building, the lock and both trees of every pinned project;
-a patch that fails stops the build (`platform-patch-fails`, no atlas). The build runs in place as before, with
-`ZEPHYR_BASE` dropped from its environment so west takes the workspace's own Zephyr. After the build every tree is
-hashed again: a project that changed during the build is `mixed: moved during the build`. The stamp's `platform`:
+a patch that fails stops the build (`platform-patch-fails`, no atlas). A project whose workspace tree is not its
+expected tree, and whose pinned commit its clone holds, is taken from the store (`platform.route_through_store`), by
+the route the gate recorded (`src/embarch_atlas/data/platform_route.json`, `platformroute.recorded`): `west -z <the
+store's Zephyr> build` run from the workspace's top as before, the module list naming the store entries instead of
+the workspace's clones, and `-DBUILD_VERSION=` the `git describe --abbrev=12 --always` of the pin in the clone, what
+the engineer's checkout of that pin prints (a plain tree has no git to ask). With no recorded passing route, or a
+route the atlas does not build by, the build stays in place and the atlas is `mixed`. `ZEPHYR_BASE` is dropped from
+west's environment either way. The route is proven after the build, never assumed: the build's CMake cache must name
+the planned Zephyr, the module list the planned entries and not the replaced clones, and the used-file ledger must
+hold no file from a workspace tree the plan replaced; otherwise the build fails (`built the wrong Zephyr or module`,
+`built the wrong tree`), there is no atlas, and `update` records why in `bump/state.json`. After the build every
+workspace tree is hashed again and every store entry verified: a project that changed during the build is
+`mixed: moved during the build`. One commit built in place and from the store gives one stable `platform` and one
+set of `code:` addresses. The stamp's `platform`:
 
 - what the atlas is: `key` (over each project's built tree), `lock_key`, `build` (`exact` when every project's
   built tree is its expected tree, `mixed` when one is not, `unverified` with no basis or a project that cannot be
   checked), `image` (`application`: the application image of a sysbuild), `basis`, `zephyr` (`version` from the
   pinned `VERSION`, `describe` the tag or `git describe`, `fork` when the manifest's URL is not upstream's),
   `projects[]` (`name`, `path`, `root`, `pinned`, `patches[]` with their state `applied` / `carried`, `expect_tree`,
-  `built`, `status`, `difference`), `problems[]`;
-- how this run made it, `run`: `route` (`in-place`), `manifest` (`exact`, `differs` or `unknown`: the workspace
-  against the lock), `fetched[]`, `evicted[]`, the workspace's heads and trees, `moved[]`. `run` is never part of the
+  `built.tree`, `status`, `difference`), `problems[]`;
+- how this run made it, `run`: `route` (`in-place` or `store`), `manifest` (`exact`, `differs` or `unknown`: the
+  workspace against the lock), `built[]` (each project `from` the `workspace` or the `store`, with its `entry`),
+  `fetched[]`, `evicted[]`, the workspace's heads and trees, `moved[]`. `run` is never part of the
   atlas's identity and never diffed.
 
 **The used-file ledger** (`usedfiles.py`, `atlases/<id>/used.jsonl.gz`): after the build, one row per platform file

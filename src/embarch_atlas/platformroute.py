@@ -12,7 +12,8 @@ class RouteMissing(RuntimeError):
     pass
 
 
-def recorded(path: Path = ROUTE_FILE) -> dict:
+def recorded(path: Path | None = None) -> dict:
+    path = path or ROUTE_FILE
     if not path.is_file():
         raise RouteMissing(f"no recorded build route ({path} is missing): the store cannot build until the owner's "
                            f"session runs the gate once on a real Zephyr: {GATE}")

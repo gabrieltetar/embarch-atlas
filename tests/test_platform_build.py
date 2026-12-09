@@ -8,7 +8,7 @@ import jsonschema
 import pytest
 
 import tern_fixture as T
-from embarch_atlas import build, platform as PF, violation
+from embarch_atlas import build, platform as PF, platformroute as PR, violation
 from embarch_atlas.common import read_json
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "platform.schema.json").read_text())
@@ -19,7 +19,8 @@ def apply_in(repo: Path, text: str) -> None:
 
 
 @pytest.fixture
-def tern(tmp_path) -> T.Tern:
+def tern(tmp_path, monkeypatch) -> T.Tern:
+    monkeypatch.setattr(PR, "ROUTE_FILE", tmp_path / "no-route.json")
     t = T.make(tmp_path)
     apply_in(t.zephyr, T.ADC_SETTLE)
     return t
