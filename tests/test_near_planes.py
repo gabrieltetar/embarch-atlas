@@ -97,8 +97,8 @@ def test_the_core_sample_is_the_plane_closure_top_first_and_says_where_it_breaks
     for a, cells in s.items():
         order = [c["plane"] for c in cells]
         assert order == [p for p in near.SAMPLE_PLANES if p in order], a
-        feat = (rows[a].get("at") or {}).get("feature")
-        assert {ch[0] for c in cells for ch in c["chips"]} <= closure(rows, a) | {feat}, a
+        assert {ch[0] for c in cells if c["plane"] != "feat" for ch in c["chips"]} <= closure(rows, a), a
+        assert all(ch[0].startswith("feat:") for c in cells if c["plane"] == "feat" for ch in c["chips"]), a
     r17 = {c["plane"]: c for c in s["hw:main:R17"]}
     walk, at = [], "hw:main:R17"
     for _ in range(3):

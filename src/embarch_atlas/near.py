@@ -584,10 +584,18 @@ def sample(rows: dict, a: str, hop_words: str) -> list[dict] | None:
             cells[plane]["break"] = {"class": cls, "words": words}
 
     put([a, r.get("label") or a, r.get("mark") or ""])
-    feat = (r.get("at") or {}).get("feature")
+    feats, at = ([a] if home == "feat" else []), a
+    for _ in range(SAMPLE_DEPTH):
+        up = next((p[0] for p in rows.get(at, {}).get("up") or [] if p[0] in rows), None)
+        if not up:
+            break
+        if up.startswith("feat:"):
+            feats.append(up)
+        at = up
+    feat = feats[0] if feats else (r.get("at") or {}).get("feature")
     if feat and home != "feat" and feat in rows:
         put([feat, rows[feat].get("label") or feat, rows[feat].get("mark") or ""])
-    for f in [x for x in [feat or (a if home == "feat" else None)] if x in rows]:
+    for f in feats or [x for x in [feat] if x in rows]:
         for p in rows[f].get("next") or []:
             if p[0] and p[2] == BREAK_MARK:
                 broke("feat", "hop", f"{hop_words}: {rows[f].get('label') or f} to {p[1]}")
