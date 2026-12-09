@@ -377,6 +377,16 @@ the run, its date and its length), which the MAP line ends with. `binding <compa
 read it, from `bindings.json`: file, blob, properties with type, required, deprecated and default, child-binding
 properties and includes.
 
+**What moved between two platforms** (`bindingdiff.py`). The diff between two atlases opens with a `## Platform`
+block (`platform.schema.json` `$defs/diff`), read from the stable parts of the two stamps and never from `run`, so two
+atlases that differ only in how they were made diff as `platform unchanged`: whether the key moved; each project whose
+pin or trees changed, with how many of the files this image reads changed; patches added, dropped and refreshed; the
+used files whose blob changed, by directory; the property differences of every binding both images read whose blob
+changed (added, removed, moved to or from the child binding, retyped, now or no longer required, now deprecated; a move
+is matched by the property's name and says so); and the findings present in one atlas only, in four bins: changed with
+the platform (rule class `platform`, an `sw:` address or a `code:` address under a moved project), with the firmware
+(`code:fw:`), with both, or not attributed. `platform vs=<atlas>` and `binding <compatible> vs=<atlas>` print the same.
+
 **Lookups on an older atlas** (`platformfiles.py`): an atlas's platform files are read through its ledger, never
 trusted by path. `code` and `states` (`codeq.Index.text` and the per-file extraction) read a platform file from its
 path only when its blob is the one the ledger recorded; otherwise from git objects, the workspace's clone first, then

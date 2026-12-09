@@ -201,9 +201,11 @@ def diff_inputs(A: Path, B: Path) -> dict:
 
 
 def diff(A: Path, B: Path) -> dict:
+    from .bindingdiff import platform_block
     sa, sb = joined_stamp(A, read_json(A / "atlas.json")), joined_stamp(B, read_json(B / "atlas.json"))
     return {
         "a": sa["id"], "b": sb["id"],
+        "platform": platform_block(A, B),
         "stamp": diff_stamps(sa, sb),
         "dt": diff_dt(_load(A, "dt.json"), _load(B, "dt.json")),
         "pins": diff_pins(_load(A, "pins.json"), _load(B, "pins.json")),
@@ -222,8 +224,9 @@ def _list(L: list[str], title: str, items: list[str], cap: int = 25) -> None:
 
 
 def render(d: dict) -> str:
+    from .bindingdiff import render_block
     s = d["stamp"]
-    L = [f"# Atlas diff: {d['a']} -> {d['b']}", "", "## Stamp", "",
+    L = [f"# Atlas diff: {d['a']} -> {d['b']}", "", *render_block(d.get("platform")), "## Stamp", "",
          f"- commit: `{(s['commit'][0] or '')[:12]}` -> `{(s['commit'][1] or '')[:12]}`"]
     for k in ("target", "board", "app", "sources"):
         if k in s:

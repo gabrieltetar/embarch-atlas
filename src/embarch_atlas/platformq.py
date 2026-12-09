@@ -144,3 +144,26 @@ def binding_answer(atlas: Path, compatible: str) -> str:
         if b.get("include"):
             out.append(f"  include: {', '.join(b['include'])}")
     return "\n".join(out) + "\n"
+
+
+def platform_vs(ad: Path, atlas: Path, other: Path) -> str:
+    from .bindingdiff import platform_block, render_block
+    block = platform_block(other, atlas)
+    if block is None:
+        return f"{other.name} or {atlas.name} was built before the atlas recorded its platform\n"
+    lines = [x[2:] if x.startswith("- ") else x for x in render_block(block) if x and not x.startswith("## ")]
+    return "\n".join(lines) + "\n"
+
+
+def binding_vs(atlas: Path, other: Path, compatible: str) -> str:
+    from .bindingdiff import diff_bindings
+    a = read_json(other / BINDINGS) if (other / BINDINGS).is_file() else {}
+    b = read_json(atlas / BINDINGS) if (atlas / BINDINGS).is_file() else {}
+    rows = [r for r in diff_bindings(a, b) if r["compatible"] == compatible]
+    head = binding_answer(atlas, compatible)
+    if not rows:
+        return head + f"vs {other.name}: no property difference\n"
+    return head + f"vs {other.name}:\n" + "".join(
+        f"  `{r['property']}` {r['change']}" + (f" to {r['to']}" if r.get("to") else "")
+        + (f" ({r['from_type']} -> {r['to_type']})" if r["change"] == "retyped" else "")
+        + (" (matched by name)" if r.get("inferred") else "") + "\n" for r in rows)

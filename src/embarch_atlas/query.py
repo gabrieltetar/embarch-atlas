@@ -1795,8 +1795,9 @@ def register(sub, groups) -> None:
         (["--build"], {"help": "a build dir (default: the atlas's pinned build)"}),
         (["--offset"], {"type": int, "default": 0}))
     add("platform", platform, (["project"], {"nargs": "?"}), (["--timeline"], {"action": "store_true"}),
+        (["--vs"], {"help": "another atlas: what moved from it to this one"}), (["--offset"], {"type": int, "default": 0}))
+    add("binding", binding, (["compatible"], {}), (["--vs"], {"help": "another atlas: the property differences"}),
         (["--offset"], {"type": int, "default": 0}))
-    add("binding", binding, (["compatible"], {}), (["--offset"], {"type": int, "default": 0}))
     add("code", code, (["symbol"], {}), (["--build"], {"help": "a build dir (default: the atlas's pinned build)"}),
         (["--show"], {"choices": ["all", "def", "refs"], "default": "all"}),
         (["--match"], {"help": "a regex or words: only the matching lines of each body or file"}),
@@ -2348,25 +2349,44 @@ BUDGET.update({"platform": 2500, "binding": 2500})
 
 
 @_stamped
-def platform(a: Atlas, project: str | None = None, timeline: bool = False, offset: int = 0) -> str:
+def platform(a: Atlas, project: str | None = None, timeline: bool = False, vs: str | None = None, offset: int = 0) -> str:
     """The Zephyr and west projects this atlas was built on: version, patches, which projects the build used, whether
     the build is the platform the commit pins (exact, mixed or unverified) and since when the firmware has been on it.
-    `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform."""
+    `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform.
+    `vs`: another atlas: what moved from it to this one (projects, patches, files this image reads, bindings, findings)."""
     from . import platformq
     if not a.atlas:
         return _missing("atlas", "no atlas: run /atlas-build")
-    body = platformq.platform_answer(a.dir, a.atlas, project, timeline)
+    if vs:
+        from .build import resolve_atlas
+        try:
+            other = resolve_atlas(a.dir, vs)
+        except SystemExit as e:
+            return _missing("atlas", str(e))
+        body = platformq.platform_vs(a.dir, a.atlas, other)
+    else:
+        body = platformq.platform_answer(a.dir, a.atlas, project, timeline)
     return _cap(_header(f"{a.atlas.name}/atlas.json platform") + body, "platform", offset)
 
 
 @_stamped
-def binding(a: Atlas, compatible: str, offset: int = 0) -> str:
+def binding(a: Atlas, compatible: str, vs: str | None = None, offset: int = 0) -> str:
     """A devicetree binding as this atlas's build read it (patched where a patch touched it): its file, project and
-    properties with type, required, deprecated and default."""
+    properties with type, required, deprecated and default. `vs`: another atlas: each property added, removed, moved
+    to or from the child binding, retyped, newly required or newly deprecated."""
     from . import platformq
     if not a.atlas:
         return _missing("atlas", "no atlas: run /atlas-build")
-    return _cap(_header(f"{a.atlas.name}/bindings.json") + platformq.binding_answer(a.atlas, compatible), "binding", offset)
+    if vs:
+        from .build import resolve_atlas
+        try:
+            other = resolve_atlas(a.dir, vs)
+        except SystemExit as e:
+            return _missing("atlas", str(e))
+        body = platformq.binding_vs(a.atlas, other, compatible)
+    else:
+        body = platformq.binding_answer(a.atlas, compatible)
+    return _cap(_header(f"{a.atlas.name}/bindings.json") + body, "binding", offset)
 
 
 TOOLS.update({"platform": platform, "binding": binding})

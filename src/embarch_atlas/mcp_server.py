@@ -384,17 +384,20 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         return query.connected(view(), pin_a, pin_b, config, unit_id, board, offset)
 
     @server.tool(annotations=READ_ONLY)
-    def platform(project: str | None = None, timeline: bool = False, offset: int = 0) -> str:
+    def platform(project: str | None = None, timeline: bool = False, vs: str | None = None, offset: int = 0) -> str:
         """The Zephyr and west projects this atlas was built on: version, patches, which projects the build used, whether
         the build is the platform the commit pins (exact, mixed or unverified) and since when the firmware has been on it.
-        `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform."""
-        return query.platform(view(), project, timeline, offset)
+        `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform.
+        `vs`: another atlas: what moved from it to this one (projects, patches, files this image reads, bindings,
+        findings)."""
+        return query.platform(view(), project, timeline, vs, offset)
 
     @server.tool(annotations=READ_ONLY)
-    def binding(compatible: str, offset: int = 0) -> str:
+    def binding(compatible: str, vs: str | None = None, offset: int = 0) -> str:
         """A devicetree binding as this atlas's build read it (patched where a patch touched it): its file, project and
-        properties with type, required, deprecated and default."""
-        return query.binding(view(), compatible, offset)
+        properties with type, required, deprecated and default. `vs`: another atlas: each property added, removed, moved
+        to or from the child binding, retyped, newly required or newly deprecated."""
+        return query.binding(view(), compatible, vs, offset)
 
     @server.tool(annotations=READ_ONLY)
     def rule(rule_id: str, offset: int = 0) -> str:
