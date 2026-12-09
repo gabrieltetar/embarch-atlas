@@ -299,6 +299,21 @@ beside its final place and renamed into it, under one lock file per store, so tw
 one whole entry. `restore` rebuilds a removed entry from the object repository and a clone given; what neither holds
 is named, with the commit a clone must hold. `index.json` records each entry and whether it is on disk.
 
+**Fetching, keeping the last two, restoring.** A pinned revision no local clone holds is fetched into the store's
+object repository for that project, never into the engineer's clone: `git fetch --depth 1 --no-tags <url> <sha, or
+the tag>`, with no prompt (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode) and a time limit, from the URL the commit's
+manifest gives. It is the atlas's one network action, so it runs only with `[platform] fetch = true` in `atlas.toml`
+or `--fetch` on `build` or `update`, and never from the hook's bump; otherwise the project is `mixed` and the finding
+and the log say `embarch-atlas build <target> <commit> --fetch`. `run.fetched[]` records project, revision, commit,
+URL and destination. After each build the store remembers the build's platform key per target with the entries it
+used; entries no longer used by the two most recent keys of any target (`[platform] keep`) are removed, with the
+build directory and worktree of the atlas that used them last, and listed in that build's `run.evicted[]`. Their
+`.tree.json` stays, so `embarch-atlas platform restore <atlas>` puts them back from the object repository and the
+workspace's clones, with the same tree hash; `platform gc` runs the removal alone. A build that fails while no
+installed Zephyr SDK matches the built Zephyr's `SDK_VERSION` (same major and minor; `[platform] sdk_roots`, default
+`~` and `/opt`) stops as `platform-toolchain-missing`, never falling back to the workspace; a build from the store
+whose Zephyr is not the workspace's uses a matching SDK through `ZEPHYR_SDK_INSTALL_DIR`.
+
 **The build** (`build.run_build`, `platform.plan`): before building, the lock and both trees of every pinned project;
 a patch that fails stops the build (`platform-patch-fails`, no atlas). A project whose workspace tree is not its
 expected tree, and whose pinned commit its clone holds, is taken from the store (`platform.route_through_store`), by
@@ -1412,6 +1427,12 @@ trunk = "origin/main"                # default: origin/HEAD, else origin/main, o
 exclude = ["backup/*"]               # names never counted (default: backup/*, *backup*, *pre-rebase*, *-pre-*, wip/*, tmp/*)
 dormant_days = 60                    # a ref idle this much longer than the atlas's commit is listed apart
 max_refs = 12                        # in-flight refs mapped, newest first
+
+[platform]                           # optional: the platform's store ("The platform")
+cache = "~/.cache/embarch-atlas/x"   # the store folder (default: $EMBARCH_ATLAS_CACHE, else ~/.cache/embarch-atlas/<fw>-<hash>/store)
+fetch = false                        # fetch a pinned revision no clone has into the store (the hook never does)
+keep = 2                             # platform keys per target whose store entries stay on disk
+sdk_roots = ["~", "/opt"]            # where installed Zephyr SDKs are looked for
 ```
 
 An atlas id is `<target>@<commit12>`.
@@ -1445,8 +1466,9 @@ An atlas id is `<target>@<commit12>`.
 | `mcu svd <svd> --doc-id <id>` | `svd` | registers/fields as records under the SVD doc |
 | `mcu vote --svd-doc <id> --rm-doc <id> [--header <h>] [--periph P]` | `vote` | SVD vs header vs RM: `conflict` / `quirk` (correct omission) / `rule` records under the RM doc |
 | `mcu rm-outline <rm>` / `rm-sections <atlas>` / `rm-text <rm> <item>` / `rm-check <rm> [--chapter C]` / `rm-freeze <rm> [--item I \| --sections S \| --retire E]` | `rm` | outline; the worklist for peripherals in use; one work item's text with `[p.N]` markers; verify distilled RM files; freeze them in `cache/llm/` |
-| `build <target> [<commit>] [--no-board]` | `build` | worktree, west build, artifacts, stamp; a target with `no_board` writes the stamp alone (below) |
+| `build <target> [<commit>] [--no-board] [--fetch]` | `build` | worktree, west build, artifacts, stamp; the commit's own platform, from the store when the workspace does not hold it (`--fetch`: fetch a revision no clone has into the atlas's cache); a target with `no_board` writes the stamp alone (below) |
 | `platform declare <range> --manifest <sha> [--note]` | `platformcli` | pairs a firmware commit or range (`A..B`) with the manifest repo's commit it was built with, in `platforms/declared.json`; a declaration wins over every other basis ("The platform") |
+| `platform gc [--keep N]` / `platform restore <atlas>` | `platformcli` | remove store entries no longer used by the most recent platform keys of each target; put back the entries an atlas was built from ("The platform") |
 | `kconfig-extract <atlas>` | `build` | writes kconfig.json for an atlas that lacks it, from its build dir: no rebuild, and only while the workspace's Zephyr is the build's |
 | `join <atlas>` | `join` | dt.json, in_use.json, pins, checks, mismatches, MAP.md, graph.json |
 | `graph <atlas> [--relayout]` | `graph` | graph.json again from what `join` wrote (also run by `join`); `--relayout` forgets the places `map_layout.json` keeps |

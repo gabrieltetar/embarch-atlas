@@ -71,7 +71,7 @@
     "url": {"type": ["string", "null"]},
     "revision": {"type": "string"},
     "sha": {"oneOf": [{"$ref": "#/$defs/sha"}, {"type": "null"}]},
-    "resolved": {"enum": ["sha", "tag", "branch", "missing", "uncloned", "recorded", "declared"]},
+    "resolved": {"enum": ["sha", "tag", "branch", "missing", "uncloned", "recorded", "declared", "fetched"]},
     "status": {"enum": ["pinned", "floating", "missing", "inactive"]},
     "from": {"type": "string"},
     "groups": {"type": "array", "items": {"type": "string"}},

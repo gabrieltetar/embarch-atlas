@@ -22,6 +22,56 @@ def cmd_declare(args) -> int:
     return 0
 
 
+def _target_cfg(args):
+    from .build import load_toml, resolve_atlas_dir, target_config
+    ad = resolve_atlas_dir(args)
+    name = getattr(args, "target", None) or next((t.get("name") for t in load_toml(ad).get("targets") or []), "")
+    return ad, target_config(ad, name or "")
+
+
+def cmd_gc(args) -> int:
+    from . import modstore as MS
+    from .platform import store_of
+    ad, cfg = _target_cfg(args)
+    if not cfg.get("fw"):
+        print("platform gc: the firmware repo is unknown (atlas.toml [project] fw)", file=sys.stderr)
+        return 2
+    store = store_of(Path(cfg["fw"]), cfg)
+    keep = args.keep or int((cfg.get("platform") or {}).get("keep") or MS.KEEP)
+    gone = MS.evict(store, keep) if (store / MS.INDEX).is_file() else []
+    for x in gone:
+        print(f"removed {x['entry']} (last used by {x.get('last_used_by')})")
+    print(f"{store}: {len(gone)} entries removed; the {keep} most recent platform keys of each target kept")
+    return 0
+
+
+def cmd_restore(args) -> int:
+    from . import modstore as MS
+    from .build import resolve_atlas
+    from .common import read_json
+    from .platform import store_of
+    ad, cfg = _target_cfg(args)
+    atlas = resolve_atlas(ad, args.atlas)
+    st = read_json(atlas / "atlas.json")
+    plat = st.get("platform") or {}
+    store = store_of(Path(cfg["fw"]), cfg)
+    top = Path(cfg.get("west_topdir") or ".")
+    paths = {x["name"]: x["path"] for x in plat.get("projects") or []}
+    rc = 0
+    for b in (plat.get("run") or {}).get("built") or []:
+        if b.get("from") != "store":
+            continue
+        project, tree12 = b["entry"].split("/", 1)
+        clone = top / paths.get(project, project)
+        try:
+            path = MS.restore(store, project, tree12, clone=clone if (clone / ".git").exists() else None)
+            print(f"{b['entry']}: {path}")
+        except MS.StoreError as e:
+            print(f"platform restore: {e}", file=sys.stderr)
+            rc = 1
+    return rc
+
+
 def register(sub, groups) -> None:
     p = sub.add_parser("platform", help="the platform a firmware commit pins: declare a pairing with a manifest commit")
     ps = p.add_subparsers(dest="platform_verb", required=True)
@@ -32,3 +82,12 @@ def register(sub, groups) -> None:
     d.add_argument("--target", help="the target whose fw repo the range names (default: any)")
     d.add_argument("--note")
     d.set_defaults(func=cmd_declare)
+    g = ps.add_parser("gc", help="remove store entries no longer used by the most recent platform keys of each target")
+    g.add_argument("--keep", type=int, help="platform keys kept per target (default: [platform] keep, else 2)")
+    g.add_argument("--target")
+    g.set_defaults(func=cmd_gc)
+    r = ps.add_parser("restore", help="put back the store entries an atlas was built from, from the atlas's object store "
+                                      "and the workspace's clones")
+    r.add_argument("atlas")
+    r.add_argument("--target")
+    r.set_defaults(func=cmd_restore)

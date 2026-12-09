@@ -473,7 +473,8 @@ def run_no_board(ad: Path, cfg: dict, fw: Path, commit: str, out: Path, log=prin
     return out
 
 
-def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False, log=print) -> Path:
+def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False, log=print,
+              fetch: bool | None = None) -> Path:
     no_board = bool(cfg.get("no_board"))
     if no_board and cfg.get("board"):
         raise BuildError(f"target {cfg['target']} states no_board and names board {cfg['board']}: a target has one "
@@ -518,7 +519,9 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     log(f"platform: workspace against {commit[:12]}'s lock: {PF.summary_line(pplan)}")
     from .modstore import StoreError
     try:
-        swap, route = PF.route_through_store(pplan, fw, cfg, ad, log)
+        allow = bool((cfg.get("platform") or {}).get("fetch")) if fetch is None else fetch
+        swap, route, fetched = PF.route_through_store(pplan, fw, cfg, ad, log, fetch=allow,
+                                                      hint=f"embarch-atlas build {cfg['target']} {commit[:12]} --fetch")
     except StoreError as e:
         raise BuildError(f"the store could not make the commit's platform: {e}") from e
     zb_build = PF.swapped_base(pplan, swap, zb)
@@ -547,6 +550,14 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     if wbin:
         env["PATH"] = wbin + os.pathsep + env.get("PATH", "")
         env.setdefault("VIRTUAL_ENV", str(Path(wbin).parent))
+    from . import sdk as SDK
+    sdk_roots = (cfg.get("platform") or {}).get("sdk_roots")
+    sdks = SDK.installed(sdk_roots) + ([(SDK.version_tuple(Path(env["ZEPHYR_SDK_INSTALL_DIR"]).name) or (0,),
+                                         Path(env["ZEPHYR_SDK_INSTALL_DIR"]))] if env.get("ZEPHYR_SDK_INSTALL_DIR") else [])
+    sdk_wants = SDK.wanted(zb_build)
+    sdk_dir = SDK.choose(SDK.version_tuple(sdk_wants), sdks) if sdk_wants else None
+    if swapped_zephyr and sdk_dir is not None:
+        env["ZEPHYR_SDK_INSTALL_DIR"] = str(sdk_dir)
     logf = ad / ".work" / f"{bdir_name}.log"
     log(f"west build -> {bdir} (log {logf})")
     with open(logf, "w", encoding="utf-8") as lf:
@@ -555,6 +566,9 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         r = subprocess.run(cmd, cwd=topdir, stdout=lf, stderr=subprocess.STDOUT, env=env)
     if r.returncode:
         tail = logf.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+        if sdk_wants and sdk_dir is None:
+            raise BuildError(f"{SDK.TOOLCHAIN_MISSING}: the Zephyr this commit pins wants Zephyr SDK {sdk_wants}; installed: "
+                             + (", ".join(str(d) for _, d in sdks) or "none") + f" (log {logf})")
         raise BuildError(f"west build failed ({r.returncode}); last lines of {logf}:\n" + "\n".join(tail))
     moved = PF.rehash(pplan, swap)
     from .kconfig import image_dir
@@ -593,7 +607,8 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
                        "zephyr_modules": mods, "artifacts": copied, "tools": tools,
                        "zephyr_base": str(zb_build) if zb_build else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
                        "from_worktree": ev},
-             "platform": PF.stamp_object(pplan, moved, led, swap)}
+             "platform": PF.stamp_object(pplan, moved, led, swap, fetched)}
+    extra["platform"]["run"]["evicted"] = PF.keep_last(ad, fw, cur, cfg, atlas_id, extra["platform"], swap, log)
     for line in PF.mixed_lines(extra["platform"]):
         log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)
@@ -684,7 +699,7 @@ def cmd_build(args) -> int:
     if not cfg["from_toml"]:
         print(f"note: no {ad / 'atlas.toml'}; using flags only", file=sys.stderr)
     try:
-        out = run_build(ad, cfg, args.commit, force=args.force)
+        out = run_build(ad, cfg, args.commit, force=args.force, fetch=True if args.fetch else None)
     except BuildError as e:
         print(f"build: {e}", file=sys.stderr)
         return 1
@@ -714,6 +729,8 @@ def register(sub, groups) -> None:
     p.add_argument("target")
     p.add_argument("commit", nargs="?", default="HEAD")
     p.add_argument("--force", action="store_true", help="rebuild an existing atlas (development only)")
+    p.add_argument("--fetch", action="store_true", help="fetch a pinned revision no local clone has into the atlas's own "
+                   "cache (default: atlas.toml [platform] fetch)")
     add_config_flags(p)
     p.set_defaults(func=cmd_build)
     p = sub.add_parser("kconfig-extract", help="write kconfig.json for an atlas that lacks it, from its build dir "

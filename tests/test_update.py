@@ -45,7 +45,7 @@ def test_carried_verdicts_are_joined_again_so_the_report_counts_them(tmp_path, m
     new.mkdir(parents=True)
     calls = []
     monkeypatch.setattr(B, "target_config", lambda ad_, target: {})
-    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print: new)
+    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print, fetch=None: new)
     monkeypatch.setattr(U, "previous_atlas", lambda *a, **k: None)
     monkeypatch.setattr(J, "run", lambda ad_, atlas, log=print: calls.append("join"))
     monkeypatch.setattr(U, "rm_todo", lambda ad_, atlas: None)
@@ -138,7 +138,7 @@ def test_update_runs_once_the_changed_document_is_translated(tmp_path, monkeypat
                    "doc_id": ds.DOC_ID, "kind": "datasheet"})
     freeze.freeze(ad, ds.DOC_ID, model="m")
     monkeypatch.setattr(B, "target_config", lambda ad_, target: {})
-    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print: _atlas(ad, new.name, "2026-10-02T00:00:00Z"))
+    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print, fetch=None: _atlas(ad, new.name, "2026-10-02T00:00:00Z"))
     monkeypatch.setattr(J, "run", lambda ad_, atlas, log=print: None)
     monkeypatch.setattr(update, "rm_todo", lambda ad_, atlas: None)
     monkeypatch.setattr(update, "second_look_diff", lambda ad_, atlas, prev: {

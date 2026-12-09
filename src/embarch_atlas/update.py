@@ -224,7 +224,8 @@ def _sha(repo: Path, rev: str) -> str | None:
     return r.stdout.strip() or None if r.returncode == 0 else None
 
 
-def run(ad: Path, target: str, commit: str = "HEAD", log=print, locked: bool = False, via: str = "update") -> int:
+def run(ad: Path, target: str, commit: str = "HEAD", log=print, locked: bool = False, via: str = "update",
+        fetch: bool | None = None) -> int:
     """Bump `target` to `commit` (exit 0 done, 1 failed, 2 stopped, 3 refused: another bump holds the lock).
 
     Every bump, by hand or from the hook (`bump.py`), runs under the bump lock and records its outcome in
@@ -238,7 +239,7 @@ def run(ad: Path, target: str, commit: str = "HEAD", log=print, locked: bool = F
             log(f"update: refused, one bump at a time: {bump.busy(ad)}")
             return 3
     try:
-        return _run(ad, target, commit, log, via)
+        return _run(ad, target, commit, log, via, False if via == "hook" else fetch)
     finally:
         bump.release(lock)
 
@@ -254,7 +255,7 @@ def _head(cfg: dict, commit: str) -> str | None:
         return None
 
 
-def _run(ad: Path, target: str, commit: str, log, via: str) -> int:
+def _run(ad: Path, target: str, commit: str, log, via: str, fetch: bool | None = None) -> int:
     from .build import BuildError, run_build, target_config
     from . import bump
     cfg = target_config(ad, target)
@@ -274,7 +275,7 @@ def _run(ad: Path, target: str, commit: str, log, via: str) -> int:
             "schematic, then update again.")
         return done("stopped", 2, "a translation is behind its source: " + "; ".join(behind))
     try:
-        atlas = run_build(ad, cfg, commit, log=log)
+        atlas = run_build(ad, cfg, commit, log=log, fetch=fetch)
     except BuildError as e:
         log(f"update: build failed: {e}")
         return done("failed", 1, f"build failed: {str(e).splitlines()[0][:300]}")
@@ -327,7 +328,7 @@ def _join_and_queue(ad: Path, atlas: Path, prev: Path | None, target: str, log) 
 
 def cmd_update(args) -> int:
     from .build import resolve_atlas_dir
-    return run(resolve_atlas_dir(args), args.target, args.commit)
+    return run(resolve_atlas_dir(args), args.target, args.commit, fetch=True if args.fetch else None)
 
 
 def register(sub, groups) -> None:
@@ -336,6 +337,8 @@ def register(sub, groups) -> None:
                                       "(exit 3 while another holds the bump lock)")
     p.add_argument("target")
     p.add_argument("commit", nargs="?", default="HEAD")
+    p.add_argument("--fetch", action="store_true", help="fetch a pinned revision no local clone has into the atlas's own "
+                   "cache (default: atlas.toml [platform] fetch; the hook never fetches)")
     p.set_defaults(func=cmd_update)
 
 

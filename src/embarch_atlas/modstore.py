@@ -232,6 +232,8 @@ def restore(store: Path, project: str, tree: str, clone: Path | None = None) -> 
         meta = read_meta(store, project, tree)
         if meta is None:
             raise StoreError(f"{entry_key(project, tree)}: the store has no record of this entry")
+        if not verify(store, project, meta["tree"]):
+            return entry_root(store, project, meta["tree"]) / meta["dirname"]
         blobs = Blobs([clone, objects_repo(store, project)])
         try:
             path = _build(store, project, meta["dirname"], meta, blobs)
@@ -247,3 +249,72 @@ def remove(store: Path, project: str, tree: str) -> None:
         if root.exists():
             shutil.rmtree(root)
         note(store, entry_key(project, tree), on_disk=False)
+
+
+FETCH_TIMEOUT_S = 600
+KEEP = 2
+
+
+def fetch(store: Path, project: str, url: str, revision: str, timeout: int = FETCH_TIMEOUT_S) -> str:
+    from .platformlock import FULL_SHA, rev_parse
+    repo = objects_repo(store, project)
+    refspec = revision if FULL_SHA.fullmatch(revision) else f"+refs/tags/{revision}:refs/tags/{revision}"
+    env = read_env()
+    env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    cmd = ["git", f"--git-dir={repo}", "fetch", "--depth", "1", "--no-tags", url, refspec]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise StoreError(f"fetching {project} {revision} from {url} took more than {timeout} s") from e
+    if r.returncode:
+        raise StoreError(f"fetching {project} {revision} from {url} failed: {r.stderr.strip()[:300]}")
+    sha = rev_parse(repo, revision) or rev_parse(repo, "FETCH_HEAD")
+    if not sha:
+        raise StoreError(f"fetched {project} from {url} but {revision} is not a commit there")
+    return sha
+
+
+def cached_commit(store: Path, project: str, revision: str) -> str | None:
+    from .platformlock import rev_parse
+    repo = store / OBJECTS / f"{project}.git"
+    if not (repo / "HEAD").is_file():
+        return None
+    return rev_parse(repo, revision) or rev_parse(repo, f"refs/tags/{revision}")
+
+
+def remember(store: Path, target: str, key: str | None, entries: list[str], atlas: str, at: str) -> None:
+    doc = _index(store)
+    rows = [r for r in doc.setdefault("keys", {}).setdefault(target, []) if r["key"] != key]
+    rows.append({"key": key, "entries": sorted(entries), "atlas": atlas, "at": at})
+    doc["keys"][target] = rows
+    _write_index(store, doc)
+
+
+def evict(store: Path, keep: int = KEEP) -> list[dict]:
+    with locked(store):
+        doc = _index(store)
+        kept: set[str] = set()
+        last_user: dict[str, str] = {}
+        for rows in doc.get("keys", {}).values():
+            for r in rows[-keep:]:
+                kept.update(r["entries"])
+            for r in rows:
+                for e in r["entries"]:
+                    last_user[e] = r["atlas"]
+        out = []
+        for key, info in sorted(doc.get("entries", {}).items()):
+            if key in kept or not info.get("on_disk"):
+                continue
+            root = store / key
+            if root.exists():
+                shutil.rmtree(root)
+            info["on_disk"] = False
+            out.append({"entry": key, "last_used_by": last_user.get(key)})
+        doc["evicted_atlases"] = sorted({x["last_used_by"] for x in out if x["last_used_by"]}
+                                        | set(doc.get("evicted_atlases") or []))
+        _write_index(store, doc)
+    return out
+
+
+def entries_of(store: Path) -> dict:
+    return _index(store).get("entries", {})

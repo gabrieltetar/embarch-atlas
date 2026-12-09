@@ -124,7 +124,7 @@ def test_map_lists_rm_chapters_after_update(tmp_path, monkeypatch):
     from embarch_atlas import build as B
     ad, atlas = _with_rm(tmp_path)
     monkeypatch.setattr(B, "target_config", lambda ad_, target: {})
-    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print: atlas)
+    monkeypatch.setattr(B, "run_build", lambda ad_, cfg, commit, log=print, fetch=None: atlas)
     monkeypatch.setattr(update, "second_look_diff", lambda ad_, a_, prev: {
         "frozen": 0, "carried": 0, "queued": 0, "diff": 0, "backlog": 0, "batches": 0, "prev_queue": False})
     assert update.run(ad, "demo", "HEAD", log=lambda *_: None) == 0

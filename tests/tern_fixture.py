@@ -51,6 +51,9 @@ elif cmd == "build":
                                                             if k.startswith(("ZEPHYR", "WEST", "GIT_"))}}
     with open(here / "stub_west_calls.jsonl", "a") as f:
         f.write(json.dumps(rec) + "\n")
+    if conf.get("fail"):
+        print("stub build failed")
+        sys.exit(1)
     d = Path(argv[argv.index("-d") + 1]); s = Path(argv[argv.index("-s") + 1])
     mods = next(x for x in argv if x.startswith("-DZEPHYR_MODULES=")).split("=", 1)[1].split(";")
     fwmod = next((m for m in mods if (Path(m) / "boards").is_dir()), str(s))
@@ -203,6 +206,7 @@ def zephyr_files(tag: str, hal_sha: str, cmsis_sha: str) -> dict[str, str]:
         "subsys/logging/Kconfig.swo": "config LOG_SWO\n\tbool\n",
         "samples/hello_world/CMakeLists.txt": "project(hello_world)\n",
         "samples/hello_world/src/main.c": "int main(void) { return 0; }\n",
+        "scripts/dts/python-devicetree/src/devicetree/edtlib.py": f"EDTLIB = '{tag}'\n",
     }
 
 

@@ -6,7 +6,6 @@ import datetime as dt
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -20,15 +19,14 @@ import yaml
 from embarch_atlas import platformlock as PL
 from embarch_atlas import platformroute as PR
 from embarch_atlas import usedfiles as UF
+from embarch_atlas.sdk import TOOLCHAIN_MISSING, choose as choose_sdk, installed as installed_sdks, version_tuple
 
 BUILD_TIMEOUT_S = 1800
 SAMPLE = Path("samples") / "hello_world"
 STRIP_ENV = ("ZEPHYR_BASE", "ZEPHYR_MODULES", "ZEPHYR_EXTRA_MODULES", "EXTRA_ZEPHYR_MODULES", "ZEPHYR_SDK_INSTALL_DIR",
              "ZEPHYR_TOOLCHAIN_VARIANT")
 PLACEHOLDER = "gate_none"
-TOOLCHAIN_MISSING = "platform-toolchain-missing"
 EXIT_NO_ROUTE, EXIT_TOOLCHAIN = 1, 3
-SDK_GLOB = "zephyr-sdk-*"
 WEST_COMMANDS = "scripts/west-commands.yml"
 FULL_RECORD = "platform_route.full.json"
 
@@ -83,30 +81,6 @@ def west_rows(west: str, topdir: Path) -> list[dict]:
 def zephyr_base(west: str, topdir: Path) -> Path:
     r = subprocess.run([west, "config", "zephyr.base"], cwd=topdir, capture_output=True, text=True)
     return (topdir / (r.stdout.strip() or "zephyr")).resolve()
-
-
-def version_tuple(text: str) -> tuple[int, ...] | None:
-    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
-    return tuple(int(x) for x in m.groups(default="0")) if m else None
-
-
-def installed_sdks(roots: list[Path]) -> list[tuple[tuple[int, ...], Path]]:
-    out = []
-    for root in roots:
-        for d in sorted(root.glob(SDK_GLOB)) if root.is_dir() else []:
-            f = d / "sdk_version"
-            v = version_tuple(f.read_text(encoding="utf-8")) if f.is_file() else version_tuple(d.name)
-            if v and d.is_dir():
-                out.append((v, d.resolve()))
-    return sorted(set(out))
-
-
-def choose_sdk(wants: tuple[int, ...] | None, sdks: list[tuple[tuple[int, ...], Path]]) -> Path | None:
-    if wants is None:
-        return sdks[-1][1] if sdks else None
-    same = [(v, d) for v, d in sdks if v[:2] == wants[:2]]
-    exact = [d for v, d in same if v == wants]
-    return exact[0] if exact else (same[-1][1] if same else None)
 
 
 def clean_env(west: str, sdk: Path | None) -> dict:
@@ -294,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     if not mods:
         mods.append(str(placeholder_module(out / "placeholder")))
     wants_text = (base / "SDK_VERSION").read_text(encoding="utf-8").strip() if (base / "SDK_VERSION").is_file() else None
-    sdks = installed_sdks([Path(x).expanduser() for x in (a.sdk_root or ["~", "/opt"])])
+    sdks = installed_sdks(a.sdk_root)
     sdk = choose_sdk(version_tuple(wants_text) if wants_text else None, sdks)
     doc = {"schema": 1, "recorded_by": "tools/platform_gate.py",
            "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "board": a.board, "sample": str(SAMPLE),

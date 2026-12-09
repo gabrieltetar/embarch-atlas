@@ -82,7 +82,7 @@ def plan(ad: Path, fw_checkout: Path, commit: str, topdir: Path, west: str, proj
     rows = []
     for lp in lock["projects"]:
         row = {"name": lp["name"], "path": lp["path"], "root": Path(lp["path"]).name, "revision": lp["revision"],
-               "sha": lp.get("sha"), "lock_status": lp["status"], "patches": lp["patches"]}
+               "sha": lp.get("sha"), "lock_status": lp["status"], "patches": lp["patches"], "url": lp.get("url")}
         clone = PL.clone_of(lp["name"], lp["path"], clones, topdir)
         row["clone"] = str(clone) if clone else None
         if lp["status"] in HASHED and clone is not None and PL.rev_parse(clone, lp["sha"]):
@@ -120,7 +120,7 @@ def plan(ad: Path, fw_checkout: Path, commit: str, topdir: Path, west: str, proj
                      "lock_status": "unpinned", "patches": [], "clone": str(ap)})
     zname = zephyr_name(lock, topdir, zb)
     zrow = next((r for r in lock["projects"] if r["name"] == zname), None)
-    return {"lock": lock, "rows": rows, "config": wcfg, "zephyr": zephyr_identity(
+    return {"lock": lock, "rows": rows, "config": wcfg, "reader": reader, "zephyr": zephyr_identity(
         zrow, PL.clone_of(zname, zrow["path"], clones, topdir) if zrow else None, zb)}
 
 
@@ -134,28 +134,67 @@ def store_candidates(p: dict) -> list[dict]:
             and (r.get("expected") or {}).get("tree") and r.get("clone")]
 
 
-def route_through_store(p: dict, fw: Path, cfg: dict, ad: Path, log) -> tuple[dict, str]:
+def store_of(fw: Path, cfg: dict) -> Path:
+    from . import modstore as MS
+    return MS.product_store(fw, (cfg.get("platform") or {}).get("cache"))
+
+
+def _from_cache(p: dict, r: dict, store: Path, sha: str, ad: Path) -> None:
+    from . import modstore as MS
+    repo = MS.objects_repo(store, r["name"])
+    patches = [{**x, "data": p["reader"](x) or b""} for x in r["patches"]]
+    exp = TH.expected_state(repo, sha, patches, scratch_root=ad / ".work")
+    if exp["tree"] is None:
+        why = exp.get("unverified") or (f"patch {exp['failed']['patch']} does not apply" if exp.get("failed") else "no tree")
+        raise MS.StoreError(f"{r['name']} at {sha[:12]} from the atlas's cache: {why}")
+    r.update(sha=sha, lock_status="pinned", expected=exp, patch_data=patches, source=str(repo),
+             verdict={"status": "differs", "kind": "revision", "paths": [],
+                      "why": f"{r['revision']} is in no local clone; built from the atlas's cache"})
+    lp = next(x for x in p["lock"]["projects"] if x["name"] == r["name"])
+    lp.update(sha=sha, status="pinned", resolved="fetched")
+    if (p.get("zephyr") or {}).get("project") == r["name"]:
+        p["zephyr"] = zephyr_identity(lp, repo, None)
+
+
+def route_through_store(p: dict, fw: Path, cfg: dict, ad: Path, log, fetch: bool = False,
+                        hint: str = "") -> tuple[dict, str, list[dict]]:
     from . import modstore as MS
     from . import platformroute as PR
     cands = store_candidates(p)
-    if not cands:
-        return {}, "in-place"
+    missing = [r for r in p["rows"] if r["lock_status"] == "missing" and r.get("url") and r.get("verdict")]
+    if not cands and not missing:
+        return {}, "in-place", []
     try:
         rec = PR.recorded()
     except PR.RouteMissing as e:
         log(f"warning: {e}; building in place, so the atlas is mixed")
-        return {}, "in-place"
+        return {}, "in-place", []
     if rec["route"] != STORE_ROUTE:
         log(f"warning: the recorded route {rec['route']} is not one the atlas builds by; building in place")
-        return {}, "in-place"
-    store = MS.product_store(fw, (cfg.get("platform") or {}).get("cache"))
+        return {}, "in-place", []
+    store = store_of(fw, cfg)
+    fetched = []
+    for r in missing:
+        want = r.get("sha") or r["revision"]
+        sha = MS.cached_commit(store, r["name"], want)
+        if not sha and fetch:
+            sha = MS.fetch(store, r["name"], r["url"], want)
+            fetched.append({"project": r["name"], "revision": r["revision"], "sha": sha, "from": r["url"],
+                            "into": f"objects/{r['name']}.git"})
+            log(f"platform: fetched {r['name']} {r['revision']} ({sha[:12]}) from {r['url']} into the atlas's cache")
+        if not sha:
+            r["verdict"] = {**r["verdict"], "why": f"{want[:12]} is in no local clone; fetch it into the atlas's cache with: {hint}"}
+            log(f"platform: {r['name']} {r['revision']} is in no local clone and fetching is off: {hint}")
+            continue
+        _from_cache(p, r, store, sha, ad)
+        cands.append(r)
     swap = {}
     for r in cands:
-        e = MS.materialize(store, r["name"], Path(r["path"]).name, Path(r["clone"]), r["sha"], r.get("patch_data") or [],
-                           scratch=ad / ".work")
+        e = MS.materialize(store, r["name"], Path(r["path"]).name, Path(r.get("source") or r["clone"]), r["sha"],
+                           r.get("patch_data") or [], scratch=ad / ".work")
         swap[r["name"]] = {**e, "store": store}
         log(f"platform: {r['name']} from the store, {e['entry']}" + ("" if e["made"] else " (already there)"))
-    return swap, "store"
+    return swap, "store" if swap else "in-place", fetched
 
 
 def swapped_base(p: dict, swap: dict, zb: Path | None) -> Path | None:
@@ -167,15 +206,21 @@ def swap_modules(mods: list[str], p: dict, swap: dict, topdir: Path) -> list[str
     if not swap:
         return mods
     by_path = {str((topdir / r["path"]).resolve()): str(swap[r["name"]]["path"]) for r in p["rows"] if r["name"] in swap}
-    return [by_path.get(str(Path(m).resolve()), m) for m in mods]
+    out = [by_path.get(str(Path(m).resolve()), m) for m in mods]
+    zname = (p.get("zephyr") or {}).get("project")
+    for name, e in swap.items():
+        if name != zname and str(e["path"]) not in out and (Path(e["path"]) / "zephyr").is_dir():
+            out.insert(len(out) - 1 if out else 0, str(e["path"]))
+    return out
 
 
 def build_version(p: dict) -> str | None:
     name = (p.get("zephyr") or {}).get("project")
     row = next((r for r in p["rows"] if r["name"] == name), None)
-    if not row or not row.get("clone") or not row.get("sha"):
+    src = (row or {}).get("source") or (row or {}).get("clone")
+    if not row or not src or not row.get("sha"):
         return None
-    rc, out = PL.git_read(Path(row["clone"]), "describe", "--abbrev=12", "--always", row["sha"])
+    rc, out = PL.git_read(Path(src), "describe", "--abbrev=12", "--always", row["sha"])
     return out.decode().strip() or None if rc == 0 else None
 
 
@@ -261,7 +306,8 @@ def project_status(r: dict, moved: dict[str, str]) -> tuple[str, dict | None]:
     return "mixed", diff
 
 
-def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None, swap: dict | None = None) -> dict:
+def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None, swap: dict | None = None,
+                 fetched: list[dict] | None = None) -> dict:
     swap = swap or {}
     lock = p["lock"]
     used, app_counts = None, {}
@@ -311,7 +357,7 @@ def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None, swap: 
     obj = {
         "schema": SCHEMA, "key": key, "lock_key": PL.lock_key(lock), "build": build, "image": IMAGE,
         "basis": lock["basis"], "zephyr": p["zephyr"], "projects": projects, "problems": lock["problems"],
-        "run": {"route": "store" if swap else "in-place", "manifest": manifest, "fetched": [], "evicted": [],
+        "run": {"route": "store" if swap else "in-place", "manifest": manifest, "fetched": list(fetched or []), "evicted": [],
                 "built": [{"name": r["name"], "from": "store" if r["name"] in swap else "workspace",
                            **({"entry": swap[r["name"]]["entry"]} if r["name"] in swap else {})}
                           for r in p["rows"] if r["lock_status"] != "inactive"],
@@ -424,3 +470,30 @@ def status_lines(ad: Path) -> list[str]:
             continue
         out.append(f"platform {t['name']}: the workspace against HEAD's lock: {workspace_against_head(ad, cfg)}")
     return out
+
+
+def keep_last(ad: Path, fw: Path, checkout: Path, cfg: dict, atlas_id: str, obj: dict, swap: dict, log) -> list[dict]:
+    import shutil
+    from . import modstore as MS
+    from .common import read_json
+    from .platformbasis import now
+    store = store_of(fw, cfg)
+    if not swap and not (store / MS.INDEX).is_file():
+        return []
+    keep = int((cfg.get("platform") or {}).get("keep") or MS.KEEP)
+    MS.remember(store, cfg["target"], obj.get("key"), [e["entry"] for e in swap.values()], atlas_id, now())
+    evicted = MS.evict(store, keep)
+    for atlas in sorted({x["last_used_by"] for x in evicted if x.get("last_used_by")} - {atlas_id}):
+        sp = ad / "atlases" / atlas / "atlas.json"
+        if not sp.is_file():
+            continue
+        b = read_json(sp).get("build") or {}
+        if b.get("dir") and (ad / b["dir"]).is_dir():
+            shutil.rmtree(ad / b["dir"])
+        wt = ad / b["worktree"] if b.get("worktree") else None
+        if wt is not None and wt.exists():
+            subprocess.run(["git", "-C", str(checkout), "worktree", "remove", "--force", str(wt)], capture_output=True)
+    for x in evicted:
+        log(f"platform: removed the store entry {x['entry']} (last used by {x.get('last_used_by')}); "
+            f"`embarch-atlas platform restore {x.get('last_used_by')}` brings it back")
+    return evicted

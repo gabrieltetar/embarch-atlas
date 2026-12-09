@@ -146,7 +146,7 @@ def test_a_stopped_or_failed_bump_says_why_on_the_stale_line_and_src(nb, monkeyp
 
     monkeypatch.setattr(update, "stale_translations", lambda ad: [])
 
-    def broken(ad, cfg, commit="HEAD", force=False, log=print):
+    def broken(ad, cfg, commit="HEAD", force=False, log=print, fetch=None):
         raise build.BuildError("west build failed (1); last lines of x.log:\nboom")
     monkeypatch.setattr(build, "run_build", broken)
     assert update.run(nb, "demo", log=lambda *_: None) == 1
