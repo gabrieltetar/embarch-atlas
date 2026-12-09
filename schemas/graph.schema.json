@@ -3379,7 +3379,8 @@
                                                                       "tint": {"description": "binding, the origin: per pin, the index in tints of the top-level feature whose circuit its net reaches", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
                                                                       "tints": {"type": "array", "items": {"$ref": "#/$defs/address"}},
                                                                       "bar": {"description": "product: the tile's requirements, its sub-features' included, by vocab.cover class; the bar counts traced only", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
-                                                                      "drafted": {"description": "product: a link or claim behind the bar is still a draft", "type": "boolean"}}}}
+                                                                      "drafted": {"description": "product: a link or claim behind the bar is still a draft", "type": "boolean"},
+                                                                      "count_box": {"description": "binding and product: where the count and the bar sit, relative to the strip; the row's chips share the rest", "type": "object", "required": ["x", "y", "w", "h"], "additionalProperties": false, "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}}}}}}
     },
     "blocks": {
      "description": "schema 4: per plane, what a member footprint (a group or a peripheral block) draws there: one mark and one count, never a size; what it holds is listed at Z2 and in the panel",

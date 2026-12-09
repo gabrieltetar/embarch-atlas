@@ -161,7 +161,7 @@ def test_the_binding_plane_serves_counts_the_origins_pinout_and_both_sides_of_a_
     assert shown and all(pos[p]["in"] == pinout["strip"] for p in shown) and pinout["more"] == len(pinout["ids"]) - len(shown)
     assert "pin:PB2" in g["map"]["blocks"]["bind"]["periph:GPIOB"]["items"]
     m1 = next(p for p in g["problems"] if p["cls"] == "dt-vs-bom")
-    assert rows["feat:charging"]["mis"] == [m1["id"]] and rows["feat:charging"]["count"].endswith("· 1 ✗")
+    assert rows["feat:charging"]["mis"] == [m1["id"]] and rows["feat:charging"]["count"].startswith("1 ✗ · ")
     sense = g["map"]["blocks"]["bind"]["grp:main:charge-sense"]
     first = sense["rows"][0]
     assert first["mis"] == m1["id"] and [s["says"] for s in first["sides"]] == [f"{pl1_fw.ADC}/isense shunt-resistor-micro-ohms = <20000>", "R17 10 mΩ"]

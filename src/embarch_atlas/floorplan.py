@@ -2978,7 +2978,7 @@ class Plan:
 
     def bind_and_product(self, graph: dict, fps: dict, pos_bind: dict, out_blocks: dict) -> None:
         import copy
-        from embarch_atlas import codeplane as C, planedata
+        from embarch_atlas import planedata
         from embarch_atlas.story import TIERS
         m = graph["map"]
         origin = self.mcu_feature if self.mcu_feature in fps else None
@@ -2997,12 +2997,12 @@ class Plan:
         bind = planedata.bind_rows(tiles, fps, graph.get("settings") or [], out_blocks, problems, origin, pins_out, members)
         planedata.bind_detail(out_blocks, fps, pos_bind, problems, pin_nodes, net_groups, members,
                               lambda k: str(k or "").split(":", 1)[-1] or None)
-        pos_bind.update(C.strip_positions(bind, fps, STRIP_ROWS))
+        pos_bind.update(planedata.strip_positions(bind, fps))
         reqs = [e for e in graph["entities"] if e["kind"] == "req"]
         children = {f["id"]: list(f.get("children") or []) for f in self.features}
         prod = planedata.prod_rows(tiles, fps, reqs, children, origin, graph.get("modes") or [])
         m["pos"]["bind"] = pos_bind
-        m["pos"]["prod"] = C.strip_positions(prod, fps, STRIP_ROWS)
+        m["pos"]["prod"] = planedata.strip_positions(prod, fps)
         m.setdefault("blocks", {})["bind"] = out_blocks
         m.setdefault("rows", {}).update({"bind": bind, "prod": prod})
         m["levels"] = copy.deepcopy(m["levels"])

@@ -2304,10 +2304,10 @@ and the story) and written only to `graph.json`:
   gets a row in the code plane's shape (`ids` in the backend's order, `shown`, `more`, `count`, `chars`; at most three
   shown, side by side in the strip's one line, placed by `codeplane.strip_positions`). On the binding plane a tile's row
   lists its settings and counts the pins, nodes and settings of its member footprints, sub-features' included, with
-  `mis[]` and "· n ✗" for the mismatches whose marks touch them. The origin's row is **the pinout**: every pin a
+  `mis[]` and "n ✗" first for the mismatches whose marks touch them. The origin's row is **the pinout**: every pin a
   peripheral block holds, grouped by block (`groups[]`, natural order), as stand-ins in the origin's strip that fly to
   the block; `tint` gives each pin the index in `tints` of the top-level feature whose circuit its net reaches, and as
-  many as fit at the feature zoom (40 px a chip) are shown. A node chip sits under its group's name row, and on a
+  many as fit at the feature zoom (40 px a chip) are shown; a setting needs 100 px, a requirement 110, a mode 70, and the count keeps up to 130 px (at most 35 % of the strip) at its right. A node chip sits under its group's name row, and on a
   peripheral block in its lower half, the same place as the device's driver card on the code plane. At Z2,
   `map.blocks.bind[footprint].rows` lists the mismatches touching the footprint with both sides (`sides[{src, says}]`)
   and a row per pin (net, pin, function, the `label.property` uses that claim it; for a group, the pins on the nets

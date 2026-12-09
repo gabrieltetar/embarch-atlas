@@ -184,6 +184,11 @@ def chips(holder: dict, ids: list[str], top: float = CHIP_PAD) -> dict[str, dict
 
 SHOWN = 3
 PIN_CHIP_PX = 40.0
+COUNT_PX = 130.0
+COUNT_SHARE = 0.35
+SETTING_CHIP_PX = 100.0
+REQ_CHIP_PX = 110.0
+MODE_CHIP_PX = 70.0
 ROW_LINE = 14.0
 TINTS = 6
 NATURAL = re.compile(r"(\d+)")
@@ -203,10 +208,37 @@ def descendants(fid: str, children: dict[str, list[str]]) -> set[str]:
     return out
 
 
-def _chars(f: dict, shown: int) -> dict[str, int]:
+def _zoom(f: dict) -> float:
     from embarch_atlas import codeplane as C
-    z1 = C.px_width(f["w"], f["h"]) / max(1, shown)
+    return C.px_width(f["w"], f["h"]) / f["w"] if f["w"] > 0 else 1.0
+
+
+def count_box(f: dict, s: dict) -> dict[str, float]:
+    w = round(min(COUNT_SHARE * s["w"], COUNT_PX / _zoom(f)), 1)
+    return {"x": round(s["w"] - w, 1), "y": 0.0, "w": w, "h": s["h"]}
+
+
+def _chars(f: dict, s: dict, shown: int) -> dict[str, int]:
+    from embarch_atlas import codeplane as C
+    z1 = (s["w"] - count_box(f, s)["w"]) * _zoom(f) / max(1, shown)
     return {"Z0": 0, "Z1": min(SHORT_NAME_MAX, int(z1 / C.CHAR_PX)), "Z2": int(z1 * C.Z2_ZOOM / C.CHAR_PX)}
+
+
+def fit(f: dict, s: dict, n: int, chip_px: float, cap: int = SHOWN) -> int:
+    room = (s["w"] - count_box(f, s)["w"]) * _zoom(f)
+    return min(n, cap, max(1, int(room // chip_px))) if n else 0
+
+
+def strip_positions(row_map: dict[str, dict], fps: dict) -> dict[str, dict]:
+    out = {}
+    for row in row_map.values():
+        s = fps.get(row["strip"])
+        if not s or not row["shown"]:
+            continue
+        w = round((s["w"] - row["count_box"]["w"]) / row["shown"], 1)
+        for k, i in enumerate(row["ids"][:row["shown"]]):
+            out[i] = {"in": s["id"], "x": round(k * w, 1), "y": 0.0, "w": w, "h": s["h"]}
+    return out
 
 
 def pinout(blocks: dict[str, dict], fps: dict, pin_feature: dict[str, str | None], tops: list[str]) -> dict:
@@ -246,20 +278,18 @@ def bind_rows(tiles: list[str], fps: dict, settings_rows: list[dict], blocks: di
         nodes = sorted(i for i in items if i.startswith("dt:"))
         mis = [p["id"] for p in mismatches(problems, items | {m for h in mine for m in members.get(h, ())})]
         if fid == origin:
-            from embarch_atlas import codeplane as C
             ids = [p for g in pins_out["groups"] for p in g["pins"]]
-            strip_px = C.px_width(f["w"], f["h"]) * fps[strip]["w"] / f["w"]
-            shown = min(len(ids), max(1, int(strip_px // PIN_CHIP_PX)))
+            shown = fit(f, fps[strip], len(ids), PIN_CHIP_PX, len(ids))
             count = f"{len(ids)} pins · {len(pins_out['groups'])} peripherals" if ids else "no pin used"
         else:
             ids = [s["id"] for s in settings_rows if s["feature"] == fid]
-            shown = min(SHOWN, len(ids))
+            shown = fit(f, fps[strip], len(ids), SETTING_CHIP_PX)
             bits = [f"{n} {w}{'s' if n != 1 else ''}" for n, w in ((len(pins), "pin"), (len(nodes), "node"), (len(ids), "setting")) if n]
             count = " · ".join(bits) or "no pin, node or setting"
         if mis:
-            count += f" · {len(mis)} ✗"
-        row = {"strip": strip, "ids": ids, "shown": shown, "more": len(ids) - shown, "count": count, "chars": _chars(f, shown or 1),
-               "mis": mis}
+            count = f"{len(mis)} ✗ · {count}"
+        row = {"strip": strip, "ids": ids, "shown": shown, "more": len(ids) - shown, "count": count,
+               "chars": _chars(f, fps[strip], shown or 1), "count_box": count_box(f, fps[strip]), "mis": mis}
         if fid == origin:
             row.update({"groups": pins_out["groups"], "tint": pins_out["tint"], "tints": pins_out["tints"]})
         out[fid] = row
@@ -310,12 +340,13 @@ def prod_rows(tiles: list[str], fps: dict, reqs: list[dict], children: dict[str,
         allr = [e for e in reqs if fam & set(e.get("features") or [])]
         bar = collections.Counter((e.get("covered") or {}).get("code") or NO_CODE for e in allr)
         ids = ([m["id"] for m in mode_rows] if fid == origin else []) + mine
-        shown = min(SHOWN, len(ids))
+        shown = fit(f, fps[strip], len(ids), MODE_CHIP_PX if fid == origin and mode_rows else REQ_CHIP_PX)
         count = f"{bar[TRACED]} of {len(allr)} traced" if allr else "no requirement"
         if fid == origin and mode_rows:
             count = f"{len(mode_rows)} mode{'s' if len(mode_rows) != 1 else ''}" + (" · " + count if allr else "")
         out[fid] = {"strip": strip, "ids": ids, "shown": shown, "more": len(ids) - shown, "count": count,
-                    "chars": _chars(f, shown or 1), "bar": {k: bar[k] for k in (TRACED, LINKED, NO_CODE)},
+                    "chars": _chars(f, fps[strip], shown or 1), "count_box": count_box(f, fps[strip]),
+                    "bar": {k: bar[k] for k in (TRACED, LINKED, NO_CODE)},
                     "drafted": any((e.get("covered") or {}).get("drafted") for e in allr)}
     return out
 
