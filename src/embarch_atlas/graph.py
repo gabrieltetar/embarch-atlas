@@ -1581,7 +1581,9 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         platformview.link_modules(out["nodes"], sw)
         keys = list(out)
         at = keys.index("zephyr") + 1
-        out = {**{k: out[k] for k in keys[:at]}, "platform": platformview.graph_platform(stamp["platform"]), "sw": sw,
+        gp = platformview.graph_platform(stamp["platform"])
+        gp["timeline"] = platformview.graph_timeline(stamp)
+        out = {**{k: out[k] for k in keys[:at]}, "platform": gp, "sw": sw,
                **{k: out[k] for k in keys[at:]}}
     from embarch_atlas import features as featmod
     map_inputs = floorplan.read_inputs(ad, boards, log=log)

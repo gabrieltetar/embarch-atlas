@@ -78,3 +78,10 @@ def test_a_separate_manifest_has_no_firm_timeline(tmp_path, monkeypatch):
 
 def test_the_tool_count_moved_by_two():
     assert {"platform", "binding"} <= set(query.TOOLS) and len(query.TOOLS) == 46
+
+
+def test_the_graph_carries_the_timeline_with_the_atlas_run_current(built):
+    t, ad, out, st, c3 = built
+    runs = PV.graph_timeline(st)
+    assert [(r["zephyr"], r["commits"], r["current"]) for r in runs] == [("v4.5.0", 2, True), ("v4.4.2", 1, False),
+                                                                         ("v4.3.0", 1, False)]

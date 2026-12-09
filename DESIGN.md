@@ -2419,8 +2419,10 @@ west project, `sw:<project name>` (address kind `sw`, home plane `bind`), with `
 `revision`, `patches[]{path, class, state, reason, drop_when}`, `status`, `used`, `counts`, `role` (kernel, hal, lib,
 bootloader, distribution, product) and `code_root`, the root of its `code:` addresses. A module node of the code layer
 gains `sw`, its project. Nothing from the stamp's `run` reaches the graph. The existing top-level `zephyr` (the Zephyr
-base path the build used) is kept for old readers. The diff's leading platform block has its own shape,
-`platform.schema.json` `$defs/diff`.
+base path the build used) is kept for old readers. `platform.timeline` lists up to twelve runs of firmware commits
+on one platform, newest first, the atlas's own `current` (empty where the timeline is not firm). `changes.json` gains
+`platform{moved, from, to, projects[{name, from, to}], bindings}` against the base atlas, the tab's platform-moved
+banner. The diff's leading platform block has its own shape, `platform.schema.json` `$defs/diff`.
 
 ### The code plane's map (`codeplane.py`, `Plan.code_plane`)
 

@@ -234,7 +234,20 @@ def compute(atlas: Path, base: Path) -> dict:
             "hops": hops, "tiles": tiles,
             "problems": {"gained": sorted(ka - kb), "cleared": sorted(kb - ka)},
             "activities": acts, "threads": thrs,
-            "entities": dict(sorted(entities.items()))}
+            "entities": dict(sorted(entities.items())),
+            **_platform(atlas, base)}
+
+
+def _platform(atlas: Path, base: Path) -> dict:
+    from .bindingdiff import platform_block
+    from .platformview import headline
+    block = platform_block(base, atlas)
+    if block is None:
+        return {}
+    sa, sb = _load(atlas, "atlas.json"), _load(base, "atlas.json")
+    return {"platform": {"moved": block["moved"], "from": headline(sb["platform"]), "to": headline(sa["platform"]),
+                         "projects": [{"name": x["name"], "from": x["from"], "to": x["to"]} for x in block["projects"]],
+                         "bindings": len(block["bindings"])}}
 
 
 def empty(atlas_id: str) -> dict:

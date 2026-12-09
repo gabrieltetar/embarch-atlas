@@ -211,3 +211,17 @@ def bindings_doc(atlas: Path, stamp: dict, ad: Path) -> dict:
                     "child_binding": b.get("child_binding"), "bus": b.get("bus"), "on_bus": b.get("on_bus"),
                     "include": b.get("include") or []})
     return {"schema": 1, "bindings": sorted(out, key=lambda x: (str(x["compatible"]), x["file"]))}
+
+
+TIMELINE_RUNS = 12
+
+
+def graph_timeline(stamp: dict) -> list[dict]:
+    from .platformq import timeline
+    b = stamp.get("build") or {}
+    fw = Path(b.get("fw_checkout") or b.get("fw") or "")
+    if not stamp.get("commit") or not fw.is_dir():
+        return []
+    t = timeline(fw, stamp["commit"], stamp)
+    return [{"zephyr": r["zephyr"], "newest": r["newest"], "oldest": r["oldest"], "date": r["date"], "commits": r["commits"],
+             "patches": r["patches"], "current": i == 0} for i, r in enumerate(t["runs"][:TIMELINE_RUNS])]

@@ -574,6 +574,12 @@
                   "removed": {"type": "array", "items": {"type": "string", "pattern": "^thr:"}},
                   "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}}}
   },
+  "platform": {"description": "what moved in the platform since the base atlas (optional; both atlases need a platform): the tab's platform-moved banner",
+   "type": "object", "required": ["moved", "from", "to", "projects", "bindings"], "additionalProperties": false,
+   "properties": {"moved": {"type": "boolean"}, "from": {"type": "string"}, "to": {"type": "string"},
+    "projects": {"type": "array", "items": {"type": "object", "required": ["name", "from", "to"], "additionalProperties": false,
+     "properties": {"name": {"type": "string"}, "from": {"type": ["string", "null"]}, "to": {"type": ["string", "null"]}}}},
+    "bindings": {"type": "integer", "minimum": 0}}},
   "entities": {
    "type": "object",
    "additionalProperties": {

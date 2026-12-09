@@ -75,3 +75,12 @@ def test_two_atlases_differing_only_in_run_diff_as_equal(two):
     assert not block["moved"] and block["projects"] == [] and block["bindings"] == []
     assert block["used_changed"]["n"] == 0 and not any(block["patches"].values())
     assert BD.render_block(block) == ["## Platform", "", f"- platform unchanged: {block['from']}", ""]
+
+
+def test_the_changed_since_view_gets_the_platform_moved_summary(two):
+    from embarch_atlas import changes
+    t, ad, (a, b) = two
+    got = changes._platform(b, a)["platform"]
+    assert got["moved"] and got["bindings"] == 2 and got["to"].startswith("Platform: Zephyr 4.5.0")
+    assert {"name": "zephyr", "from": "v4.4.2", "to": "v4.5.0"} in got["projects"]
+    assert changes._platform(b, b)["platform"]["moved"] is False
