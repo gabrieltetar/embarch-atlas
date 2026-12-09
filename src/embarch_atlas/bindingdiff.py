@@ -84,6 +84,7 @@ def _project_label(x: dict | None) -> str | None:
 
 def _findings(A: Path, B: Path, moved_roots: set[str]) -> dict[str, list[str]]:
     from . import violation
+    from .platformpreview import finding_line
     bins: dict[str, list[str]] = {"platform": [], "firmware": [], "both": [], "unattributed": []}
     va, vb = violation.load(A), violation.load(B)
     if va is None or vb is None:
@@ -97,11 +98,11 @@ def _findings(A: Path, B: Path, moved_roots: set[str]) -> dict[str, list[str]]:
             a.startswith(f"code:{r}:") for a in addrs for r in moved_roots)
         fw = any(a.startswith("code:fw:") for a in addrs)
         side = "both" if plat and fw else "platform" if plat else "firmware" if fw else "unattributed"
-        bins[side].append(f"{'+' if key in kb else '-'}{v['rule']} {', '.join(sorted(v.get('subject') or []))}")
+        bins[side].append(finding_line(v, "+" if key in kb else "-"))
     return bins
 
 
-def platform_block(A: Path, B: Path) -> dict | None:
+def platform_block(A: Path, B: Path, cross: dict | None = None) -> dict | None:
     sa, sb = read_json(A / "atlas.json"), read_json(B / "atlas.json")
     pa, pb = sa.get("platform"), sb.get("platform")
     if not pa or not pb:
@@ -126,11 +127,16 @@ def platform_block(A: Path, B: Path) -> dict | None:
     dirs = collections.Counter(f"{p}:{'/'.join(path.split('/')[:DIR_DEPTH])}" for p, path in changed_files)
     ba = read_json(A / "bindings.json") if (A / "bindings.json").is_file() else {}
     bb = read_json(B / "bindings.json") if (B / "bindings.json").is_file() else {}
-    return {"moved": pa.get("key") != pb.get("key"), "from": pa.get("key"), "to": pb.get("key"),
-            "projects": projects, "patches": patches,
-            "used_changed": {"n": len(changed_files), "of": len(lb),
-                             "by_dir": [[d, n] for d, n in sorted(dirs.items(), key=lambda x: (-x[1], x[0]))[:BY_DIR_SHOWN]]},
-            "bindings": diff_bindings(ba, bb), "findings": _findings(A, B, moved_roots), "isolated": False}
+    isolated = bool(cross and cross.get("isolated"))
+    out = {"moved": pa.get("key") != pb.get("key"), "from": pa.get("key"), "to": pb.get("key"),
+           "projects": projects, "patches": patches,
+           "used_changed": {"n": len(changed_files), "of": len(lb),
+                            "by_dir": [[d, n] for d, n in sorted(dirs.items(), key=lambda x: (-x[1], x[0]))[:BY_DIR_SHOWN]]},
+           "bindings": diff_bindings(ba, bb), "findings": cross["bins"] if isolated else _findings(A, B, moved_roots),
+           "isolated": isolated}
+    if cross is not None:
+        out["isolate"] = {k: cross.get(k) for k in ("atlas", "platform_of", "key12", "dir", "findings_from", "why")}
+    return out
 
 
 def render_block(p: dict | None) -> list[str]:
@@ -149,8 +155,17 @@ def render_block(p: dict | None) -> list[str]:
         L.append(f"- binding {b['compatible']}: `{b['property']}` {b['change']}" + (f" to {b['to']}" if b.get("to") else "")
                  + (" (matched by name)" if b.get("inferred") else ""))
     f = p["findings"]
-    if any(f.values()):
+    iso = p.get("isolate") or {}
+    if p.get("isolated"):
+        L.append(f"- findings, measured by building {iso['atlas']}'s commit on the platform of {iso['platform_of']} "
+                 f"({iso['dir']}, {iso['findings_from']}): {len(f['platform'])} changed with the platform, "
+                 f"{len(f['firmware'])} with the firmware")
+        for side in ("platform", "firmware"):
+            L += [f"  - {side}: {x}" for x in f[side]]
+    elif any(f.values()):
         L.append(f"- findings: {len(f['platform'])} changed with the platform, {len(f['firmware'])} with the firmware, "
                  f"{len(f['both'])} with both, {len(f['unattributed'])} not attributed")
+    if iso and not p.get("isolated"):
+        L.append(f"- isolate: not measured: {iso.get('why')}")
     L.append("")
     return L

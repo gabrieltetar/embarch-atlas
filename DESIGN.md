@@ -428,6 +428,53 @@ read source code, not ELF layouts, so they have no row.
 waivable, subject `sw:<project>`, the kind of difference and up to twenty paths), `platform-unverified` (info),
 `platform-floating` (info), `platform-patch-carried` (info: drop the patch), `platform-patch-hash` (warning).
 
+**A preview of another platform** (`platformpreview.py`, `embarch-atlas platform preview <target> --set
+zephyr=v4.5.0 [--set <project>=<revision>]... [--atlas <id>] [--no-build] [--fetch]`): the atlas's own commit built
+on a candidate platform, with the workspace left where it is. The candidate lock is the commit's lock read again with
+each named project at the given revision (`platformlock` resolves the manifest with the edit, so a project the
+candidate Zephyr imports follows the candidate's own manifest); the commit's patch list is kept. A basis that holds no
+manifest to read again (`lock`, `recorded`) changes the named projects only and says so (`candidate-imports`). The
+build is an ordinary `run_build` with that lock: the same store, the same recorded `west -z` route and its proof after
+the build, the same SDK choice, into a scratch atlas under `.work/platform-<atlas id>-<key12>/` and a build directory
+named with `-p<key12>`; it records no platform-ledger row and no `since`, and its store entries are remembered under
+the target's `:preview` keys, so previews keep their own last two and never push a real build's platform out. The
+preview's key is the candidate lock's SHA-256 (`lock_key` is its first twelve digits), and its files are
+`atlases/<id>/platform/<key12>/`:
+
+1. Before building, after the store made the candidate's trees: the property differences of every binding the atlas's
+   image read (`bindings.json`, or computed from the ledger) against the same file in the candidate Zephyr, or the
+   binding of the same compatible when the file moved (`bindingdiff.diff_bindings`); and `dtprops.check` of the
+   board's own devicetree sources against the candidate's bindings, so a property the next Zephyr no longer declares
+   is named with where it is declared now, before a build fails on it. `--no-build` stops here.
+2. The build, or its failure explained (`west build failed, explained: dt-property-undeclared: ...`).
+3. The findings that differ from the atlas as built. When the atlas was joined, the preview's scratch atlas is joined
+   too (a light join, as a hardware configuration is, in a view of copies under `cache/view/`: the primary
+   configuration's effective boards when hardware is declared, the atlas's non-build files seeded), so nothing the
+   join writes reaches the atlas folder, and its `violations.json` is compared with the atlas's. When it was not, or that join fails, the comparison is the
+   rule class `platform` alone (`platform rules`: the platform findings, `dt-property-*`, `decode-unproven`,
+   `platform-toolchain`, computed the same way on both sides), and the preview's `violations.json` is the atlas's
+   with its platform rows replaced; `platform.json` says which (`findings_from`) and why (`note`).
+
+`platform.json` (`platform.schema.json` `$defs/preview`) holds the candidate, the checks made before building, whether
+it built and why not, the stable part of the build's platform object, its headline, and the findings added and
+removed. When the atlas has a `graph.json`, `overlay.json` is a patch of it in the form a hardware configuration
+uses (`graphpatch.diff`), with the candidate's `platform` and `sw` sections and the preview's violations, so the tab
+selects a preview like a configuration. `platform/index.json` lists the previews; the graph's `platform.previews[]`
+carries them (newest first; `file` is the overlay, `stale` once a later join of the atlas rewrote the graph the
+overlay patches), and each built `--set` preview is a `candidate` run at the head of `platform.timeline`, drawn
+dashed. The atlas's own stamp, ledger rows and findings are never written by a preview.
+
+**`diff A B --isolate`** (by hand only: the hook's `update` calls `diff` without it): the cross build, B's commit on
+A's platform, made as B's platform preview (`platform of <A>`) from A's whole lock in the platform ledger (its patches
+from `platforms/patches/`), so it is one more build from the store. Each finding present in one atlas only is then
+measured, not attributed by its addresses: the step from A to the cross build changes only the firmware, the step from
+the cross build to B only the platform, so a finding is `firmware` when the cross build agrees with B about it and
+`platform` when it agrees with A. A finding that needs both changes is counted with the second step, `platform`; one
+cross build cannot tell it apart, and `both` stays empty when measured. The three sides are compared from the same
+source (all joined, else the rule class `platform` alone). The diff's platform block then has `isolated: true` and
+`isolate{atlas, platform_of, key12, dir, findings_from, why}`; a cross build that cannot be made leaves the
+attribution by addresses and says why.
+
 ### Which `fw` a process uses
 
 `[project] fw` names the main clone, but a session may run in a linked git worktree of it (the desk's Start
@@ -1538,6 +1585,7 @@ An atlas id is `<target>@<commit12>`.
 | `platform declare <range> --manifest <sha> [--note]` | `platformcli` | pairs a firmware commit or range (`A..B`) with the manifest repo's commit it was built with, in `platforms/declared.json`; a declaration wins over every other basis ("The platform") |
 | `platform lock --write` | `platformcli` | writes `embarch/platform.lock`, the platform HEAD pins, for the engineer to commit; its commit's basis is then `lock` ("The platform") |
 | `platform gc [--keep N]` / `platform restore <atlas>` | `platformcli` | remove store entries no longer used by the most recent platform keys of each target; put back the entries an atlas was built from ("The platform") |
+| `platform preview [<target>] --set <project>=<rev>... [--atlas] [--no-build] [--fetch]` | `platformpreview` | builds the atlas's commit on a candidate platform from the store, the workspace untouched: binding differences and undeclared properties before building, then the findings that differ, in `platform/<key12>/` ("The platform") |
 | `kconfig-extract <atlas>` | `build` | writes kconfig.json for an atlas that lacks it, from its build dir: no rebuild, and only while the workspace's Zephyr is the build's |
 | `join <atlas>` | `join` | dt.json, in_use.json, pins, checks, mismatches, MAP.md, graph.json |
 | `graph <atlas> [--relayout]` | `graph` | graph.json again from what `join` wrote (also run by `join`); `--relayout` forgets the places `map_layout.json` keeps |
@@ -1545,7 +1593,7 @@ An atlas id is `<target>@<commit12>`.
 | (in `join`) | `limits` | DT properties with a unit suffix, in SI, vs the part's limit/timing records: declared (`prop_limits`) or proposed by unit and name, which must also be the same quantity and role (else "mapping uncertain", not compared); abs max = error, recommended = warn, EC = info; a sense-resistor-scaled property is compared only when a record states the formula |
 | (in `join`) | `fwcheck` | every `fw_check` of a requirement or check record vs the build's devicetree, Kconfig and `atlas.toml` `[standards]`: one checks row per rule, `config-vs-standard` candidates, the guard-skipped rules folded ("Firmware configuration against a standard") |
 | `codecheck <atlas>` | `codecheck` | driver register constants (addresses, masks, resets, comment claims) vs the datasheet's register/field records, joined by (address, bit range); also run by `join` |
-| `diff <atlas> <atlas>` | `diff` | what changed between two atlases |
+| `diff <atlas> <atlas> [--isolate [--fetch]]` | `diff` | what changed between two atlases; `--isolate` (by hand only) builds B's commit on A's platform once, so each changed finding is measured as changed with the platform or with the firmware |
 | `update <target> [commit]` | `update` | bump, one at a time (the bump lock; a second is refused, exit 3), its outcome and reason in `bump/state.json`: stop while a translation is behind its source (below), build, join, RM worklist, a second-look queue whose batches hold only the diff (new or changed facts, told by `(id, key)`; only the previous atlas's unchanged backlog is counted), the diff written into the new atlas |
 | `hook install <target>... [--debounce S]` / `hook uninstall` / `hook run <target>...` | `bump` | opt-in bump on HEAD moves (below): write or remove the `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` hooks; `run` is what a hook starts, detached |
 | `declare-group <board> <group> [--confirm] [--new] [--name] [--purpose] [--rename SLUG] [--merge G..] [--split REF.. --into SLUG] [--move REF..] [--home F\|none] [--serves F..] [--drop-serves F..] [--cite DOC:PAGE..]` | `mapcli` | the engineer's edits to `boards/<board>/groups.json` ("Who writes the map files") |

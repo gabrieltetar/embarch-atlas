@@ -474,7 +474,7 @@ def run_no_board(ad: Path, cfg: dict, fw: Path, commit: str, out: Path, log=prin
 
 
 def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False, log=print,
-              fetch: bool | None = None) -> Path:
+              fetch: bool | None = None, candidate=None) -> Path:
     no_board = bool(cfg.get("no_board"))
     if no_board and cfg.get("board"):
         raise BuildError(f"target {cfg['target']} states no_board and names board {cfg['board']}: a target has one "
@@ -492,7 +492,7 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     c12 = commit[:12]
     atlas_id = f"{cfg['target']}@{c12}"
     out = ad / "atlases" / atlas_id
-    if (out / "atlas.json").is_file() and not force:
+    if (out / "atlas.json").is_file() and not force and candidate is None:
         old = read_json(out / "atlas.json")
         if no_build(old) and not no_board:
             log(f"{atlas_id}: superseding the atlas built with no board: the target now has board {cfg['board']}")
@@ -511,7 +511,9 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     wt = ensure_worktree(cur, ad, commit, fw.name)
     log(f"worktree {wt}")
     from . import platform as PF
-    pplan = PF.plan(ad, cur, commit, topdir, west, projects, zb, scratch=ad / ".work")
+    pplan = PF.plan(ad, cur, commit, topdir, west, projects, zb, scratch=ad / ".work", candidate=candidate)
+    if candidate is not None:
+        out = candidate.place(pplan)
     bad = PF.failed_patches(pplan)
     if bad:
         raise BuildError("platform-patch-fails: " + "; ".join(f"{b['project']}: {b['patch']} does not apply to the pinned "
@@ -533,11 +535,13 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     if len(defs) > 1:
         raise BuildError(f"board {cfg['board']} is defined {len(defs)} times: {defs}")
     main_defs = board_definitions(cfg["board"], board_roots([str(fw)] if is_zephyr_module(fw) else [], None, fw))
-    bdir_name = build_dir_name(cfg, c12)
+    bdir_name = build_dir_name(cfg, c12) + (candidate.suffix if candidate is not None else "")
     bdir = ad / ".work" / bdir_name
     eng_build = fw / "embarch" / "build"
     if _under(str(bdir), eng_build.resolve()):
         raise BuildError(f"refusing to build into the engineer's {eng_build}")
+    if candidate is not None:
+        candidate.before(pplan, zb_build, wt, defs, cfg)
     swapped_zephyr = zb_build != zb
     cmd = west_command(west, bdir, cfg["board"], app_dir, cfg.get("extra_args", []), mods,
                        zephyr_base=zb_build if swapped_zephyr else None,
@@ -614,9 +618,11 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
                        "zephyr_base": str(zb_build) if zb_build else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
                        "from_worktree": ev},
              "platform": PF.stamp_object(pplan, moved, led, swap, fetched)}
-    extra["platform"]["run"]["evicted"] = PF.keep_last(ad, fw, cur, cfg, atlas_id, extra["platform"], swap, log)
+    extra["platform"]["run"]["evicted"] = PF.keep_last(ad, fw, cur, cfg, candidate.user(atlas_id) if candidate else atlas_id,
+                                                         extra["platform"], swap, log, preview=candidate is not None)
     from .platformq import since
-    extra["platform"]["since"] = since(cur, commit, {"platform": extra["platform"], "build": {"west_topdir": str(topdir)}})
+    extra["platform"]["since"] = None if candidate is not None else since(
+        cur, commit, {"platform": extra["platform"], "build": {"west_topdir": str(topdir)}})
     for line in PF.mixed_lines(extra["platform"]):
         log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)
@@ -641,7 +647,7 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         extra["build"]["shell"] = f"not extracted: {str(e)[-300:]}"
         log(f"warning: shell.json not written: {e}")
     write_json(out / "atlas.json", stamp(cfg, ad, commit, projects, fw, extra))
-    if pplan["lock"]["basis"]["kind"] != "none":
+    if pplan["lock"]["basis"]["kind"] != "none" and candidate is None:
         from . import platformbasis as PB
         plat = extra["platform"]
         PB.record(ad, PB.row_for(cfg["target"], commit, pplan["lock"], plat["key"], plat["lock_key"]))

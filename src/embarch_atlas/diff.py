@@ -200,12 +200,12 @@ def diff_inputs(A: Path, B: Path) -> dict:
     return {"netlists": nets, "docs": docs, "system_json": sysj}
 
 
-def diff(A: Path, B: Path) -> dict:
+def diff(A: Path, B: Path, cross: dict | None = None) -> dict:
     from .bindingdiff import platform_block
     sa, sb = joined_stamp(A, read_json(A / "atlas.json")), joined_stamp(B, read_json(B / "atlas.json"))
     return {
         "a": sa["id"], "b": sb["id"],
-        "platform": platform_block(A, B),
+        "platform": platform_block(A, B, cross),
         "stamp": diff_stamps(sa, sb),
         "dt": diff_dt(_load(A, "dt.json"), _load(B, "dt.json")),
         "pins": diff_pins(_load(A, "pins.json"), _load(B, "pins.json")),
@@ -327,7 +327,17 @@ def cmd_diff(args) -> int:
     from embarch_atlas.build import resolve_atlas, resolve_atlas_dir
     ad = resolve_atlas_dir(args)
     A, B = resolve_atlas(ad, args.a), resolve_atlas(ad, args.b)
-    d = diff(A, B)
+    cross = None
+    if args.isolate:
+        from .build import target_config
+        from .platformpreview import PreviewError, isolate
+        try:
+            cross = isolate(ad, target_config(ad, read_json(B / "atlas.json")["target"]), A, B,
+                            fetch=True if args.fetch else None, log=lambda m: print(m, file=sys.stderr))
+        except PreviewError as e:
+            cross = {"atlas": B.name, "platform_of": A.name, "key12": None, "dir": None, "findings_from": None,
+                     "isolated": False, "why": str(e), "bins": None}
+    d = diff(A, B, cross)
     text = render(d)
     if args.out:
         write_text(Path(args.out), text)
@@ -343,5 +353,9 @@ def register(sub, groups) -> None:
     p.add_argument("b", help="the later atlas")
     p.add_argument("--out", help="also write the markdown here")
     p.add_argument("--json", help="write the full diff as JSON here")
+    p.add_argument("--isolate", action="store_true", help="build B's commit on A's platform once, so each finding that "
+                   "changed is measured as changed with the platform or with the firmware (by hand only; one build)")
+    p.add_argument("--fetch", action="store_true", help="with --isolate: fetch a revision no local clone has into the "
+                   "atlas's own cache")
     p.set_defaults(func=cmd_diff)
 

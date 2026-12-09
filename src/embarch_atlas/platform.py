@@ -73,12 +73,15 @@ def zephyr_identity(p: dict | None, clone: Path | None, zb: Path | None) -> dict
 
 
 def plan(ad: Path, fw_checkout: Path, commit: str, topdir: Path, west: str, projects: list[dict], zb: Path | None,
-         scratch: Path | None = None) -> dict:
+         scratch: Path | None = None, candidate=None) -> dict:
     from . import platformbasis as PB
     wcfg = west_config(west, topdir)
     clones = clones_of(projects)
     is_head = PL.rev_parse(fw_checkout, "HEAD") == commit
-    lock, reader = PB.resolve(ad, fw_checkout, commit, topdir, clones, wcfg, is_head)
+    if candidate is None:
+        lock, reader = PB.resolve(ad, fw_checkout, commit, topdir, clones, wcfg, is_head)
+    else:
+        lock, reader = candidate.lock(ad, fw_checkout, commit, topdir, clones, wcfg, is_head)
     rows = []
     for lp in lock["projects"]:
         row = {"name": lp["name"], "path": lp["path"], "root": Path(lp["path"]).name, "revision": lp["revision"],
@@ -506,7 +509,11 @@ def status_lines(ad: Path) -> list[str]:
     return out
 
 
-def keep_last(ad: Path, fw: Path, checkout: Path, cfg: dict, atlas_id: str, obj: dict, swap: dict, log) -> list[dict]:
+PREVIEW_KEYS = ":preview"
+
+
+def keep_last(ad: Path, fw: Path, checkout: Path, cfg: dict, atlas_id: str, obj: dict, swap: dict, log,
+              preview: bool = False) -> list[dict]:
     import shutil
     from . import modstore as MS
     from .common import read_json
@@ -515,9 +522,10 @@ def keep_last(ad: Path, fw: Path, checkout: Path, cfg: dict, atlas_id: str, obj:
     if not swap and not (store / MS.INDEX).is_file():
         return []
     keep = int((cfg.get("platform") or {}).get("keep") or MS.KEEP)
-    MS.remember(store, cfg["target"], obj.get("key"), [e["entry"] for e in swap.values()], atlas_id, now())
+    MS.remember(store, cfg["target"] + (PREVIEW_KEYS if preview else ""), obj.get("key"), [e["entry"] for e in swap.values()],
+                atlas_id, now())
     evicted = MS.evict(store, keep)
-    for atlas in sorted({x["last_used_by"] for x in evicted if x.get("last_used_by")} - {atlas_id}):
+    for atlas in sorted({x["last_used_by"] for x in evicted if x.get("last_used_by")} - {atlas_id, atlas_id.split("#", 1)[0]}):
         sp = ad / "atlases" / atlas / "atlas.json"
         if not sp.is_file():
             continue

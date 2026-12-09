@@ -1583,6 +1583,10 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
         at = keys.index("zephyr") + 1
         gp = platformview.graph_platform(stamp["platform"])
         gp["timeline"] = platformview.graph_timeline(stamp)
+        from embarch_atlas import platformpreview
+        from embarch_atlas.common import real_ad
+        home = real_ad(ad) / "atlases" / str(stamp.get("id"))
+        gp = platformpreview.decorate(gp, home, stamp, after_join=Path(atlas).resolve() == home.resolve())
         out = {**{k: out[k] for k in keys[:at]}, "platform": gp, "sw": sw,
                **{k: out[k] for k in keys[at:]}}
     from embarch_atlas import features as featmod

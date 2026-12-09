@@ -126,7 +126,7 @@ def _manifest(text: str | bytes) -> dict:
 
 
 def resolve_manifest(text: str | bytes, importer: Importer, problems: list[dict], *, origin: str = "manifest",
-                     prefix: str = "", depth: int = 0) -> tuple[list[dict], list[str], dict]:
+                     prefix: str = "", depth: int = 0, edit: dict[str, str] | None = None) -> tuple[list[dict], list[str], dict]:
     m = _manifest(text)
     remotes = {str(r["name"]): str(r.get("url-base") or "") for r in m.get("remotes") or [] if r.get("name")}
     defaults = m.get("defaults") or {}
@@ -137,8 +137,8 @@ def resolve_manifest(text: str | bytes, importer: Importer, problems: list[dict]
     for raw in m.get("projects") or []:
         name = str(raw["name"])
         p = {"name": name, "path": prefix + str(raw.get("path") or name), "url": _url(raw, remotes, defaults.get("remote")),
-             "revision": str(raw.get("revision") or default_rev), "groups": sorted(_listed(raw.get("groups"))),
-             "from": origin}
+             "revision": str((edit or {}).get(name) or raw.get("revision") or default_rev),
+             "groups": sorted(_listed(raw.get("groups"))), "from": origin}
         spec = _import_spec(raw.get("import"))
         if spec:
             p["import"] = spec
@@ -160,7 +160,7 @@ def resolve_manifest(text: str | bytes, importer: Importer, problems: list[dict]
         pp = str(spec.get("path-prefix") or "").strip("/")
         try:
             inner, ig, _ = resolve_manifest(sub, importer, problems, origin=f"import:{who}",
-                                            prefix=prefix + (pp + "/" if pp else ""), depth=depth + 1)
+                                            prefix=prefix + (pp + "/" if pp else ""), depth=depth + 1, edit=edit)
         except (LockError, yaml.YAMLError) as e:
             problems.append({"kind": "import-unreadable", "project": who, "file": spec["file"], "why": str(e)[:200]})
             continue
@@ -297,16 +297,17 @@ def none_lock(repo: str, commit: str, why: str) -> dict:
             "projects": [], "problems": []}
 
 
-def lock_at(fw: Path, commit: str, topdir: Path, clones: dict[str, Path], workspace: dict) -> dict:
+def lock_at(fw: Path, commit: str, topdir: Path, clones: dict[str, Path], workspace: dict,
+            edit: dict[str, str] | None = None) -> dict:
     manifest_dir, mfile = manifest_location(workspace, fw, topdir)
     if manifest_dir is None:
         return none_lock(fw.name, commit, "the west manifest is not a file of the firmware repo")
     return lock_from(lambda rel: show(fw, commit, rel), {"kind": "commit", "repo": fw.name, "commit": commit},
-                     manifest_dir, mfile, topdir, clones, set())
+                     manifest_dir, mfile, topdir, clones, set(), edit=edit)
 
 
 def lock_from(reader: Reader, basis: dict, manifest_dir: str, mfile: str, topdir: Path, clones: dict[str, Path],
-              exclude_paths: set[str], self_default: str | None = None) -> dict:
+              exclude_paths: set[str], self_default: str | None = None, edit: dict[str, str] | None = None) -> dict:
     problems: list[dict] = []
     repo, commit = basis["repo"], basis["commit"]
     mrel = _norm(f"{manifest_dir}/{mfile}") if manifest_dir else mfile
@@ -334,7 +335,7 @@ def lock_from(reader: Reader, basis: dict, manifest_dir: str, mfile: str, topdir
     try:
         top_projects = _manifest(text).get("projects") or []
         projects_seen = [{"name": str(p["name"]), "path": str(p.get("path") or p["name"])} for p in top_projects]
-        projects, gfilter, self_ = resolve_manifest(text, importer, problems)
+        projects, gfilter, self_ = resolve_manifest(text, importer, problems, edit=edit)
     except (LockError, yaml.YAMLError, KeyError) as e:
         return none_lock(repo, commit, f"{mrel} at {str(where)[:12]} is unreadable: {str(e)[:200]}")
     skip = {_norm(str(self_.get("path") or self_default or repo))} | {_norm(x) for x in exclude_paths}
@@ -367,12 +368,17 @@ def _digest(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def lock_key(lock: dict) -> str | None:
+def lock_digest(lock: dict) -> str | None:
     if lock["basis"]["kind"] == "none":
         return None
     rows = [[p["name"], p.get("sha") or f"unresolved:{p['revision']}", [x.get("sha256") for x in p["patches"]]]
             for p in lock["projects"] if p["status"] != "inactive"]
-    return _digest(rows)[:12]
+    return _digest(rows)
+
+
+def lock_key(lock: dict) -> str | None:
+    d = lock_digest(lock)
+    return d[:12] if d else None
 
 
 def dumps(lock: dict) -> str:

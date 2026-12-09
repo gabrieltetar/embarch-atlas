@@ -152,11 +152,11 @@ def _by_date(fw: Path, commit: str, mrepo: Path) -> str | None:
 
 
 def resolve(ad: Path, fw: Path, commit: str, topdir: Path, clones: dict[str, Path], wcfg: dict,
-            is_head: bool) -> tuple[dict, PatchReader]:
+            is_head: bool, edit: dict[str, str] | None = None) -> tuple[dict, PatchReader]:
     manifest_dir, mfile = PL.manifest_location(wcfg, fw, topdir)
     committed = committed_lock(fw, commit)
     if manifest_dir is not None:
-        lock = PL.lock_at(fw, commit, topdir, clones, wcfg)
+        lock = PL.lock_at(fw, commit, topdir, clones, wcfg, edit=edit)
         if committed is not None and PL.lock_key(committed) != PL.lock_key(lock):
             lock["problems"].append({"kind": "lock-stale", "file": LOCK_FILE, "lock_key": PL.lock_key(committed),
                                      "manifest_key": PL.lock_key(lock)})
@@ -178,7 +178,7 @@ def resolve(ad: Path, fw: Path, commit: str, topdir: Path, clones: dict[str, Pat
 
     def from_git(msha: str, kind: str) -> dict:
         return PL.lock_from(lambda rel: PL.show(mrepo, msha, rel), {**base, "kind": kind, "manifest_commit": msha},
-                            "", mfile, topdir, clones, exclude)
+                            "", mfile, topdir, clones, exclude, edit=edit)
 
     for d in reversed(declarations(ad)):
         if not in_range(fw, commit, d["range"]):
@@ -200,7 +200,7 @@ def resolve(ad: Path, fw: Path, commit: str, topdir: Path, clones: dict[str, Pat
         head = _manifest_head(mrepo)
         lock = PL.lock_from(lambda rel: (mrepo / rel).read_bytes() if (mrepo / rel).is_file() else None,
                             {**base, "kind": "workspace", "manifest_commit": head, "checkout": mpath},
-                            "", mfile, topdir, clones, exclude)
+                            "", mfile, topdir, clones, exclude, edit=edit)
         if lock["basis"]["kind"] != "none":
             files = [lock["basis"]["file"]] + ([lock["basis"]["patches_file"]] if lock["basis"].get("patches_file") else [])
             lock["basis"]["dirty"] = _dirty(mrepo, files + [PL.PATCH_BASE])

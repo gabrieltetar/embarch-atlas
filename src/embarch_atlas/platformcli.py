@@ -121,3 +121,5 @@ def register(sub, groups) -> None:
     k.add_argument("--write", action="store_true")
     k.add_argument("--target")
     k.set_defaults(func=cmd_lock)
+    from .platformpreview import register as preview
+    preview(ps)

@@ -14,7 +14,7 @@ NOW_IN_SHOWN = 3
 _LABELLED = re.compile(r"([A-Za-z_][\w]*)\s*:\s*[\w,.+-]+(?:@[0-9a-fA-Fx]+)?\s*\{")
 _COMPAT = re.compile(r'compatible\s*=\s*"([^"]+)"')
 _REF_BLOCK = re.compile(r"&([A-Za-z_][\w]*)\s*\{")
-_PROP = re.compile(r"^\s*([#A-Za-z][\w,.+#-]*)\s*(?:=|;)", re.M)
+_PROP = re.compile(r"\s*([#A-Za-z][\w,.+#-]*)\s*(?:=|$)")
 
 
 def _strip_comments(text: str) -> str:
@@ -43,7 +43,7 @@ def _top_props(body: str) -> list[str]:
             depth -= 1
         elif depth == 0:
             flat.append(ch)
-    return [m.group(1) for m in _PROP.finditer("".join(flat)) if not m.group(1).startswith("#")]
+    return [m.group(1) for stmt in "".join(flat).split(";") if (m := _PROP.match(stmt)) and not m.group(1).startswith("#")]
 
 
 def _dts_files(root: Path) -> list[Path]:
@@ -80,13 +80,15 @@ class Bindings:
     def __init__(self, zephyr_base: Path):
         self.by_file: dict[str, dict] = {}
         self.by_compat: dict[str, dict] = {}
-        for dirpath, _dirs, files in os.walk(zephyr_base / "dts" / "bindings"):
-            for name in files:
+        self.path_of: dict[str, Path] = {}
+        for dirpath, _dirs, files in sorted(os.walk(zephyr_base / "dts" / "bindings")):
+            for name in sorted(files):
                 if name.endswith((".yaml", ".yml")):
                     b = parse_binding((Path(dirpath) / name).read_text(encoding="utf-8", errors="replace"))
                     self.by_file.setdefault(name, b)
-                    if b.get("compatible"):
-                        self.by_compat.setdefault(str(b["compatible"]), b)
+                    if b.get("compatible") and str(b["compatible"]) not in self.by_compat:
+                        self.by_compat[str(b["compatible"])] = b
+                        self.path_of[str(b["compatible"])] = Path(dirpath) / name
 
     def properties(self, b: dict, seen: frozenset = frozenset()) -> dict:
         props = dict(b.get("properties") or {})
@@ -144,7 +146,7 @@ def sentence(f: dict) -> str:
     return f"{f['node']} sets `{f['property']}`, which {f['compatible']} marks deprecated ({f['file']})"
 
 
-def emit(L, stamp: dict, ad: Path) -> None:
+def emit(L, stamp: dict, ad: Path, atlas: Path | None = None) -> None:
     b = stamp.get("build") or {}
     zb = b.get("zephyr_base")
     ev = (b.get("from_worktree") or {})
@@ -153,7 +155,7 @@ def emit(L, stamp: dict, ad: Path) -> None:
     from .common import real_ad
     from . import usedfiles as UF
     wt = (real_ad(ad) / b["worktree"]).resolve()
-    atlas = real_ad(ad) / "atlases" / str(stamp.get("id"))
+    atlas = atlas if atlas is not None else real_ad(ad) / "atlases" / str(stamp.get("id"))
     dts = [Path(zb) / r["path"] for r in UF.read(atlas / UF.FILE) if r["role"] == "dts" and r["project"] ==
            (stamp["platform"].get("zephyr") or {}).get("project")]
     for f in check(Path(zb), board_files(wt, ev.get("board_dir"), stamp.get("app")), dts or None):
