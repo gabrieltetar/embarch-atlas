@@ -71,28 +71,38 @@ def zephyr_identity(p: dict | None, clone: Path | None, zb: Path | None) -> dict
     return {"project": (p or {}).get("name"), "version": version, "describe": describe, "fork": fork, "distribution": None}
 
 
-def plan(fw_checkout: Path, commit: str, topdir: Path, west: str, projects: list[dict], zb: Path | None,
+def plan(ad: Path, fw_checkout: Path, commit: str, topdir: Path, west: str, projects: list[dict], zb: Path | None,
          scratch: Path | None = None) -> dict:
+    from . import platformbasis as PB
     wcfg = west_config(west, topdir)
     clones = clones_of(projects)
-    lock = PL.lock_at(fw_checkout, commit, topdir, clones, wcfg)
+    is_head = PL.rev_parse(fw_checkout, "HEAD") == commit
+    lock, reader = PB.resolve(ad, fw_checkout, commit, topdir, clones, wcfg, is_head)
     rows = []
     for lp in lock["projects"]:
         row = {"name": lp["name"], "path": lp["path"], "root": Path(lp["path"]).name, "revision": lp["revision"],
                "sha": lp.get("sha"), "lock_status": lp["status"], "patches": lp["patches"]}
         clone = PL.clone_of(lp["name"], lp["path"], clones, topdir)
         row["clone"] = str(clone) if clone else None
-        if lp["status"] in HASHED and clone is not None:
-            patches = [{**x, "data": PL.patch_data(fw_checkout, commit, x) or b""} for x in lp["patches"]]
+        if lp["status"] in HASHED and clone is not None and PL.rev_parse(clone, lp["sha"]):
+            patches = [{**x, "data": reader(x) or b""} for x in lp["patches"]]
+            for x in patches:
+                if x["data"]:
+                    PB.keep_patch(ad, x["data"])
             exp = TH.expected_state(clone, lp["sha"], patches, scratch_root=scratch)
             ws = TH.workspace_state(clone)
             listed = {q for x in patches for q in TH.touched_paths(x["data"], TH.apply_options(x["apply"]))}
-            row.update(expected=exp, workspace=ws, verdict=TH.verdict(exp, ws, lp["sha"], listed))
-        elif lp["status"] == "missing":
+            v = TH.verdict(exp, ws, lp["sha"], listed)
+            if PB.firmness(lock["basis"]) == "partial" and v["status"] == "differs" and v["kind"] != "revision":
+                v = {"status": "unverified", "kind": None, "paths": [],
+                     "why": "the recorded pairing holds no patch list, so only the revision is checked"}
+            row.update(expected=exp, workspace=ws, verdict=v)
+        elif lp["status"] in ("missing",) + HASHED:
             ws = TH.workspace_state(clone) if clone is not None else None
-            row.update(expected=None, workspace=ws,
+            what = (lp.get("sha") or lp["revision"])[:12]
+            row.update(expected=None, workspace=ws, lock_status="missing",
                        verdict={"status": "differs", "kind": "revision", "paths": [],
-                                "why": f"{lp['revision']} is not in {'the clone' if clone else 'any local clone'}"})
+                                "why": f"{what} is not in {'the clone' if clone else 'any local clone'}"})
         rows.append(row)
     pinned = {r["name"] for r in rows}
     fw_real = fw_checkout.resolve()
@@ -202,6 +212,9 @@ def stamp_object(p: dict, moved: dict[str, str], led: dict | None = None) -> dic
         build = "unverified"
     else:
         build = "exact"
+    from .platformbasis import firmness
+    if build == "exact" and firmness(lock["basis"]) in ("proposed", "partial"):
+        build = "unverified"
     differs = any(r.get("verdict", {}).get("status") == "differs" for r in p["rows"] if r["lock_status"] != "inactive")
     manifest = "unknown" if lock["basis"]["kind"] == "none" else "differs" if differs else "exact"
     key = _digest([[x["name"], x["built"]["tree"]] for x in scope]) if scope and lock["basis"]["kind"] != "none" else None
@@ -258,9 +271,13 @@ def emit(L, stamp: dict) -> None:
     if not obj:
         return
     ev = [{"src": "atlas.json platform", "says": f"build {obj['build']}, basis {obj['basis']['kind']}"}]
-    if obj["basis"]["kind"] == "none":
-        L.emit("platform-unverified", ["sw:zephyr"], f"the platform is unverified: {obj['basis'].get('why')}",
-               values={"basis": "none"}, evidence=ev,
+    kind = obj["basis"]["kind"]
+    if kind in ("none", "by-date", "recorded-partial"):
+        why = {"none": obj["basis"].get("why"),
+               "by-date": f"the manifest commit {str(obj['basis'].get('manifest_commit'))[:12]} is proposed by date",
+               "recorded-partial": "the pairing comes from an old stamp that recorded no patches"}[kind]
+        L.emit("platform-unverified", ["sw:zephyr"], f"the platform is unverified: {why}",
+               values={"basis": kind}, evidence=ev,
                settle="pair the commit with its manifest (`embarch-atlas platform declare`), then build again")
     for x in obj["projects"]:
         subj = [f"sw:{x['name']}"]
@@ -289,7 +306,7 @@ def emit(L, stamp: dict) -> None:
                    f"the file is {str(prob.get('file_sha256'))[:12]}", variant=prob["patch"], evidence=ev)
 
 
-def workspace_against_head(cfg: dict) -> str:
+def workspace_against_head(ad: Path, cfg: dict) -> str:
     from .build import BuildError, _zephyr_base, find_west, resolve_commit, west_projects
     from .project import resolve_fw
     try:
@@ -297,7 +314,7 @@ def workspace_against_head(cfg: dict) -> str:
         west = find_west(cfg)
         projects = west_projects(west, topdir)
         cur = resolve_fw(Path(cfg["fw"]).resolve())
-        p = plan(cur, resolve_commit(cur, "HEAD"), topdir, west, projects, _zephyr_base(topdir, west))
+        p = plan(ad, cur, resolve_commit(cur, "HEAD"), topdir, west, projects, _zephyr_base(topdir, west))
     except (BuildError, OSError, KeyError, TypeError) as e:
         return f"not checked: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}"
     return summary_line(p)
@@ -312,5 +329,5 @@ def status_lines(ad: Path) -> list[str]:
         cfg = target_config(ad, t["name"])
         if not cfg.get("west_topdir") or not cfg.get("fw"):
             continue
-        out.append(f"platform {t['name']}: the workspace against HEAD's lock: {workspace_against_head(cfg)}")
+        out.append(f"platform {t['name']}: the workspace against HEAD's lock: {workspace_against_head(ad, cfg)}")
     return out

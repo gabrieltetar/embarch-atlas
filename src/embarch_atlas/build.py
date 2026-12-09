@@ -506,7 +506,7 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
     wt = ensure_worktree(cur, ad, commit, fw.name)
     log(f"worktree {wt}")
     from . import platform as PF
-    pplan = PF.plan(cur, commit, topdir, west, projects, zb, scratch=ad / ".work")
+    pplan = PF.plan(ad, cur, commit, topdir, west, projects, zb, scratch=ad / ".work")
     bad = PF.failed_patches(pplan)
     if bad:
         raise BuildError("platform-patch-fails: " + "; ".join(f"{b['project']}: {b['patch']} does not apply to the pinned "
@@ -598,6 +598,10 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         extra["build"]["shell"] = f"not extracted: {str(e)[-300:]}"
         log(f"warning: shell.json not written: {e}")
     write_json(out / "atlas.json", stamp(cfg, ad, commit, projects, fw, extra))
+    if pplan["lock"]["basis"]["kind"] != "none":
+        from . import platformbasis as PB
+        plat = extra["platform"]
+        PB.record(ad, PB.row_for(cfg["target"], commit, pplan["lock"], plat["key"], plat["lock_key"]))
     log(f"{atlas_id}: built from {wt}; {ev['tus_in_worktree']}/{ev['tus']} TUs from the worktree, "
         f"0 from the main checkout; board dir {ev.get('board_dir')}")
     return out

@@ -33,6 +33,7 @@ MODULES = [
     "vote",
     "rm",
     "build",
+    "platformcli",
     "join",
     "graph",
     "flight",

@@ -181,6 +181,8 @@ atlases/<target>@<commit12>/
 current.json                    which atlas matches the checkout (target, commit)
 features.json                   the product's features and their links: engineer-owned ("The map contract")
 map_layout.json                 the last map's footprints and positions, so the next build keeps them; `graph` only
+platforms/                      the platform ledger (`ledger.jsonl`), the engineer's pairings (`declared.json`) and every
+                                patch file a build read, by sha256 (`patches/`) ("The platform")
 measured.jsonl                  the measured plane: one `measurement` record per live finding written back, append-only,
                                 above the per-commit atlases so no rebuild touches it ("Live", "Writing a finding back")
 MAP.md                          copy of the current atlas's MAP.md: the one stable path the session imports
@@ -247,6 +249,31 @@ options; any other command makes its project `unverified`), its class (`backport
 path holds `/upstream/`, else `local`) and its sha256 as west computes it (newlines normalized). A listed hash that is
 not the file's is the named problem `patch-hash`. With the manifest outside the firmware repo the basis is `none`.
 `lock_key` hashes every active project's commit and patch hashes: it is known before the build.
+
+**The basis** (`platformbasis.py`): how firmly the commit's platform is known, recorded in `basis.kind` and never
+implied. Where the manifest is a file of the firmware repo, it is always `commit`. Where the manifest is its own repo
+(`west config manifest.path` names another repo), the firmware commit pins nothing, so the first of these that
+applies wins:
+
+1. `declared`: `platforms/declared.json` pairs a firmware commit or range (`A..B`, git's meaning) with a manifest
+   commit (`embarch-atlas platform declare <range> --manifest <sha>`); the latest declaration wins. The manifest is
+   read at that commit; when the manifest repo no longer holds it (a rewritten, pruned history), from the platform
+   ledger's row for that manifest commit.
+2. `workspace`, for the commit the firmware checkout's HEAD is: the manifest and patch list as the manifest checkout
+   holds them on disk, with the checkout's commit, its path in the workspace (`checkout`), the files that differ from
+   that commit (`dirty`) and the sha256 of the manifest and the patch list as read.
+3. `recorded`: the newest firm row of the platform ledger for this firmware commit (its whole lock).
+4. `recorded-partial`: a row back-filled once from an old stamp's `west[]` heads; it holds no patch list, so only
+   revisions are checked and the atlas is never better than `unverified`.
+5. `by-date`: the manifest repo's newest commit on its checked-out branch authored no later than the firmware commit;
+   `proposed`, so the atlas is never better than `unverified` until a declaration confirms it.
+6. `none`.
+
+The platform ledger, `platforms/ledger.jsonl`, gets one row per build: firmware commit, target, basis, manifest
+commit, the whole lock, `key`, `lock_key`. Every patch file a build reads is kept by its sha256 under
+`platforms/patches/`, so a recorded lock keeps its patches when the manifest repo loses them. Both live in the atlas
+folder, which the firmware repo excludes from git: a re-clone loses them (the lock file the repo commits is the durable
+answer, later).
 
 **The trees** (`treehash.py`). Nothing is written in an engineer's clone, not even an object's modification time:
 no git command that can write an object runs where a clone's objects are visible. The *expected* tree of a project
@@ -1394,6 +1421,7 @@ An atlas id is `<target>@<commit12>`.
 | `mcu vote --svd-doc <id> --rm-doc <id> [--header <h>] [--periph P]` | `vote` | SVD vs header vs RM: `conflict` / `quirk` (correct omission) / `rule` records under the RM doc |
 | `mcu rm-outline <rm>` / `rm-sections <atlas>` / `rm-text <rm> <item>` / `rm-check <rm> [--chapter C]` / `rm-freeze <rm> [--item I \| --sections S \| --retire E]` | `rm` | outline; the worklist for peripherals in use; one work item's text with `[p.N]` markers; verify distilled RM files; freeze them in `cache/llm/` |
 | `build <target> [<commit>] [--no-board]` | `build` | worktree, west build, artifacts, stamp; a target with `no_board` writes the stamp alone (below) |
+| `platform declare <range> --manifest <sha> [--note]` | `platformcli` | pairs a firmware commit or range (`A..B`) with the manifest repo's commit it was built with, in `platforms/declared.json`; a declaration wins over every other basis ("The platform") |
 | `kconfig-extract <atlas>` | `build` | writes kconfig.json for an atlas that lacks it, from its build dir: no rebuild, and only while the workspace's Zephyr is the build's |
 | `join <atlas>` | `join` | dt.json, in_use.json, pins, checks, mismatches, MAP.md, graph.json |
 | `graph <atlas> [--relayout]` | `graph` | graph.json again from what `join` wrote (also run by `join`); `--relayout` forgets the places `map_layout.json` keeps |

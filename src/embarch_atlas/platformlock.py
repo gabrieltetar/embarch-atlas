@@ -25,6 +25,7 @@ GIT_SCOPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTOR
               "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
 
 Importer = Callable[[str | None, str | None, str], "str | None"]
+Reader = Callable[[str], "bytes | None"]
 
 
 class LockError(RuntimeError):
@@ -233,10 +234,10 @@ def assign_patches(entries: list[dict], projects: list[dict], clones: dict[str, 
     return out
 
 
-def read_patches(fw: Path, commit: str, manifest_dir: str, problems: list[dict]) -> tuple[str | None, list[dict]]:
+def read_patches(reader: Reader, manifest_dir: str, problems: list[dict]) -> tuple[str | None, list[dict]]:
     yml_path = _norm(f"{manifest_dir}/{PATCH_YAML}") if manifest_dir not in ("", ".") else PATCH_YAML
     base = _norm(f"{manifest_dir}/{PATCH_BASE}") if manifest_dir not in ("", ".") else PATCH_BASE
-    raw = show(fw, commit, yml_path)
+    raw = reader(yml_path)
     if raw is None:
         return None, []
     try:
@@ -248,7 +249,7 @@ def read_patches(fw: Path, commit: str, manifest_dir: str, problems: list[dict])
     for i, e in enumerate(y.get("patches") or []):
         rel = str(e.get("path") or "")
         file = _norm(f"{base}/{rel}")
-        data = show(fw, commit, file)
+        data = reader(file)
         listed = str(e.get("sha256sum") or "") or None
         got = west_sha256(data) if data is not None else None
         row = {"index": i, "path": rel, "file": file, "module": str(e.get("module") or ""), "listed_sha256": listed,
@@ -291,57 +292,64 @@ def clone_of(name: str, path: str, clones: dict[str, Path], topdir: Path) -> Pat
     return cand if (cand / ".git").exists() else None
 
 
+def none_lock(repo: str, commit: str, why: str) -> dict:
+    return {"version": LOCK_VERSION, "basis": {"kind": "none", "why": why, "repo": repo, "commit": commit},
+            "projects": [], "problems": []}
+
+
 def lock_at(fw: Path, commit: str, topdir: Path, clones: dict[str, Path], workspace: dict) -> dict:
-    problems: list[dict] = []
     manifest_dir, mfile = manifest_location(workspace, fw, topdir)
-    repo = fw.name
     if manifest_dir is None:
-        return {"version": LOCK_VERSION, "basis": {"kind": "none", "why": "the west manifest is not a file of the firmware repo",
-                                                   "repo": repo, "commit": commit},
-                "projects": [], "problems": []}
+        return none_lock(fw.name, commit, "the west manifest is not a file of the firmware repo")
+    return lock_from(lambda rel: show(fw, commit, rel), {"kind": "commit", "repo": fw.name, "commit": commit},
+                     manifest_dir, mfile, topdir, clones, set())
+
+
+def lock_from(reader: Reader, basis: dict, manifest_dir: str, mfile: str, topdir: Path, clones: dict[str, Path],
+              exclude_paths: set[str], self_default: str | None = None) -> dict:
+    problems: list[dict] = []
+    repo, commit = basis["repo"], basis["commit"]
     mrel = _norm(f"{manifest_dir}/{mfile}") if manifest_dir else mfile
-    text = show(fw, commit, mrel)
+    text = reader(mrel)
+    where = basis.get("manifest_commit") or commit
     if text is None:
-        return {"version": LOCK_VERSION, "basis": {"kind": "none", "why": f"{mrel} is not in commit {commit[:12]}",
-                                                   "repo": repo, "commit": commit},
-                "projects": [], "problems": []}
+        return none_lock(repo, commit, f"{mrel} is not in {where[:12] if where else 'the manifest checkout'}")
     resolved: dict[str, tuple[str | None, str]] = {}
+    projects_seen: list[dict] = []
 
     def importer(project: str | None, revision: str | None, file: str) -> str | None:
         if project is None:
-            data = show(fw, commit, _norm(f"{manifest_dir}/{file}") if manifest_dir else file)
+            data = reader(_norm(f"{manifest_dir}/{file}") if manifest_dir else file)
             return data.decode() if data is not None else None
         p = next((x for x in projects_seen if x["name"] == project), None)
         c = clone_of(project, p["path"] if p else project, clones, topdir)
-        sha, _ = resolved.setdefault(project, resolve_revision(c, revision or DEFAULT_REVISION))
+        if project not in resolved:
+            resolved[project] = resolve_revision(c, revision or DEFAULT_REVISION)
+        sha = resolved[project][0]
         if c is None or not sha:
             return None
         data = show(c, sha, file)
         return data.decode() if data is not None else None
 
-    projects_seen: list[dict] = []
     try:
         top_projects = _manifest(text).get("projects") or []
         projects_seen = [{"name": str(p["name"]), "path": str(p.get("path") or p["name"])} for p in top_projects]
         projects, gfilter, self_ = resolve_manifest(text, importer, problems)
     except (LockError, yaml.YAMLError, KeyError) as e:
-        return {"version": LOCK_VERSION, "basis": {"kind": "none", "why": f"{mrel} at {commit[:12]} is unreadable: {str(e)[:200]}",
-                                                   "repo": repo, "commit": commit},
-                "projects": [], "problems": []}
-    self_path = _norm(str(self_.get("path") or fw.name))
+        return none_lock(repo, commit, f"{mrel} at {str(where)[:12]} is unreadable: {str(e)[:200]}")
+    skip = {_norm(str(self_.get("path") or self_default or repo))} | {_norm(x) for x in exclude_paths}
     out = []
     for p in projects:
-        if _norm(p["path"]) == self_path:
+        if _norm(p["path"]) in skip:
             continue
         c = clone_of(p["name"], p["path"], clones, topdir)
         sha, how = resolved.get(p["name"]) or resolve_revision(c, p["revision"])
         status = {"sha": "pinned", "tag": "pinned", "branch": "floating", "missing": "missing", "uncloned": "missing"}[how]
         if not active(p["groups"], gfilter):
             status = "inactive"
-        row = {"name": p["name"], "path": p["path"], "url": p["url"], "revision": p["revision"], "sha": sha,
-               "resolved": how, "status": status, "from": p["from"], "groups": p["groups"], "patches": []}
-        out.append(row)
-    pfile, entries = read_patches(fw, commit, manifest_dir, problems)
+        out.append({"name": p["name"], "path": p["path"], "url": p["url"], "revision": p["revision"], "sha": sha,
+                    "resolved": how, "status": status, "from": p["from"], "groups": p["groups"], "patches": []})
+    pfile, entries = read_patches(reader, manifest_dir, problems)
     owners = assign_patches(entries, out, {r["name"]: c for r in out if (c := clone_of(r["name"], r["path"], clones, topdir))})
     by_name = {r["name"]: r for r in out}
     for e in entries:
@@ -351,8 +359,7 @@ def lock_at(fw: Path, commit: str, topdir: Path, clones: dict[str, Path], worksp
             continue
         by_name[owner]["patches"].append(e)
     out.sort(key=lambda r: r["name"])
-    return {"version": LOCK_VERSION,
-            "basis": {"kind": "commit", "repo": repo, "commit": commit, "file": mrel, "patches_file": pfile},
+    return {"version": LOCK_VERSION, "basis": {**basis, "file": mrel, "patches_file": pfile},
             "projects": out, "problems": problems}
 
 
