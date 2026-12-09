@@ -38,9 +38,10 @@ def stamp_of(t: T.Tern, i: int, **kw) -> dict:
 
 def test_the_map_lines_in_the_three_states(tern, monkeypatch, tmp_path):
     monkeypatch.setattr(PR, "ROUTE_FILE", tmp_path / "no-route.json")
-    assert PV.map_lines(stamp_of(tern, 2)) == EXACT
+    since = lambda i: f" · since {tern.fw_commits[i][:7]} (2026-01-01, 1 commit)"
+    assert PV.map_lines(stamp_of(tern, 2)) == [EXACT[0] + since(2)]
     tern.checkout(tern.hal, tern.hal_shas[0])
-    assert PV.map_lines(stamp_of(tern, 1)) == MIXED
+    assert PV.map_lines(stamp_of(tern, 1)) == [MIXED[0] + since(1), MIXED[1]]
     tern.stub(config={"manifest.path": "elsewhere", "zephyr.base": "zephyr"})
     assert PV.map_lines(stamp_of(tern, 0)) == UNVERIFIED
 

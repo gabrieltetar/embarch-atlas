@@ -609,6 +609,8 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
                        "from_worktree": ev},
              "platform": PF.stamp_object(pplan, moved, led, swap, fetched)}
     extra["platform"]["run"]["evicted"] = PF.keep_last(ad, fw, cur, cfg, atlas_id, extra["platform"], swap, log)
+    from .platformq import since
+    extra["platform"]["since"] = since(cur, commit, {"platform": extra["platform"], "build": {"west_topdir": str(topdir)}})
     for line in PF.mixed_lines(extra["platform"]):
         log(f"warning: platform {extra['platform']['build']}: {line}")
     # Kconfig now, while the workspace's Zephyr is the tree this build used (kconfig.py)

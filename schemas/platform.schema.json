@@ -155,6 +155,8 @@
     "projects": {"type": "array", "items": {"$ref": "#/$defs/stamp_project"}},
     "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}},
     "used": {"type": "object"},
+    "since": {"type": ["object", "null"], "description": "the oldest commit of the run of firmware commits on this platform, firm only where the manifest is a file of the firmware commit",
+              "properties": {"commit": {"type": "string"}, "date": {"type": "string"}, "commits": {"type": "integer"}, "firm": {"type": "boolean"}}},
     "run": {"$ref": "#/$defs/run"}
    }
   },

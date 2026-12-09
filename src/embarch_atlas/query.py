@@ -1,4 +1,4 @@
-"""The forty-four atlas tools, as plain functions returning markdown.
+"""The forty-six atlas tools, as plain functions returning markdown.
 
 One implementation behind three doors: the `embarch-atlas q <verb>` CLI, the MCP
 server (`mcp_server.py`), and later the UI. Each answer starts with one cite header
@@ -1794,6 +1794,9 @@ def register(sub, groups) -> None:
     add("shell_commands", shell_commands, (["command"], {"nargs": "?", "help": "a root shell command (default: list the roots)"}),
         (["--build"], {"help": "a build dir (default: the atlas's pinned build)"}),
         (["--offset"], {"type": int, "default": 0}))
+    add("platform", platform, (["project"], {"nargs": "?"}), (["--timeline"], {"action": "store_true"}),
+        (["--offset"], {"type": int, "default": 0}))
+    add("binding", binding, (["compatible"], {}), (["--offset"], {"type": int, "default": 0}))
     add("code", code, (["symbol"], {}), (["--build"], {"help": "a build dir (default: the atlas's pinned build)"}),
         (["--show"], {"choices": ["all", "def", "refs"], "default": "all"}),
         (["--match"], {"help": "a regex or words: only the matching lines of each body or file"}),
@@ -2339,3 +2342,31 @@ def connected(a: Atlas, pin_a: str, pin_b: str, config: str | None = None, unit_
 
 
 TOOLS.update({"hardware": hardware, "connected": connected, "rework": rework, "unit": unit})
+
+
+BUDGET.update({"platform": 2500, "binding": 2500})
+
+
+@_stamped
+def platform(a: Atlas, project: str | None = None, timeline: bool = False, offset: int = 0) -> str:
+    """The Zephyr and west projects this atlas was built on: version, patches, which projects the build used, whether
+    the build is the platform the commit pins (exact, mixed or unverified) and since when the firmware has been on it.
+    `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform."""
+    from . import platformq
+    if not a.atlas:
+        return _missing("atlas", "no atlas: run /atlas-build")
+    body = platformq.platform_answer(a.dir, a.atlas, project, timeline)
+    return _cap(_header(f"{a.atlas.name}/atlas.json platform") + body, "platform", offset)
+
+
+@_stamped
+def binding(a: Atlas, compatible: str, offset: int = 0) -> str:
+    """A devicetree binding as this atlas's build read it (patched where a patch touched it): its file, project and
+    properties with type, required, deprecated and default."""
+    from . import platformq
+    if not a.atlas:
+        return _missing("atlas", "no atlas: run /atlas-build")
+    return _cap(_header(f"{a.atlas.name}/bindings.json") + platformq.binding_answer(a.atlas, compatible), "binding", offset)
+
+
+TOOLS.update({"platform": platform, "binding": binding})

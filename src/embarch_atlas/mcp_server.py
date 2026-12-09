@@ -1,4 +1,4 @@
-"""`embarch-atlas mcp`: the atlas's forty-four tools as an MCP server over stdio, and the live
+"""`embarch-atlas mcp`: the atlas's forty-six tools as an MCP server over stdio, and the live
 module's `reg_read` when embarch-core answers.
 
 Thin on purpose: every tool is a function in `query.py`, which the `q` CLI verbs call
@@ -384,6 +384,19 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         return query.connected(view(), pin_a, pin_b, config, unit_id, board, offset)
 
     @server.tool(annotations=READ_ONLY)
+    def platform(project: str | None = None, timeline: bool = False, offset: int = 0) -> str:
+        """The Zephyr and west projects this atlas was built on: version, patches, which projects the build used, whether
+        the build is the platform the commit pins (exact, mixed or unverified) and since when the firmware has been on it.
+        `project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform."""
+        return query.platform(view(), project, timeline, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def binding(compatible: str, offset: int = 0) -> str:
+        """A devicetree binding as this atlas's build read it (patched where a patch touched it): its file, project and
+        properties with type, required, deprecated and default."""
+        return query.binding(view(), compatible, offset)
+
+    @server.tool(annotations=READ_ONLY)
     def rule(rule_id: str, offset: int = 0) -> str:
         """One rule of the rule check's catalogue: its passing condition, what it reads, its severity, how to settle it and
         the exceptions it honours."""
@@ -531,7 +544,7 @@ def _cmd_mcp(args) -> int:
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("mcp", help="serve the atlas's forty-four tools as an MCP server over stdio")
+    p = sub.add_parser("mcp", help="serve the atlas's forty-six tools as an MCP server over stdio")
     p.add_argument("--atlas", help="atlas id (default: the one matching HEAD, else the newest)")
     p.add_argument("--no-live", action="store_true",
                    help="list no live tool and never ask embarch-core, even when it would answer (an eval, a sandbox)")
