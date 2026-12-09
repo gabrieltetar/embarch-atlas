@@ -1322,6 +1322,12 @@ def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_pa
     if J.boards:
         mapdata.run(ad, atlas, J, stamp, pins, code, log=log)
     report = mismatch.run(J, stamp, pins, no_build=bool(nb))
+    if stamp.get("platform"):
+        from embarch_atlas import platformview
+        try:
+            write_json(atlas / platformview.BINDINGS, platformview.bindings_doc(atlas, stamp, ad))
+        except (OSError, ValueError) as e:
+            log(f"join: {platformview.BINDINGS} not written: {e}")
     if not light:
         try:                                      # the MAP's RM line reads the worklist of THIS atlas
             from embarch_atlas import update

@@ -166,6 +166,11 @@ def test_a_firmware_too_large_for_every_rung_still_renders_by_leaving_out_whole_
     fl["activities"] += [{**one, "id": f"act:invented-{k:03d}", "feature": f"feat:invented-feature-{k % 60:02d}"} for k in range(240)]
     write_json(atlas / "flow.json", fl)
     pl1_fw.build(ad, atlas)
+    from test_platformview import PLATFORM_MIXED
+    from embarch_atlas import platformview
+    st = read_json(atlas / "atlas.json")
+    st["platform"] = PLATFORM_MIXED
+    write_json(atlas / "atlas.json", st)
     (ad / "atlas.toml").write_text('[[targets]]\nname = "pl1"\nhardware = "cfg:a-lab"\n')
     pl1_hardware.install(ad)
     rw = read_json(ad / "boards" / pl1_hardware.BOARD / "reworks.json")
@@ -215,3 +220,4 @@ def test_a_firmware_too_large_for_every_rung_still_renders_by_leaving_out_whole_
     assert "(`feat:invented-feature-07`)" in full and "## Hardware configuration" in full and "## What the firmware does" in full
     kept = [t for t, _s in mapgen.sections(text)[1]]
     assert kept[:2] == ["Files", "MCU"]
+    assert text.splitlines()[2:4] == platformview.map_lines(st)

@@ -76,7 +76,8 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
     aid = stamp["id"]
     rel = f"atlases/{aid}"
     nb = no_build(stamp)
-    L = [f"# {aid}: hardware atlas for target `{stamp['target']}`", "",
+    from embarch_atlas.platformview import map_lines
+    L = [f"# {aid}: hardware atlas for target `{stamp['target']}`", "", *map_lines(stamp),
          (f"> {board_phrase(stamp)}, firmware commit `{stamp['commit']}` (no worktree). "
           if nb else
           f"> {board_phrase(stamp)}, app `{stamp.get('app')}`, firmware commit `{stamp['commit']}` "

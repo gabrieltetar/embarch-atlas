@@ -87,9 +87,10 @@ def _stamped(fn):
         if not out.startswith("src:"):
             return out
         first, nl, rest = out.partition("\n")
-        if "stale=" in first:
+        if "stale=" in first or "· platform " in first:
             return out
-        m = stale.mark(a.dir, a.atlas)
+        from .platformview import mark as platform_mark
+        m = " ".join(x for x in (platform_mark(a.atlas), stale.mark(a.dir, a.atlas)) if x)
         return f"{first} {m}{nl}{rest}" if m else out
     return wrapper
 

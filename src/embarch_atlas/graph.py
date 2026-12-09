@@ -1575,6 +1575,14 @@ def run(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, log=pri
                    "mismatches": sum(1 for p in res["problems"] if p["sev"] == "mis"),
                    "unverified": sum(1 for p in res["problems"] if p["sev"] == "unv")},
     }
+    if stamp.get("platform"):
+        from embarch_atlas import platformview
+        sw = platformview.graph_sw(stamp["platform"])
+        platformview.link_modules(out["nodes"], sw)
+        keys = list(out)
+        at = keys.index("zephyr") + 1
+        out = {**{k: out[k] for k in keys[:at]}, "platform": platformview.graph_platform(stamp["platform"]), "sw": sw,
+               **{k: out[k] for k in keys[at:]}}
     from embarch_atlas import features as featmod
     map_inputs = floorplan.read_inputs(ad, boards, log=log)
     chain = featmod.read_chains(atlas)

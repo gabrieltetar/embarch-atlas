@@ -161,6 +161,8 @@ atlases/<target>@<commit12>/
                                 (`NRF_FUN_n` -> `UART_TX`, `PWM_OUT0`), never by its group label; a
                                 function the check does not know is folded, not compared
   used.jsonl.gz                 the platform files the build compiled or read, one row each with its blob ("The platform")
+  bindings.json                 every binding file the application image read, as built: compatible, file, project, blob,
+                                properties (type, required, deprecated, default, enum), child binding, bus (`join`)
   shell.json                    the Zephyr shell commands the image has (`shellcmds.py`), read from its ELF
   kconfig.json                  every Kconfig symbol: value, assigning fragment, depends on (met?),
                                 selected/implied by, the default that applies, where defined.
@@ -355,6 +357,14 @@ covers the projects the application image used, so a project the build never rea
 project is listed with `used: false` and makes no finding. A project the workspace has and the commit's manifest does
 not name is `unpinned`, and `mixed` (`not pinned`) only when the build used it. The ledger never reads the ELF: "used"
 means compiled or read, not linked. The file is gzip with no timestamp, so one build's ledger is the same bytes again.
+
+**What the engineer and an LLM agent see** (`platformview.py`). MAP.md's head gains one line under the title,
+`Platform: Zephyr 4.5.0 + 1 patch (1 local) · 2 of 4 west projects used · build exact`, and one more only when the
+build is not exact (`> **Platform mixed:** <project> differs by <kind> (pinned <revision>)…` or `> **Platform
+unverified:** …`). Both come from the stamp's stable part only: no disk size, no time, no workspace state, so one
+commit built in place and from the store gives the same bytes. No section is added, so the size cap's leave-out order
+is unchanged. Every lookup's `src:` line carries `· platform <key8> <exact|mixed|unverified>`. `join` writes
+`bindings.json` and the graph's `platform` and `sw` sections.
 
 **Lookups on an older atlas** (`platformfiles.py`): an atlas's platform files are read through its ledger, never
 trusted by path. `code` and `states` (`codeq.Index.text` and the per-file extraction) read a platform file from its
