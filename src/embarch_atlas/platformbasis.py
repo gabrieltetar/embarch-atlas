@@ -154,8 +154,15 @@ def _by_date(fw: Path, commit: str, mrepo: Path) -> str | None:
 def resolve(ad: Path, fw: Path, commit: str, topdir: Path, clones: dict[str, Path], wcfg: dict,
             is_head: bool) -> tuple[dict, PatchReader]:
     manifest_dir, mfile = PL.manifest_location(wcfg, fw, topdir)
+    committed = committed_lock(fw, commit)
     if manifest_dir is not None:
-        return PL.lock_at(fw, commit, topdir, clones, wcfg), lambda p: PL.show(fw, commit, p["file"])
+        lock = PL.lock_at(fw, commit, topdir, clones, wcfg)
+        if committed is not None and PL.lock_key(committed) != PL.lock_key(lock):
+            lock["problems"].append({"kind": "lock-stale", "file": LOCK_FILE, "lock_key": PL.lock_key(committed),
+                                     "manifest_key": PL.lock_key(lock)})
+        return lock, lambda p: PL.show(fw, commit, p["file"])
+    if committed is not None and not any(in_range(fw, commit, d["range"]) for d in declarations(ad)):
+        return committed, lambda p: kept_patch(ad, p.get("sha256"))
     mpath = wcfg.get("manifest.path")
     mrepo = (topdir / mpath) if mpath else None
     fw_rel = PL._norm(str(fw.resolve().relative_to(topdir.resolve()))) if fw.resolve().is_relative_to(topdir.resolve()) else fw.name
@@ -212,6 +219,40 @@ def resolve(ad: Path, fw: Path, commit: str, topdir: Path, clones: dict[str, Pat
             return from_git(msha, "by-date"), lambda p: PL.show(mrepo, msha, p["file"])
     return PL.none_lock(fw.name, commit, "the west manifest is in another repo and nothing pairs this commit with one of "
                                          "its commits (`embarch-atlas platform declare`)"), from_store
+
+
+LOCK_FILE = "embarch/platform.lock"
+
+
+def committed_lock(fw: Path, commit: str) -> dict | None:
+    data = PL.show(fw, commit, LOCK_FILE)
+    if data is None:
+        return None
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return None
+    return {"version": PL.LOCK_VERSION, "basis": {"kind": "lock", "repo": fw.name, "commit": commit, "file": LOCK_FILE,
+                                                "locked_from": doc.get("locked_from")},
+            "projects": doc.get("projects") or [], "problems": []}
+
+
+def write_lock(ad: Path, fw: Path, topdir: Path, clones: dict[str, Path], wcfg: dict) -> tuple[Path, dict]:
+    head = PL.rev_parse(fw, "HEAD")
+    lock, reader = resolve(ad, fw, head, topdir, clones, wcfg, True)
+    if lock["basis"]["kind"] == "none":
+        raise ValueError(f"nothing says which platform HEAD pins: {lock['basis'].get('why')}")
+    for p in lock["projects"]:
+        for x in p["patches"]:
+            data = reader(x)
+            if data:
+                keep_patch(ad, data)
+    doc = {"version": 1, "locked_from": {k: lock["basis"].get(k) for k in ("kind", "manifest_commit", "file")},
+           "lock_key": PL.lock_key(lock), "projects": lock["projects"]}
+    out = fw / LOCK_FILE
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return out, doc
 
 
 def row_for(target: str, commit: str, lock: dict, key: str | None, lock_key: str | None) -> dict:

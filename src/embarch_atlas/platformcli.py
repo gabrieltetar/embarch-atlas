@@ -72,6 +72,31 @@ def cmd_restore(args) -> int:
     return rc
 
 
+def cmd_lock(args) -> int:
+    from .build import find_west, west_projects
+    from .platform import clones_of, west_config
+    from .platformbasis import LOCK_FILE, write_lock
+    from .project import resolve_fw
+    ad, cfg = _target_cfg(args)
+    if not args.write:
+        print("platform lock: pass --write to write the lock file of HEAD", file=sys.stderr)
+        return 2
+    if not cfg.get("fw") or not cfg.get("west_topdir"):
+        print("platform lock: atlas.toml must name [project] fw and west_topdir", file=sys.stderr)
+        return 2
+    top = Path(cfg["west_topdir"]).resolve()
+    west = find_west(cfg)
+    fw = resolve_fw(Path(cfg["fw"]).resolve())
+    try:
+        out, doc = write_lock(ad, fw, top, clones_of(west_projects(west, top)), west_config(west, top))
+    except ValueError as e:
+        print(f"platform lock: {e}", file=sys.stderr)
+        return 1
+    print(f"wrote {out} (lock key {doc['lock_key']}, {len(doc['projects'])} projects); commit it with: "
+          f"git add -f {LOCK_FILE} && git commit")
+    return 0
+
+
 def register(sub, groups) -> None:
     p = sub.add_parser("platform", help="the platform a firmware commit pins: declare a pairing with a manifest commit")
     ps = p.add_subparsers(dest="platform_verb", required=True)
@@ -91,3 +116,8 @@ def register(sub, groups) -> None:
     r.add_argument("atlas")
     r.add_argument("--target")
     r.set_defaults(func=cmd_restore)
+    k = ps.add_parser("lock", help="write embarch/platform.lock: the platform HEAD pins, for the engineer to commit; from "
+                                   "then on that commit's basis is lock")
+    k.add_argument("--write", action="store_true")
+    k.add_argument("--target")
+    k.set_defaults(func=cmd_lock)

@@ -257,6 +257,11 @@ implied. Where the manifest is a file of the firmware repo, it is always `commit
 (`west config manifest.path` names another repo), the firmware commit pins nothing, so the first of these that
 applies wins:
 
+0. `lock`: the commit holds `embarch/platform.lock`, written by `embarch-atlas platform lock --write` (the platform
+   HEAD pins, from whichever basis HEAD has, with the patch hashes) and committed by the engineer (`git add -f`: the
+   atlas folder is git-excluded). Firm, so a branch-pinned project and a separate manifest repo are exact from then on.
+   Where the manifest is a file of the commit, the manifest stays the basis and a lock that disagrees with it is
+   `platform-lock-stale` (warning). A declaration still wins over a lock.
 1. `declared`: `platforms/declared.json` pairs a firmware commit or range (`A..B`, git's meaning) with a manifest
    commit (`embarch-atlas platform declare <range> --manifest <sha>`); the latest declaration wins. The manifest is
    read at that commit; when the manifest repo no longer holds it (a rewritten, pruned history), from the platform
@@ -1531,6 +1536,7 @@ An atlas id is `<target>@<commit12>`.
 | `mcu rm-outline <rm>` / `rm-sections <atlas>` / `rm-text <rm> <item>` / `rm-check <rm> [--chapter C]` / `rm-freeze <rm> [--item I \| --sections S \| --retire E]` | `rm` | outline; the worklist for peripherals in use; one work item's text with `[p.N]` markers; verify distilled RM files; freeze them in `cache/llm/` |
 | `build <target> [<commit>] [--no-board] [--fetch]` | `build` | worktree, west build, artifacts, stamp; the commit's own platform, from the store when the workspace does not hold it (`--fetch`: fetch a revision no clone has into the atlas's cache); a target with `no_board` writes the stamp alone (below) |
 | `platform declare <range> --manifest <sha> [--note]` | `platformcli` | pairs a firmware commit or range (`A..B`) with the manifest repo's commit it was built with, in `platforms/declared.json`; a declaration wins over every other basis ("The platform") |
+| `platform lock --write` | `platformcli` | writes `embarch/platform.lock`, the platform HEAD pins, for the engineer to commit; its commit's basis is then `lock` ("The platform") |
 | `platform gc [--keep N]` / `platform restore <atlas>` | `platformcli` | remove store entries no longer used by the most recent platform keys of each target; put back the entries an atlas was built from ("The platform") |
 | `kconfig-extract <atlas>` | `build` | writes kconfig.json for an atlas that lacks it, from its build dir: no rebuild, and only while the workspace's Zephyr is the build's |
 | `join <atlas>` | `join` | dt.json, in_use.json, pins, checks, mismatches, MAP.md, graph.json |

@@ -470,6 +470,10 @@ def emit(L, stamp: dict) -> None:
                        variant=patch["path"], evidence=ev)
     owner = {pt["path"]: x["name"] for x in obj["projects"] for pt in x.get("patches") or []}
     for prob in obj.get("problems") or []:
+        if prob["kind"] == "lock-stale":
+            L.emit("platform-lock-stale", ["sw:zephyr"], f"{prob['file']} in this commit says platform {prob['lock_key']}, "
+                   f"the commit's manifest says {prob['manifest_key']}: the lock was not written again after the manifest "
+                   "moved", evidence=ev, settle="embarch-atlas platform lock --write, then commit the lock")
         if prob["kind"] == "patch-hash":
             L.emit("platform-patch-hash", [f"sw:{owner.get(prob['patch'], 'zephyr')}"], f"{prob['patch']}: the patch list says sha256 {prob['listed'][:12]}, "
                    f"the file is {str(prob.get('file_sha256'))[:12]}", variant=prob["patch"], evidence=ev)

@@ -135,6 +135,7 @@ BUILT = [
     _row("dt-property-deprecated", "platform", "the board sets no property its binding marks deprecated", (DT,), "warning", ("dt",), PLAT),
     _row("dt-property-undeclared", "platform", "every property the board sets is declared by its binding", (DT,), "error", ("dt",), PLAT),
     _row("platform-toolchain", "platform", "the build used the Zephyr SDK its Zephyr names", (BLD,), "info", ("sw",), PLAT),
+    _row("platform-lock-stale", "platform", "a committed platform lock agrees with the commit's manifest", (BLD,), "warning", ("sw",), PLAT),
     _row("decode-unproven", "platform", "a version-specific decoder row was proven by its probe", (ELF,), "info", ("sw",), "decode"),
     _row("platform-toolchain-missing", "platform", "the Zephyr SDK the pinned Zephyr wants is installed", (BLD,), "error", ("sw",), PLAT),
 ]

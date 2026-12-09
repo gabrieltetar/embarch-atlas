@@ -59,7 +59,7 @@
    "type": "object",
    "required": ["kind"],
    "properties": {"kind": {"enum": ["import-unresolved", "import-unreadable", "import-depth", "patches-unreadable",
-                                     "patch-missing", "patch-hash", "patch-command", "patch-module"]}}
+                                     "patch-missing", "patch-hash", "patch-command", "patch-module", "lock-stale"]}}
   },
   "lock_project": {
    "type": "object",
