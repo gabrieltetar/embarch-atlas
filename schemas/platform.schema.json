@@ -158,6 +158,38 @@
     "run": {"$ref": "#/$defs/run"}
    }
   },
+  "binding_change": {
+   "type": "object", "required": ["compatible", "property", "change"],
+   "properties": {
+    "compatible": {"type": "string"}, "property": {"type": "string"},
+    "change": {"enum": ["added", "removed", "moved", "retyped", "now required", "no longer required", "now deprecated"]},
+    "to": {"type": ["string", "null"], "description": "for moved: where the property is declared now"},
+    "inferred": {"type": "boolean", "description": "a move matched by name only"},
+    "from_type": {"type": ["string", "null"]}, "to_type": {"type": ["string", "null"]}
+   }
+  },
+  "diff": {
+   "description": "the leading platform block of the diff between two atlases: never reads `run`",
+   "type": "object",
+   "required": ["moved", "from", "to", "projects", "patches", "used_changed", "bindings", "findings", "isolated"],
+   "properties": {
+    "moved": {"type": "boolean"},
+    "from": {"type": ["string", "null"]}, "to": {"type": ["string", "null"]},
+    "projects": {"type": "array", "items": {"type": "object", "required": ["name", "from", "to"], "properties": {
+     "name": {"type": "string"}, "from": {"type": ["string", "null"]}, "to": {"type": ["string", "null"]},
+     "used": {"type": ["boolean", "null"]}, "used_files_changed": {"type": ["integer", "null"]}}}},
+    "patches": {"type": "object", "required": ["added", "dropped", "refreshed"], "properties": {
+     "added": {"type": "array", "items": {"type": "string"}}, "dropped": {"type": "array", "items": {"type": "string"}},
+     "refreshed": {"type": "array", "items": {"type": "string"}}}},
+    "used_changed": {"type": "object", "required": ["n", "of", "by_dir"], "properties": {
+     "n": {"type": "integer"}, "of": {"type": "integer"},
+     "by_dir": {"type": "array", "items": {"type": "array", "prefixItems": [{"type": "string"}, {"type": "integer"}]}}}},
+    "bindings": {"type": "array", "items": {"$ref": "#/$defs/binding_change"}},
+    "findings": {"type": "object", "required": ["platform", "firmware", "both", "unattributed"],
+     "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+    "isolated": {"type": "boolean"}
+   }
+  },
   "lock": {
    "type": "object",
    "required": ["version", "basis", "projects", "problems"],

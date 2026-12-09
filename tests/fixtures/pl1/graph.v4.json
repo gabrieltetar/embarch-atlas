@@ -8,6 +8,135 @@
  "created": "2026-12-05T12:00:00Z",
  "fw": null,
  "zephyr": null,
+ "platform": {
+  "key": "5a1c0e9b7d24",
+  "lock_key": "c3f8a0d61e57",
+  "build": "exact",
+  "image": "application",
+  "basis": {
+   "kind": "commit",
+   "firmness": "firm",
+   "manifest_commit": null
+  },
+  "zephyr": {
+   "version": "4.4.2",
+   "describe": "v4.4.2",
+   "fork": null,
+   "distribution": null
+  },
+  "since": null,
+  "counts": {
+   "projects": 5,
+   "used": 3,
+   "patches": 1,
+   "local": 1,
+   "backports": 0
+  },
+  "headline": "Platform: Zephyr 4.4.2 + 1 patch (1 local) · 3 of 5 west projects used · build exact",
+  "warning": null,
+  "row": {
+   "kind": "platform",
+   "text": "Zephyr 4.4.2 · +1 · exact",
+   "tone": "exact",
+   "target": "sw:zephyr"
+  }
+ },
+ "sw": [
+  {
+   "id": "sw:cmsis_6",
+   "name": "cmsis_6",
+   "root": "cmsis_6",
+   "version": null,
+   "sha": "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+   "revision": "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+   "patches": [],
+   "status": "exact",
+   "used": true,
+   "role": "lib",
+   "code_root": "cmsis_6",
+   "counts": {
+    "tu": 0,
+    "header": 12,
+    "dts": 0,
+    "binding": 0,
+    "kconfig": 0
+   }
+  },
+  {
+   "id": "sw:hal_stm32",
+   "name": "hal_stm32",
+   "root": "stm32",
+   "version": null,
+   "sha": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+   "revision": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+   "patches": [],
+   "status": "exact",
+   "used": true,
+   "role": "hal",
+   "code_root": "stm32",
+   "counts": {
+    "tu": 9,
+    "header": 40,
+    "dts": 1,
+    "binding": 0,
+    "kconfig": 0
+   }
+  },
+  {
+   "id": "sw:lvgl",
+   "name": "lvgl",
+   "root": "lvgl",
+   "version": null,
+   "sha": null,
+   "revision": "v9.2.0",
+   "patches": [],
+   "status": "exact",
+   "used": false,
+   "role": "lib",
+   "code_root": "lvgl"
+  },
+  {
+   "id": "sw:mcuboot",
+   "name": "mcuboot",
+   "root": "mcuboot",
+   "version": null,
+   "sha": null,
+   "revision": "v2.1.0",
+   "patches": [],
+   "status": "exact",
+   "used": false,
+   "role": "bootloader",
+   "code_root": "mcuboot"
+  },
+  {
+   "id": "sw:zephyr",
+   "name": "zephyr",
+   "root": "zephyr",
+   "version": "4.4.2",
+   "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+   "revision": "v4.4.2",
+   "patches": [
+    {
+     "path": "zephyr/local/adc-settle.patch",
+     "class": "local",
+     "state": "applied",
+     "reason": "the ADC settles before its first sample",
+     "drop_when": null
+    }
+   ],
+   "status": "exact",
+   "used": true,
+   "role": "kernel",
+   "code_root": "zephyr",
+   "counts": {
+    "tu": 187,
+    "header": 1312,
+    "dts": 33,
+    "binding": 27,
+    "kconfig": 846
+   }
+  }
+ ],
  "product": {
   "name": "PL-1"
  },
@@ -788,7 +917,8 @@
      "prov": "llm-unverified"
     }
    ],
-   "cluster": "c2"
+   "cluster": "c2",
+   "sw": "sw:zephyr"
   },
   {
    "id": "code:fw:drivers/adc_afe",
@@ -894,7 +1024,8 @@
      "prov": "deterministic"
     }
    ],
-   "cluster": "c3"
+   "cluster": "c3",
+   "sw": "sw:zephyr"
   },
   {
    "id": "code:zephyr:drivers/regulator",
@@ -919,7 +1050,8 @@
      "prov": "deterministic"
     }
    ],
-   "cluster": "c4"
+   "cluster": "c4",
+   "sw": "sw:zephyr"
   },
   {
    "id": "periph:ADC1",
@@ -9209,7 +9341,8 @@
      "prov": "deterministic"
     }
    ],
-   "cluster": "c4"
+   "cluster": "c4",
+   "sw": "sw:zephyr"
   },
   {
    "id": "code:zephyr:drivers/clock_control/clock_pl",
@@ -9236,7 +9369,8 @@
      "prov": "deterministic"
     }
    ],
-   "cluster": "c4"
+   "cluster": "c4",
+   "sw": "sw:zephyr"
   },
   {
    "id": "code:fw:apps/pl1/src/factory.c",
@@ -9302,7 +9436,8 @@
    "x": 156.0,
    "y": 30,
    "features": [],
-   "cluster": "c4"
+   "cluster": "c4",
+   "sw": "sw:zephyr"
   },
   {
    "id": "code:zephyr:drivers/adc/adc_stm32",
@@ -9329,7 +9464,8 @@
      "prov": "deterministic"
     }
    ],
-   "cluster": "c4"
+   "cluster": "c4",
+   "sw": "sw:zephyr"
   }
  ],
  "edges": [

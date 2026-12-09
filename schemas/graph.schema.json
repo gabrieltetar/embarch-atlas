@@ -169,6 +169,44 @@
              "properties": {"id": {"type": "string", "pattern": "^ifc:"}, "kind": {"type": "string"}, "own": {"type": "boolean"},
                             "handlers": {"type": "array", "items": {"type": "string"}}, "ext": {"type": ["string", "null"]}}}
   },
+  "platform": {"description": "the Zephyr and modules this atlas was built on, from the stamp's platform object (schema 4, optional): `headline` is MAP.md's Platform line and `row` the MCU tile panel's row, so the tab computes no text",
+   "type": "object", "additionalProperties": false,
+   "required": ["key", "lock_key", "build", "image", "basis", "zephyr", "counts", "headline", "warning", "row"],
+   "properties": {
+    "key": {"type": ["string", "null"], "pattern": "^[0-9a-f]{12}$"},
+    "lock_key": {"type": ["string", "null"], "pattern": "^[0-9a-f]{12}$"},
+    "build": {"enum": ["exact", "mixed", "unverified"]},
+    "image": {"const": "application"},
+    "basis": {"type": "object", "required": ["kind", "firmness"], "additionalProperties": false, "properties": {
+     "kind": {"enum": ["commit", "lock", "workspace", "recorded", "recorded-partial", "declared", "by-date", "none"]},
+     "firmness": {"enum": ["firm", "proposed", "partial", null]}, "manifest_commit": {"type": ["string", "null"]}}},
+    "zephyr": {"type": "object", "required": ["version", "describe", "fork", "distribution"], "properties": {
+     "version": {"type": ["string", "null"]}, "describe": {"type": ["string", "null"]}, "fork": {"type": ["object", "null"]},
+     "distribution": {"type": ["object", "null"]}}},
+    "since": {"type": ["object", "null"], "properties": {"commit": {"type": "string"}, "date": {"type": "string"},
+     "commits": {"type": "integer"}, "firm": {"type": "boolean"}}},
+    "counts": {"type": "object", "required": ["projects", "used", "patches", "local", "backports"],
+     "additionalProperties": {"type": "integer", "minimum": 0}},
+    "headline": {"type": "string", "pattern": "^Platform: [^\\n]+$"},
+    "warning": {"type": ["string", "null"], "pattern": "^> \\*\\*Platform [^\\n]+$"},
+    "row": {"type": "object", "required": ["kind", "text", "tone", "target"], "additionalProperties": false, "properties": {
+     "kind": {"const": "platform"}, "text": {"type": "string", "minLength": 1}, "tone": {"enum": ["exact", "mixed", "unverified"]},
+     "target": {"type": "string", "pattern": "^sw:"}}}}},
+  "sw": {"description": "one entity per west project of the platform, sw:<project name> (schema 4, optional)",
+   "type": "array", "items": {"type": "object", "additionalProperties": false,
+    "required": ["id", "name", "root", "version", "sha", "revision", "patches", "status", "used", "role", "code_root"],
+    "properties": {
+     "id": {"type": "string", "pattern": "^sw:[A-Za-z0-9_.-]+$"}, "name": {"type": "string"}, "root": {"type": "string"},
+     "version": {"type": ["string", "null"]}, "sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+     "revision": {"type": "string"},
+     "patches": {"type": "array", "items": {"type": "object", "required": ["path", "class", "state"], "additionalProperties": false,
+      "properties": {"path": {"type": "string"}, "class": {"enum": ["local", "backport"]},
+       "state": {"enum": ["applied", "carried", "not applied"]}, "reason": {"type": ["string", "null"]},
+       "drop_when": {"type": ["string", "null"]}}}},
+     "status": {"enum": ["exact", "mixed", "missing", "unverified", "floating", "inactive", "unpinned"]},
+     "used": {"type": ["boolean", "null"]}, "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+     "role": {"enum": ["kernel", "hal", "lib", "bootloader", "distribution", "product"]},
+     "code_root": {"type": "string", "description": "the root of this project's code: addresses (its directory's name)"}}}},
   "modes": {
    "type": "array",
    "items": {"allOf": [{"$ref": "#/$defs/plane_entity"}], "unevaluatedProperties": false,
@@ -497,6 +535,7 @@
      "y": {
       "type": "number"
      },
+     "sw": {"type": "string", "pattern": "^sw:[A-Za-z0-9_.-]+$", "description": "a module node's west project"},
      "cluster": {
       "type": "string",
       "minLength": 1

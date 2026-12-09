@@ -24,11 +24,12 @@ FORMS = {
     "cfg": re.compile(r"^cfg:([A-Z0-9_]+|[a-z0-9][a-z0-9-]*)$"),
     "ifc": re.compile(r"^ifc:[a-z0-9_-]+:[^\s]+$"),
     "mode": re.compile(r"^mode:[a-z0-9][a-z0-9-]*$"),
+    "sw": re.compile(r"^sw:[A-Za-z0-9_.-]+$"),
 }
 LINK_PREFIX = {"modules": "code:", "dt": "dt:", "requirements": "req:", "externals": "ext:"}
 PLANE = {"hw": "sch", "net": "sch", "pad": "sch", "grp": "sch", "feat": "feat", "ext": "feat", "periph": "bind", "pin": "bind",
          "dt": "bind", "cfg": "bind", "code": "code", "act": "code", "thr": "code", "sm": "code", "st": "code", "obj": "code",
-         "api": "code", "req": "prod", "ifc": "prod", "mode": "prod", "prob": None}
+         "api": "code", "req": "prod", "ifc": "prod", "mode": "prod", "sw": "bind", "prob": None}
 KCONFIG = re.compile(r"^cfg:[A-Z0-9_]+$")
 
 

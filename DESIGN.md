@@ -2377,6 +2377,20 @@ card's `module`, `api`, reach class and holder `in`.
 Every join writes the `vocab` words; the entity lists, rows, blocks, routes and links are written by the planes'
 builder.
 
+### The platform in `graph.json` (schema 4, optional)
+
+Two sections, from the stamp's `platform` object, patched by kind (`graphpatch.SECTION_KIND`: `platform` a dict, `sw`
+a list by id). `platform`: `key`, `lock_key`, `build`, `image`, `basis{kind, firmness, manifest_commit}`, `zephyr{version,
+describe, fork, distribution}`, `since`, `counts{projects, used, patches, local, backports}`, `headline` (MAP.md's
+`Platform:` line), `warning` (MAP.md's second line when the build is not exact, else null) and `row`, the MCU tile
+panel's row `{kind: "platform", text, tone, target: "sw:zephyr"}`, so the tab computes no text. `sw[]`: one entity per
+west project, `sw:<project name>` (address kind `sw`, home plane `bind`), with `name`, `root`, `version`, `sha`,
+`revision`, `patches[]{path, class, state, reason, drop_when}`, `status`, `used`, `counts`, `role` (kernel, hal, lib,
+bootloader, distribution, product) and `code_root`, the root of its `code:` addresses. A module node of the code layer
+gains `sw`, its project. Nothing from the stamp's `run` reaches the graph. The existing top-level `zephyr` (the Zephyr
+base path the build used) is kept for old readers. The diff's leading platform block has its own shape,
+`platform.schema.json` `$defs/diff`.
+
 ### The code plane's map (`codeplane.py`, `Plan.code_plane`)
 
 From `flow.json` and the laid-out footprints, at every `graph`: the entity lists of the contract above; `map.rows.code`
