@@ -397,6 +397,17 @@ devicetree package of the Zephyr the atlas was built with by the same rule: the 
 when every file is the pinned commit's, else a copy written from git objects under `cache/dtpkg/<key>/`, else it stops
 and names the restore command. A file the ledger does not list (an atlas built before the ledger) is read as before.
 
+**Devicetree properties against the platform's bindings** (`dtprops.py`). The properties the board's own devicetree
+sources set (`&label { ... }` blocks of the board directory's `.dts`, `.dtsi` and `.overlay` files and the app's
+overlays) are checked against the bindings of the Zephyr the build used: each label's compatible comes from the
+Zephyr devicetree files the build read (all of `dts/` when the build failed), its binding from `dts/bindings` with its
+includes. A property the binding marks deprecated is `dt-property-deprecated` (warning), the early warning one
+release before a build fails on it; a property it does not declare is `dt-property-undeclared` (error) with `now_in`,
+the child binding or the other bindings that declare it. When a build fails and the board sets an undeclared property,
+the failure is explained by name (`west build failed, explained: dt-property-undeclared: &adc sets ...`), which
+`update` records in `bump/state.json`. `platform-toolchain` (info) names a build whose Zephyr SDK is not the one the
+built Zephyr's `SDK_VERSION` names. Only atlases with a platform object are checked.
+
 **Version-specific decoding** (`platformdecode.py`, `data/decode.toml`). A layout that moved between Zephyr versions
 is a row of one table, keyed by a version range (and a fork, when one needs its own), each with a probe that checks the
 row against the image itself. The row whose range holds the built Zephyr's version is tried first, then the others; the

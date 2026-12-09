@@ -419,6 +419,22 @@ def emit_decoders(L, atlas) -> None:
                settle="add a row for this layout to data/decode.toml, with a probe that passes")
 
 
+def emit_toolchain(L, stamp: dict) -> None:
+    from . import sdk as SDK
+    b = stamp.get("build") or {}
+    used, zb = (b.get("tools") or {}).get("ZEPHYR_SDK_INSTALL_DIR"), b.get("zephyr_base")
+    if not stamp.get("platform") or not used or not zb or not Path(zb).is_dir():
+        return
+    wants = SDK.wanted(Path(zb))
+    f = Path(used) / "sdk_version"
+    have = f.read_text(encoding="utf-8").strip() if f.is_file() else Path(used).name
+    w, h = SDK.version_tuple(wants), SDK.version_tuple(have)
+    if w and h and w[:2] != h[:2]:
+        L.emit("platform-toolchain", ["sw:zephyr"], f"the build used Zephyr SDK {'.'.join(map(str, h))}; the Zephyr it "
+               f"built names {wants}", values={"used": ".".join(map(str, h)), "wants": wants},
+               evidence=[{"src": "SDK_VERSION", "says": str(wants)}])
+
+
 def emit(L, stamp: dict) -> None:
     obj = stamp.get("platform")
     if not obj:

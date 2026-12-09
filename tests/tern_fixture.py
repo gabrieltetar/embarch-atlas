@@ -95,7 +95,7 @@ elif cmd == "build":
     (d / "compile_commands.json").write_text(json.dumps(tus))
     for f in ("edt.pickle", ".config", "zephyr.elf", "zephyr.dts"):
         (z / f).write_text(f)
-    dts_in = [board + "/tern2_main.dts", str(zb / "dts" / "common" / "skeleton.dtsi")] + conf.get("extra_dts", [])
+    dts_in = [board + "/tern2_main.dts", str(zb / "dts" / "tern" / "tern.dtsi")] + conf.get("extra_dts", [])
     (z / "zephyr.dts.d").write_text("zephyr.dts.pre: " + " ".join(dts_in) + "\n")
     (z / "kconfig" / "sources.txt").write_text("\n".join([str(zb / "Kconfig"), fwmod + "/zephyr/Kconfig"]
                                                          + conf.get("extra_kconfig", [])) + "\n")
@@ -185,7 +185,8 @@ def binding(version: str) -> str:
     if version == "v4.5.0":
         return (head + "  zephyr,resolution:\n    type: int\n    required: true\n"
                 "child-binding:\n  description: a channel\n  properties:\n    vref-settle-us:\n      type: int\n")
-    return head + "  vref-settle-us:\n    type: int\n  zephyr,resolution:\n    type: int\n"
+    deprecated = "    deprecated: true\n" if version == "v4.4.2" else ""
+    return head + "  vref-settle-us:\n    type: int\n" + deprecated + "  zephyr,resolution:\n    type: int\n"
 
 
 def zephyr_files(tag: str, hal_sha: str, cmsis_sha: str) -> dict[str, str]:
@@ -207,6 +208,8 @@ def zephyr_files(tag: str, hal_sha: str, cmsis_sha: str) -> dict[str, str]:
         "samples/hello_world/CMakeLists.txt": "project(hello_world)\n",
         "samples/hello_world/src/main.c": "int main(void) { return 0; }\n",
         "scripts/dts/python-devicetree/src/devicetree/edtlib.py": f"EDTLIB = '{tag}'\n",
+        "dts/tern/tern.dtsi": "/ {\n\tadc: adc@40007000 {\n\t\tcompatible = \"tern,saadc\";\n\t\treg = <0x40007000 0x1000>;\n\t};\n};\n",
+        "dts/bindings/base/base.yaml": "properties:\n  compatible:\n    type: string-array\n  reg:\n    type: array\n  status:\n    type: string\n",
     }
 
 

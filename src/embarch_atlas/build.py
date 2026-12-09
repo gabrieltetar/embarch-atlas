@@ -569,6 +569,12 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         if sdk_wants and sdk_dir is None:
             raise BuildError(f"{SDK.TOOLCHAIN_MISSING}: the Zephyr this commit pins wants Zephyr SDK {sdk_wants}; installed: "
                              + (", ".join(str(d) for _, d in sdks) or "none") + f" (log {logf})")
+        from . import dtprops
+        undeclared = [f for f in dtprops.check(zb_build, dtprops.board_files(wt, defs[0] if defs else None, cfg["app"]))
+                      if f["rule"] == "dt-property-undeclared"] if zb_build else []
+        if undeclared:
+            raise BuildError("west build failed, explained: dt-property-undeclared: " + "; ".join(
+                dtprops.sentence(f) for f in undeclared[:3]) + f"; last lines of {logf}:\n" + "\n".join(tail))
         raise BuildError(f"west build failed ({r.returncode}); last lines of {logf}:\n" + "\n".join(tail))
     moved = PF.rehash(pplan, swap)
     from .kconfig import image_dir

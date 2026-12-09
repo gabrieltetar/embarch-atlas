@@ -132,6 +132,9 @@ BUILT = [
     _row("platform-patch-carried", "platform", "a listed patch is not already in its base", (BLD,), "info", ("sw",), PLAT),
     _row("platform-patch-hash", "platform", "a listed patch's sha256 is the file's", (BLD,), "warning", ("sw",), PLAT),
     _row("platform-patch-fails", "platform", "every listed patch applies to its pinned revision", (BLD,), "error", ("sw",), PLAT),
+    _row("dt-property-deprecated", "platform", "the board sets no property its binding marks deprecated", (DT,), "warning", ("dt",), PLAT),
+    _row("dt-property-undeclared", "platform", "every property the board sets is declared by its binding", (DT,), "error", ("dt",), PLAT),
+    _row("platform-toolchain", "platform", "the build used the Zephyr SDK its Zephyr names", (BLD,), "info", ("sw",), PLAT),
     _row("decode-unproven", "platform", "a version-specific decoder row was proven by its probe", (ELF,), "info", ("sw",), "decode"),
     _row("platform-toolchain-missing", "platform", "the Zephyr SDK the pinned Zephyr wants is installed", (BLD,), "error", ("sw",), PLAT),
 ]

@@ -248,6 +248,9 @@ def build(ad: Path, atlas: Path, report: dict, boards: set[str], stamp: dict | N
     from embarch_atlas import platform as PF
     PF.emit(L, stamp or {})
     PF.emit_decoders(L, atlas)
+    PF.emit_toolchain(L, stamp or {})
+    from embarch_atlas import dtprops
+    dtprops.emit(L, stamp or {}, ad)
     st = hwissues.emit(L, hwissues.load(ad)["issues"], list(L.rows.values()))
     kind = build_kind(ad, (stamp or {}).get("target"))
     doc = finish(L, (stamp or {}).get("id") or atlas.name, config=dict(config or DEFAULT_CONFIG), build_kind=kind, report=report)
