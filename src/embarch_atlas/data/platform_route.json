@@ -1,0 +1,68 @@
+{
+ "at": "2026-12-09T06:38:46Z",
+ "board": "native_sim",
+ "clones_untouched": true,
+ "modules": {
+  "mode": "none",
+  "names": [],
+  "shas": []
+ },
+ "recorded_by": "tools/platform_gate.py",
+ "route": "west-z",
+ "routes": [
+  {
+   "checks": {
+    "build_info_workspace": true,
+    "build_info_zephyr_base": true,
+    "built": true,
+    "cache_zephyr_base": true,
+    "modules": true,
+    "no_replaced_file": true,
+    "plain_tree": true
+   },
+   "passed": true,
+   "route": "west-z",
+   "why": null
+  },
+  {
+   "checks": {
+    "build_info_workspace": true,
+    "build_info_zephyr_base": true,
+    "built": true,
+    "cache_zephyr_base": true,
+    "modules": true,
+    "no_replaced_file": true,
+    "plain_tree": true
+   },
+   "passed": true,
+   "route": "thin",
+   "why": null
+  },
+  {
+   "checks": {
+    "build_info_workspace": true,
+    "build_info_zephyr_base": true,
+    "built": true,
+    "cache_zephyr_base": true,
+    "modules": true,
+    "no_replaced_file": true,
+    "plain_tree": true
+   },
+   "passed": true,
+   "route": "cmake",
+   "why": null
+  }
+ ],
+ "sample": "samples/hello_world",
+ "schema": 1,
+ "toolchain": {
+  "chosen": "1.0.0",
+  "missing": null,
+  "wants": "1.0.1"
+ },
+ "west": "West version: v1.5.0",
+ "zephyr": {
+  "sha": "dccb09599635bdff17633fa7e9dab014b91dce90",
+  "version": "4.4.2"
+ }
+}

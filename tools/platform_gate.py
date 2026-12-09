@@ -30,6 +30,7 @@ TOOLCHAIN_MISSING = "platform-toolchain-missing"
 EXIT_NO_ROUTE, EXIT_TOOLCHAIN = 1, 3
 SDK_GLOB = "zephyr-sdk-*"
 WEST_COMMANDS = "scripts/west-commands.yml"
+FULL_RECORD = "platform_route.full.json"
 
 
 def listing(gitdir: Path) -> list[tuple[str, int, int, str]]:
@@ -213,6 +214,28 @@ def pinned_modules(zclone: Path, sha: str, names: list[str]) -> dict[str, dict]:
     return {n: by[n] for n in names}
 
 
+def public_record(doc: dict) -> dict:
+    tc = doc.get("toolchain") or {}
+    chosen = version_tuple(Path(tc["chosen"]).name) if tc.get("chosen") else None
+    mods = [m for m in doc.get("modules") or [] if not m.get("placeholder")]
+    routes = []
+    for r in doc.get("routes") or []:
+        bad = [k for k, v in (r.get("checks") or {}).items() if v is not True]
+        routes.append({"route": r["route"], "passed": bool(r.get("passed")), "checks": r.get("checks") or {},
+                       "why": ("failed: " + ", ".join(bad)) if bad else None})
+    out = {"schema": doc["schema"], "recorded_by": doc["recorded_by"], "at": doc["at"], "board": doc["board"],
+           "sample": doc["sample"], "zephyr": {"sha": doc["zephyr"]["sha"], "version": doc["zephyr"].get("version")},
+           "west": doc.get("west"),
+           "modules": {"mode": "pinned" if mods else "none", "names": [m["name"] for m in mods],
+                       "shas": [m["sha"] for m in mods]},
+           "toolchain": {"wants": tc.get("wants"), "chosen": ".".join(map(str, chosen)) if chosen else None,
+                         "missing": tc.get("missing")},
+           "clones_untouched": doc.get("clones_untouched"), "routes": routes, "route": doc.get("route")}
+    if doc.get("why"):
+        out["why"] = TOOLCHAIN_MISSING if tc.get("missing") else "no route"
+    return out
+
+
 def default_app_root(rows: list[dict]) -> Path | None:
     for r in rows:
         ad = Path(r["abspath"]) / "embarch" / "atlas"
@@ -326,15 +349,16 @@ def main(argv: list[str] | None = None) -> int:
     doc["clones_untouched"] = before == after
     passed = [r["route"] for r in results if r["passed"]]
     doc["route"] = passed[0] if passed and doc["clones_untouched"] else None
+    (out / FULL_RECORD).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     Path(a.record).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.record).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    Path(a.record).write_text(json.dumps(public_record(doc), indent=1, sort_keys=True) + "\n", encoding="utf-8")
     if doc.get("why"):
         print(doc["why"])
     for r in results:
         print(f"{r['route']:7} {'PASS' if r['passed'] else 'FAIL'}  {r['why'] or ''}")
     print(f"modules: {', '.join(m['name'] for m in doc['modules'])}; SDK: {doc['toolchain']['chosen'] or 'none chosen'}")
     print(f"clones untouched: {doc['clones_untouched']}")
-    print(f"recorded route: {doc['route']} -> {a.record}")
+    print(f"recorded route: {doc['route']} -> {a.record} (the full record, with paths: {out / FULL_RECORD})")
     if doc["toolchain"].get("missing"):
         return EXIT_TOOLCHAIN
     return 0 if doc["route"] else EXIT_NO_ROUTE
