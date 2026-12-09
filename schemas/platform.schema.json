@@ -1,0 +1,93 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gabrieltetar/embarch-atlas/schemas/platform.schema.json",
+ "title": "the platform a firmware commit pins and an atlas was built on: the lock, the stamp's platform object, the used-file ledger row and the platform ledger row",
+ "$ref": "#/$defs/lock",
+ "$defs": {
+  "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+  "key": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+  "basis_kind": {"enum": ["commit", "lock", "workspace", "recorded", "recorded-partial", "declared", "by-date", "none"]},
+  "basis": {
+   "type": "object",
+   "required": ["kind", "repo", "commit"],
+   "properties": {
+    "kind": {"$ref": "#/$defs/basis_kind"},
+    "repo": {"type": "string"},
+    "commit": {"$ref": "#/$defs/sha"},
+    "file": {"type": "string"},
+    "patches_file": {"type": ["string", "null"]},
+    "why": {"type": "string"},
+    "manifest_repo": {"type": "string"},
+    "manifest_commit": {"type": ["string", "null"]},
+    "manifest_sha256": {"type": ["string", "null"]},
+    "patches_sha256": {"type": ["string", "null"]},
+    "checkout": {"type": "string"},
+    "dirty": {"type": "array", "items": {"type": "string"}},
+    "firmness": {"enum": ["firm", "proposed", "partial"]}
+   }
+  },
+  "apply": {
+   "type": "object",
+   "required": ["command", "options"],
+   "additionalProperties": false,
+   "properties": {
+    "command": {"type": "string"},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "unknown": {"const": true}
+   }
+  },
+  "patch": {
+   "type": "object",
+   "required": ["index", "path", "file", "module", "listed_sha256", "sha256", "class", "apply"],
+   "properties": {
+    "index": {"type": "integer", "minimum": 0},
+    "path": {"type": "string"},
+    "file": {"type": "string"},
+    "module": {"type": "string"},
+    "listed_sha256": {"type": ["string", "null"]},
+    "sha256": {"type": ["string", "null"]},
+    "class": {"enum": ["local", "backport"]},
+    "apply": {"$ref": "#/$defs/apply"},
+    "merge_status": {"type": "boolean"},
+    "upstreamable": {"type": "boolean"},
+    "merge_pr": {"type": "string"},
+    "merge_commit": {"type": "string"},
+    "comments": {"type": "string"}
+   }
+  },
+  "problem": {
+   "type": "object",
+   "required": ["kind"],
+   "properties": {"kind": {"enum": ["import-unresolved", "import-unreadable", "import-depth", "patches-unreadable",
+                                     "patch-missing", "patch-hash", "patch-command", "patch-module"]}}
+  },
+  "lock_project": {
+   "type": "object",
+   "required": ["name", "path", "url", "revision", "sha", "resolved", "status", "from", "groups", "patches"],
+   "additionalProperties": false,
+   "properties": {
+    "name": {"type": "string"},
+    "path": {"type": "string"},
+    "url": {"type": ["string", "null"]},
+    "revision": {"type": "string"},
+    "sha": {"oneOf": [{"$ref": "#/$defs/sha"}, {"type": "null"}]},
+    "resolved": {"enum": ["sha", "tag", "branch", "missing", "uncloned", "recorded", "declared"]},
+    "status": {"enum": ["pinned", "floating", "missing", "inactive"]},
+    "from": {"type": "string"},
+    "groups": {"type": "array", "items": {"type": "string"}},
+    "patches": {"type": "array", "items": {"$ref": "#/$defs/patch"}}
+   }
+  },
+  "lock": {
+   "type": "object",
+   "required": ["version", "basis", "projects", "problems"],
+   "additionalProperties": false,
+   "properties": {
+    "version": {"const": 1},
+    "basis": {"$ref": "#/$defs/basis"},
+    "projects": {"type": "array", "items": {"$ref": "#/$defs/lock_project"}},
+    "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}}
+   }
+  }
+ }
+}
