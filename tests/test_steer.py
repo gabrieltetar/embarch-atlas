@@ -161,3 +161,11 @@ def test_a_document_read_is_redirected_to_its_part(lumen):
         pdf.write_bytes(b"%PDF-1.4\n")
     r = reason(call(lumen, "Bash", {"command": f"pdftotext {pdf} - | grep -i tON"}))
     assert "`part_card LSW801`" in r and "`find_fact tON` with part=LSW801" in r
+
+
+def test_a_range_applied_to_piped_output_is_not_read_as_lines_of_the_file(lumen):
+    r = reason(call(lumen, "Bash", {"command": "grep -n -i -B3 -A8 \"imu\\|fga\" build-pinned/zephyr.dts | head -60"}))
+    assert r.index("(imu, lumen,imx330)") < r.index("(fuel_gauge, lumen,fga210)") and "gpio-keys" not in r
+    assert steer.bash_terms("sed -n 5,9p build-pinned/zephyr.dts")[1] == (5, 9)
+    assert steer.bash_terms("cat x.dts | sed -n 5,9p")[1] is None
+    assert steer.bash_terms("head -n 20 build-pinned/.config")[1] == (1, 20)

@@ -137,15 +137,24 @@ def bash_terms(cmd: str) -> tuple[list[str], tuple[int, int] | None]:
                     i += 1
                 pats += given or free[:1]
             elif name == "sed":
-                for a in args:
-                    m = SED_RANGE.match(a.strip("'\""))
-                    if m:
-                        rng = (int(m.group(1)), int(m.group(2) or m.group(1)))
+                ranges = [m for m in (SED_RANGE.match(a.strip("'\"")) for a in args) if m]
+                files = [a for a in args if not a.startswith("-") and not SED_RANGE.match(a.strip("'\""))]
+                if ranges and files:
+                    rng = (int(ranges[0].group(1)), int(ranges[0].group(2) or ranges[0].group(1)))
             elif name == "head":
-                for i, a in enumerate(args):
-                    n = args[i + 1] if a == "-n" and i + 1 < len(args) else (a[1:] if re.match(r"^-\d+$", a) else None)
-                    if n and n.isdigit():
-                        rng = (1, int(n))
+                count, files, i = None, [], 0
+                while i < len(args):
+                    a = args[i]
+                    if a == "-n" and i + 1 < len(args):
+                        count, i = args[i + 1], i + 2
+                        continue
+                    if re.match(r"^-\d+$", a):
+                        count = a[1:]
+                    elif not a.startswith("-"):
+                        files.append(a)
+                    i += 1
+                if count and count.isdigit() and files:
+                    rng = (1, int(count))
         seg = []
     return pats, rng
 
