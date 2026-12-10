@@ -413,6 +413,25 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         cause) and the coverage boundary. Call it when a question may be outside what the atlas covers."""
         return query.ontology(view(), offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def about(thing: str, offset: int = 0) -> str:
+        """Anything by name: a part reference (U5, head:U1), a net, an MCU pin (P0.30), a devicetree label, a Kconfig symbol, a part
+        number or a register. Prints its address, every relation the atlas holds for it in both directions, and the default walk
+        for its kind: for a part, which rail feeds it, what regulates that rail and which MCU pin and devicetree property enable
+        it; for a net, where to probe it; for a pin, where the signal goes across boards and who uses it. Multi-hop answers in
+        one call, each hop cited."""
+        return query.about(view(), thing, offset)
+
+    @server.tool(annotations=READ_ONLY)
+    def trace(start: str, via: str, to: str | None = None, offset: int = 0) -> str:
+        """Answer a multi-hop hardware question from one thing: `via` is the question. power: which rail feeds this part, what
+        regulates and enables it. probe: where to probe this rail or signal. signal: which MCU pin and devicetree property a
+        signal reaches, across boards. interrupt: which pin carries this part's interrupt and whether it can raise one.
+        limit: the configured values against the fitted part's limits. register: the peripheral instance and register
+        addresses. config: the value the build uses and where it is set. init: what must be powered or enabled first.
+        identity: which part a node is, its bus address and strap. code, impact, cause. `to` keeps the hops that name it."""
+        return query.trace(view(), start, via, to, offset)
+
     @server.tool(annotations=WRITE)
     def waive(rule: str, entity: str, reason: str, basis: str | None = None, offset: int = 0) -> str:
         """Record your engineer's waiver of one violation: the rule, the entity it names, the engineer's reason, and the basis

@@ -108,6 +108,9 @@ def _stamped(fn):
         if not out.startswith("src:"):
             return out
         f = _freshness(a, fn.__name__, sig, args, kw)
+        walk = _default_walk(a, fn.__name__, sig, args, kw, out, f)
+        if walk:
+            out = out.rstrip("\n") + "\n" + "\n".join(walk) + "\n"
         if f is not None:
             from . import fresh
             out = fresh.annotate(out, f, fn.__name__)
@@ -123,6 +126,36 @@ def _stamped(fn):
 
 
 FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts")
+WALK_TOOLS = {"card": "address", "pin_trace": "query", "net_trace": "query", "dt_node": "node", "find_fact": "query"}
+
+
+def _default_walk(a, tool: str, sig, args, kw, out: str, f) -> list[str]:
+    if tool not in WALK_TOOLS or getattr(a, "atlas", None) is None or out.startswith("src: none"):
+        return []
+    if "truncated: call again with offset=" in out:
+        return []
+    try:
+        bound = sig.bind(a, *args, **kw)
+    except TypeError:
+        return []
+    if bound.arguments.get("build") or bound.arguments.get("vs"):
+        return []
+    start = bound.arguments.get(WALK_TOOLS[tool])
+    if not start:
+        return []
+    from . import walks
+    if tool == "find_fact":
+        q = [t.lower() for t in _TOKEN.findall(str(start))]
+        d, _ = _query_part(a, q)
+        part = (a.doc_meta(d) or {}).get("part") if d is not None else None
+        if not part:
+            return []
+        return walks.default_walk(a.dir, a.atlas, f"type:{part}", f, via="identity")
+    if tool == "pin_trace" and "-" in str(start) and ":" not in str(start):
+        return []
+    return walks.default_walk(a.dir, a.atlas, str(start), f)
+
+
 def _freshness(a, tool: str, sig, args, kw):
     if tool not in FRESH_TOOLS or getattr(a, "atlas", None) is None:
         return None
@@ -1883,6 +1916,8 @@ def register(sub, groups) -> None:
     add("connected", connected, (["pin_a"], {"metavar": "A", "help": "a pin (<ref>-<pin>) or a net"}), (["pin_b"], {"metavar": "B"}), (["--config"], {}),
         (["--unit"], {"dest": "unit_id"}), (["--board"], {}), (["--offset"], {"type": int, "default": 0}))
     add("ontology", ontology, (["--offset"], {"type": int, "default": 0}))
+    add("about", about, (["thing"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("trace", trace, (["start"], {}), (["via"], {}), (["--to"], {}), (["--offset"], {"type": int, "default": 0}))
 
 
 WRITES = ("story_answer", "waive")
@@ -2449,3 +2484,40 @@ def ontology(a: Atlas, offset: int = 0) -> str:
 
 TOOLS.update({"ontology": ontology})
 
+
+BUDGET.update({"about": 3500, "trace": 3500})
+
+
+def about(a: Atlas, thing: str, offset: int = 0) -> str:
+    """Anything by name (a part reference, net, MCU pin, devicetree label, Kconfig symbol, part number or register): its
+    address, every relation the atlas holds for it in both directions, and the default walk for its kind (a part: which
+    rail feeds it, what regulates and enables it; a net: where to probe it; a pin: where the signal goes)."""
+    if a.atlas is None:
+        return "src: none\n\nNo built atlas yet.\n"
+    from . import fresh, walks
+    try:
+        body = walks.about(a.dir, a.atlas, thing, fresh.for_atlas(a.dir, a.atlas))
+    except (OSError, RuntimeError, ValueError) as e:
+        return f"src: none\n\n{e}\n"
+    return _cap(_header(f"{a.atlas.name}/graph.db", extra=f"thing={thing!r}") + body, "about", offset)
+
+
+def trace(a: Atlas, start: str, via: str, to: str | None = None, offset: int = 0) -> str:
+    """One named walk from one thing, hop by hop: power (rail, regulator, enable, devicetree), probe (test points,
+    capacitors, connector pins), signal (nets across boards to the MCU pin and its devicetree user), interrupt (can that
+    pin interrupt), limit (configured values and the fitted part's limits), register (peripheral instance and
+    addresses), config, init (what must be up first), identity (part, bus address, strap), code, impact, cause."""
+    if a.atlas is None:
+        return "src: none\n\nNo built atlas yet.\n"
+    from . import fresh, walks
+    try:
+        body = walks.run(a.dir, a.atlas, start, via, fresh.for_atlas(a.dir, a.atlas))
+    except (OSError, RuntimeError, ValueError) as e:
+        return f"src: none\n\n{e}\n"
+    if to:
+        keep = [ln for ln in body.splitlines() if to in ln or ln.startswith(("walk ", "—", "  cites", "  next", "  fresh"))]
+        body = "\n".join(keep) + "\n"
+    return _cap(_header(f"{a.atlas.name}/graph.db", extra=f"from={start!r} via={via!r}") + body, "trace", offset)
+
+
+TOOLS.update({"about": about, "trace": trace})

@@ -98,7 +98,9 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
          "decodes it; `shell <command>` runs a shell command; `live_stacks` gives each thread's stack peak; "
          "`embarch-atlas live ...`.", "",
          "Ontology: the classes, predicates and named walks this atlas holds, with counts and its coverage boundary: "
-         "the `ontology` lookup.", ""]
+         "the `ontology` lookup. Multi-hop questions (which rail feeds a part and what enables it, where a signal goes "
+         "across boards, can a pin interrupt, a configured value against the part's limits): `about <thing>` and "
+         "`trace <thing> <walk>`; card, pin_trace, net_trace, dt_node and find_fact print the default walk too.", ""]
     c = pins.get("counts", {})
     L += ["## Files", "",
           f"- [{rel}/pins.md]({rel}/pins.md): every MCU pin -> net -> far end -> DT use -> driver; I2C identity; DT values "
