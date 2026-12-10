@@ -106,7 +106,34 @@ def pinned(a) -> Source:
     from .platformfiles import resolver_for
     src.reader = resolver_for(a.dir, a.atlas, stamp)
     _pinned_sources(src, a, stamp)
+    from . import load as LD
+    layer = LD.answering_layer(a.dir, a.atlas)
+    if layer is not None:
+        _use_layer(src, a, layer)
     return src
+
+
+def _use_layer(src: Source, a, layer: Path) -> None:
+    from . import load as LD
+    src.label = LD.layer_label(a.atlas, layer)
+    if (layer / "build" / ".config").is_file():
+        src.dotconfig = layer / "build" / ".config"
+    src.frags = []
+    kj, dj = layer / "kconfig.json", layer / "dt.json"
+    load_kconfig, load_dt = src.load_kconfig, src.load_dt
+
+    def layer_kconfig():
+        if kj.is_file():
+            src.kconfig = read_json(kj)
+        else:
+            load_kconfig()
+
+    def layer_dt():
+        if dj.is_file():
+            src.dt = read_json(dj)
+        else:
+            load_dt()
+    src.load_kconfig, src.load_dt = layer_kconfig, layer_dt
 
 
 def _pinned_sources(src: Source, a, stamp: dict) -> None:

@@ -36,6 +36,7 @@ MODULES = [
     "platformcli",
     "join",
     "claims",
+    "load",
     "graph",
     "flight",
     "card",

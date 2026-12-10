@@ -114,6 +114,14 @@ def _stamped(fn):
         if f is not None:
             from . import fresh
             out = fresh.annotate(out, f, fn.__name__)
+            if f.known:
+                from . import load
+                try:
+                    notes = load.pull(a.dir, a.atlas, f.fw)
+                except OSError:
+                    notes = []
+                if notes:
+                    out = out.rstrip("\n") + "\n" + "\n".join(f"load: {n}" for n in notes) + "\n"
         first, nl, rest = out.partition("\n")
         if "stale=" in first or "· platform " in first:
             return out
@@ -165,9 +173,10 @@ def _freshness(a, tool: str, sig, args, kw):
         return None
     if bound.arguments.get("build") or bound.arguments.get("vs"):
         return None
-    from . import fresh
+    from . import fresh, load
     try:
-        return fresh.for_atlas(a.dir, a.atlas)
+        layer = load.answering_layer(a.dir, a.atlas) if tool in ("dt_node", "config") else None
+        return fresh.for_atlas(a.dir, layer or a.atlas)
     except (OSError, ValueError):
         return None
 

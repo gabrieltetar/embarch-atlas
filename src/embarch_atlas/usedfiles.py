@@ -171,11 +171,19 @@ def _iso_epoch(text: str | None) -> float | None:
         return None
 
 
+def epoch_of(v) -> float | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    return _iso_epoch(v) if v else None
+
+
 def finish_time(bdir: Path, zdir: Path | None = None) -> tuple[float | None, str]:
     eb = Path(bdir) / "embarch-build.json"
     if eb.is_file():
         try:
-            t = _iso_epoch(json.loads(eb.read_text()).get("finished_at"))
+            t = epoch_of(json.loads(eb.read_text()).get("finished_at"))
         except ValueError:
             t = None
         if t is not None:

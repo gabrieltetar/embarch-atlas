@@ -619,6 +619,11 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
                        "zephyr_base": str(zb_build) if zb_build else None, "west_topdir": str(topdir), "fw": str(fw), "fw_checkout": str(cur),
                        "from_worktree": ev},
              "platform": PF.stamp_object(pplan, moved, led, swap, fetched)}
+    from . import load as LD
+    try:
+        extra["build"]["identity"] = LD.identity(bdir, wt)
+    except (OSError, ValueError) as e:
+        log(f"warning: the build's identity was not read: {e}")
     extra["platform"]["run"]["evicted"] = PF.keep_last(ad, fw, cur, cfg, candidate.user(atlas_id) if candidate else atlas_id,
                                                          extra["platform"], swap, log, preview=candidate is not None)
     from .platformq import since
