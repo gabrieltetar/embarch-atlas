@@ -1,0 +1,118 @@
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from agenteval import arms, handreads
+from agenteval.lumen import make
+from agenteval.metrics import ToolUse
+from embarch_atlas import steer
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    return make.build(tmp_path_factory.mktemp("lumen") / "root", pdfs=False)
+
+
+@pytest.fixture()
+def lumen(built, tmp_path):
+    root = tmp_path / "copy"
+    shutil.copytree(built["root"], root, symlinks=True)
+    fw = root / "ws" / "lumen-fw"
+    ad = fw / "embarch" / "atlas"
+    at = ad / "atlases" / built["atlas"]
+    pinned = fw / "build-pinned"
+    pinned.mkdir()
+    for f in (at / "build").iterdir():
+        shutil.copy2(f, pinned / f.name)
+    steer.write_boundary(ad, at, fw)
+    return {"fw": fw, "ad": ad, "at": at}
+
+
+def call(l, tool, inp, session="s1"):
+    raw = json.dumps({"session_id": session, "cwd": str(l["fw"]), "tool_name": tool, "tool_input": inp})
+    out = steer.run_hook(l["ad"], raw)
+    return json.loads(out)["hookSpecificOutput"] if out else None
+
+
+def test_the_boundary_names_sources_documents_and_the_pinned_outputs(lumen):
+    b = json.loads((lumen["at"] / steer.BOUNDARY).read_text())
+    assert b["files"]["app/boards/lumen.overlay"] == "devicetree" and b["files"]["app/prj.conf"] == "kconfig"
+    assert b["files"]["app/src/power.c"] == "code"
+    assert "lsw801-datasheet.pdf" in {Path(d).name for d in b["documents"]}
+    assert sorted(b["internal_blobs"].values()) == [".config", "compile_commands.json", "zephyr.dts"]
+
+
+def test_a_copy_of_the_pinned_build_is_denied_once_with_the_lookups_to_make(lumen):
+    inp = {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"}
+    d = call(lumen, "Grep", inp)
+    assert d["permissionDecision"] == "deny" and d["permissionDecisionReason"].startswith(steer.DENIED)
+    assert "`dt_node <node>`" in d["permissionDecisionReason"] and "`config <SYMBOL>`" in d["permissionDecisionReason"]
+    assert call(lumen, "Grep", inp) is None
+    assert call(lumen, "Bash", {"command": "grep -n delay build-pinned/zephyr.dts"})["permissionDecision"] == "deny"
+    assert call(lumen, "Grep", {"pattern": "x", "path": "build-pinned"})["permissionDecision"] == "deny"
+
+
+def test_the_pinned_copy_stays_redirected_after_a_lookup(lumen):
+    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "build-pinned/.config")}) is not None
+
+
+def test_a_source_read_before_any_lookup_is_habit_and_after_one_is_verification(lumen):
+    d = call(lumen, "Bash", {"command": "cat app/boards/lumen.overlay"})
+    assert d and "devicetree source inside the hardware atlas's boundary" in d["permissionDecisionReason"]
+    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
+    assert call(lumen, "Bash", {"command": "sed -n 20,40p app/boards/lumen.overlay"}) is None
+    rows = [json.loads(x) for x in (lumen["ad"] / "usage.jsonl").read_text().splitlines() if '"hook"' in x]
+    assert [r["label"] for r in rows][-2:] == ["habit", "verification"]
+
+
+def test_a_file_the_session_edited_is_never_denied(lumen):
+    call(lumen, "Edit", {"file_path": str(lumen["fw"] / "app/prj.conf"), "old_string": "a", "new_string": "b"})
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="other") is not None
+
+
+def test_code_documents_and_repo_wide_searches(lumen):
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/src/power.c")}) is None
+    assert call(lumen, "Grep", {"pattern": "LOW_BATT", "path": str(lumen["fw"])}) is None
+    assert call(lumen, "Bash", {"command": "git status --short"}) is None
+    pdf = lumen["fw"] / "embarch" / "hardware" / "lumen-main.pdf"
+    d = call(lumen, "Bash", {"command": f"pdftotext {pdf} -"})
+    assert d and "`part_card <part>`" in d["permissionDecisionReason"]
+
+
+def test_a_loaded_bench_build_folder_is_internal(lumen, tmp_path):
+    bench = lumen["fw"] / "build"
+    (bench / "zephyr").mkdir(parents=True)
+    (bench / "zephyr" / "zephyr.dts").write_text("/ { };\n")
+    layer = lumen["ad"] / "worktrees" / "w" / "builds" / "ic-1"
+    layer.mkdir(parents=True)
+    (layer / "atlas.json").write_text(json.dumps({"build_dir": str(bench)}))
+    d = call(lumen, "Read", {"file_path": str(bench / "zephyr" / "zephyr.dts")})
+    assert d and "the atlas's own build output" in d["permissionDecisionReason"]
+
+
+def test_an_atlas_with_no_boundary_file_lets_everything_through(lumen):
+    (lumen["at"] / steer.BOUNDARY).unlink()
+    assert call(lumen, "Grep", {"pattern": "x", "path": "build-pinned/zephyr.dts"}) is None
+
+
+def test_only_the_new_atlas_arm_runs_the_hook(tmp_path):
+    src = arms.Source(tmp_path, "a@1", Path("/usr/bin/python3"), tmp_path / "src", tmp_path / "s.md")
+    s = json.loads(arms.hook_settings(arms.ARMS["D"], src, tmp_path / "atlas"))
+    hook = s["hooks"]["PreToolUse"][0]
+    assert hook["matcher"] == arms.HOOK_MATCHER and "-m embarch_atlas.steer --atlas-dir" in hook["hooks"][0]["command"]
+    assert arms.hook_settings(arms.ARMS["B"], src, tmp_path / "atlas") is None
+
+
+def test_a_denied_read_is_counted_apart_from_the_reads_that_ran():
+    ran = ToolUse("1", "Grep", {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"}, "34: x", False)
+    stopped = ToolUse("2", "Grep", {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"},
+                      f"{steer.DENIED}: build-pinned/zephyr.dts is the atlas's own build output", True)
+    c = handreads.count([ran, stopped])
+    assert c["hand_hw"] == 1 and c["denied"] == 1 and handreads.DENIED_MARK == steer.DENIED

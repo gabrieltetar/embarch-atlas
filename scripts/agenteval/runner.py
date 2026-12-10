@@ -283,6 +283,9 @@ class Runner:
              "--system-prompt", ctx.system, "--max-budget-usd", f"{self.cfg.budget_usd:g}", "--no-session-persistence"]
         if self.cfg.answer_mode == "schema":
             a += ["--json-schema", json.dumps(ans.answer_schema())]
+        hook = arms_mod.hook_settings(ctx.arm, ctx.source, atlas_path)
+        if hook:
+            a += ["--settings", hook]
         return a
 
     def plan_for(self, ctx: ArmContext, run_dir: Path, mode: str) -> sbx.Plan:

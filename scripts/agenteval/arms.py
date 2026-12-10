@@ -25,6 +25,7 @@ class Arm:
     without: tuple[str, ...] = ()
     prompt_extra: tuple[str, ...] = ()
     preload: bool = False
+    hook: bool = False
 
 
 ARMS = {
@@ -37,7 +38,8 @@ ARMS = {
                requires_tools=ORGANIZER_TOOLS + RULE_CONFIG_TOOLS, requires_files=("near.json", "violations.json"),
                prompt_extra=("neighbours.md", "rules-configs.md")),
 }
-ARMS["D"] = Arm("D", "graph: walks inside the lookups, about and trace", True, requires_tools=("about", "trace"), preload=True)
+ARMS["D"] = Arm("D", "graph: walks inside the lookups, about and trace", True, requires_tools=("about", "trace"), preload=True,
+                 hook=True)
 TOOLS_CACHE: dict[tuple, tuple[list[str], str | None]] = {}
 
 
@@ -48,6 +50,16 @@ class Source:
     python: Path
     atlas_src: Path
     skill: Path
+
+
+HOOK_MATCHER = "Read|Grep|Glob|Bash|mcp__embarch-atlas__.*"
+
+
+def hook_settings(arm: Arm, src: Source, atlas_path: Path) -> str | None:
+    if not (arm.hook and arm.atlas):
+        return None
+    cmd = (f"env PYTHONPATH={src.atlas_src} {src.python} -m embarch_atlas.steer --atlas-dir {atlas_path}")
+    return json.dumps({"hooks": {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": cmd}]}]}})
 
 
 def server_tools(src: Source) -> tuple[list[str], str | None]:
@@ -79,6 +91,8 @@ def readiness(arm: Arm, src: Source) -> list[str]:
     for f in arm.requires_files:
         if not (src.atlas_dir / "atlases" / src.atlas / f).is_file():
             missing.append(f"atlas {src.atlas} has no {f} (rebuild it with the organizer's join)")
+    if arm.hook and arm.atlas and not (src.atlas_dir / "atlases" / src.atlas / "boundary.json").is_file():
+        missing.append(f"atlas {src.atlas} has no boundary.json for the hand-read hook (run `embarch-atlas boundary`)")
     if arm.atlas:
         tools, err = server_tools(src)
         if err:

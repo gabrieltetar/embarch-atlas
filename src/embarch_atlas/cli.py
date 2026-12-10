@@ -37,6 +37,7 @@ MODULES = [
     "join",
     "claims",
     "load",
+    "steer",
     "graph",
     "flight",
     "card",

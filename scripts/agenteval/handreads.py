@@ -21,6 +21,11 @@ NONREAD_FIRST = re.compile(r"^\s*(?:(?:cd|export|[A-Z_]+=)\S*[^;&]*(?:&&|;)\s*)*
                            r"branch|status|range-diff)|ssh|cmake|ninja|pip|sleep|until)")
 GITREAD = re.compile(r"git\s+(-C\s+\S+\s+)?(show|diff|log\s+.*-p|grep)\b")
 HW_KINDS = {"hwdoc", "dt", "drv", "pattern"}
+DENIED_MARK = "embarch-atlas: denied once"
+
+
+def denied(tu) -> bool:
+    return bool(getattr(tu, "is_error", False)) and DENIED_MARK in (getattr(tu, "result", "") or "")
 
 
 def words_of(atlas_dir: Path | None) -> re.Pattern | None:
@@ -84,10 +89,14 @@ def count(tool_uses, words: re.Pattern | None = None) -> dict:
     targets: Counter = Counter()
     for tu in tool_uses:
         k, tg = classify(tu.name, tu.input if isinstance(tu.input, dict) else {}, words)
+        if k.startswith("hand") and denied(tu):
+            kinds["denied"] += 1
+            continue
         kinds[k] += 1
         if k == "hand_hw":
             targets.update(tg)
-    return {"hand_hw": kinds["hand_hw"], "hand_other": kinds["hand_other"], "atlas": kinds["atlas"], "targets": dict(targets)}
+    return {"hand_hw": kinds["hand_hw"], "hand_other": kinds["hand_other"], "atlas": kinds["atlas"], "denied": kinds["denied"],
+            "targets": dict(targets)}
 
 
 def of_run(results: Path, rec: dict, words: re.Pattern | None = None) -> dict | None:
