@@ -559,6 +559,13 @@ WALKS = {"power": power, "probe": probe, "signal": signal, "interrupt": interrup
          "config": config, "init": init, "identity": identity, "code": code, "impact": impact, "cause": cause}
 
 
+def stale_tag(g: Graph, cid: str, f=None) -> str:
+    if f is None or not f.known:
+        return ""
+    mk, why = claims.freshness(g.con, cid, f)
+    return f" [stale ({why})]" if mk == "stale" and why else ""
+
+
 def footer(g: Graph, r: Result, f=None) -> list[str]:
     provs, marks, stale, spared = [], {"fresh": 0, "stale": 0, "unknown": 0}, [], []
     for cid in r.used:
@@ -636,10 +643,11 @@ def about(ad: Path, atlas: Path, thing: str, f=None) -> str:
             out.append(f"{s} ({ontology.class_of(s)})" + (f": {g.label(s)}" if s.startswith("hw:") else ""))
             groups: dict[str, list[str]] = {}
             for c in g.con.execute("SELECT * FROM claims WHERE s = ? ORDER BY p, o", (s,)):
-                groups.setdefault(c["p"], []).append((c["o"] or "") + (f" = {c['v']}" if c["v"] and not c["o"] else (f" [{c['v']}]" if c["v"] else "")))
+                groups.setdefault(c["p"], []).append((c["o"] or "") + (f" = {c['v']}" if c["v"] and not c["o"] else (f" [{c['v']}]" if c["v"] else ""))
+                                                     + stale_tag(g, c["id"], f))
             inv = ontology.predicates()
             for c in g.con.execute("SELECT * FROM claims WHERE o = ? ORDER BY p, s", (s,)):
-                groups.setdefault(inv[c["p"]]["inverse"], []).append(c["s"] + (f" [{c['v']}]" if c["v"] else ""))
+                groups.setdefault(inv[c["p"]]["inverse"], []).append(c["s"] + (f" [{c['v']}]" if c["v"] else "") + stale_tag(g, c["id"], f))
             for p in sorted(groups):
                 vals = groups[p]
                 out.append(f"  {p} ({len(vals)}): " + ", ".join(vals[:10]) + (f" … +{len(vals) - 10}" if len(vals) > 10 else ""))

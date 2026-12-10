@@ -133,7 +133,9 @@ def _stamped(fn):
     return wrapper
 
 
-FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts")
+FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts", "part_card", "doc_section",
+               "find_text", "schematic_text", "register_lookup", "net_find", "group", "connected", "violations", "rule",
+               "mismatch_report", "code", "about", "trace")
 WALK_TOOLS = {"card": "address", "pin_trace": "query", "net_trace": "query", "dt_node": "node", "find_fact": "query"}
 
 
@@ -2497,6 +2499,7 @@ TOOLS.update({"ontology": ontology})
 BUDGET.update({"about": 3500, "trace": 3500})
 
 
+@_stamped
 def about(a: Atlas, thing: str, offset: int = 0) -> str:
     """Anything by name (a part reference, net, MCU pin, devicetree label, Kconfig symbol, part number or register): its
     address, every relation the atlas holds for it in both directions, and the default walk for its kind (a part: which
@@ -2511,6 +2514,7 @@ def about(a: Atlas, thing: str, offset: int = 0) -> str:
     return _cap(_header(f"{a.atlas.name}/graph.db", extra=f"thing={thing!r}") + body, "about", offset)
 
 
+@_stamped
 def trace(a: Atlas, start: str, via: str, to: str | None = None, offset: int = 0) -> str:
     """One named walk from one thing, hop by hop: power (rail, regulator, enable, devicetree), probe (test points,
     capacitors, connector pins), signal (nets across boards to the MCU pin and its devicetree user), interrupt (can that

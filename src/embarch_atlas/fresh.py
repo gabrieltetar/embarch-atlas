@@ -160,6 +160,7 @@ class Freshness:
         self._changes: dict[str, Change] | None = None
         self._dts: dict[str, tuple[DtsParse | None, DtsParse | None]] = {}
         self._kc_closure: dict[str, str] | None = None
+        self._kc_direct: dict[str, str] | None = None
         self._stamp: dict | None = None
 
     def stamp(self) -> dict:
@@ -280,7 +281,28 @@ class Freshness:
                 if t not in out:
                     out[t] = out[s]
                     todo.append(t)
+        self._kc_direct = direct
         self._kc_closure = out
+        return out
+
+    def edits(self) -> list[str]:
+        if not self.known:
+            return []
+        touched, broad = self.dts_touched()
+        self.kconfig_touched()
+        direct = self._kc_direct or {}
+        out = []
+        for rel, c in sorted(self.changes().items()):
+            if rel.endswith(DTS_SUFFIXES):
+                what = (["every devicetree fact: an include, macro or delete directive changed"] if rel in broad
+                        else [f"{k[0]} {k[1]}" for k, r in sorted(touched.items()) if r == rel])
+            elif "conf" in c.roles or rel.endswith(".conf"):
+                what = [f"CONFIG_{s}" for s, r in sorted(direct.items()) if r == rel]
+            elif "kconfig" in c.roles:
+                what = ["Kconfig definitions"]
+            else:
+                what = ["code"]
+            out.append(f"{rel} ({', '.join(what) if what else c.why})")
         return out
 
     def loc_mark(self, rel: str, line: int) -> tuple[str, str | None]:
@@ -395,6 +417,17 @@ def own_answer(text: str) -> str:
     return "\n".join(lines[:end])
 
 
+def footer(f: Freshness, cited: int) -> list[str]:
+    ed = f.edits()
+    if ed:
+        return [f"freshness: edited since the build, not built: {'; '.join(ed)}. The facts these feed are stale until the next "
+                "EmbArch build; every other fact is unaffected"]
+    if cited:
+        return []
+    name = f.stamp().get("id") or f.atlas.name
+    return [f"freshness: fresh: no firmware input changed since the build ({name})"]
+
+
 def annotate(text: str, f: Freshness | None, tool: str) -> str:
     if f is None or not f.known:
         return text
@@ -450,7 +483,6 @@ def annotate(text: str, f: Freshness | None, tool: str) -> str:
         if sc and (not total or NEGATIVE.search(own_answer(text))):
             tail.append(f"freshness: the {scope} inputs changed since the build ({'; '.join(sc)}): "
                         "a node, property or symbol this answer does not show may exist now")
-    if not tail:
-        return text
+    tail += footer(f, total)
     body = "\n".join(out).rstrip("\n")
     return body + "\n" + "\n".join(tail) + "\n"

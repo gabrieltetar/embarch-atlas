@@ -180,6 +180,38 @@ def test_a_walk_footer_names_the_edit_its_fresh_claims_escaped(lumen):
     assert "fresh 1 (unaffected by your edit to app/boards/lumen.overlay)" in out
 
 
+def test_every_hardware_lookup_ends_with_a_freshness_footer(lumen):
+    edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
+    edit(lumen, "app/prj.conf", "CONFIG_LUMEN_BLINK_PERIOD_MS=500", "CONFIG_LUMEN_BLINK_PERIOD_MS=250")
+    want = ("freshness: edited since the build, not built: app/boards/lumen.overlay (sns_switch startup-delay-us); "
+            "app/prj.conf (CONFIG_LUMEN_BLINK_PERIOD_MS)")
+    for tool, args in (("find_fact", ("LSW801 turn-on",)), ("part_card", ("LSW801",)), ("parts", ("main", "U8")),
+                       ("net_trace", ("SNS_EN",)), ("about", ("main:U8",)), ("trace", ("dt:sns_switch", "init")),
+                       ("dt_node", ("led_boost",)), ("config", ("LUMEN_LOW_BATT_MV",))):
+        out = ask(lumen, tool, *args)
+        assert want in out, (tool, out[-400:])
+
+
+def test_a_clean_tree_footer_says_fresh_where_no_fact_is_cited(lumen):
+    out = ask(lumen, "find_fact", "LSW801 turn-on")
+    assert f"freshness: fresh: no firmware input changed since the build ({lumen['atlas']})" in out
+    cited = ask(lumen, "dt_node", "sns_switch")
+    assert "freshness: fresh: no firmware input" not in cited and "3 fresh, 0 stale" in cited
+
+
+def test_about_marks_an_edited_value_it_prints(lumen):
+    edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
+    out = ask(lumen, "about", "sns_switch")
+    assert "startup-delay-us [2000] [stale (app/boards/lumen.overlay)]" in out
+    assert "stale" not in line_of(out, "regulator-name").split("startup-delay-us")[0]
+
+
+def test_a_lookup_on_an_atlas_with_no_ledger_has_no_footer(lumen):
+    at = lumen["ad"] / "atlases" / lumen["atlas"]
+    (at / UF.FW_FILE).unlink()
+    fresh._CACHE.clear()
+    assert "freshness:" not in ask(lumen, "find_fact", "LSW801 turn-on")
+
 
 def test_parsing_reads_labels_overrides_and_broad_lines():
     p = fresh.parse_dts("/ {\n\tsw: regulator-sns {\n\t\tstartup-delay-us = <2000>;\n\t};\n};\n&sw {\n\tbeta = <3>;\n};\n")
