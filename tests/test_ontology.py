@@ -56,5 +56,5 @@ def test_the_lookup_prints_counts_walks_and_the_boundary(lumen):
     assert out.startswith("src: ontology.toml")
     assert "29 predicates, 12 walks" in out and "power: which rail feeds this part" in out
     assert "Coverage boundary:" in out and "not populated here:" in out
-    assert "uses-pin: dt|dtprop|periph -> pin; inverse pin-used-by; read; 16" in out
+    assert "uses-pin: dt|dtprop|periph -> pin; inverse pin-used-by; read; 16" in out and "on-bus: dt|hw|code -> dt|periph" in out
     assert "the `ontology` lookup" in (lumen["atlas_dir"] / "atlases" / lumen["atlas"] / "MAP.md").read_text()

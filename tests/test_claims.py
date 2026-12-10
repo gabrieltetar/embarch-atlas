@@ -158,3 +158,15 @@ def test_power_and_supply_derivations_cross_the_connector(lumen):
     assert rows(db, "SELECT * FROM claims WHERE s = 'dt:i2c1' AND p = 'instance-of' AND o = 'periph:TWIM1'")
     assert rows(db, "SELECT * FROM claims WHERE s = 'dt:imu' AND p = 'represents' AND o = 'hw:main:U7'")
     assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U7' AND p = 'is-a' AND o = 'type:IMX330'")
+
+
+def test_bus_and_peripheral_edges_of_a_driver_get_claims(lumen):
+    g = json.loads((lumen["at"] / "graph.json").read_text())
+    g["edges"] += [{"a": "code:fw:drivers/sensor/fga210", "b": "periph:TWIM1", "kind": "bus", "label": "i2c1", "status": "ok"},
+                   {"a": "code:zephyr:drivers/pwm/pwm_nrfx", "b": "periph:PWM0", "kind": "periph", "label": "PWM0", "status": "ok"}]
+    (lumen["at"] / "graph.json").write_text(json.dumps(g))
+    r = claims.build(lumen["ad"], lumen["at"])
+    assert not [x for x in r["gaps"] if "has no claim" in x]
+    db = Path(r["db"])
+    assert rows(db, "SELECT * FROM claims WHERE s = 'code:fw:drivers/sensor/fga210' AND p = 'on-bus' AND o = 'periph:TWIM1'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'periph:PWM0' AND p = 'binds' AND o = 'code:zephyr:drivers/pwm/pwm_nrfx'")

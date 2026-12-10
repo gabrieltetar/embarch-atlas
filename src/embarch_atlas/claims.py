@@ -230,9 +230,11 @@ EDGE_PROJECTION = {
     "call": lambda e: (e["a"], "calls", e["b"]),
     "device": lambda e: (e["a"], "calls", e["b"]),
     "bind": lambda e: (f"dt:{e['label']}" if e.get("label") else None, "represents", e["b"]),
-    "bus": lambda e: (e["b"], "on-bus", f"dt:{e['label']}" if e.get("label") else None),
+    "bus": lambda e: ((e["a"], "on-bus", e["b"]) if str(e["b"]).startswith("periph:")
+                     else (e["b"], "on-bus", f"dt:{e['label']}" if e.get("label") else None)),
     "gpio": lambda e: (f"dt:{e['node']}#{e['label']}" if e.get("node") and e.get("label") else None, "uses-pin", e["b"]),
-    "periph": lambda e: (f"dt:{e['node']}" if e.get("node") else None, "uses-pin", e["b"]),
+    "periph": lambda e: ((e["b"], "binds", e["a"]) if str(e["b"]).startswith("periph:")
+                        else (f"dt:{e['node']}" if e.get("node") else None, "uses-pin", e["b"])),
     "pinctrl": lambda e: (e["a"], "uses-pin", e["b"]),
     "net": lambda e: (e["a"], "on-net", f"net:{e['b'].split(':')[1]}:{e['label']}" if e.get("label") else None),
     "pad": lambda e: (e["b"], "has-pin", e["a"]),

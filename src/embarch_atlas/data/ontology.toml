@@ -174,8 +174,8 @@ measured = 14
 [[predicates]]
 name = "on-bus"
 family = "structure"
-domain = ["dt", "hw"]
-range = ["dt"]
+domain = ["dt", "hw", "code"]
+range = ["dt", "periph"]
 inverse = "bus-of"
 derived = true
 measured = 2
@@ -291,7 +291,7 @@ measured = 36
 [[predicates]]
 name = "binds"
 family = "binding"
-domain = ["dt"]
+domain = ["dt", "periph"]
 range = ["code"]
 inverse = "bound-by"
 derived = false
