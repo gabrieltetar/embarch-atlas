@@ -20,6 +20,8 @@ CONFIG_MASK_DIRS = ("projects", "skills", "agents", "commands", "rules")
 CONFIG_MASK_FILES = ("CLAUDE.md",)
 DEFAULT_ATLAS_REL = "embarch/atlas"
 BUILD_PINNED = "build-pinned"
+BENCH_AS = "build"
+BENCH_RECORD = "embarch-build.json"
 OVERLAY, COPY = "overlay", "copy"
 UNSAFE_IN_OPTIONS = re.compile(r"[,:\\\s]")
 PATH_TOKEN = re.compile(r"^(?:/|~/|\.\.?/|[\w.@+-]+/)[^\s'\"`|;&<>(){}$^,]*$")
@@ -101,13 +103,27 @@ def dirty_key(dirty: Path | None) -> str:
     return h.hexdigest()
 
 
-def build_template(project: Project, dest: Path, dirty: Path | None = None) -> Path:
+def place_bench(bench: Path, dest: Path) -> float:
+    import time
+    shutil.copytree(bench, dest, symlinks=True)
+    t = time.time()
+    for f in sorted(p for p in Path(dest).rglob("*") if p.is_file()):
+        os.utime(f, (t, t))
+    rec = Path(dest) / BENCH_RECORD
+    data = json.loads(rec.read_text()) if rec.is_file() else {}
+    rec.write_text(json.dumps({**data, "finished_at": int(t) + 1}, indent=1) + "\n")
+    os.utime(rec, (t, t))
+    return t
+
+
+def build_template(project: Project, dest: Path, dirty: Path | None = None, bench: Path | None = None) -> Path:
     dest = Path(dest)
     stamp = dest / "template.json"
     want = dirty_key(dirty) if dirty else None
+    want_bench = dirty_key(bench) if bench else None
     if stamp.exists():
         got = json.loads(stamp.read_text())
-        if got.get("commit") == project.commit and got.get("dirty") == want:
+        if got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench:
             return dest
     if dest.exists():
         shutil.rmtree(dest)
@@ -136,8 +152,12 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None) -> P
                 shutil.copy2(src, bp / name)
                 copied[name] = rel
                 break
+    placed = None
+    if bench:
+        placed = place_bench(Path(bench), repo / BENCH_AS)
     stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
-                                 "dirty": want, "edited": edited}, indent=1))
+                                 "dirty": want, "edited": edited, "bench": want_bench,
+                                 "bench_placed_at": placed}, indent=1))
     return dest
 
 

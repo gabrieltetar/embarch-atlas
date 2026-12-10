@@ -24,6 +24,7 @@ class Arm:
     requires_files: tuple[str, ...] = ()
     without: tuple[str, ...] = ()
     prompt_extra: tuple[str, ...] = ()
+    preload: bool = False
 
 
 ARMS = {
@@ -36,7 +37,7 @@ ARMS = {
                requires_tools=ORGANIZER_TOOLS + RULE_CONFIG_TOOLS, requires_files=("near.json", "violations.json"),
                prompt_extra=("neighbours.md", "rules-configs.md")),
 }
-ARMS["D"] = Arm("D", "graph: walks inside the lookups, about and trace", True, requires_tools=("about", "trace"))
+ARMS["D"] = Arm("D", "graph: walks inside the lookups, about and trace", True, requires_tools=("about", "trace"), preload=True)
 TOOLS_CACHE: dict[tuple, tuple[list[str], str | None]] = {}
 
 

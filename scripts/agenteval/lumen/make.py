@@ -497,6 +497,86 @@ def make_dirty(root: Path) -> Path:
     return d
 
 
+BENCH = "bench"
+BENCH_NAME = "build"
+EDT_STAND_IN = b"Lumen fixture: stands in for a build's edt.pickle; its extraction sits in the atlas's cache\n"
+
+
+def edited_props(overlay: str) -> dict[tuple[str, str], int]:
+    lines = overlay.splitlines()
+    out = {}
+    for (label, prop), n in prop_lines(overlay).items():
+        m = re.search(r"<(\d+)>", lines[n - 1])
+        if m and S.DT_PROPS.get(label, {}).get(prop) not in (None, int(m.group(1))):
+            out[(label, prop)] = int(m.group(1))
+    return out
+
+
+def build_info_yml(fw: Path) -> str:
+    return ("cmake:\n  application:\n    source-dir: '" + str(fw / "app") + "'\n  board:\n    name: lumen\n"
+            "  devicetree:\n    files:\n      - '" + str(fw / BOARD_FILE) + "'\n    user-files:\n      - '"
+            + str(fw / OVERLAY_FILE) + "'\n  kconfig:\n    files:\n      - '" + str(fw / DEFCONFIG_FILE) + "'\n      - '"
+            + str(fw / PRJ_FILE) + "'\nwest:\n  command: 'west build -b lumen app'\n")
+
+
+def menuconfig_ninja(fw: Path, ws: Path, bdir: Path) -> str:
+    return (f"build menuconfig: CUSTOM_COMMAND\n  COMMAND = cd {bdir / 'zephyr' / 'kconfig'} && /usr/bin/cmake -E env "
+            f"ZEPHYR_BASE={ws / 'zephyr'} APPLICATION_SOURCE_DIR={fw / 'app'} KCONFIG_CONFIG={bdir / 'zephyr' / '.config'} "
+            f"/usr/bin/python3 {ws / 'zephyr' / 'scripts' / 'kconfig' / 'menuconfig.py'} {ws / 'zephyr' / 'Kconfig'}\n")
+
+
+def make_bench(root: Path, finished: float | None = None) -> Path:
+    from embarch_atlas import buildq
+    from embarch_atlas import load as LD
+    root = Path(root)
+    ws, dirty = root / "ws", root / "dirty"
+    fw = ws / "lumen-fw"
+    ad = fw / "embarch" / "atlas"
+    aid = json.loads((ad / "current.json").read_text())["matches"][0]["atlas"] if (ad / "current.json").is_file() else None
+    aid = aid or next(p.name for p in sorted((ad / "atlases").iterdir()) if (p / "atlas.json").is_file())
+    overlay, prj = (dirty / OVERLAY_FILE).read_text(), (dirty / PRJ_FILE).read_text()
+    fx = Fixture(overlay, prj, edited_props(overlay))
+    dt = dt_json(fx, aid)
+    kc, values = kconfig_symbols(prj)
+    bdir = root / BENCH / BENCH_NAME
+    if bdir.exists():
+        shutil.rmtree(bdir)
+    z = bdir / "zephyr"
+    write(z / "zephyr.dts", zephyr_dts(fx, dt))
+    write(z / ".config", dotconfig(values))
+    z.joinpath("edt.pickle").write_bytes(EDT_STAND_IN)
+    write(z / "zephyr.dts.d", f"zephyr.dts: {fw / BOARD_FILE} {fw / OVERLAY_FILE}\n")
+    write(z / "kconfig" / "sources.txt", f"{fw / KCONFIG_FILE}\n")
+    write_json(bdir / "compile_commands.json", [{**c, "directory": str(bdir)} for c in compile_commands(fw)])
+    write(bdir / "build_info.yml", build_info_yml(fw))
+    write(bdir / "build.ninja", menuconfig_ninja(fw, ws, bdir))
+    write_json(bdir / "target.json", {"project": "lumen", "board": "lumen", "soc": S.MCU.lower(), "cpucluster": None,
+                                      "variant": None, "revision": None, "app": "app", "snippets": [], "extra_args": []})
+    write_json(bdir / "embarch-build.json", {"success": True, "memory": {}, "finished_at": int(finished or 0) or None})
+    stamp_bench(bdir, finished)
+    cache = ad / "cache"
+    write_json(cache / "dt" / f"{buildq._key(EDT_STAND_IN)}.json", dt)
+    frags = [S.DEFCONFIG.encode(), prj.encode()]
+    write_json(cache / "kconfig" / f"{buildq._key((z / '.config').read_bytes(), b'', *frags)}.json", kc)
+    at = ad / "atlases" / aid
+    stamp = json.loads((at / "atlas.json").read_text())
+    stamp.setdefault("build", {})["identity"] = LD.identity(bdir, fw)
+    write_json(at / "atlas.json", stamp)
+    return bdir
+
+
+def stamp_bench(bdir: Path, finished: float | None = None) -> float:
+    import time
+    t = float(finished) if finished else time.time() + 2
+    for f in Path(bdir).rglob("*"):
+        if f.is_file():
+            os.utime(f, (t - 1, t - 1))
+    rec = Path(bdir) / "embarch-build.json"
+    rec.write_text(json.dumps({**json.loads(rec.read_text()), "finished_at": int(t)}, indent=1) + "\n")
+    os.utime(rec, (t - 1, t - 1))
+    return t
+
+
 def build(root: Path, pdfs: bool = True, run_join: bool = True) -> dict:
     root = Path(root)
     if root.exists():
@@ -507,6 +587,7 @@ def build(root: Path, pdfs: bool = True, run_join: bool = True) -> dict:
     head = make_repo(fw)
     ad, aid = make_atlas(root, fw, ws, head, pdfs, run_join)
     dirty = make_dirty(root)
+    bench = make_bench(root)
     from . import questions as Q
     view = Q.View(ad, aid, fw)
     gold = Q.golden(view)
@@ -518,7 +599,7 @@ def build(root: Path, pdfs: bool = True, run_join: bool = True) -> dict:
     write(ddir / "dirty.jsonl", "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in dgold))
     ndir = root / "golden-dirty-nohint"
     write(ndir / "dirty.jsonl", "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in Q.golden_dirty_no_hint(dview)))
-    return {"root": root, "ws": ws, "fw": fw, "atlas_dir": ad, "atlas": aid, "commit": head, "dirty": dirty,
+    return {"root": root, "ws": ws, "fw": fw, "atlas_dir": ad, "atlas": aid, "commit": head, "dirty": dirty, "bench": bench,
             "golden": gdir / "multihop.jsonl", "golden_dirty": ddir / "dirty.jsonl",
             "golden_dirty_nohint": ndir / "dirty.jsonl"}
 
@@ -528,7 +609,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("root")
     p.add_argument("--no-pdf", action="store_true")
     p.add_argument("--no-join", action="store_true")
+    p.add_argument("--bench-only", action="store_true", help="add the bench build of the edited tree to a root already built")
     a = p.parse_args(argv)
+    if a.bench_only:
+        print(make_bench(Path(a.root)))
+        return 0
     out = build(Path(a.root), not a.no_pdf, not a.no_join)
     print(json.dumps({k: str(v) for k, v in out.items()}, indent=1))
     return 0

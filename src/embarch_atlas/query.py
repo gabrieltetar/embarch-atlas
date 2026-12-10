@@ -113,7 +113,7 @@ def _stamped(fn):
             out = out.rstrip("\n") + "\n" + "\n".join(walk) + "\n"
         if f is not None:
             from . import fresh
-            out = fresh.annotate(out, f, fn.__name__)
+            out = fresh.annotate(out, f, fn.__name__, built=_built_in_layer(a, fn.__name__, f))
             if f.known:
                 from . import load
                 try:
@@ -164,6 +164,19 @@ def _default_walk(a, tool: str, sig, args, kw, out: str, f) -> list[str]:
     if tool == "pin_trace" and "-" in str(start) and ":" not in str(start):
         return []
     return walks.default_walk(a.dir, a.atlas, str(start), f)
+
+
+def _built_in_layer(a, tool: str, f) -> str | None:
+    if tool in ("dt_node", "config") or not f.known or not f.changes():
+        return None
+    from . import fresh, load
+    try:
+        layer = load.answering_layer(a.dir, a.atlas)
+        if layer is None or fresh.for_atlas(a.dir, layer).changes():
+            return None
+    except (OSError, ValueError):
+        return None
+    return load.layer_label(a.atlas, layer).split(" + ", 1)[-1]
 
 
 def _freshness(a, tool: str, sig, args, kw):

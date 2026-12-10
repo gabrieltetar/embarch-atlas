@@ -417,8 +417,11 @@ def own_answer(text: str) -> str:
     return "\n".join(lines[:end])
 
 
-def footer(f: Freshness, cited: int) -> list[str]:
+def footer(f: Freshness, cited: int, built: str | None = None) -> list[str]:
     ed = f.edits()
+    if ed and built:
+        return [f"freshness: changed since the pinned build ({f.atlas.name}): {'; '.join(ed)}. The {built} has them: "
+                "dt_node and config answer from it; this answer's facts they feed are the pinned build's"]
     if ed:
         return [f"freshness: edited since the build, not built: {'; '.join(ed)}. The facts these feed are stale until the next "
                 "EmbArch build; every other fact is unaffected"]
@@ -428,7 +431,7 @@ def footer(f: Freshness, cited: int) -> list[str]:
     return [f"freshness: fresh: no firmware input changed since the build ({name})"]
 
 
-def annotate(text: str, f: Freshness | None, tool: str) -> str:
+def annotate(text: str, f: Freshness | None, tool: str, built: str | None = None) -> str:
     if f is None or not f.known:
         return text
     lines = text.split("\n")
@@ -483,6 +486,6 @@ def annotate(text: str, f: Freshness | None, tool: str) -> str:
         if sc and (not total or NEGATIVE.search(own_answer(text))):
             tail.append(f"freshness: the {scope} inputs changed since the build ({'; '.join(sc)}): "
                         "a node, property or symbol this answer does not show may exist now")
-    tail += footer(f, total)
+    tail += footer(f, total, built)
     body = "\n".join(out).rstrip("\n")
     return body + "\n" + "\n".join(tail) + "\n"

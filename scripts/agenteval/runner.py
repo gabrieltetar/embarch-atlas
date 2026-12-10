@@ -32,6 +32,7 @@ AGENT_FAILURES = ("timeout", "budget", "turns", "no-answer")
 VALID, INVALID, RATE_LIMITED = "valid", "invalid", "rate-limited"
 UNJUDGED = "unjudged"
 KILL_GRACE_S = 5
+PRELOAD_S = 120
 FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
 STRIP_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_AGENT_.*|MCP_.*)$")
 SUBTYPE_CAUSE = {"error_max_budget_usd": "budget", "error_max_turns": "turns",
@@ -65,6 +66,7 @@ class Config:
     ro: list[Path] = field(default_factory=list)
     prompt_extra: list[str] = field(default_factory=list)
     dirty: Path | None = None
+    bench: Path | None = None
 
     @property
     def runs_path(self) -> Path:
@@ -110,6 +112,9 @@ def load_config(path: Path) -> Config:
     cfg.dirty = _path(pj.get("dirty"))
     if cfg.dirty is not None and not cfg.dirty.is_dir():
         raise EvalError(f"dirty: {cfg.dirty} is not a folder")
+    cfg.bench = _path(pj.get("bench"))
+    if cfg.bench is not None and not (cfg.bench / sbx.BENCH_RECORD).is_file():
+        raise EvalError(f"bench: {cfg.bench} holds no {sbx.BENCH_RECORD}, so it is not a bench build folder")
     if cfg.answer_mode not in ("fence", "schema"):
         raise EvalError("answer_mode is fence or schema")
     if cfg.sandbox not in (sbx.OVERLAY, sbx.COPY):
@@ -200,10 +205,12 @@ class ArmContext:
     system: str
     missing: list[str]
     dirty: Path | None = None
+    bench: Path | None = None
 
     @property
     def template_key(self) -> str:
-        return self.project.commit[:12] + (f"-dirty-{sbx.dirty_key(self.dirty)[:8]}" if self.dirty else "")
+        return (self.project.commit[:12] + (f"-dirty-{sbx.dirty_key(self.dirty)[:8]}" if self.dirty else "")
+                + (f"-bench-{sbx.dirty_key(self.bench)[:8]}" if self.bench else ""))
 
 
 def system_sha(text: str) -> str:
@@ -240,7 +247,7 @@ class Runner:
         system = ans.system_prompt(docs_rel, atlas).rstrip("\n")
         for extra in (*arm.prompt_extra, *self.cfg.prompt_extra):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
-        ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty)
+        ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench)
         self.contexts[name] = ctx
         return ctx
 
@@ -338,6 +345,10 @@ class Runner:
                 lines.append("    " + shell_line(self.argv(ctx, model, plan.atlas_path), ctx.system, paths[name])
                              + " < question.txt > stream.jsonl")
             lines += ["  sandbox: " + l for l in describe_plan(plan)]
+            if ctx.bench:
+                lines.append(f"  bench build: {ctx.bench} at {plan.cwd / sbx.BENCH_AS}, its finish marker set when the template is made; "
+                             + ("loaded with `embarch-atlas load --build-dir` before each question" if ctx.arm.preload
+                                else "not loaded by this arm"))
             lines.append(f"  system prompt: {paths[name]} ({len(ctx.system.encode())} bytes, sha256 {system_sha(ctx.system)[:16]})")
         e = self.estimate()
         lines.append("")
@@ -373,7 +384,7 @@ class Runner:
         key = ctx.template_key
         with self.setup_lock:
             if key not in self.templates:
-                self.templates[key] = sbx.build_template(ctx.project, self.cfg.results / "templates" / key, ctx.dirty)
+                self.templates[key] = sbx.build_template(ctx.project, self.cfg.results / "templates" / key, ctx.dirty, ctx.bench)
         return self.templates[key]
 
     def write(self, rec: dict) -> None:
@@ -429,6 +440,7 @@ class Runner:
         plan = self.plan_for(ctx, run_dir, mode)
         sbx.prepare(plan)
         argv = self.argv(ctx, model, plan.atlas_path)
+        preload = self.preload(ctx, plan, run_dir)
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
         rc, timed_out, wall = self.launch(argv, plan, ans.question_text(q), run_dir)
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
@@ -444,7 +456,8 @@ class Runner:
                "detail": detail, "golden_sha256": self.gs.sha256, "answer_mode": self.cfg.answer_mode,
                "system_sha256": system_sha(ctx.system), "sandbox": plan.mode, "kind": q["kind"],
                "difficulty": q["difficulty"], "leak": q["leak"], "type": q["type"], "answer": extracted.block,
-               "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "layer": sbx.upper_files(run_dir)}
+               "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "layer": sbx.upper_files(run_dir),
+               "preload": preload}
         if status == VALID:
             verdict, reason, j = self.grade(q, extracted.block, stream.final_text())
             rec.update(final=True, verdict=verdict, reason=reason, judge=j)
@@ -458,6 +471,24 @@ class Runner:
         labels = set(m["labels_seen"])
         rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels)
         return rec
+
+    def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:
+        if not (ctx.arm.preload and ctx.bench and ctx.arm.atlas):
+            return None
+        argv = [str(ctx.source.python), "-m", "embarch_atlas.cli", "--atlas-dir", str(plan.atlas_path), "load",
+                "--build-dir", str(plan.cwd / sbx.BENCH_AS)]
+        env = {**agent_env(self.cfg), "PYTHONPATH": str(ctx.source.atlas_src)}
+        try:
+            r = subprocess.run(sbx.command(plan, argv), capture_output=True, text=True, timeout=PRELOAD_S, env=env,
+                               cwd=str(plan.cwd) if plan.mode == sbx.COPY else None)
+        except subprocess.TimeoutExpired:
+            return {"exit": None, "state": "timeout"}
+        (run_dir / "preload.txt").write_text(r.stdout + r.stderr)
+        try:
+            state = json.loads(r.stdout).get("state")
+        except ValueError:
+            state = (r.stdout.strip().splitlines() or r.stderr.strip().splitlines() or ["?"])[-1][:200]
+        return {"exit": r.returncode, "state": state}
 
     def note_quota(self, rec: dict) -> None:
         used = rec["metrics"].get("quota_used")

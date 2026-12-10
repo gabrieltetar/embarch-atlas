@@ -73,7 +73,7 @@ class Source:
         return KC._rel(path, "/", self.bases)
 
 
-def pinned(a) -> Source:
+def pinned(a, layer: bool = True) -> Source:
     from .dt import rel_bases
     if not a.atlas:
         raise LookupError("no atlas: run /atlas-build, or pass `build` to name a build dir")
@@ -107,15 +107,19 @@ def pinned(a) -> Source:
     src.reader = resolver_for(a.dir, a.atlas, stamp)
     _pinned_sources(src, a, stamp)
     from . import load as LD
-    layer = LD.answering_layer(a.dir, a.atlas)
-    if layer is not None:
-        _use_layer(src, a, layer)
+    found = LD.answering_layer(a.dir, a.atlas) if layer else None
+    if found is not None:
+        _use_layer(src, a, found)
     return src
 
 
 def _use_layer(src: Source, a, layer: Path) -> None:
     from . import load as LD
+    from .stale import head
     src.label = LD.layer_label(a.atlas, layer)
+    stamp = _json_or_none(a.atlas / "atlas.json") or {}
+    src.pinned = {"name": a.atlas.name, "dt": a.atlas / "dt.json", "kconfig": a.atlas / "kconfig.json",
+                  "uncommitted": not stamp.get("dirty") and bool(stamp.get("commit")) and stamp.get("commit") == head(a.dir)}
     if (layer / "build" / ".config").is_file():
         src.dotconfig = layer / "build" / ".config"
     src.frags = []
@@ -134,6 +138,48 @@ def _use_layer(src: Source, a, layer: Path) -> None:
         else:
             load_dt()
     src.load_kconfig, src.load_dt = layer_kconfig, layer_dt
+
+
+def _pinned_data(src: Source, kind: str) -> dict:
+    ref = getattr(src, "pinned", None)
+    if not ref:
+        return {}
+    if kind not in ref:
+        return {}
+    key = f"_{kind}_data"
+    if key not in ref:
+        ref[key] = _json_or_none(ref[kind]) or {}
+    return ref[key]
+
+
+def _pinned_tail(src: Source, was: str) -> str:
+    ref = src.pinned
+    return (f"  [edited: {was} in the pinned build {ref['name']}"
+            + ("; this edit is not committed" if ref.get("uncommitted") else "") + "]")
+
+
+def _pinned_prop_change(src: Source, path: str, prop: str, val: Any) -> str:
+    dt = _pinned_data(src, "dt")
+    if not dt:
+        return ""
+    node = (dt.get("nodes") or {}).get(path)
+    if node is None:
+        return _pinned_tail(src, "no such node")
+    old = (node.get("props") or {}).get(prop)
+    if old is None:
+        return _pinned_tail(src, "not set")
+    return "" if _val(old) == val else _pinned_tail(src, _fmt(_val(old), prop))
+
+
+def _pinned_symbol_change(src: Source, name: str, value: Any) -> str:
+    kc = _pinned_data(src, "kconfig")
+    if not kc:
+        return ""
+    e = (kc.get("symbols") or {}).get(name)
+    old = (e or {}).get("v")
+    if e is None or old is None or str(old) == str(value):
+        return ""
+    return _pinned_tail(src, f"CONFIG_{name}={old}")
 
 
 def _pinned_sources(src: Source, a, stamp: dict) -> None:
@@ -249,7 +295,7 @@ def source(a, build: str | None) -> Source:
 
 def versus(a, vs: str) -> Source:
     """The build a `vs=` names: "pinned" is the atlas's, anything else a build dir."""
-    return pinned(a) if vs == "pinned" else named(a, vs)
+    return pinned(a, layer=False) if vs == "pinned" else named(a, vs)
 
 
 # ---------------------------------------------------------------- config
@@ -467,7 +513,8 @@ def _config_one(src: Source, query: str) -> str:
                 + ("" if syms else f" ({src.kconfig_why})"))
     e = syms.get(name) or {}
     value = e.get("v", values.get(name, "n"))
-    head = f"CONFIG_{name}={value}" + (f" ({e['t']})" if e.get("t") else "") + (f' "{e["p"]}"' if e.get("p") else "")
+    head = (f"CONFIG_{name}={value}" + (f" ({e['t']})" if e.get("t") else "") + (f' "{e["p"]}"' if e.get("p") else "")
+            + _pinned_symbol_change(src, name, value))
     lines = [head]
     asg = e.get("asg")
     if asg is None:
@@ -583,7 +630,7 @@ def dt_answer(src: Source, query: str) -> str:
             pv = props[k]
             loc = pv.get("loc") if isinstance(pv, dict) else None
             val = pv.get("val") if isinstance(pv, dict) else pv
-            out.append(f"  {k} = {_fmt(val, k)}" + (f"  ({loc})" if loc else "  (binding default)"))
+            out.append(f"  {k} = {_fmt(val, k)}" + (f"  ({loc})" if loc else "  (binding default)") + _pinned_prop_change(src, path, k, val))
     uses = [u for u in dt.get("uses") or [] if u.get("node") == path]
     if uses:
         out.append("pins:")
