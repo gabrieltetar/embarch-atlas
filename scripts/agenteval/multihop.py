@@ -11,6 +11,72 @@ from . import golden as golden_mod
 from . import grade as grade_mod
 
 ADDRESS = re.compile(r"\b(hw|net|pin|dt|fact|reg|cfg|code|grp|feat|sw|pad|claim|file|type):[\w@.:#/+-]+")
+KINDS = ("hw", "net", "pin", "dt", "pad", "reg", "type", "periph", "cfg", "fact", "code", "grp", "feat", "sw", "claim")
+PREFIXED = re.compile(r"\b(" + "|".join(KINDS) + r"):([\w@.:#/+-]*[\w#+-])")
+BARE_PART = re.compile(r"(?<![\w:/.-])([a-z][a-z0-9_]*):([A-Z]{1,4}\d+[A-Z]?)(?:-(\w+))?(?![\w:])")
+BARE_PIN = re.compile(r"(?<![\w.])P(\d)[._](\d{2})(?![\w.])")
+WALK_LINE = re.compile(r"^\s*walk\b")
+WALK_LOOKUPS = ("about", "trace")
+ATLAS_TOOL = "mcp__embarch-atlas__"
+
+
+def address_keys(text: str) -> set[str]:
+    out: set[str] = set()
+    for kind, rest in PREFIXED.findall(text):
+        rest = rest.lower()
+        if kind == "hw":
+            out.add("part:" + rest)
+        elif kind == "pad":
+            out |= {"pad:" + rest, "part:" + rest.rsplit("-", 1)[0]}
+        else:
+            out.add(f"{kind}:{rest}")
+    for board, ref, pad in BARE_PART.findall(text):
+        if board in KINDS:
+            continue
+        out.add(f"part:{board}:{ref}".lower())
+        if pad:
+            out.add(f"pad:{board}:{ref}-{pad}".lower())
+    out |= {f"pin:p{port}.{n}" for port, n in BARE_PIN.findall(text)}
+    return out
+
+
+def _lookup_text(result: str) -> str:
+    if result.startswith("{"):
+        try:
+            return str(json.loads(result).get("result", result))
+        except (ValueError, AttributeError):
+            return result
+    return result
+
+
+def walk_keys(tool_uses) -> set[str]:
+    out: set[str] = set()
+    for tu in tool_uses:
+        if not tu.name.startswith(ATLAS_TOOL):
+            continue
+        text = _lookup_text(tu.result or "")
+        if tu.name[len(ATLAS_TOOL):] in WALK_LOOKUPS:
+            out |= address_keys(text)
+            continue
+        lines = text.splitlines()
+        start = next((i for i, ln in enumerate(lines) if WALK_LINE.match(ln)), None)
+        if start is not None:
+            out |= address_keys("\n".join(lines[start:]))
+    return out
+
+
+def cites_walk(block: dict | None, tool_uses) -> bool:
+    cites = " ".join(str(c) for c in ((block or {}).get("cites") or []))
+    return bool(address_keys(cites) & walk_keys(tool_uses))
+
+
+def walk_cited(results: Path, r: dict) -> bool | None:
+    from . import metrics as met
+    p = Path(results) / "runs" / r["run_id"] / f"a{r.get('attempt', 1)}" / "stream.jsonl"
+    if not p.is_file():
+        return None
+    s = met.parse(p.read_text(errors="replace").splitlines())
+    return cites_walk(r.get("answer"), s.tool_uses)
 
 
 def finals(results: Path, qids: set[str]) -> list[dict]:

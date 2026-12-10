@@ -221,3 +221,32 @@ def test_pins_normalise_to_the_family_form(text, canon):
 def test_a_wrong_unit_is_named_in_the_reason():
     g = G.grade(OHM, a("x", value=10, unit="mV"))
     assert g.verdict == "wrong" and "unit" in g.reason
+
+
+ADC = q("map", {"file": "power.c", "adc_input": "AIN0", "aliases": {"adc_input": ["ADC channel 0", "channel 0"]}})
+PULL = q("map", {"pin": "P0.04", "pulled_up": False})
+
+
+@pytest.mark.parametrize("block,verdict", [
+    (a("x", {"file": "app/src/power.c", "adc_input": "AIN0"}), "correct"),
+    (a("x", {"file": "app/src/power.c", "adc_input": "ADC channel 0 (&adc 0, vbat node)"}), "correct"),
+    (a("x", {"file": "app/src/power.c", "adc_input": "channel 0"}), "correct"),
+    (a("app/src/power.c; ADC channel 0 (vbat node)", {"file": "app/src/power.c", "adc_input": "0"}), "correct"),
+    (a("app/src/power.c; the vbat divider", {"file": "app/src/power.c", "adc_input": "0"}), "wrong"),
+    (a("app/src/power.c; ADC channel 0", {"file": "app/src/power.c", "adc_input": "5"}), "wrong"),
+    (a("x", {"file": "app/src/power.c", "adc_input": "AIN5"}), "wrong"),
+    (a("x", {"file": "app/src/power.c", "adc_input": "ADC channel 5"}), "wrong"),
+])
+def test_an_alias_the_golden_names_is_the_same_answer(block, verdict):
+    assert G.grade(ADC, block).verdict == verdict
+
+
+@pytest.mark.parametrize("got,verdict", [("none", "correct"), ("None: no resistor and no pull flag", "correct"),
+                                         ("nothing pulls it up", "correct"), (False, "correct"), ("no", "correct"),
+                                         ("yes, by R9", "wrong"), (True, "wrong"), ("unknown", "wrong")])
+def test_a_map_flag_answered_none_reads_as_false(got, verdict):
+    assert G.grade(PULL, a("x", {"pin": "P0.04", "pulled_up": got})).verdict == verdict
+
+
+def test_aliases_do_not_count_as_an_expected_key():
+    assert G.grade(ADC, a("x", {"file": "power.c", "adc_input": "AIN0"})).reason == "every key matches"

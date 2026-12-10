@@ -17,6 +17,9 @@ DEC_TOKEN = re.compile(r"(?<![0-9a-z.])\d{1,3}(?![0-9a-z.])", re.I)
 BOARD_PREFIX = re.compile(r"^[a-z0-9_-]+:(?=.)", re.I)
 WORD = re.compile(r"[a-z0-9_.]+(?:-[a-z0-9_.]+)*", re.I)
 YES, NO = {"yes", "true"}, {"no", "false"}
+NOTHING = {"none", "nothing", "neither"}
+MAP_RESERVED = ("tol_pct", "aliases")
+BARE_NUMBER = re.compile(r"^\s*\d+\s*$")
 HIGH_Z = {"high-z", "hi-z", "highz", "hiz", "high impedance", "high-impedance", "tri-state", "tristate", "floating"}
 
 PREFIX = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6, "m": 1e-3, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
@@ -377,7 +380,7 @@ def map_value(want: Any, got: Any, key: str, tol_pct: float) -> bool:
     if got is None:
         return False
     if isinstance(want, bool):
-        return bool_of(got) is want
+        return map_bool(got) is want
     if isinstance(want, (int, float)):
         return map_number(want, got, key, tol_pct)
     if isinstance(want, list):
@@ -395,6 +398,22 @@ def map_value(want: Any, got: Any, key: str, tol_pct: float) -> bool:
     return string_equal(str(want), got)
 
 
+def map_bool(got: Any) -> bool | None:
+    b = bool_of(got)
+    if b is None and not isinstance(got, bool):
+        first = re.findall(r"[a-z]+", str(got).lower())[:1]
+        if first and first[0] in NOTHING:
+            return False
+    return b
+
+
+def alias_in_answer(got: Any, names: list[str], block: dict) -> bool:
+    if not BARE_NUMBER.match(str(got)):
+        return False
+    text = answer_text(block)
+    return any(str(got).strip() in WORD.findall(n) and string_equal(n, text) for n in names)
+
+
 def map_key_fallback(key: str, items: dict) -> Any:
     want = key.lower().split("_")
     hits = [k for k in items if any(k.split("_")[i:i + len(want)] == want for i in range(len(k.split("_")) - len(want) + 1))]
@@ -407,12 +426,17 @@ def grade_map(e: dict, block: dict) -> Grade:
         return Grade(WRONG, "items is not an object")
     lower = {str(k).lower(): v for k, v in items.items()}
     tol = float(e.get("tol_pct", 0))
+    aliases = e.get("aliases") or {}
     for key, want in e.items():
-        if key == "tol_pct":
+        if key in MAP_RESERVED:
             continue
         got = lower.get(key.lower(), map_key_fallback(key, lower))
-        if not map_value(want, got, key, tol):
-            return Grade(WRONG, f"{key}: {got!r} != {want!r}")
+        names = [str(a) for a in aliases.get(key) or []]
+        if map_value(want, got, key, tol) or any(map_value(n, got, key, tol) for n in names):
+            continue
+        if alias_in_answer(got, names, block):
+            continue
+        return Grade(WRONG, f"{key}: {got!r} != {want!r}")
     return Grade(CORRECT, "every key matches")
 
 

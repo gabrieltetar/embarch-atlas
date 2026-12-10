@@ -421,11 +421,12 @@ def golden(v: View) -> list[dict]:
                    "string", {"accept": [rf"(?i)\b{other}\b"], "reject": [r"(?i)\b0x19\b"]},
                    f"{other}: SA0 = GND selects {other}", ["imx330 p4 [text]", "fw boards/lumen/lumen.dts [source]"]))
     vbat_ch = v.node("vbat")
-    ain = "AIN0"
+    ch = re.search(r"vbat: vbat \{[^}]*io-channels = <&adc (\d+)>", S.BOARD_DTS, re.S).group(1)
+    ain = re.search(rf"channel@{ch} \{{[^}}]*NRF_SAADC_(AIN\d+)", S.BOARD_DTS, re.S).group(1)
     out.append(row("lumen-code-01", "dt-kconfig", "medium",
                    "Which source file compares the battery voltage with CONFIG_LUMEN_LOW_BATT_MV, and which ADC input does its measurement come from?",
-                   "map", {"file": "power.c", "adc_input": ain},
-                   "app/src/power.c; the vbat node's io-channels is ADC channel 0, zephyr,input-positive AIN0 (P0.02, VBAT_DIV)",
+                   "map", {"file": "power.c", "adc_input": ain, "aliases": {"adc_input": [f"ADC channel {ch}", f"channel {ch}"]}},
+                   f"app/src/power.c; the vbat node's io-channels is ADC channel {ch}, zephyr,input-positive {ain} (P0.02, VBAT_DIV)",
                    ["fw app/src/power.c [source]", "fw boards/lumen/lumen.dts [source]"]))
     assert vbat_ch["props"]["full-ohms"]["val"] == 2000000
     ratio = _ohms(v.value("main", "R11")) / (_ohms(v.value("main", "R10")) + _ohms(v.value("main", "R11")))

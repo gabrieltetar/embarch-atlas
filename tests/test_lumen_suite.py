@@ -19,6 +19,7 @@ EXPECTED = {
     "lumen-power-06": {"require": ["head:U1", "main:U7"], "forbid": ["main:U1", "main:U6"]},
     "lumen-signal-02": {"nets": ["LED_FB"]},
     "lumen-signal-03": {"pin": "P0.29", "adc_input": "AIN5"},
+    "lumen-code-01": {"file": "power.c", "adc_input": "AIN0", "aliases": {"adc_input": ["ADC channel 0", "channel 0"]}},
     "lumen-interrupt-01": {"value": False},
     "lumen-interrupt-02": {"pin": "P0.04", "pulled_up": False},
     "lumen-interrupt-03": {"exact": ["P2.04"]},
