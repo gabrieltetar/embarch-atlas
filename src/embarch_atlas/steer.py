@@ -36,6 +36,276 @@ REDIRECT = {
 }
 
 
+NODE_HEAD = re.compile(r"^\s*(?:([A-Za-z_]\w*)\s*:\s*)?(/[\w,.+@/-]*|[\w,.+-]+(?:@[\w,.]+)?)\s*\{")
+REF_HEAD = re.compile(r"^\s*&([A-Za-z_]\w*)\s*\{")
+PROP_LINE = re.compile(r"^\s*([A-Za-z#][\w,.#+-]*)\s*[=;]")
+CONF_LINE = re.compile(r"\bCONFIG_([A-Z0-9_]+)\b")
+TERM = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_,.+-]*[A-Za-z0-9_]|[A-Za-z0-9_]")
+REGEX_JUNK = re.compile(r"\\[A-Za-z]|\[[^\]]*\]|[(){}^$*?]")
+GREP_LIKE = ("grep", "egrep", "fgrep", "rg")
+GREP_ARG_OPTS = {"-e", "-A", "-B", "-C", "-m", "-f", "--max-count", "--regexp", "-g", "--glob", "-t", "--type"}
+SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
+SUGGEST_MAX = 4
+PLAIN_PROPS = {"compatible", "status", "phandle"}
+READ_DEFAULT_LINES = 2000
+MIN_TERM = 3
+
+
+def nodes_of(atlas: Path) -> list[dict]:
+    try:
+        dt = json.loads((Path(atlas) / "dt.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [{"path": p, "labels": list(n.get("labels") or []), "compats": list(n.get("compats") or []),
+             "props": sorted((n.get("props") or {}).keys())} for p, n in sorted((dt.get("nodes") or {}).items())]
+
+
+def symbols_of(atlas: Path) -> list[str]:
+    try:
+        return sorted((json.loads((Path(atlas) / "kconfig.json").read_text()).get("symbols") or {}).keys())
+    except (OSError, ValueError):
+        return []
+
+
+def sources_of(ad: Path, atlas: Path) -> dict[str, list[list]]:
+    from . import claims
+    try:
+        con = claims.connect(claims.ensure(ad, atlas))
+    except (OSError, RuntimeError, ValueError):
+        return {}
+    out: dict[str, set] = {}
+    try:
+        for row in con.execute("SELECT s, src FROM claims WHERE s LIKE 'dt:%' OR s LIKE 'cfg:%'"):
+            for s in json.loads(row["src"] or "[]"):
+                path = str(s.get("path") or "")
+                if s.get("kind") == "file" and path.startswith("fw:") and s.get("line"):
+                    out.setdefault(path[3:], set()).add((int(s["line"]), row["s"]))
+    except (ValueError, KeyError):
+        return {}
+    finally:
+        con.close()
+    return {k: [list(x) for x in sorted(v)] for k, v in sorted(out.items())}
+
+
+def doc_parts_of(ad: Path) -> dict[str, str]:
+    out = {}
+    for d in sorted((Path(ad) / "docs").glob("*/doc.json")):
+        try:
+            meta = json.loads(d.read_text())
+        except (OSError, ValueError):
+            continue
+        if meta.get("file") and meta.get("part"):
+            out[os.path.basename(str(meta["file"]))] = str(meta["part"])
+    return out
+
+
+def _split_terms(patterns: list[str]) -> list[str]:
+    out: list[str] = []
+    for p in patterns:
+        for alt in re.split(r"\\?\|", p):
+            for t in TERM.findall(REGEX_JUNK.sub(" ", alt)):
+                t = t.strip(".,-+")
+                if len(t) >= MIN_TERM and t.lower() not in {x.lower() for x in out}:
+                    out.append(t)
+    return out
+
+
+def bash_terms(cmd: str) -> tuple[list[str], tuple[int, int] | None]:
+    pats: list[str] = []
+    rng = None
+    seg: list[str] = []
+    for t in _tokens(cmd) + [";"]:
+        if t not in SEPARATORS and not set(t) <= set(";&|()"):
+            seg.append(t)
+            continue
+        if seg:
+            name = os.path.basename(seg[0])
+            args = seg[1:]
+            if name in GREP_LIKE:
+                given, free, i = [], [], 0
+                while i < len(args):
+                    a = args[i]
+                    if a in ("-e", "--regexp") and i + 1 < len(args):
+                        given.append(args[i + 1])
+                        i += 2
+                        continue
+                    if a in GREP_ARG_OPTS:
+                        i += 2
+                        continue
+                    if not a.startswith("-"):
+                        free.append(a)
+                    i += 1
+                pats += given or free[:1]
+            elif name == "sed":
+                for a in args:
+                    m = SED_RANGE.match(a.strip("'\""))
+                    if m:
+                        rng = (int(m.group(1)), int(m.group(2) or m.group(1)))
+            elif name == "head":
+                for i, a in enumerate(args):
+                    n = args[i + 1] if a == "-n" and i + 1 < len(args) else (a[1:] if re.match(r"^-\d+$", a) else None)
+                    if n and n.isdigit():
+                        rng = (1, int(n))
+        seg = []
+    return pats, rng
+
+
+def call_terms(tool: str, inp: dict) -> tuple[list[str], tuple[int, int] | None]:
+    if tool == "Grep":
+        return _split_terms([str(inp.get("pattern") or "")]), None
+    if tool == "Read":
+        off, lim = int(inp.get("offset") or 0), int(inp.get("limit") or 0)
+        if not (off or lim):
+            return [], None
+        start = max(1, off)
+        return [], (start, start + (lim or READ_DEFAULT_LINES) - 1)
+    if tool == "Bash":
+        pats, rng = bash_terms(str(inp.get("command") or ""))
+        return _split_terms(pats), rng
+    return [], None
+
+
+def node_text(n: dict, props: list[str] | None = None) -> str:
+    about = ", ".join(x for x in ((n["labels"] or [""])[0], (n["compats"] or [""])[0]) if x)
+    shown = [p for p in props or [] if p not in PLAIN_PROPS][:SUGGEST_MAX]
+    return (f"`dt_node {n['path']}`" + (f" ({about})" if about else "")
+            + (f", propert{'y' if len(shown) == 1 else 'ies'} " + ", ".join(f"`{p}`" for p in shown) if shown else ""))
+
+
+def node_hits(b: "Boundary", terms: list[str]) -> list[tuple]:
+    out = []
+    for ti, term in enumerate(terms):
+        t = term.lower().lstrip("&").rstrip("@")
+        for n in b.nodes:
+            name = n["path"].rsplit("/", 1)[-1].lower()
+            base = name.split("@")[0]
+            labels = [x.lower() for x in n["labels"]]
+            compats = [c.lower() for c in n["compats"]]
+            props = [p for p in n["props"] if p.lower() == t or (len(t) >= 5 and t in p.lower())]
+            if t in labels:
+                score = 0
+            elif t in (name, base) or any(t in (c, c.split(",")[-1]) for c in compats):
+                score = 1
+            elif any(t in x for x in labels + [base] + compats):
+                score = 2
+            elif props:
+                score = 3
+            else:
+                continue
+            out.append((score, ti, n, props[0] if props and score == 3 else None))
+    return out
+
+
+def symbol_hits(b: "Boundary", terms: list[str]) -> list[tuple]:
+    out = []
+    for ti, term in enumerate(terms):
+        t = term.upper().removeprefix("CONFIG_")
+        for s in b.symbols:
+            if s == t:
+                out.append((0, ti, None, f"`config CONFIG_{s}`"))
+            elif len(t) >= 4 and t in s:
+                out.append((2, ti, None, f"`config CONFIG_{s}`"))
+    return out
+
+
+def _lines(path: str) -> list[str]:
+    try:
+        if os.path.getsize(path) > HASH_LIMIT:
+            return []
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read().splitlines()
+    except OSError:
+        return []
+
+
+def _node_by(b: "Boundary", key: str) -> dict | None:
+    for n in b.nodes:
+        if key in n["labels"] or n["path"] == key:
+            return n
+    for n in b.nodes:
+        if n["path"].rsplit("/", 1)[-1] == key:
+            return n
+    return None
+
+
+def range_hits(b: "Boundary", target: str, rng: tuple[int, int]) -> list[tuple]:
+    rel = os.path.relpath(target, b.fw) if b.fw and under(target, b.fw) else None
+    out = []
+    if rel in b.sources:
+        for line, subject in b.sources[rel]:
+            if rng[0] <= line <= rng[1]:
+                if subject.startswith("cfg:"):
+                    out.append((1, line, None, f"`config CONFIG_{subject[4:]}`"))
+                    continue
+                node, _, prop = subject[3:].partition("#")
+                n = _node_by(b, node)
+                if n:
+                    out.append((1, line, n, prop or None))
+        return out
+    stack: list[str] = []
+    for i, ln in enumerate(_lines(target), 1):
+        if i > rng[1]:
+            break
+        head = REF_HEAD.match(ln) or NODE_HEAD.match(ln)
+        if head:
+            stack.append((head.group(1) or head.group(2)) if head.re is NODE_HEAD else head.group(1))
+        elif "}" in ln and stack:
+            stack.pop()
+        if i >= rng[0]:
+            for m in CONF_LINE.finditer(ln):
+                if m.group(1) in b.symbol_set:
+                    out.append((1, i, None, f"`config CONFIG_{m.group(1)}`"))
+            prop = PROP_LINE.match(ln)
+            n = _node_by(b, stack[-1]) if stack else None
+            if n and (head or prop):
+                out.append((1, i, n, prop.group(1) if prop and not head else None))
+    return out
+
+
+def doc_hits(b: "Boundary", target: str, terms: list[str]) -> list[tuple]:
+    part = b.doc_parts.get(os.path.basename(target))
+    if not part:
+        return []
+    return [(0, 0, None, f"`part_card {part}`")] + ([(1, 0, None, f"`find_fact {' '.join(terms[:4])}` with part={part}")]
+                                                    if terms else [])
+
+
+def wants(kind: str, target: str) -> str:
+    if kind != "internal":
+        return kind
+    name = os.path.basename(target)
+    if name.endswith(DT_EXT) or name.startswith("zephyr.dts"):
+        return "devicetree"
+    if name == ".config" or name.endswith(".conf"):
+        return "kconfig"
+    return "both"
+
+
+def suggest(b: "Boundary", kind: str, target: str, tool: str, inp: dict) -> tuple[list[str], list[str]]:
+    terms, rng = call_terms(tool, inp)
+    want = wants(kind, target)
+    hits: list[tuple] = []
+    if want == "document":
+        hits += doc_hits(b, target, terms)
+    if want in ("devicetree", "both"):
+        hits += node_hits(b, terms)
+    if want in ("kconfig", "both"):
+        hits += symbol_hits(b, terms)
+    if rng and want != "document" and os.path.isfile(target):
+        hits += range_hits(b, target, rng)
+    order: list[str] = []
+    nodes: dict[str, tuple[dict, list[str]]] = {}
+    for _, _, n, x in sorted(hits, key=lambda h: (h[0], h[1])):
+        key = n["path"] if n else x
+        if key not in order:
+            order.append(key)
+        if n:
+            props = nodes.setdefault(key, (n, []))[1]
+            if x and x not in props:
+                props.append(x)
+    return [node_text(*nodes[k]) if k in nodes else k for k in order[:SUGGEST_MAX]], terms
+
+
 def blob(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
@@ -81,7 +351,9 @@ def generate(ad: Path, atlas: Path, fw: Path) -> dict:
     if d:
         dirs.append(os.path.normpath(str(ad / d)))
     return {"atlas": atlas.name, "fw": str(fw), "files": dict(sorted(files.items())), "documents": sorted(set(docs)),
-            "internal_blobs": internal, "internal_sizes": sorted(sizes), "internal_dirs": dirs, "generated": time.time()}
+            "internal_blobs": internal, "internal_sizes": sorted(sizes), "internal_dirs": dirs,
+            "nodes": nodes_of(atlas), "symbols": symbols_of(atlas), "sources": sources_of(ad, atlas),
+            "doc_parts": doc_parts_of(ad), "generated": time.time()}
 
 
 def boundary_path(atlas: Path) -> Path:
@@ -146,6 +418,11 @@ class Boundary:
         self.sizes = set(data.get("internal_sizes") or [])
         self.dirs = list(data.get("internal_dirs") or []) + loaded_build_dirs(ad, self.fw)
         self.atlas_dir = os.path.normpath(str(ad))
+        self.nodes = list(data.get("nodes") or [])
+        self.symbols = list(data.get("symbols") or [])
+        self.symbol_set = set(self.symbols)
+        self.sources = {k: [tuple(x) for x in v] for k, v in (data.get("sources") or {}).items()}
+        self.doc_parts = dict(data.get("doc_parts") or {})
 
     def classify(self, path: str) -> str:
         p = os.path.normpath(path)
@@ -270,17 +547,24 @@ def decide(b: Boundary, st: dict, tool: str, inp: dict, cwd: str) -> tuple[str, 
     if key in st["denied"]:
         return ("internal" if kind == "internal" else "habit") + ", repeated", None, [target]
     st["denied"] = (st["denied"] + [key])[-50:]
-    return ("internal" if kind == "internal" else "habit"), message(kind, target, b), [target]
+    sugg, terms = suggest(b, kind, target, tool, inp)
+    return ("internal" if kind == "internal" else "habit"), message(kind, target, b, sugg, terms), [target]
 
 
-def message(kind: str, target: str, b: Boundary) -> str:
+def message(kind: str, target: str, b: Boundary, sugg: list[str] | None = None, terms: list[str] | None = None) -> str:
     rel = os.path.relpath(target, b.fw) if b.fw and under(target, b.fw) else target
     what = {"internal": f"{rel} is the atlas's own build output: a copy of what the atlas already holds",
             "devicetree": f"{rel} is a devicetree source inside the hardware atlas's boundary",
             "kconfig": f"{rel} is a configuration fragment inside the hardware atlas's boundary",
             "document": f"{rel} is a hardware document the atlas has distilled"}[kind]
-    return (f"{DENIED}: {what}. Ask the atlas instead: {REDIRECT[kind]}. Repeat this exact call if you still need to read "
-            "the file by hand; it will pass.")
+    asked = ", ".join(repr(t) for t in (terms or [])[:SUGGEST_MAX])
+    if sugg:
+        ask = f"Ask the atlas for exactly this: {'; '.join(sugg)}" + (f" (what this call searched for: {asked})" if asked else "")
+    else:
+        ask = (f"No node, property or symbol of this atlas matches {asked}" if asked else
+               "This call names no node, property or symbol the atlas could match") + "; ask the atlas instead"
+    return (f"{DENIED}: {what}. {ask}. {REDIRECT[kind][0].upper()}{REDIRECT[kind][1:]}; `about <name>` resolves any name. "
+            "Repeat this exact call if you still need to read the file by hand; it will pass.")
 
 
 def log(ad: Path, row: dict) -> None:

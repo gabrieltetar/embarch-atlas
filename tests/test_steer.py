@@ -116,3 +116,48 @@ def test_a_denied_read_is_counted_apart_from_the_reads_that_ran():
                       f"{steer.DENIED}: build-pinned/zephyr.dts is the atlas's own build output", True)
     c = handreads.count([ran, stopped])
     assert c["hand_hw"] == 1 and c["denied"] == 1 and handreads.DENIED_MARK == steer.DENIED
+
+
+def reason(d) -> str:
+    assert d and d["permissionDecision"] == "deny"
+    return d["permissionDecisionReason"]
+
+
+def test_the_boundary_holds_the_nodes_symbols_sources_and_document_parts(lumen):
+    b = json.loads((lumen["at"] / steer.BOUNDARY).read_text())
+    imu = next(n for n in b["nodes"] if "imu" in n["labels"])
+    assert imu["path"].endswith("/imu@19") and "lumen,imx330" in imu["compats"] and "odr-hz" in imu["props"]
+    assert "LUMEN_BLINK_PERIOD_MS" in b["symbols"]
+    assert any(s == "dt:sns_switch#startup-delay-us" for _, s in b["sources"]["app/boards/lumen.overlay"])
+    assert b["doc_parts"]["lsw801-datasheet.pdf"] == "LSW801"
+
+
+def test_the_redirect_names_the_node_a_search_was_after(lumen):
+    r = reason(call(lumen, "Grep", {"pattern": "i2c@|&i2c1|imu|fga210", "path": "build-pinned/zephyr.dts", "-i": True}))
+    imu = next(n["path"] for n in json.loads((lumen["at"] / steer.BOUNDARY).read_text())["nodes"] if "imu" in n["labels"])
+    assert f"`dt_node {imu}` (imu, lumen,imx330)" in r and "fuel_gauge, lumen,fga210" in r
+    r = reason(call(lumen, "Bash", {"command": "grep -n startup-delay build-pinned/zephyr.dts"}))
+    assert "(sns_switch, regulator-fixed), property `startup-delay-us`" in r
+
+
+def test_the_redirect_names_the_symbol_and_the_lines_a_read_covered(lumen):
+    assert "`config CONFIG_LUMEN_BLINK_PERIOD_MS`" in reason(call(lumen, "Grep", {"pattern": "BLINK", "path": "build-pinned/.config"}))
+    line = next(i for i, ln in enumerate((lumen["fw"] / "app/boards/lumen.overlay").read_text().splitlines(), 1)
+                if "startup-delay-us" in ln)
+    r = reason(call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay"), "offset": line, "limit": 1}))
+    assert "property `startup-delay-us`" in r and "sns_switch" in r
+
+
+def test_a_redirect_that_resolves_nothing_says_so_and_lists_the_lookups(lumen):
+    r = reason(call(lumen, "Grep", {"pattern": "\\bno_such_thing\\b", "path": "build-pinned/zephyr.dts"}))
+    assert "No node, property or symbol of this atlas matches 'no_such_thing'" in r and "`dt_node <node>`" in r
+    r = reason(call(lumen, "Read", {"file_path": str(lumen["fw"] / "build-pinned/zephyr.dts")}))
+    assert "names no node, property or symbol" in r and "`about <name>`" in r
+
+
+def test_a_document_read_is_redirected_to_its_part(lumen):
+    pdf = lumen["fw"] / "embarch" / "hardware" / "lsw801-datasheet.pdf"
+    if not pdf.exists():
+        pdf.write_bytes(b"%PDF-1.4\n")
+    r = reason(call(lumen, "Bash", {"command": f"pdftotext {pdf} - | grep -i tON"}))
+    assert "`part_card LSW801`" in r and "`find_fact tON` with part=LSW801" in r
