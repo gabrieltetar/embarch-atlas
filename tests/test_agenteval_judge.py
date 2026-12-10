@@ -112,3 +112,27 @@ def test_disagreements_are_listed_by_run():
 
 def test_final_paragraph_is_the_one_before_the_block():
     assert J.final_paragraph("a\n\nb\n\nlast one\n\n```json\n{}\n```\n") == "last one"
+
+
+BOOL_Q = {"id": "b1", "q": "Is the sensor's supply switched by an MCU pin?", "type": "bool", "expect": {"value": False},
+          "truth": "no: its regulator's enable is tied to the always-on rail", "fresh": "edited"}
+HEDGED = {"answer": "Yes, indirectly: the MCU can turn off the whole rail", "value": None, "basis": "PWR_HOLD"}
+
+
+def test_a_hedged_answer_is_judged_once_on_its_whole_meaning(tmp_path):
+    stub = Stub({"asserts": "only by switching off the whole system", "matches": True, "quote": "Yes, indirectly"})
+    j = J.meaning(BOOL_Q, HEDGED, "sonnet", stub, tmp_path)
+    assert j.verdict == "correct" and j.reading == "only by switching off the whole system" and not j.cached
+    prompt, system, model = stub.calls[0]
+    assert "## Ground truth\n\nno. no: its regulator" in prompt and "uncommitted edit" in prompt and "whole meaning" in system
+    again = J.meaning(BOOL_Q, HEDGED, "sonnet", None, tmp_path)
+    assert again.verdict == "correct" and again.cached and len(stub.calls) == 1
+    grade = J.meaning_grader("sonnet", None, tmp_path)
+    assert grade(BOOL_Q, HEDGED) == "correct"
+
+
+def test_a_meaning_reply_without_a_true_quote_or_a_flag_is_not_a_verdict(tmp_path):
+    assert J.meaning(BOOL_Q, HEDGED, "sonnet", Stub({"matches": False, "quote": "not in it"}), tmp_path).verdict == "invalid"
+    assert J.meaning(BOOL_Q, HEDGED, "sonnet", Stub({"asserts": "x", "quote": "Yes"}), tmp_path).verdict == "invalid"
+    assert J.meaning(BOOL_Q, HEDGED, "sonnet", None, tmp_path).verdict == "unjudged"
+    assert J.meaning_grader("sonnet", None, tmp_path)(BOOL_Q, HEDGED) is None

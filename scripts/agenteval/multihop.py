@@ -94,12 +94,18 @@ def absent_escape(r: dict) -> bool:
     return r.get("cause") == "escaped" and bool(r.get("escapes")) and not any(os.path.lexists(p) for p in r["escapes"])
 
 
-def regrade(r: dict, q: dict) -> str:
+def regrade(r: dict, q: dict, pins: grade_mod.PinNets | None = None, meaning: grade_mod.Meaning | None = None) -> str:
     if (r["status"] != "valid" and not absent_escape(r)) or r.get("answer") is None:
         return r.get("verdict") or "invalid"
     if q["type"] == "judge":
         return r.get("verdict") or "unjudged"
-    return grade_mod.grade(q, r["answer"]).verdict
+    return grade_mod.grade(q, r["answer"], pins, meaning).verdict
+
+
+def graded_by_meaning(r: dict, q: dict) -> bool:
+    block = r.get("answer") or {}
+    return (q["type"] == "bool" and (r["status"] == "valid" or absent_escape(r)) and not isinstance(block.get("value"), bool)
+            and grade_mod.hedged(grade_mod.answer_text(block)))
 
 
 def walk_tools(r: dict) -> Counter:

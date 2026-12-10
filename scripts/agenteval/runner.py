@@ -226,6 +226,9 @@ class Runner:
         self.qby = {q["id"]: q for q in questions}
         self.judge_caller = judge_caller
         self.judging = judging
+        self.meaning = (judge_mod.meaning_grader(cfg.judge_model, judge_caller, cfg.results / "judge-cache")
+                        if judging and judge_caller is not None else None)
+        self.pins: dict[str, grade_mod.PinNets] = {}
         self.log = log
         self.lock = threading.Lock()
         self.setup_lock = threading.Lock()
@@ -418,11 +421,18 @@ class Runner:
                     pass
                 return None, True, time.monotonic() - t0
 
-    def grade(self, q: dict, block: dict | None, final_text: str) -> tuple[str, str, dict | None]:
+    def pins_for(self, arm: str | None) -> grade_mod.PinNets | None:
+        if arm is None or arm not in self.cfg.sources:
+            return None
+        if arm not in self.pins:
+            self.pins[arm] = grade_mod.PinNets(self.cfg.sources[arm].atlas_dir)
+        return self.pins[arm]
+
+    def grade(self, q: dict, block: dict | None, final_text: str, arm: str | None = None) -> tuple[str, str, dict | None]:
         if block is None:
             return ans.INVALID, "no answer block", None
         if q["type"] != "judge":
-            g = grade_mod.grade(q, block)
+            g = grade_mod.grade(q, block, self.pins_for(arm), self.meaning)
             return g.verdict, g.reason, None
         if not self.judging or self.judge_caller is None:
             return UNJUDGED, "judge not run", None
@@ -462,7 +472,7 @@ class Runner:
                "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "layer": sbx.upper_files(run_dir),
                "preload": preload}
         if status == VALID:
-            verdict, reason, j = self.grade(q, extracted.block, stream.final_text())
+            verdict, reason, j = self.grade(q, extracted.block, stream.final_text(), arm)
             rec.update(final=True, verdict=verdict, reason=reason, judge=j)
         elif status == RATE_LIMITED:
             rec.update(final=False, verdict=None, reason=detail, judge=None)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import golden, judge, report, runner
+from agenteval import golden, judge, multihop, report, runner
 
 
 def cmd_golden(a) -> int:
@@ -104,6 +104,24 @@ def cmd_grade(a) -> int:
     return 0
 
 
+def cmd_meaning(a) -> int:
+    cfg = runner.load_config(Path(a.config))
+    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if a.judge else None
+    cache = Path(a.cache) if a.cache else cfg.results / "judge-cache"
+    counts: dict[str, int] = {}
+    for results, gold in a.set or [(str(cfg.results), str(cfg.golden))]:
+        qby = golden.load(Path(gold)).by_id()
+        for rec in sorted(multihop.finals(Path(results), set(qby)), key=lambda r: r["run_id"]):
+            q = qby[rec["qid"]]
+            if not multihop.graded_by_meaning(rec, q):
+                continue
+            j = judge.meaning(q, rec["answer"], cfg.judge_model, caller, cache)
+            counts[j.verdict] = counts.get(j.verdict, 0) + 1
+            print(f"{Path(results).name}\t{rec['run_id']}\t{j.verdict}\t{'cached' if j.cached else 'new'}\t{j.reading or j.error or ''}")
+    print("hedged yes/no answers: " + (", ".join(f"{v} {n}" for v, n in sorted(counts.items())) or "none"))
+    return 0
+
+
 def cmd_report(a) -> int:
     cfg = runner.load_config(Path(a.config))
     gs = golden.load(cfg.golden)
@@ -147,6 +165,12 @@ def parser() -> argparse.ArgumentParser:
     gr.add_argument("--judge", action="store_true", help="judge every judge question not judged yet (spends)")
     gr.add_argument("--second-look", action="store_true", help="judge the sample and the flips again with the second model (spends)")
     gr.set_defaults(func=cmd_grade)
+    mn = sub.add_parser("meaning", help="grade each hedged yes/no answer on its whole meaning; --judge calls the judge (spends)")
+    mn.add_argument("--config", required=True, help="the eval's TOML: its claude, judge model and, without --set, its results")
+    mn.add_argument("--set", nargs=2, action="append", metavar=("RESULTS", "GOLDEN"))
+    mn.add_argument("--cache", help="the judgement cache (default: the config's results/judge-cache)")
+    mn.add_argument("--judge", action="store_true", help="judge the answers not in the cache yet (spends)")
+    mn.set_defaults(func=cmd_meaning)
     rp = sub.add_parser("report", help="print the tables: the local detail form, or --public for numbers and question ids only")
     rp.add_argument("--config", required=True)
     rp.add_argument("--public", action="store_true")

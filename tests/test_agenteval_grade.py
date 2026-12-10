@@ -250,3 +250,48 @@ def test_a_map_flag_answered_none_reads_as_false(got, verdict):
 
 def test_aliases_do_not_count_as_an_expected_key():
     assert G.grade(ADC, a("x", {"file": "power.c", "adc_input": "AIN0"})).reason == "every key matches"
+
+
+BOOL_Q = {"id": "b1", "q": "Is the sensor's supply switched by an MCU pin?", "type": "bool", "expect": {"value": False},
+          "truth": "no: its regulator's enable is tied to the always-on rail"}
+
+
+@pytest.mark.parametrize("text,hedged", [
+    ("no", False), ("No. The enable is tied high", False), ("Yes: 357 mA, above the 350 mA limit (no margin)", False),
+    ("Yes, exactly at the limit: no margin", False), ("No: the built value is 2000 us, but the overlay says 6000 us", False),
+    ("Yes, indirectly: the MCU can turn off the whole rail", True), ("Only to switch it off, indirectly", True),
+    ("No in the pinned build; yes in the working tree", True), ("Yes in the working tree (6000 us >= 5.2 ms)", True),
+    ("Yes, but only just: 500 mA against 500 mA", True)])
+def test_a_hedged_yes_or_no_is_told_apart_from_a_plain_one(text, hedged):
+    assert G.hedged(text) is hedged
+
+
+def test_a_hedged_yes_or_no_is_graded_on_its_whole_meaning():
+    block = {"answer": "Yes, indirectly: the MCU can turn off the whole rail", "value": None}
+    seen = []
+    assert G.grade(BOOL_Q, block).verdict == "wrong"
+    assert G.grade(BOOL_Q, block, meaning=lambda q, b: seen.append(b) or "correct").verdict == "correct" and seen == [block]
+    assert G.grade(BOOL_Q, block, meaning=lambda q, b: None).verdict == "wrong"
+    plain = {"answer": "No. The enable is tied high", "value": None}
+    assert G.grade(BOOL_Q, plain, meaning=lambda q, b: pytest.fail("a plain answer is not sent to the judge")).verdict == "correct"
+
+
+def netlists(tmp_path):
+    import json
+    for board, comps, nets in (("main", {"J1": {"pins": {"1": {"name": "VTREF", "net": "3V3"}, "2": {"name": "SWDIO", "net": "SWDIO"}}},
+                                         "U1": {"pins": {"5": {"name": "VDD", "net": "3V3"}}}}, {"3V3": {}, "SWDIO": {}}),
+                               ("head", {"J1": {"pins": {"1": {"name": "1", "net": "VLED"}}}}, {"VLED": {}})):
+        (tmp_path / "boards" / board).mkdir(parents=True)
+        (tmp_path / "boards" / board / "netlist.json").write_text(json.dumps({"components": comps, "nets": nets}))
+    return G.PinNets(tmp_path)
+
+
+def test_a_net_answer_naming_a_pin_is_graded_by_the_pin_s_net(tmp_path):
+    pins = netlists(tmp_path)
+    q = {"type": "net", "expect": {"nets": ["3V3"]}}
+    assert G.grade(q, {"answer": "3V3", "items": ["main:J1-1"]}).verdict == "wrong"
+    assert G.grade(q, {"answer": "3V3", "items": ["main:J1-1"]}, pins).verdict == "correct"
+    assert G.grade(q, {"answer": "3V3", "items": ["main:J1-1", "3V3"]}, pins).verdict == "correct"
+    assert G.grade(q, {"answer": "3V3", "items": ["main:U1-VDD"]}, pins).verdict == "correct"
+    assert G.grade(q, {"answer": "3V3", "items": ["main:J1-2"]}, pins).verdict == "wrong"
+    assert pins.net_of("J1-1") is None and pins.net_of("3V3") is None

@@ -29,13 +29,15 @@ class Judgement:
     cost_usd: float | None = None
     cached: bool = False
     error: str | None = None
+    reading: str = ""
 
     def points(self) -> list[bool]:
         return self.must + self.must_not
 
     def to_json(self) -> dict:
         return {"verdict": self.verdict, "must": self.must, "must_not": self.must_not, "quotes_ok": self.quotes_ok,
-                "model": self.model, "cost_usd": self.cost_usd, "cached": self.cached, "error": self.error}
+                "model": self.model, "cost_usd": self.cost_usd, "cached": self.cached, "error": self.error,
+                **({"reading": self.reading} if self.reading else {})}
 
 
 def final_paragraph(text: str) -> str:
@@ -153,3 +155,69 @@ def second_look_ids(judged: list[dict]) -> list[str]:
 def disagreements(first: dict[str, Judgement], second: dict[str, Judgement]) -> list[str]:
     return sorted(rid for rid in first if rid in second and
                   (first[rid].points() != second[rid].points() or first[rid].verdict != second[rid].verdict))
+
+
+MEANING_VERSION = 1
+MEANING_FIELDS = ("answer", "value", "unit", "items", "basis")
+GROUND_SCOPE = {"edited": "The ground truth describes the firmware working tree as it is on disk, which holds an uncommitted edit "
+                          "that this answer depends on.",
+                "fresh": "The ground truth describes the firmware working tree as it is on disk; for this fact it matches the "
+                         "pinned build."}
+
+
+def meaning_input(question: dict, block: dict) -> str:
+    verdict = "yes" if question["expect"]["value"] else "no"
+    scope = GROUND_SCOPE.get(question.get("fresh") or "", "")
+    shown = {k: block.get(k) for k in MEANING_FIELDS if block.get(k) not in (None, "", [], {})}
+    return (f"## Question\n\n{question['q']}\n\n## Ground truth\n\n{verdict}. {question['truth']}\n\n"
+            + (f"{scope}\n\n" if scope else "")
+            + f"## The answer\n\n{json.dumps(shown, ensure_ascii=False)}\n")
+
+
+def meaning_key(prompt: str, model: str) -> str:
+    system = (PROMPTS / "meaning.md").read_text()
+    return hashlib.sha256(json.dumps(["meaning", MEANING_VERSION, model, system, prompt]).encode()).hexdigest()
+
+
+def parse_meaning(text: str, judged_text: str) -> tuple[bool, str, bool]:
+    body = text.strip()
+    blocks = fenced_blocks(body)
+    if blocks:
+        body = blocks[-1][1]
+    start = body.find("{")
+    data = json.JSONDecoder().raw_decode(body[start:])[0] if start >= 0 else {}
+    if not isinstance(data.get("matches"), bool):
+        raise ValueError("the judge's reply has no matches flag")
+    q = data.get("quote")
+    quoted = isinstance(q, str) and bool(q.strip()) and _norm(q) in _norm(judged_text)
+    return data["matches"], str(data.get("asserts") or ""), quoted
+
+
+def meaning(question: dict, block: dict, model: str, caller: Caller | None, cache_dir: Path) -> Judgement:
+    prompt = meaning_input(question, block)
+    path = Path(cache_dir) / f"{meaning_key(prompt, model)}.json"
+    if path.exists():
+        d = json.loads(path.read_text())
+        return Judgement(d["verdict"], d["must"], d["must_not"], d.get("quotes_ok", []), model, d.get("cost_usd"), True,
+                         reading=d.get("reading", ""))
+    if caller is None:
+        return Judgement("unjudged", [], [], model=model, error="not judged yet")
+    judged = json.dumps({k: block.get(k) for k in MEANING_FIELDS}, ensure_ascii=False)
+    try:
+        reply, cost = caller(prompt, (PROMPTS / "meaning.md").read_text(), model)
+        matches, reading, quoted = parse_meaning(reply, judged)
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as err:
+        return Judgement("invalid", [], [], model=model, error=str(err)[:200])
+    if not quoted:
+        return Judgement("invalid", [matches], [], [False], model, cost, error="the quote is not in the answer", reading=reading)
+    j = Judgement(CORRECT if matches else WRONG, [matches], [], [True], model, cost, reading=reading)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(j.to_json()))
+    return j
+
+
+def meaning_grader(model: str, caller: Caller | None, cache_dir: Path):
+    def grade(question: dict, block: dict) -> str | None:
+        j = meaning(question, block, model, caller, cache_dir)
+        return j.verdict if j.verdict in (CORRECT, WRONG) else None
+    return grade

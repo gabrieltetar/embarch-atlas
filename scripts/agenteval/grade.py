@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Callable
 
 CORRECT, WRONG, ABSTAINED = "correct", "wrong", "abstained"
@@ -21,6 +23,11 @@ NOTHING = {"none", "nothing", "neither"}
 MAP_RESERVED = ("tol_pct", "aliases")
 BARE_NUMBER = re.compile(r"^\s*\d+\s*$")
 HIGH_Z = {"high-z", "hi-z", "highz", "hiz", "high impedance", "high-impedance", "tri-state", "tristate", "floating"}
+PIN_ITEM = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+\d+[A-Za-z]?)[-.](\w+)$")
+CLAUSE_VERDICT = re.compile(r"(?:^|[;.:\u2014])\s*(yes|no|true|false)(?=\s*(?:$|[,.;:()\u2014-]|(?:in|for|on|at|with|when|if)\b))", re.I)
+QUALIFIED = re.compile(r"^\s*(?:yes|no|true|false)\b[\s,]*(?:but\s+)?(?:only|indirectly|partly|partially|in\s+part|not\s+directly|"
+                       r"in\s+the|for\s+the|when|if|unless|except)\b", re.I)
+Meaning = Callable[[dict, dict], "str | None"]
 
 PREFIX = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6, "m": 1e-3, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9}
 BINARY_PREFIX = {"k": 1024, "K": 1024, "Ki": 1024, "KI": 1024, "M": 1024 ** 2, "Mi": 1024 ** 2, "G": 1024 ** 3, "Gi": 1024 ** 3}
@@ -106,8 +113,35 @@ def split_list(text: str) -> list[str]:
     return [p for p in parts if p]
 
 
-def grade_net(e: dict, block: dict) -> Grade:
+class PinNets:
+    def __init__(self, atlas_dir: Path | str | None):
+        self.boards: dict[str, dict] = {}
+        for nl in sorted(Path(atlas_dir).glob("boards/*/netlist.json")) if atlas_dir else []:
+            try:
+                self.boards[nl.parent.name] = json.loads(nl.read_text())
+            except (OSError, ValueError):
+                continue
+        self.nets = {net_key(n) for d in self.boards.values() for n in (d.get("nets") or {})}
+
+    def net_of(self, item: str) -> str | None:
+        if net_key(item) in self.nets:
+            return None
+        m = PIN_ITEM.match(str(item).strip())
+        if not m:
+            return None
+        board, ref, pin = m.groups()
+        found = set()
+        for b in [board] if board else sorted(self.boards):
+            pins = ((((self.boards.get(b) or {}).get("components") or {}).get(ref)) or {}).get("pins") or {}
+            hits = [pins[pin]] if pin in pins else [v for v in pins.values() if str(v.get("name") or "").upper() == pin.upper()]
+            found |= {str(v["net"]) for v in hits if v.get("net")}
+        return found.pop() if len(found) == 1 else None
+
+
+def grade_net(e: dict, block: dict, pins: PinNets | None = None) -> Grade:
     items = [str(x) for x in items_list(block)] or split_list(answer_text(block))
+    if pins is not None:
+        items = [pins.net_of(x) or x for x in items]
     got, want = {net_key(x) for x in items}, {net_key(x) for x in e["nets"]}
     return Grade(CORRECT, "nets match") if got == want else Grade(WRONG, f"nets {sorted(got)} != {sorted(want)}")
 
@@ -288,7 +322,21 @@ def bool_of(x: Any) -> bool | None:
     return None if yes == no else yes
 
 
-def grade_bool(e: dict, block: dict) -> Grade:
+def hedged(text: str) -> bool:
+    words = re.findall(r"[a-z]+", str(text).lower())
+    if len(words) <= 1:
+        return False
+    if words[0] not in YES | NO:
+        return True
+    leads = {m.group(1).lower() in YES for m in CLAUSE_VERDICT.finditer(str(text))}
+    return len(leads) > 1 or bool(QUALIFIED.match(str(text)))
+
+
+def grade_bool(e: dict, block: dict, question: dict | None = None, meaning: Meaning | None = None) -> Grade:
+    if not isinstance(block.get("value"), bool) and meaning is not None and question is not None and hedged(answer_text(block)):
+        v = meaning(question, block)
+        if v in (CORRECT, WRONG):
+            return Grade(v, "a hedged answer, graded on its whole meaning")
     got = block["value"] if isinstance(block.get("value"), bool) else bool_of(answer_text(block))
     if got is None:
         return Grade(WRONG, "neither yes nor no, or both")
@@ -460,10 +508,14 @@ GRADERS: dict[str, Callable[[dict, dict], Grade]] = {
 }
 
 
-def grade(question: dict, block: dict) -> Grade:
+def grade(question: dict, block: dict, pins: PinNets | None = None, meaning: Meaning | None = None) -> Grade:
     t = question["type"]
     if t == "judge":
         raise ValueError("a judge question is graded by agenteval.judge")
     if t not in ("unknown", "none") and is_unknown(block):
         return Grade(ABSTAINED, "unknown where the sources give an answer")
+    if t == "net":
+        return grade_net(question["expect"], block, pins)
+    if t == "bool":
+        return grade_bool(question["expect"], block, question, meaning)
     return GRADERS[t](question["expect"], block)
