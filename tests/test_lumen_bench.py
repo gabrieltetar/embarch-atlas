@@ -104,3 +104,13 @@ def test_vs_pinned_compares_the_bench_build_with_the_pinned_one(edited):
     load.load(edited["ad"], edited["fw"] / SB.BENCH_AS, edited["fw"])
     out = getattr(query, "dt_node")(query.Atlas(edited["ad"], edited["atlas"]), "sns_switch", vs="pinned")
     assert "startup-delay-us" in out and "2000" in out and "6000" in out
+
+
+def test_a_walk_beside_a_bench_build_answer_marks_the_pinned_values_the_edit_staled(edited):
+    load.load(edited["ad"], edited["fw"] / SB.BENCH_AS, edited["fw"])
+    cfg = ask(edited, "config", "LUMEN_BLINK_PERIOD_MS")
+    walk = cfg.split("\nwalk config from cfg:LUMEN_BLINK_PERIOD_MS:\n", 1)[1]
+    assert "= 500 (fw:app/prj.conf:10)  [stale (app/prj.conf)]" in walk and "pinned build" in walk
+    assert "CONFIG_LUMEN_BLINK_PERIOD_MS=250" in cfg.split("\nwalk ")[0]
+    low = ask(edited, "config", "LUMEN_LOW_BATT_MV")
+    assert "[stale" not in low

@@ -14,6 +14,10 @@ TP = re.compile(r"^hw:[^:]+:TP\d+$")
 GROUND = re.compile(r"^net:[^:]+:((A|D|P|S|C)?GND\w*|VSS\w*|0V)$", re.I)
 DEFAULT = {"hw": "power", "pad": "signal", "net": "probe", "pin": "signal", "dt": "identity", "dtprop": "config",
            "cfg": "config", "type": "limit", "reg": "register", "periph": "register"}
+PAD_NAME = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+\d+[A-Za-z]?)-(\w+)$")
+SECTION_LINES = 12
+SECTIONS_LINES = 24
+SECTIONS_MAX = 4
 
 
 @dataclass
@@ -117,10 +121,26 @@ class Graph:
                 return f"{s['path']}:{s['line']}" if s.get("line") else s["path"]
         return ""
 
-    def resolve(self, name: str) -> list[str]:
+    def pads(self, name: str, board: str | None = None) -> list[str]:
+        m = PAD_NAME.match(name.strip())
+        if not m:
+            return []
+        b, ref, pin = m.groups()
+        out = []
+        for bd in [b] if b else ([board] if board else sorted(self.nl)):
+            pins = ((((self.nl.get(bd) or {}).get("components") or {}).get(ref)) or {}).get("pins") or {}
+            nums = [pin] if pin in pins else [k for k, v in sorted(pins.items()) if str(v.get("name") or "").upper() == pin.upper()]
+            out += [f"pad:{bd}:{ref}-{k}" for k in nums if self.exists(f"pad:{bd}:{ref}-{k}")]
+        return out
+
+    def resolve(self, name: str, scope: str | None = None) -> list[str]:
         n = name.strip()
         if ":" in n and ontology.class_of(n) and self.exists(n):
             return [n]
+        if scope and ":" not in n:
+            scoped = self.resolve(f"{scope}:{n}")
+            if scoped:
+                return scoped
         hits = []
         for board in sorted(self.nl):
             if n in ((self.nl[board].get("components") or {})):
@@ -136,6 +156,8 @@ class Graph:
         for cand in (f"pin:{n}", f"dt:{n.lstrip('&')}", f"cfg:{n.removeprefix('CONFIG_')}", f"type:{n}", f"periph:{n.upper()}"):
             if self.exists(cand):
                 hits.append(cand)
+        if not hits:
+            hits = self.pads(n, scope)
         if not hits:
             up = n.upper()
             for board in sorted(self.nl):
@@ -611,13 +633,14 @@ def run(ad: Path, atlas: Path, start: str, via: str, f=None) -> str:
         g.close()
 
 
-def default_walk(ad: Path, atlas: Path, start: str, f=None, max_lines: int = 12, via: str | None = None) -> list[str]:
+def default_walk(ad: Path, atlas: Path, start: str, f=None, max_lines: int = 12, via: str | None = None,
+                 board: str | None = None) -> list[str]:
     try:
         g = Graph(ad, atlas)
     except (OSError, sqlite3.Error, RuntimeError, ValueError):
         return []
     try:
-        starts = g.resolve(start)
+        starts = g.resolve(start, board)
         if not starts:
             return []
         s = starts[0]
@@ -626,6 +649,50 @@ def default_walk(ad: Path, atlas: Path, start: str, f=None, max_lines: int = 12,
             return []
         r = WALKS[name](g, s)
         return [f"walk {name} from {s}:"] + [f"  {ln}" for ln in r.lines[:max_lines]] + footer(g, r, f)
+    except (sqlite3.Error, KeyError, ValueError):
+        return []
+    finally:
+        g.close()
+
+
+def part_walk(g: Graph, hw: str) -> str:
+    if g.out(hw, "connects"):
+        return "impact"
+    if any(SUPPLY.match(name) and not GROUND.match(net) for _, name, net in g.nets_of(hw)):
+        return "power"
+    return "signal"
+
+
+def sections(ad: Path, atlas: Path, plan: list[tuple[str, object]], f=None, board: str | None = None,
+             max_starts: int = SECTIONS_MAX) -> list[str]:
+    try:
+        g = Graph(ad, atlas)
+    except (OSError, sqlite3.Error, RuntimeError, ValueError):
+        return []
+    try:
+        todo: list[tuple[str, object]] = []
+        for start, via in plan:
+            for s in g.resolve(start, board)[:1]:
+                if s not in [x for x, _ in todo]:
+                    todo.append((s, via))
+            if len(todo) >= max_starts:
+                break
+        if not todo:
+            return []
+        per = min(SECTION_LINES, max(4, SECTIONS_LINES // len(todo)))
+        merged, out = Result("sections", todo[0][0]), []
+        for s, via in todo:
+            if s in merged.cites:
+                continue
+            name = via(g, s) if callable(via) else (via or DEFAULT.get(ontology.class_of(s) or ""))
+            if name not in WALKS:
+                continue
+            r = WALKS[name](g, s)
+            out += [f"walk {name} from {s}:"] + [f"  {ln}" for ln in r.lines[:per]]
+            merged.use(*r.used)
+            merged.cite(s, *r.cites)
+            merged.next = merged.next or r.next
+        return out + footer(g, merged, f) if out else []
     except (sqlite3.Error, KeyError, ValueError):
         return []
     finally:

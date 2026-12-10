@@ -407,6 +407,9 @@ DT_TOOLS = ("dt_node", "pin_trace", "card", "net_trace", "parts")
 KCONFIG_TOOLS = ("config",)
 
 
+PREMARKED = re.compile(r"  \[(?:stale|fresh|unknown)\b[^\]]*\]$")
+
+
 def unaffected_tag(files: list[str]) -> str:
     return f"fresh (unaffected by your edit to {', '.join(files)})"
 
@@ -431,6 +434,22 @@ def footer(f: Freshness, cited: int, built: str | None = None) -> list[str]:
     return [f"freshness: fresh: no firmware input changed since the build ({name})"]
 
 
+def mark_lines(lines: list[str], f: Freshness | None) -> list[str]:
+    if f is None or not f.known:
+        return lines
+    out = []
+    for ln in lines:
+        tags: list[str] = []
+        for m in LOC.finditer(ln):
+            mk, why = f.loc_mark(m.group(1), int(m.group(2)))
+            ed = f.unaffected(m.group(1)) if mk == FRESH else []
+            tag = unaffected_tag(ed) if ed else (None if mk == FRESH else (f"{mk} ({why})" if why else mk))
+            if tag and tag not in tags:
+                tags.append(tag)
+        out.append(ln + "  [" + "; ".join(tags) + "]" if tags else ln)
+    return out
+
+
 def annotate(text: str, f: Freshness | None, tool: str, built: str | None = None) -> str:
     if f is None or not f.known:
         return text
@@ -440,6 +459,9 @@ def annotate(text: str, f: Freshness | None, tool: str, built: str | None = None
     spared: list[str] = []
     out = []
     for ln in lines:
+        if PREMARKED.search(ln):
+            out.append(ln)
+            continue
         marks = []
         for m in LOC.finditer(ln):
             rel = m.group(1)

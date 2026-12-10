@@ -17,12 +17,14 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+import contextvars
 import functools
 
 from . import common, stale
 from .pdftext import tier2_files
 
 CHARS_PER_TOKEN = 4  # o200k proxy; real Claude counts run ~1.4x, budgets below allow for it
+_UNCAPPED = contextvars.ContextVar("embarch_atlas_uncapped", default=False)
 BUDGET = {"part_card": 1500, "doc_toc": 2500, "doc_section": 6000, "find_fact": 2000, "find_text": 2500, "schematic_text": 2500,
           "register": 1500, "pin_trace": 4000, "net_trace": 4000, "net_find": 4000, "parts": 3000, "mismatch_report": 4000,
           "config": 1500, "dt_node": 2500, "footprint": 2500, "stacks": 1500, "applies": 2500, "transitions": 2500, "decode": 2500, "rc_timing": 2500, "shell_commands": 3500}
@@ -40,7 +42,7 @@ def _cap(text: str, tool: str, offset: int = 0) -> str:
         head, body = h + sep, rest
     limit = BUDGET[tool] * CHARS_PER_TOKEN
     page = body[offset:]
-    if len(page) <= limit:
+    if len(page) <= limit or _UNCAPPED.get():
         return head + page
     cut = page.rfind("\n", 0, limit)
     cut = cut + 1 if cut > 0 else limit
@@ -108,7 +110,11 @@ def _stamped(fn):
         if not out.startswith("src:"):
             return out
         f = _freshness(a, fn.__name__, sig, args, kw)
-        walk = _default_walk(a, fn.__name__, sig, args, kw, out, f)
+        wf = _pinned_freshness(a, fn.__name__, f)
+        walk = _default_walk(a, fn, sig, args, kw, out, wf)
+        if walk and wf is not f:
+            from . import fresh
+            walk = fresh.mark_lines(walk, wf)
         if walk:
             out = out.rstrip("\n") + "\n" + "\n".join(walk) + "\n"
         if f is not None:
@@ -136,10 +142,58 @@ def _stamped(fn):
 FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts", "part_card", "doc_section",
                "find_text", "schematic_text", "register_lookup", "net_find", "group", "connected", "violations", "rule",
                "mismatch_report", "code", "about", "trace")
-WALK_TOOLS = {"card": "address", "pin_trace": "query", "net_trace": "query", "dt_node": "node", "find_fact": "query"}
+WALK_TOOLS = {"card": "address", "pin_trace": "query", "net_trace": "query", "dt_node": "node", "find_fact": "query",
+              "parts": "refs", "net_find": "pattern", "part_card": "part", "config": "symbol"}
+FACT_WALK_PARTS = 3
+PARTS_LINE = re.compile(r"^([A-Za-z0-9_]+):(\S+) mpn=", re.M)
+NET_FIND_LINE = re.compile(r"^([A-Za-z0-9_]+):(\S+)  ", re.M)
+CONFIG_NAME = re.compile(r"\bCONFIG_([A-Z0-9_]+)")
+DT_LABELS = re.compile(r"^labels (\S+)", re.M)
+DT_PATH_LINE = re.compile(r"^(/\S*)$", re.M)
 
 
-def _default_walk(a, tool: str, sig, args, kw, out: str, f) -> list[str]:
+def _answer_body(out: str) -> str:
+    return out.partition("\n\n")[2] if out.startswith("src:") else out
+
+
+def _doc_part(a, d) -> str | None:
+    return (a.doc_meta(d) or {}).get("part") if d is not None else None
+
+
+def _fact_walk_plan(a, bound, out: str) -> list[tuple[str, str]]:
+    parts: list[str] = []
+    named = a.find_doc(bound.arguments["part"]) if bound.arguments.get("part") else None
+    if named is None:
+        named, _ = _query_part(a, [t.lower() for t in _TOKEN.findall(str(bound.arguments.get("query") or ""))])
+    by_name = {d.name: d for d in a.docs}
+    for d in [named] + [by_name.get(m.group(1)) for m in CITE_IN_LINE.finditer(_answer_body(out))]:
+        p = _doc_part(a, d)
+        if p and p not in parts:
+            parts.append(p)
+    return [(f"type:{p}", "identity") for p in parts[:FACT_WALK_PARTS]]
+
+
+def _dt_walk_start(out: str) -> str | None:
+    body = _answer_body(out)
+    labels = DT_LABELS.search(body)
+    if labels:
+        return labels.group(1).split(",")[0]
+    path = DT_PATH_LINE.search(body)
+    return f"dt:{path.group(1)}" if path else None
+
+
+def _whole_answer(fn, sig, a, args, kw) -> str:
+    bound = sig.bind(a, *args, **kw)
+    bound.arguments["offset"] = 0
+    token = _UNCAPPED.set(True)
+    try:
+        return fn(*bound.args, **bound.kwargs)
+    finally:
+        _UNCAPPED.reset(token)
+
+
+def _default_walk(a, fn, sig, args, kw, out: str, f) -> list[str]:
+    tool = fn.__name__
     if tool not in WALK_TOOLS or getattr(a, "atlas", None) is None or out.startswith("src: none"):
         return []
     if "truncated: call again with offset=" in out:
@@ -153,17 +207,41 @@ def _default_walk(a, tool: str, sig, args, kw, out: str, f) -> list[str]:
     start = bound.arguments.get(WALK_TOOLS[tool])
     if not start:
         return []
+    if bound.arguments.get("offset"):
+        out = _whole_answer(fn, sig, a, args, kw)
     from . import walks
+    board = bound.arguments.get("board")
     if tool == "find_fact":
-        q = [t.lower() for t in _TOKEN.findall(str(start))]
-        d, _ = _query_part(a, q)
-        part = (a.doc_meta(d) or {}).get("part") if d is not None else None
-        if not part:
-            return []
-        return walks.default_walk(a.dir, a.atlas, f"type:{part}", f, via="identity")
+        return walks.sections(a.dir, a.atlas, _fact_walk_plan(a, bound, out), f)
+    if tool == "part_card":
+        part = _doc_part(a, a.find_doc(str(start)))
+        return walks.sections(a.dir, a.atlas, [(f"type:{part}", "identity")], f) if part else []
+    if tool == "parts":
+        return walks.sections(a.dir, a.atlas, [(f"hw:{b}:{r}", walks.part_walk) for b, r in PARTS_LINE.findall(_answer_body(out))], f)
+    if tool == "net_find":
+        return walks.sections(a.dir, a.atlas, [(f"net:{b}:{n}", None) for b, n in NET_FIND_LINE.findall(_answer_body(out))], f)
+    if tool == "config":
+        names = list(dict.fromkeys(CONFIG_NAME.findall(_answer_body(out))))
+        return walks.sections(a.dir, a.atlas, [(f"cfg:{n}", "config") for n in names], f)
     if tool == "pin_trace" and "-" in str(start) and ":" not in str(start):
         return []
-    return walks.default_walk(a.dir, a.atlas, str(start), f)
+    walk = walks.default_walk(a.dir, a.atlas, str(start), f, board=board if tool == "net_trace" else None)
+    if not walk and tool == "dt_node":
+        node = _dt_walk_start(out)
+        walk = walks.default_walk(a.dir, a.atlas, node, f) if node else []
+    return walk
+
+
+def _pinned_freshness(a, tool: str, f):
+    if f is None or tool not in ("dt_node", "config"):
+        return f
+    from . import fresh, load
+    try:
+        if load.answering_layer(a.dir, a.atlas) is None:
+            return f
+        return fresh.for_atlas(a.dir, a.atlas)
+    except (OSError, ValueError):
+        return f
 
 
 def _built_in_layer(a, tool: str, f) -> str | None:

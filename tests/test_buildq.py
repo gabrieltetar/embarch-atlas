@@ -181,18 +181,23 @@ def test_kconfig_extract_writes_for_a_built_atlas_and_keeps_the_zephyr_guard(atl
         build.extract_kconfig(atlas_dir, at, log=lambda *a: None)
 
 
+def above_walk(out: str) -> str:
+    body = out.split("\n\n", 1)[1]
+    return body.split("walk ", 1)[0] if body.startswith("walk ") else body.split("\nwalk ", 1)[0] + ("\n" if "\nwalk " in body else "")
+
+
 def test_config_takes_several_names_one_line_each(atlas_dir):
     _kconfig_json(atlas_dir / "atlases" / "core@000000000003")
     a = query.Atlas(atlas_dir)
     out = query.config(a, "SHELL,CONFIG_FANCY, stack,GPIO")
     assert out.startswith("src: atlas core@000000000003 kconfig query='SHELL,CONFIG_FANCY,stack,GPIO'")
-    body = out.split("\n\n", 1)[1].splitlines()
+    body = above_walk(out).splitlines()
     assert body == ["CONFIG_SHELL=y  fw:app/prj.conf:1",
                     "CONFIG_FANCY=n  fw:app/prj.conf:2 asked y, not applied; depends on SHELL && NET NOT met",
                     "CONFIG_STACK=1024  default",
                     "CONFIG_GPIO=y  fw:app/demo_defconfig:1"]
-    assert query.config(a, ["SHELL", "FANCY", "STACK", "GPIO"]).split("\n\n", 1)[1] == "\n".join(body) + "\n"
-    listed = query.config(a, ["G*", "S*", "SHELL", "SHEL"]).split("\n\n", 1)[1].splitlines()
+    assert above_walk(query.config(a, ["SHELL", "FANCY", "STACK", "GPIO"])) == "\n".join(body) + "\n"
+    listed = above_walk(query.config(a, ["G*", "S*", "SHELL", "SHEL"])).splitlines()
     assert listed[:3] == ["CONFIG_GPIO=y  fw:app/demo_defconfig:1", "CONFIG_SHELL=y  fw:app/prj.conf:1",
                           "CONFIG_STACK=1024  default"]                     # a name already listed is not repeated
     assert listed[3] == "CONFIG_SHEL: not a symbol of this build (nearest CONFIG_SHELL)"

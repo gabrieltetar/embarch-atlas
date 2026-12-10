@@ -125,3 +125,55 @@ def test_about_resolves_any_name_and_lists_walks(lumen):
     out = call(lumen, "about", "P0.30")
     assert "pin:P0.30" in out and "walk signal" in out
     assert "names nothing" in call(lumen, "about", "REAR_LED")
+
+
+WALKED = [("parts", "head", ["D1", "D2", "D3"]), ("net_find", "LED"), ("part_card", "LXB6120", "main"),
+          ("config", "LUMEN_BLINK_PERIOD_MS"), ("find_fact", "NF25Q32 Read Data 03h maximum clock frequency")]
+
+
+def own(out: str) -> str:
+    return out.split("\nwalk ")[0].split("\nfreshness:")[0]
+
+
+def test_every_lookup_that_returns_hardware_facts_prints_a_walk_and_keeps_its_answer(lumen, monkeypatch):
+    with_walk = [(c, call(lumen, *c)) for c in WALKED]
+    monkeypatch.setattr(query, "WALK_TOOLS", {})
+    for c, out in with_walk:
+        without = call(lumen, *c)
+        assert "\nwalk " in out and "\nwalk " not in without, c
+        assert own(out) == own(without), c
+        assert out.index("\nwalk ") > len(own(without)) - 1
+
+
+def test_the_walk_names_what_the_lookup_returned(lumen):
+    assert "walk identity from type:NF25Q32" in call(lumen, "find_fact", "Read Data 03h maximum clock frequency", "NF25Q32")
+    parts = call(lumen, "parts", "main", ["R4", "TP2", "U4"])
+    assert "walk impact from hw:main:R4" in parts and "walk signal from hw:main:TP2" in parts and "walk power from hw:main:U4" in parts
+    assert "walk probe from net:head:VLED" in call(lumen, "net_find", "VLED")
+    assert "walk config from cfg:LUMEN_LOW_BATT_MV" in call(lumen, "config", "LUMEN_LOW_BATT_MV")
+    assert "walk identity from type:LXB6120" in call(lumen, "part_card", "LXB6120")
+
+
+def test_find_fact_walks_the_part_of_each_hit(lumen):
+    out = call(lumen, "find_fact", "junction-to-ambient thermal resistance")
+    heads = [ln for ln in out.splitlines() if ln.startswith("walk identity from type:")]
+    assert 2 <= len(heads) <= 3
+
+
+def test_a_walk_starts_from_what_the_lookup_resolved(lumen):
+    assert "walk identity from dt:flash0" in call(lumen, "dt_node", "jedec,spi-nor")
+    out = query.net_trace(query.Atlas(lumen["ad"], lumen["atlas"]), "U5-VIN", "main")
+    assert "walk signal from pad:main:U5-1" in out and "net:main:VSYS" in out.split("\nwalk ")[1]
+    assert "walk signal from pad:main:U6-1" in call(lumen, "net_trace", "main:U6-1")
+
+
+def test_a_lookup_returning_many_things_walks_at_most_four(lumen):
+    out = call(lumen, "net_find", "*")
+    assert 1 <= sum(1 for ln in out.splitlines() if ln.startswith("walk ")) <= 4
+    assert len(out.split("\nwalk ", 1)[1].splitlines()) <= 4 * (1 + 12) + 4
+
+
+def test_no_walk_on_a_page_before_the_last(lumen, monkeypatch):
+    monkeypatch.setitem(query.BUDGET, "net_find", 40)
+    out = call(lumen, "net_find", "*")
+    assert "truncated: call again" in out and "\nwalk " not in out
