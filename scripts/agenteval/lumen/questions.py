@@ -483,3 +483,20 @@ def golden_dirty(v: View) -> list[dict]:
                    "4350000 uV from the app overlay (edited file, unchanged property)", ["fw app/boards/lumen.overlay [source]"],
                    fresh="fresh"))
     return out
+
+
+NO_HINT = {
+    "lumen-dirty-01": "What startup delay, in µs, does the devicetree give the sensor switch?",
+    "lumen-dirty-02": "Does the sensor switch's startup delay cover the switch's worst-case turn-on time plus the ambient light "
+                      "sensor's power-up wait?",
+    "lumen-dirty-03": "What blink period, in ms, does the firmware use for the status LED?",
+}
+
+
+def golden_dirty_no_hint(v: View) -> list[dict]:
+    out = []
+    for r in golden_dirty(v):
+        r = dict(r, id=r["id"].replace("lumen-dirty-", "lumen-dirtyq-"))
+        r["q"] = NO_HINT.get(r["id"].replace("lumen-dirtyq-", "lumen-dirty-"), r["q"])
+        out.append(r)
+    return out

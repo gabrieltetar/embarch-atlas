@@ -40,13 +40,13 @@ def walk_tools(r: dict) -> Counter:
     return Counter({k: v for k, v in (r["metrics"].get("lookups_by_tool") or {}).items()})
 
 
-def table(runs: list[dict], qby: dict[str, dict]) -> list[str]:
+def table(runs: list[dict], qby: dict[str, dict], hand_hw: dict[str, int] | None = None) -> list[str]:
     cells: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for r in runs:
         cells[(r["arm"], r["model_alias"])].append(r)
     head = ("| arm | model | runs | correct | E1 % | wrong | wrong, trusted label | abstained | invalid | "
             "atlas lookups/run | by-hand reads/run | correct with a lookup | cites an address | freshness stated | "
-            "freshness right | $ |")
+            "freshness right | hand hw reads/run | $ |")
     lines = [head, "|" + "|".join("---" for _ in range(head.count("|") - 1)) + "|"]
     for (arm, model) in sorted(cells):
         rs = cells[(arm, model)]
@@ -64,9 +64,11 @@ def table(runs: list[dict], qby: dict[str, dict]) -> list[str]:
         fq = [r for r in rs if qby[r["qid"]].get("fresh")]
         fright = sum(1 for r in fq if (r.get("answer") or {}).get("freshness") == qby[r["qid"]]["fresh"])
         cost = sum(r["metrics"].get("cost_usd") or 0 for r in rs)
+        hh = [hand_hw[r["run_id"]] for r in rs if hand_hw and r["run_id"] in hand_hw]
+        hand_txt = f"{sum(hh) / len(hh):.1f}" if hh else "-"
         lines.append(f"| {arm} | {model} | {n} | {c} | {e1:.1f} | {w} | {trusted} | {a} | {v.get('invalid', 0)} | "
                      f"{look:.1f} | {hand:.1f} | {with_lookup}/{len(correct)} | {cites_addr}/{n} | {stated}/{n} | "
-                     f"{(str(fright) + '/' + str(len(fq))) if fq else '-'} | {cost:.2f} |")
+                     f"{(str(fright) + '/' + str(len(fq))) if fq else '-'} | {hand_txt} | {cost:.2f} |")
     return lines
 
 
@@ -108,14 +110,25 @@ def by_walk(runs: list[dict], qby: dict[str, dict]) -> list[str]:
     return lines
 
 
-def report(sets: list[tuple[Path, Path]], title: str) -> str:
+def hand_reads(results: Path, runs: list[dict], atlas_dir: Path | None) -> dict[str, int]:
+    from . import handreads
+    words = handreads.words_of(atlas_dir)
+    out = {}
+    for r in runs:
+        c = handreads.of_run(results, r, words)
+        if c is not None:
+            out[r["run_id"]] = c["hand_hw"]
+    return out
+
+
+def report(sets: list[tuple[Path, Path]], title: str, atlas_dir: Path | None = None) -> str:
     out = [f"# {title}", ""]
     for results, golden in sets:
         gs = golden_mod.load(golden)
         qby = {q["id"]: q for q in gs.questions}
         runs = finals(results, set(qby))
         out += [f"## {Path(golden).name}: {len(qby)} questions, sha256 {gs.sha256[:12]}", ""]
-        out += table(runs, qby) + [""] + tools_table(runs) + [""] + by_walk(runs, qby) + [""]
+        out += table(runs, qby, hand_reads(results, runs, atlas_dir)) + [""] + tools_table(runs) + [""] + by_walk(runs, qby) + [""]
         arms = sorted({(r["arm"], r["model_alias"]) for r in runs})
         for a in arms:
             if a[1] == "sonnet" and a[0] != "A" and ("A", "opus") in arms:
@@ -127,8 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="the multi-hop and dirty-tree suites' table: accuracy, lookups, citations, freshness")
     p.add_argument("--set", nargs=2, action="append", metavar=("RESULTS", "GOLDEN"), required=True)
     p.add_argument("--title", default="Multi-hop suite")
+    p.add_argument("--atlas-dir", help="the atlas whose net names and part numbers count as hardware words in a search pattern")
     a = p.parse_args(argv)
-    sys.stdout.write(report([(Path(r), Path(g)) for r, g in a.set], a.title))
+    sys.stdout.write(report([(Path(r), Path(g)) for r, g in a.set], a.title, Path(a.atlas_dir) if a.atlas_dir else None))
     return 0
 
 

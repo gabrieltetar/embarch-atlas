@@ -516,8 +516,11 @@ def build(root: Path, pdfs: bool = True, run_join: bool = True) -> dict:
     dgold = Q.golden_dirty(dview)
     ddir = root / "golden-dirty"
     write(ddir / "dirty.jsonl", "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in dgold))
+    ndir = root / "golden-dirty-nohint"
+    write(ndir / "dirty.jsonl", "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in Q.golden_dirty_no_hint(dview)))
     return {"root": root, "ws": ws, "fw": fw, "atlas_dir": ad, "atlas": aid, "commit": head, "dirty": dirty,
-            "golden": gdir / "multihop.jsonl", "golden_dirty": ddir / "dirty.jsonl"}
+            "golden": gdir / "multihop.jsonl", "golden_dirty": ddir / "dirty.jsonl",
+            "golden_dirty_nohint": ndir / "dirty.jsonl"}
 
 
 def main(argv: list[str] | None = None) -> int:
