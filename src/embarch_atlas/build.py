@@ -612,6 +612,7 @@ def run_build(ad: Path, cfg: dict, commit_ref: str = "HEAD", force: bool = False
         elif name in REQUIRED:
             raise BuildError(f"build artifact missing: {src}")
     UF.write(out / UF.FILE, led["rows"])
+    UF.write(out / UF.FW_FILE, UF.fw_ledger(bdir, cfg["app"], wt))
     extra = {"build": {"worktree": os.path.relpath(wt, ad), "dir": os.path.relpath(bdir, ad),
                        "command": [os.path.relpath(c, ad) if c.startswith(str(ad)) else c for c in cmd],
                        "zephyr_modules": mods, "artifacts": copied, "tools": tools,
