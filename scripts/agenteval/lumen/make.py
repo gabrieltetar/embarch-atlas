@@ -355,6 +355,20 @@ def compile_commands(fw: Path) -> list[dict]:
             for f in S.TUS]
 
 
+def fw_ledger_rows(fw: Path) -> list[dict]:
+    from embarch_atlas import usedfiles as UF
+    from embarch_atlas.treehash import blob_id
+    roles = [(BOARD_FILE, "dts"), (OVERLAY_FILE, "dts"), (DEFCONFIG_FILE, "conf"), (PRJ_FILE, "conf"),
+             (KCONFIG_FILE, "kconfig"), ("app/src/lumen.h", "header")] + [(t, "tu") for t in S.TUS]
+    rows = [{"image": UF.APP, "project": UF.FW_PROJECT, "path": rel, "blob": blob_id((fw / rel).read_bytes()), "role": role,
+             "after_build": False} for rel, role in roles]
+    for kind, files in (("devicetree", [BOARD_FILE, OVERLAY_FILE]), ("kconfig", [DEFCONFIG_FILE, PRJ_FILE])):
+        names = [f"fw:{f}" for f in files]
+        rows.append({"image": UF.APP, "project": UF.LIST_PROJECT, "path": kind, "role": "list", "files": names,
+                     "blob": blob_id("\n".join(names).encode()), "after_build": False})
+    return sorted(rows, key=lambda r: (r["image"], r["project"], r["path"], r["role"]))
+
+
 def card_md(doc: dict, recs: list[dict]) -> str:
     lines = [f"# {doc['part']}: {doc['title']}", "", f"Document `{doc['doc_id']}`, {len(doc['pages'])} pages.", ""]
     lim = [r for r in recs if r["kind"] in ("limit", "timing")]
@@ -442,13 +456,14 @@ def make_atlas(root: Path, fw: Path, ws: Path, head: str, pdfs: bool = True, run
     write_json(ad / "boards" / "system.json", {"interfaces": [
         {"id": "main:J5~head:J1", "a": "main:J5", "b": "head:J1", "rule": "identity", "prov": "engineer-declared"}]})
     make_docs(fw, ad, pdfs)
-    if pdfs:
-        for board in S.BOARDS:
-            pdf = fw / "embarch" / "hardware" / f"lumen-{board}.pdf"
-            nlp = ad / "boards" / board / "netlist.json"
-            nl = json.loads(nlp.read_text())
-            nl["source"] = {"file": pdf.name, "sha256": sha256(pdf)}
-            write_json(nlp, nl)
+    for board in S.BOARDS:
+        pdf = fw / "embarch" / "hardware" / f"lumen-{board}.pdf"
+        if not pdfs:
+            write(pdf, f"%PDF-1.4 Lumen {board} board placeholder\n")
+        nlp = ad / "boards" / board / "netlist.json"
+        nl = json.loads(nlp.read_text())
+        nl["source"] = {"file": pdf.name, "sha256": sha256(pdf)}
+        write_json(nlp, nl)
     aid = f"{S.TARGET}@{head[:12]}"
     at = ad / "atlases" / aid
     fx = Fixture()
@@ -460,6 +475,8 @@ def make_atlas(root: Path, fw: Path, ws: Path, head: str, pdfs: bool = True, run
     write(at / "build" / ".config", dotconfig(values))
     write(at / "build" / "zephyr.dts", zephyr_dts(fx, dt))
     write_json(at / "build" / "compile_commands.json", compile_commands(fw))
+    from embarch_atlas import usedfiles as UF
+    UF.write(at / UF.FW_FILE, fw_ledger_rows(fw))
     stamp = {"id": aid, "target": S.TARGET, "board": "lumen", "app": "app", "schematic_boards": list(S.BOARDS),
              "commit": head, "dirty": False, "west": [], "schematics": {},
              "mcu": {"part": S.MCU, "svd": None, "ref": "main:U1"},

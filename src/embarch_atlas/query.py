@@ -68,6 +68,7 @@ def current_atlas(atlas_dir: Path, atlas: str | None = None) -> Path | None:
             pass
     from . import bump
     stamps = sorted(root.glob("*/atlas.json"), key=lambda p: p.stat().st_mtime)
+    usable = []
     for st in reversed(stamps):                  # an atlas a running bump has not joined yet is not the newest answer
         try:
             stamp = common.read_json(st)
@@ -75,24 +76,67 @@ def current_atlas(atlas_dir: Path, atlas: str | None = None) -> Path | None:
                 continue
         except (OSError, ValueError):
             pass
-        return st.parent
-    return None
+        usable.append(st.parent)
+    return closest_atlas(atlas_dir, usable)
+
+
+def closest_atlas(atlas_dir: Path, usable: list[Path]) -> Path | None:
+    from . import fresh, usedfiles
+    ledgered = [p for p in usable if (p / usedfiles.FW_FILE).is_file()]
+    if len(ledgered) < 2:
+        return usable[0] if usable else None
+    scored = []
+    for i, p in enumerate(usable):
+        if p not in ledgered:
+            continue
+        try:
+            n = len(fresh.for_atlas(atlas_dir, p).changes())
+        except (OSError, ValueError):
+            continue
+        scored.append((n, i, p))
+    return min(scored)[2] if scored else usable[0]
 
 
 def _stamped(fn):
     """Say on the answer's `src:` line when the atlas it came from is behind HEAD or a source changed."""
+    import inspect
+    sig = inspect.signature(fn)
+
     @functools.wraps(fn)
     def wrapper(a, *args, **kw):
         out = fn(a, *args, **kw)
         if not out.startswith("src:"):
             return out
+        f = _freshness(a, fn.__name__, sig, args, kw)
+        if f is not None:
+            from . import fresh
+            out = fresh.annotate(out, f, fn.__name__)
         first, nl, rest = out.partition("\n")
         if "stale=" in first or "· platform " in first:
             return out
         from .platformview import mark as platform_mark
         m = " ".join(x for x in (platform_mark(a.atlas), stale.mark(a.dir, a.atlas)) if x)
+        if m and f is not None and f.known:
+            m = m.replace("commit differs from HEAD", "commit differs from HEAD, firmware facts checked one by one")
         return f"{first} {m}{nl}{rest}" if m else out
     return wrapper
+
+
+FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts")
+def _freshness(a, tool: str, sig, args, kw):
+    if tool not in FRESH_TOOLS or getattr(a, "atlas", None) is None:
+        return None
+    try:
+        bound = sig.bind(a, *args, **kw)
+    except TypeError:
+        return None
+    if bound.arguments.get("build") or bound.arguments.get("vs"):
+        return None
+    from . import fresh
+    try:
+        return fresh.for_atlas(a.dir, a.atlas)
+    except (OSError, ValueError):
+        return None
 
 
 def _json(path: Path, default: Any = None) -> Any:
@@ -2390,3 +2434,4 @@ def binding(a: Atlas, compatible: str, vs: str | None = None, offset: int = 0) -
 
 
 TOOLS.update({"platform": platform, "binding": binding})
+
