@@ -18,6 +18,7 @@
     "basis": {"enum": ["read", "computed", "inferred"]},
     "bench": {"type": ["string", "null"]},
     "leak": {"enum": ["none", "repo", "source", "repo-contradicts"]},
+    "fresh": {"enum": ["fresh", "edited"]},
     "lookup": {
       "type": "object",
       "required": ["tool"],

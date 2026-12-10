@@ -8,6 +8,8 @@ from pathlib import Path
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 FENCE = re.compile(r"```[ \t]*([A-Za-z0-9_-]*)[ \t]*\n(.*?)\n[ \t]*```", re.S)
 FIELDS = ("answer", "items", "value", "unit", "confidence", "cites", "label", "basis")
+OPTIONAL_FIELDS = ("freshness",)
+FRESHNESS = ("fresh", "edited", "unknown")
 CONFIDENCE = ("high", "medium", "low")
 TRUSTED = ("deterministic", "llm-verified", "engineer-declared")
 LABELS = ("deterministic", "llm-verified", "llm-unverified", "engineer-declared", "proposed")
@@ -34,6 +36,9 @@ def normalise(raw: dict) -> dict:
     block["confidence"] = conf if conf in CONFIDENCE else None
     label = str(block["label"] or "").strip().lower()
     block["label"] = label if label in LABELS else None
+    if "freshness" in raw:
+        fresh = str(raw.get("freshness") or "").strip().lower()
+        block["freshness"] = fresh if fresh in FRESHNESS else None
     if not isinstance(block["cites"], list):
         block["cites"] = [] if block["cites"] is None else [str(block["cites"])]
     return block
@@ -66,6 +71,8 @@ def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[s
         "wrong_trusted": wrong and trusted,
         "label_unseen": label is not None and labels_seen is not None and label not in labels_seen,
         "unknown_when_unknown": verdict == CORRECT and question["type"] in ABSENCE_TYPES,
+        "freshness_stated": block.get("freshness") in FRESHNESS[:2],
+        "freshness_right": (block.get("freshness") == question["fresh"]) if question.get("fresh") else None,
     }
 
 

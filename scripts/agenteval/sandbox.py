@@ -93,11 +93,22 @@ def project_from_atlas(atlas_dir: Path, atlas_id: str, mount_at: Path | None = N
     return p
 
 
-def build_template(project: Project, dest: Path) -> Path:
+def dirty_key(dirty: Path | None) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(p for p in Path(dirty).rglob("*") if p.is_file()) if dirty else []:
+        h.update(f.relative_to(dirty).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def build_template(project: Project, dest: Path, dirty: Path | None = None) -> Path:
     dest = Path(dest)
     stamp = dest / "template.json"
-    if stamp.exists() and json.loads(stamp.read_text()).get("commit") == project.commit:
-        return dest
+    want = dirty_key(dirty) if dirty else None
+    if stamp.exists():
+        got = json.loads(stamp.read_text())
+        if got.get("commit") == project.commit and got.get("dirty") == want:
+            return dest
     if dest.exists():
         shutil.rmtree(dest)
     repo = dest / "repo"
@@ -109,6 +120,12 @@ def build_template(project: Project, dest: Path) -> Path:
     head = git("-C", str(repo), "rev-parse", "HEAD").strip()
     if head != project.commit:
         raise SandboxError(f"template HEAD {head} is not the pinned commit {project.commit}")
+    edited = []
+    for f in sorted(p for p in Path(dirty).rglob("*") if p.is_file()) if dirty else []:
+        rel = f.relative_to(dirty)
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, repo / rel)
+        edited.append(rel.as_posix())
     copied = {}
     bp = repo / BUILD_PINNED
     bp.mkdir(exist_ok=True)
@@ -119,7 +136,8 @@ def build_template(project: Project, dest: Path) -> Path:
                 shutil.copy2(src, bp / name)
                 copied[name] = rel
                 break
-    stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied}, indent=1))
+    stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
+                                 "dirty": want, "edited": edited}, indent=1))
     return dest
 
 
@@ -403,7 +421,9 @@ def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) ->
 def audit(paths: list[str], allowed: list[str], forbidden: list[str]) -> list[str]:
     escapes = []
     for p in paths:
-        if any(is_under(p, f) for f in forbidden) or not any(is_under(p, a) for a in allowed):
+        if any(is_under(p, f) for f in forbidden):
+            escapes.append(p)
+        elif not any(is_under(p, a) for a in allowed) and os.path.lexists(p):
             escapes.append(p)
     return sorted(set(escapes))
 

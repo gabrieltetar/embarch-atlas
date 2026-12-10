@@ -63,6 +63,8 @@ class Config:
     sandbox: str = sbx.OVERLAY
     hide: list[Path] = field(default_factory=list)
     ro: list[Path] = field(default_factory=list)
+    prompt_extra: list[str] = field(default_factory=list)
+    dirty: Path | None = None
 
     @property
     def runs_path(self) -> Path:
@@ -101,6 +103,13 @@ def load_config(path: Path) -> Config:
     cfg.config_dir = _path(ev.get("config_dir"))
     cfg.hide = [_path(h) for h in pj.get("hide", [])]
     cfg.ro = [_path(h) for h in pj.get("ro", [])]
+    cfg.prompt_extra = [str(x) for x in ev.get("prompt_extra", [])]
+    for extra in cfg.prompt_extra:
+        if not (ans.PROMPTS / extra).is_file():
+            raise EvalError(f"prompt_extra: no prompts/{extra}")
+    cfg.dirty = _path(pj.get("dirty"))
+    if cfg.dirty is not None and not cfg.dirty.is_dir():
+        raise EvalError(f"dirty: {cfg.dirty} is not a folder")
     if cfg.answer_mode not in ("fence", "schema"):
         raise EvalError("answer_mode is fence or schema")
     if cfg.sandbox not in (sbx.OVERLAY, sbx.COPY):
@@ -190,10 +199,11 @@ class ArmContext:
     project: sbx.Project
     system: str
     missing: list[str]
+    dirty: Path | None = None
 
     @property
     def template_key(self) -> str:
-        return self.project.commit[:12]
+        return self.project.commit[:12] + (f"-dirty-{sbx.dirty_key(self.dirty)[:8]}" if self.dirty else "")
 
 
 def system_sha(text: str) -> str:
@@ -228,9 +238,9 @@ class Runner:
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
         system = ans.system_prompt(docs_rel, atlas).rstrip("\n")
-        for extra in arm.prompt_extra:
+        for extra in (*arm.prompt_extra, *self.cfg.prompt_extra):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
-        ctx = ArmContext(arm, src, project, system, missing)
+        ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty)
         self.contexts[name] = ctx
         return ctx
 
@@ -363,7 +373,7 @@ class Runner:
         key = ctx.template_key
         with self.setup_lock:
             if key not in self.templates:
-                self.templates[key] = sbx.build_template(ctx.project, self.cfg.results / "templates" / key)
+                self.templates[key] = sbx.build_template(ctx.project, self.cfg.results / "templates" / key, ctx.dirty)
         return self.templates[key]
 
     def write(self, rec: dict) -> None:
