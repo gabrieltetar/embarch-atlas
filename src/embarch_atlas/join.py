@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import subprocess
+import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -1354,6 +1355,12 @@ def _run(ad: Path, atlas: Path, boards_dir: Path | None, svd: str | None, mcu_pa
     if light:
         return pins, code
     mp = mapgen.run(ad, atlas, J, stamp, pins, report)
+    from embarch_atlas import claims
+    try:
+        ci = claims.build(ad, atlas)
+        log(f"join: claims index {ci['claims']} claims, {ci['bytes']} bytes, {len(ci['gaps'])} gaps")
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as e:
+        log(f"join: claims index not rebuilt: {e}")
     log(f"{stamp['id']}: {counts['package_pins']} package pins, {counts['dt_pins']} MCU pins in DT, "
         f"{counts['reach']}/{counts['io_pins']} I/O pins reach a part or connector, {counts['cross']} cross boards; "
         f"{report['summary']}; MAP {mp['tokens']} tokens" + (f" (left out for size: {', '.join(mp['left_out'])})" if mp.get("left_out") else "")
