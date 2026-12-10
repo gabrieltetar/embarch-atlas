@@ -1882,6 +1882,7 @@ def register(sub, groups) -> None:
     add("unit", unit, (["uid"], {"help": "unit:<slug> or its hardware id"}), (["--offset"], {"type": int, "default": 0}))
     add("connected", connected, (["pin_a"], {"metavar": "A", "help": "a pin (<ref>-<pin>) or a net"}), (["pin_b"], {"metavar": "B"}), (["--config"], {}),
         (["--unit"], {"dest": "unit_id"}), (["--board"], {}), (["--offset"], {"type": int, "default": 0}))
+    add("ontology", ontology, (["--offset"], {"type": int, "default": 0}))
 
 
 WRITES = ("story_answer", "waive")
@@ -2434,4 +2435,17 @@ def binding(a: Atlas, compatible: str, vs: str | None = None, offset: int = 0) -
 
 
 TOOLS.update({"platform": platform, "binding": binding})
+
+
+BUDGET.update({"ontology": 3500})
+
+
+def ontology(a: Atlas, offset: int = 0) -> str:
+    """The atlas's classes, predicates and named walks, with how many relations of each this atlas holds, and the
+    coverage boundary: which predicates it populates and from which sources."""
+    from . import ontology as onto
+    return _cap(_header("ontology.toml") + onto.answer(a.dir, a.atlas), "ontology", offset)
+
+
+TOOLS.update({"ontology": ontology})
 

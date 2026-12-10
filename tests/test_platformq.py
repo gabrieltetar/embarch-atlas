@@ -77,7 +77,7 @@ def test_a_separate_manifest_has_no_firm_timeline(tmp_path, monkeypatch):
 
 
 def test_the_tool_count_moved_by_two():
-    assert {"platform", "binding"} <= set(query.TOOLS) and len(query.TOOLS) == 46
+    assert {"platform", "binding"} <= set(query.TOOLS) and len(query.TOOLS) == 47
 
 
 def test_the_graph_carries_the_timeline_with_the_atlas_run_current(built):

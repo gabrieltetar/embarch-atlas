@@ -1,0 +1,510 @@
+version = 1
+
+[classes.hw]
+plane = "schematic"
+name = "part"
+address = "hw:<board>:<ref>"
+
+[classes.net]
+plane = "schematic"
+name = "net"
+address = "net:<board>:<net>"
+
+[classes.pad]
+plane = "schematic"
+name = "part pin"
+address = "pad:<board>:<ref>-<pin>"
+
+[classes.grp]
+plane = "schematic"
+name = "circuit group"
+address = "grp:<board>:<slug>"
+
+[classes.pin]
+plane = "binding"
+name = "MCU pin"
+address = "pin:<port pin>"
+
+[classes.periph]
+plane = "binding"
+name = "MCU peripheral instance"
+address = "periph:<instance>"
+
+[classes.dt]
+plane = "binding"
+name = "devicetree node"
+address = "dt:<label or path>"
+
+[classes.dtprop]
+plane = "binding"
+name = "devicetree property"
+address = "dt:<node>#<property>"
+
+[classes.cfg]
+plane = "binding"
+name = "configuration symbol"
+address = "cfg:<SYMBOL>"
+
+[classes.sw]
+plane = "binding"
+name = "platform module"
+address = "sw:<project>"
+
+[classes.code]
+plane = "code"
+name = "code module or function"
+address = "code:<project>:<path>[#<symbol>]"
+
+[classes.act]
+plane = "code"
+name = "activity"
+address = "act:<slug>"
+
+[classes.thr]
+plane = "code"
+name = "thread"
+address = "thr:<name>"
+
+[classes.sm]
+plane = "code"
+name = "state machine"
+address = "sm:<table>"
+
+[classes.st]
+plane = "code"
+name = "state"
+address = "st:<table>:<state>"
+
+[classes.obj]
+plane = "code"
+name = "kernel object"
+address = "obj:<kind>:<name>"
+
+[classes.api]
+plane = "code"
+name = "API"
+address = "api:<name>"
+
+[classes.feat]
+plane = "product"
+name = "feature"
+address = "feat:<slug>"
+
+[classes.req]
+plane = "product"
+name = "requirement"
+address = "req:<id>"
+
+[classes.ifc]
+plane = "product"
+name = "interface item"
+address = "ifc:<interface>:<item>"
+
+[classes.mode]
+plane = "product"
+name = "mode"
+address = "mode:<slug>"
+
+[classes.ext]
+plane = "product"
+name = "outside entity"
+address = "ext:<slug>"
+
+[classes.fact]
+plane = "knowledge"
+name = "document record"
+address = "fact:<record id>"
+
+[classes.reg]
+plane = "knowledge"
+name = "register"
+address = "reg:<part or peripheral>.<name>"
+
+[classes.type]
+plane = "knowledge"
+name = "part type"
+address = "type:<mpn family>"
+
+[classes.file]
+plane = "knowledge"
+name = "source file"
+address = "file:<project>/<path>"
+
+[classes.obs]
+plane = "knowledge"
+name = "bench observation"
+address = "obs:<id>"
+
+[[predicates]]
+name = "has-pin"
+family = "structure"
+domain = ["hw"]
+range = ["pad", "pin"]
+inverse = "pin-of"
+derived = false
+measured = 31
+
+[[predicates]]
+name = "on-net"
+family = "structure"
+domain = ["pad", "pin"]
+range = ["net"]
+inverse = "net-of"
+derived = false
+measured = 84
+
+[[predicates]]
+name = "contains"
+family = "structure"
+domain = ["hw", "periph", "dt", "grp", "type"]
+range = ["reg", "dt", "hw", "fact", "pad"]
+inverse = "contained-in"
+derived = false
+measured = 23
+
+[[predicates]]
+name = "mates"
+family = "structure"
+domain = ["pad", "hw"]
+range = ["pad", "hw", "ext"]
+inverse = "mates"
+derived = false
+measured = 14
+
+[[predicates]]
+name = "on-bus"
+family = "structure"
+domain = ["dt", "hw"]
+range = ["dt"]
+inverse = "bus-of"
+derived = true
+measured = 2
+
+[[predicates]]
+name = "connects"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "connected-by"
+derived = false
+measured = 56
+
+[[predicates]]
+name = "pulls"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "pulled-by"
+derived = false
+measured = 8
+
+[[predicates]]
+name = "switches"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "switched-by"
+derived = true
+measured = 7
+
+[[predicates]]
+name = "level-shifts"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "level-shifted-by"
+derived = true
+measured = 4
+
+[[predicates]]
+name = "decouples"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "decoupled-by"
+derived = true
+measured = 5
+
+[[predicates]]
+name = "regulates"
+family = "circuit"
+domain = ["hw"]
+range = ["net"]
+inverse = "regulated-by"
+derived = true
+measured = 13
+
+[[predicates]]
+name = "powers"
+family = "circuit"
+domain = ["net", "hw"]
+range = ["hw", "pad"]
+inverse = "powered-by"
+derived = true
+measured = 18
+
+[[predicates]]
+name = "enables"
+family = "circuit"
+domain = ["net", "pin"]
+range = ["hw"]
+inverse = "enabled-by"
+derived = true
+measured = 20
+
+[[predicates]]
+name = "drives"
+family = "circuit"
+domain = ["pin", "code", "hw"]
+range = ["net", "hw"]
+inverse = "driven-by"
+derived = true
+measured = 34
+
+[[predicates]]
+name = "interrupts"
+family = "circuit"
+domain = ["hw", "net"]
+range = ["pin"]
+inverse = "interrupted-by"
+derived = true
+measured = 6
+
+[[predicates]]
+name = "configures"
+family = "binding"
+domain = ["dtprop", "cfg", "reg"]
+range = ["dt", "hw", "code", "periph"]
+inverse = "configured-by"
+derived = false
+measured = 118
+
+[[predicates]]
+name = "uses-pin"
+family = "binding"
+domain = ["dt", "dtprop", "periph"]
+range = ["pin"]
+inverse = "pin-used-by"
+derived = false
+measured = 36
+
+[[predicates]]
+name = "binds"
+family = "binding"
+domain = ["dt"]
+range = ["code"]
+inverse = "bound-by"
+derived = false
+measured = 37
+
+[[predicates]]
+name = "requires"
+family = "binding"
+domain = ["dt", "cfg", "code"]
+range = ["dt", "cfg", "hw", "code"]
+inverse = "required-by"
+derived = true
+measured = 12
+
+[[predicates]]
+name = "times"
+family = "binding"
+domain = ["hw", "periph", "code"]
+range = ["hw", "code"]
+inverse = "timed-by"
+derived = true
+measured = 4
+
+[[predicates]]
+name = "calls"
+family = "code"
+domain = ["code", "act"]
+range = ["api", "code", "dt"]
+inverse = "called-by"
+derived = false
+measured = 17
+
+[[predicates]]
+name = "reads"
+family = "code"
+domain = ["code"]
+range = ["reg", "cfg", "dtprop", "dt", "obj"]
+inverse = "read-by"
+derived = false
+measured = 57
+
+[[predicates]]
+name = "writes"
+family = "code"
+domain = ["code"]
+range = ["reg", "obj", "dt"]
+inverse = "written-by"
+derived = false
+measured = 19
+
+[[predicates]]
+name = "implements"
+family = "code"
+domain = ["code", "grp", "hw"]
+range = ["req", "feat"]
+inverse = "implemented-by"
+derived = false
+measured = 11
+
+[[predicates]]
+name = "documents"
+family = "knowledge"
+domain = ["fact"]
+range = ["hw", "type", "periph", "reg", "pin", "dtprop"]
+inverse = "documented-by"
+derived = false
+measured = 71
+
+[[predicates]]
+name = "limits"
+family = "knowledge"
+domain = ["fact"]
+range = ["dtprop", "cfg", "net", "hw"]
+inverse = "limited-by"
+derived = true
+measured = 57
+
+[[predicates]]
+name = "represents"
+family = "binding"
+domain = ["dt"]
+range = ["hw"]
+inverse = "represented-by"
+derived = true
+measured = 0
+
+[[predicates]]
+name = "is-a"
+family = "knowledge"
+domain = ["hw"]
+range = ["type"]
+inverse = "kind-of"
+derived = true
+measured = 0
+
+[[predicates]]
+name = "instance-of"
+family = "binding"
+domain = ["dt"]
+range = ["periph"]
+inverse = "instance"
+derived = true
+measured = 0
+
+[edge_kinds]
+call = "calls"
+device = "calls"
+bind = "represents"
+bus = "on-bus"
+periph = "uses-pin"
+gpio = "uses-pin"
+pinctrl = "uses-pin"
+net = "on-net"
+pad = "has-pin"
+mate = "mates"
+ext = "mates"
+
+[stores]
+"boards/<board>/netlist.json" = ["has-pin", "on-net", "connects", "pulls"]
+"boards/system.json" = ["mates", "powers"]
+"atlases/<id>/dt.json" = ["configures", "uses-pin", "binds", "contains", "on-bus", "requires"]
+"atlases/<id>/kconfig.json" = ["configures", "requires"]
+"docs/<doc>/records" = ["documents", "contains", "limits"]
+"atlases/<id>/flow.json" = ["calls", "reads", "writes"]
+"features.json" = ["implements"]
+"boards/<board>/groups.json" = ["contains"]
+"atlases/<id>/graph.json" = ["calls", "represents", "on-bus", "instance-of", "uses-pin", "on-net", "has-pin", "mates"]
+"atlases/<id>/limits.json" = ["limits"]
+
+[[walks]]
+name = "power"
+question = "which rail feeds this part, what regulates it and what enables it"
+start = ["hw", "pad", "net"]
+path = ["has-pin", "on-net", "mates?", "regulated-by", "enabled-by", "driven-by", "pin-used-by"]
+hops = 8
+
+[[walks]]
+name = "probe"
+question = "where can this signal or rail be probed"
+start = ["hw", "pad", "net"]
+path = ["has-pin", "on-net", "mates?", "net-of"]
+hops = 4
+
+[[walks]]
+name = "signal"
+question = "which MCU pin and devicetree property this signal reaches, across boards and series parts"
+start = ["hw", "pad", "net", "pin"]
+path = ["has-pin", "on-net", "connected-by?", "mates?", "net-of", "pin-used-by"]
+hops = 6
+
+[[walks]]
+name = "interrupt"
+question = "which pin carries this part's interrupt and whether that pin can raise one"
+start = ["hw", "pin", "dt"]
+path = ["has-pin", "on-net", "mates?", "interrupts", "pin-used-by"]
+hops = 6
+
+[[walks]]
+name = "limit"
+question = "is the configured value inside the fitted part's limits"
+start = ["dt", "dtprop", "cfg", "hw"]
+path = ["represents", "is-a", "documented-by", "limited-by"]
+hops = 4
+
+[[walks]]
+name = "register"
+question = "which register instance and address a node or part maps to"
+start = ["dt", "hw", "periph"]
+path = ["instance-of", "contains"]
+hops = 3
+
+[[walks]]
+name = "config"
+question = "which value the build uses and where it was set"
+start = ["cfg", "dt", "dtprop"]
+path = ["configured-by", "read-by"]
+hops = 3
+
+[[walks]]
+name = "init"
+question = "what must be up before this device works"
+start = ["dt", "code"]
+path = ["requires", "uses-pin"]
+hops = 4
+
+[[walks]]
+name = "identity"
+question = "which part this node is, at which address and by which strap"
+start = ["dt", "hw"]
+path = ["represents", "is-a", "documented-by"]
+hops = 3
+
+[[walks]]
+name = "code"
+question = "which code reads or configures this"
+start = ["cfg", "dt", "dtprop", "reg"]
+path = ["read-by", "bound-by", "calls"]
+hops = 3
+
+[[walks]]
+name = "impact"
+question = "what else changes when this value or part changes"
+start = ["hw", "dtprop", "cfg"]
+path = ["connects", "powers", "configures", "limited-by"]
+hops = 4
+
+[[walks]]
+name = "cause"
+question = "what to check on the bench for this symptom: candidates, never a verdict"
+start = ["hw", "pin", "net", "dt"]
+path = ["powered-by", "enabled-by", "interrupts", "configured-by"]
+hops = 5
+
+[bounds]
+columns = ["property", "record", "compare"]
+compare = ["within", "max", "min", "equal"]

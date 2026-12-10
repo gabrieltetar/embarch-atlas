@@ -405,6 +405,14 @@ def build_server(atlas_dir: Path, atlas: str | None = None, live: bool | None = 
         the exceptions it honours."""
         return query.rule(view(), rule_id, offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def ontology(offset: int = 0) -> str:
+        """What this atlas can answer: its classes (part, net, pin, devicetree node and property, register, document record ...),
+        the predicates that relate them (on-net, powers, enables, uses-pin, configures, limits ...) with how many of each this
+        atlas holds, the named walks (power, probe, signal, interrupt, limit, register, config, init, identity, code, impact,
+        cause) and the coverage boundary. Call it when a question may be outside what the atlas covers."""
+        return query.ontology(view(), offset)
+
     @server.tool(annotations=WRITE)
     def waive(rule: str, entity: str, reason: str, basis: str | None = None, offset: int = 0) -> str:
         """Record your engineer's waiver of one violation: the rule, the entity it names, the engineer's reason, and the basis

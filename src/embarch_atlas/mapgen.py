@@ -96,7 +96,9 @@ def render(ad: Path, atlas: Path, J, stamp: dict, pins: dict, report: dict, max_
          "`--vs pinned` lists only the differences). Live, when embarch-core answers: `reg_read PERIPH[.REG]` (MCU, core halted about "
          "20 ms) or `<DT label>.<REG>` (an external part, `i2c read` on the shell) reads a register on the board and "
          "decodes it; `shell <command>` runs a shell command; `live_stacks` gives each thread's stack peak; "
-         "`embarch-atlas live ...`.", ""]
+         "`embarch-atlas live ...`.", "",
+         "Ontology: the classes, predicates and named walks this atlas holds, with counts and its coverage boundary: "
+         "the `ontology` lookup.", ""]
     c = pins.get("counts", {})
     L += ["## Files", "",
           f"- [{rel}/pins.md]({rel}/pins.md): every MCU pin -> net -> far end -> DT use -> driver; I2C identity; DT values "
