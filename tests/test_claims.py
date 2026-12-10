@@ -114,3 +114,47 @@ def test_two_readers_and_a_rebuild_run_together_with_no_lock_error(lumen):
         p.join(120)
     assert sorted(q.get() for _ in ps) == ["ok", "ok", "ok"]
 
+
+def test_the_boost_enable_reaches_an_mcu_pin_through_three_claims(lumen):
+    r = claims.build(lumen["ad"], lumen["at"])
+    c = rows(Path(r["db"]), "SELECT * FROM claims WHERE s = 'pin:P1.07' AND p = 'enables' AND o = 'hw:main:U5'")
+    assert len(c) == 1
+    prem = json.loads(c[0]["premises"])
+    got = {(x["s"], x["p"], x["o"]) for pid in prem for x in rows(Path(r["db"]), "SELECT * FROM claims WHERE id = ?", pid)}
+    assert got == {("hw:main:U5", "has-pin", "pad:main:U5-2"), ("pad:main:U5-2", "on-net", "net:main:LED_EN"),
+                   ("pin:P1.07", "on-net", "net:main:LED_EN")}
+
+
+def test_a_port_without_edge_interrupts_yields_no_interrupts_claim(lumen):
+    r = claims.build(lumen["ad"], lumen["at"])
+    db = Path(r["db"])
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:head:U1' AND p = 'interrupts' AND o = 'pin:P1.02'")
+    assert not rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U7' AND p = 'interrupts'")
+    assert any("pin:P2.04, whose port has no edge interrupt" in g for g in r["gaps"])
+
+
+def test_a_derived_claim_goes_stale_when_a_premise_file_changes(lumen):
+    r = claims.build(lumen["ad"], lumen["at"])
+    db = Path(r["db"])
+    drv = rows(db, "SELECT id FROM claims WHERE s = 'pin:P1.07' AND p = 'drives'")[0]["id"]
+    con = claims.connect(db)
+    f = fresh.Freshness(lumen["ad"], lumen["at"], lumen["fw"])
+    assert claims.freshness(con, drv, f) == ("fresh", None)
+    dts = lumen["fw"] / "boards" / "lumen" / "lumen.dts"
+    dts.write_text(dts.read_text().replace("enable-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>", "enable-gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>"))
+    f = fresh.Freshness(lumen["ad"], lumen["at"], lumen["fw"])
+    assert claims.freshness(con, drv, f) == ("stale", "boards/lumen/lumen.dts")
+    con.close()
+
+
+def test_power_and_supply_derivations_cross_the_connector(lumen):
+    r = claims.build(lumen["ad"], lumen["at"])
+    db = Path(r["db"])
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U8' AND p = 'regulates' AND o = 'net:main:3V3_SNS'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'net:main:3V3_SNS' AND p = 'powers' AND o = 'hw:head:U1'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U8' AND p = 'switches'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U5' AND p = 'regulates' AND o = 'net:main:VLED'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:C11' AND p = 'decouples' AND o = 'net:main:3V3_SNS'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'dt:i2c1' AND p = 'instance-of' AND o = 'periph:TWIM1'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'dt:imu' AND p = 'represents' AND o = 'hw:main:U7'")
+    assert rows(db, "SELECT * FROM claims WHERE s = 'hw:main:U7' AND p = 'is-a' AND o = 'type:IMX330'")

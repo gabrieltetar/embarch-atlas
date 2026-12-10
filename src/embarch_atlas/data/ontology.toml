@@ -165,8 +165,8 @@ measured = 23
 [[predicates]]
 name = "mates"
 family = "structure"
-domain = ["pad", "hw"]
-range = ["pad", "hw", "ext"]
+domain = ["pad", "hw", "net"]
+range = ["pad", "hw", "ext", "net"]
 inverse = "mates"
 derived = false
 measured = 14

@@ -284,6 +284,8 @@ def project(ad: Path, atlas: Path | None) -> tuple[Builder, list, list[dict], li
         project_pins(b, ad, atlas)
         project_dt(b, atlas)
         project_kconfig(b, atlas)
+        from . import derive
+        derive.run(b, ad, atlas)
         edges = project_graph(b, atlas)
         sl = _jsonl(atlas / "second_look.jsonl")
         v = _json(atlas / "violations.json") or {}
@@ -401,3 +403,27 @@ def register(sub, groups) -> None:
     p.add_argument("--atlas", help="atlas id (default: current)")
     p.set_defaults(func=cmd_claims)
 
+
+RANK_MARK = {"fresh": 0, "unknown": 1, "stale": 2}
+
+
+def freshness(con: sqlite3.Connection, cid: str, f, seen: set[str] | None = None) -> tuple[str, str | None]:
+    seen = set() if seen is None else seen
+    if cid in seen or f is None or not f.known:
+        return ("unknown", None) if f is None or not f.known else ("fresh", None)
+    seen.add(cid)
+    row = con.execute("SELECT src, premises FROM claims WHERE id = ?", (cid,)).fetchone()
+    if row is None:
+        return "unknown", None
+    worst: tuple[str, str | None] = ("fresh", None)
+    for s in json.loads(row["src"] or "[]"):
+        path = str(s.get("path") or "")
+        if s.get("kind") == "file" and path.startswith("fw:") and s.get("line"):
+            mk = f.loc_mark(path[3:], int(s["line"]))
+            if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
+                worst = mk
+    for pid in json.loads(row["premises"] or "[]"):
+        mk = freshness(con, pid, f, seen)
+        if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
+            worst = mk
+    return worst
