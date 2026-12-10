@@ -142,6 +142,45 @@ def test_the_pinned_atlas_is_the_one_with_fewest_changed_inputs(lumen):
     assert query.closest_atlas(lumen["ad"], [at, older]) == at
 
 
+def test_an_untouched_fact_says_the_edit_did_not_reach_it(lumen):
+    edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
+    out = ask(lumen, "dt_node", "led_boost")
+    assert "[fresh (unaffected by your edit to app/boards/lumen.overlay)]" in line_of(out, "max-current-microamp")
+    assert "[fresh (unaffected by your edit to app/boards/lumen.overlay)]" in line_of(out, "enable-gpios")
+    assert "2 fresh (unaffected by your edit to app/boards/lumen.overlay), 0 stale" in out
+    same = ask(lumen, "dt_node", "sns_switch")
+    assert "unaffected" in line_of(same, "regulator-name") and "[stale (app/boards/lumen.overlay)]" in line_of(same, "startup-delay-us")
+    assert "unaffected" not in line_of(same, "startup-delay-us")
+
+
+def test_a_clean_tree_says_nothing_about_an_edit(lumen):
+    out = ask(lumen, "dt_node", "led_boost")
+    assert "unaffected" not in out
+
+
+def test_a_positive_answer_whose_walk_prints_none_has_no_scope_line(lumen):
+    edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
+    out = ask(lumen, "pin_trace", "SNS_EN")
+    assert "none" in out and "inputs changed since the build" not in out
+    assert "unaffected by your edit to app/boards/lumen.overlay" in line_of(out, "P0.30")
+
+
+def test_an_untouched_symbol_in_an_edited_fragment_says_so(lumen):
+    edit(lumen, "app/prj.conf", "CONFIG_LUMEN_BLINK_PERIOD_MS=500", "CONFIG_LUMEN_BLINK_PERIOD_MS=250")
+    out = ask(lumen, "config", "LUMEN_LOW_BATT_MV")
+    assert "[fresh (unaffected by your edit to app/prj.conf)]" in line_of(out, "CONFIG_LUMEN_LOW_BATT_MV=")
+    assert "[fresh (unaffected by your edit to app/prj.conf)]" in line_of(out, "assigned 3400")
+    code = ask(lumen, "config", "LUMEN_BLINK_PERIOD_MS")
+    assert "unaffected" not in line_of(code, "CONFIG_LUMEN_BLINK_PERIOD_MS=")
+
+
+def test_a_walk_footer_names_the_edit_its_fresh_claims_escaped(lumen):
+    edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
+    out = ask(lumen, "dt_node", "imu")
+    assert "fresh 1 (unaffected by your edit to app/boards/lumen.overlay)" in out
+
+
+
 def test_parsing_reads_labels_overrides_and_broad_lines():
     p = fresh.parse_dts("/ {\n\tsw: regulator-sns {\n\t\tstartup-delay-us = <2000>;\n\t};\n};\n&sw {\n\tbeta = <3>;\n};\n")
     assert p.keys[("sw", "startup-delay-us")] == "<2000>" and p.keys[("sw", "beta")] == "<3>" and p.ok

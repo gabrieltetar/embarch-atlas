@@ -336,17 +336,29 @@ class Freshness:
                 return STALE, touched[(k, prop)]
         return FRESH, None
 
+    def _kinds(self, rel: str, c: Change) -> set[str | None]:
+        kinds = {SCOPE_OF_ROLE.get(r) for r in c.roles}
+        if rel.endswith(DTS_SUFFIXES):
+            kinds.add("devicetree")
+        if rel.endswith(".conf"):
+            kinds.add("kconfig")
+        return kinds
+
     def scope(self, kind: str) -> list[str]:
-        out = []
-        for rel, c in self.changes().items():
-            kinds = {SCOPE_OF_ROLE.get(r) for r in c.roles}
-            if rel.endswith(DTS_SUFFIXES):
-                kinds.add("devicetree")
-            if rel.endswith(".conf"):
-                kinds.add("kconfig")
-            if kind in kinds:
-                out.append(f"{rel} ({c.why})")
-        return out
+        return [f"{rel} ({c.why})" for rel, c in self.changes().items() if kind in self._kinds(rel, c)]
+
+    def edited(self, kind: str) -> list[str]:
+        return [rel for rel, c in self.changes().items() if kind in self._kinds(rel, c)]
+
+    def unaffected(self, rel: str) -> list[str]:
+        if not self.known:
+            return []
+        e = self.files.get(rel)
+        if rel.endswith(DTS_SUFFIXES):
+            return self.edited("devicetree")
+        if (e and "conf" in e["roles"]) or rel.endswith(".conf"):
+            return self.edited("kconfig")
+        return [rel] if rel in self.changes() else []
 
 
 _CACHE: dict[tuple[str, str, str], tuple[tuple, Freshness]] = {}
@@ -366,9 +378,21 @@ def for_atlas(atlas_dir: Path, atlas: Path | None) -> Freshness | None:
     return f
 
 
-NEGATIVE = re.compile(r"(?i)\b(no node|is not a symbol|not found|no such|not in this atlas|matches no|none)\b")
+NEGATIVE = re.compile(r"(?i)(\bno node\b|\bis not a symbol\b|\bnot a symbol of this build\b|\bnot in \.config\b|\bnot found\b|"
+                      r"\bno such\b|\bnot in this atlas\b|\bmatches no\b)")
+WALK_START = re.compile(r"^\s*walk\b")
 DT_TOOLS = ("dt_node", "pin_trace", "card", "net_trace", "parts")
 KCONFIG_TOOLS = ("config",)
+
+
+def unaffected_tag(files: list[str]) -> str:
+    return f"fresh (unaffected by your edit to {', '.join(files)})"
+
+
+def own_answer(text: str) -> str:
+    lines = text.split("\n")
+    end = next((i for i, ln in enumerate(lines) if WALK_START.match(ln)), len(lines))
+    return "\n".join(lines[:end])
 
 
 def annotate(text: str, f: Freshness | None, tool: str) -> str:
@@ -377,24 +401,36 @@ def annotate(text: str, f: Freshness | None, tool: str) -> str:
     lines = text.split("\n")
     counts = {FRESH: 0, STALE: 0, UNKNOWN: 0}
     stale_files: list[str] = []
+    spared: list[str] = []
     out = []
     for ln in lines:
         marks = []
         for m in LOC.finditer(ln):
-            mk, why = f.loc_mark(m.group(1), int(m.group(2)))
+            rel = m.group(1)
+            mk, why = f.loc_mark(rel, int(m.group(2)))
             counts[mk] += 1
             if mk != FRESH:
                 marks.append((mk, why))
+            else:
+                ed = f.unaffected(rel)
+                if ed:
+                    marks.append((FRESH, ed))
         sm = re.match(r"^CONFIG_(\w+)=", ln)
         if sm and tool in KCONFIG_TOOLS:
             mk, why = f.symbol_mark(sm.group(1))
             if mk == STALE and (mk, why) not in marks:
                 marks.append((mk, why))
                 counts[STALE] += 1
+            elif mk == FRESH and not any(x[0] == STALE for x in marks) and f.edited("kconfig"):
+                marks.append((FRESH, f.edited("kconfig")))
         if marks:
             seen = []
             for mk, why in marks:
-                tag = f"{mk} ({why})" if why else mk
+                if mk == FRESH:
+                    tag = unaffected_tag(why)
+                    spared += [x for x in why if x not in spared]
+                else:
+                    tag = f"{mk} ({why})" if why else mk
                 if tag not in seen:
                     seen.append(tag)
                 if mk == STALE and why and why not in stale_files:
@@ -405,12 +441,13 @@ def annotate(text: str, f: Freshness | None, tool: str) -> str:
     tail = []
     total = sum(counts.values())
     if total:
-        tail.append(f"freshness: {total} firmware facts cited: {counts[FRESH]} fresh, {counts[STALE]} stale"
+        tail.append(f"freshness: {total} firmware facts cited: {counts[FRESH]} "
+                    + (unaffected_tag(spared) if spared and counts[FRESH] else "fresh") + f", {counts[STALE]} stale"
                     + (f" ({', '.join(stale_files)}: edited, not built; the next EmbArch build refreshes them)" if stale_files else "")
                     + (f", {counts[UNKNOWN]} unknown (no build record)" if counts[UNKNOWN] else ""))
     if scope:
         sc = f.scope(scope)
-        if sc and (not total or NEGATIVE.search(text)):
+        if sc and (not total or NEGATIVE.search(own_answer(text))):
             tail.append(f"freshness: the {scope} inputs changed since the build ({'; '.join(sc)}): "
                         "a node, property or symbol this answer does not show may exist now")
     if not tail:

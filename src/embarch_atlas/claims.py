@@ -429,3 +429,18 @@ def freshness(con: sqlite3.Connection, cid: str, f, seen: set[str] | None = None
         if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
             worst = mk
     return worst
+
+
+def fw_files(con: sqlite3.Connection, cid: str, seen: set[str] | None = None) -> set[str]:
+    seen = set() if seen is None else seen
+    if cid in seen:
+        return set()
+    seen.add(cid)
+    row = con.execute("SELECT src, premises FROM claims WHERE id = ?", (cid,)).fetchone()
+    if row is None:
+        return set()
+    out = {str(s["path"])[3:] for s in json.loads(row["src"] or "[]")
+           if s.get("kind") == "file" and str(s.get("path") or "").startswith("fw:")}
+    for pid in json.loads(row["premises"] or "[]"):
+        out |= fw_files(con, pid, seen)
+    return out

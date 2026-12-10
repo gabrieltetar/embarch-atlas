@@ -560,7 +560,7 @@ WALKS = {"power": power, "probe": probe, "signal": signal, "interrupt": interrup
 
 
 def footer(g: Graph, r: Result, f=None) -> list[str]:
-    provs, marks, stale = [], {"fresh": 0, "stale": 0, "unknown": 0}, []
+    provs, marks, stale, spared = [], {"fresh": 0, "stale": 0, "unknown": 0}, [], []
     for cid in r.used:
         c = g.get(cid)
         if c is None:
@@ -571,10 +571,14 @@ def footer(g: Graph, r: Result, f=None) -> list[str]:
             marks[mk] += 1
             if mk == "stale" and why and why not in stale:
                 stale.append(why)
+            if mk == "fresh":
+                for rel in sorted(claims.fw_files(g.con, cid)):
+                    spared += [x for x in f.unaffected(rel) if x not in spared]
     weakest = prov.weakest(*provs) or "none"
     out = [f"— {g.atlas.name} · pinned build · image application · {len(r.used)} claims · weakest: {weakest}"]
     if f is not None and f.known and r.used:
-        out.append(f"  fresh {marks['fresh']}" + (f" · stale {marks['stale']}: {', '.join(stale)} (edited, not built)" if marks["stale"] else "")
+        out.append(f"  fresh {marks['fresh']}" + (f" (unaffected by your edit to {', '.join(spared)})" if spared and marks["fresh"] else "")
+                   + (f" · stale {marks['stale']}: {', '.join(stale)} (edited, not built)" if marks["stale"] else "")
                    + (f" · unknown {marks['unknown']}" if marks["unknown"] else ""))
     if r.cites:
         out.append("  cites: " + " ".join(r.cites[:16]))
