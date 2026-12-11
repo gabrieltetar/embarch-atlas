@@ -17,11 +17,11 @@ ABSENCE_TYPES = ("unknown", "none")
 
 CORRECT, WRONG, ABSTAINED, INVALID = "correct", "wrong", "abstained", "invalid"
 UNCHECKED = re.compile(
-    r"\b(?:did\s*n[o'\u2019]t|didn[\u2019']t|have\s+not|haven[\u2019']t|has\s+not|hasn[\u2019']t|could\s*n[o'\u2019]t|couldn[\u2019']t|"
-    r"was\s+not\s+able\s+to|were\s+not\s+able\s+to|cannot|can[\u2019']t|can\s+not)\s+"
+    r"\bI\s+(?:did\s*n[o'\u2019]t|didn[\u2019']t|have\s+not|haven[\u2019']t|could\s*n[o'\u2019]t|couldn[\u2019']t|"
+    r"was\s+not\s+able\s+to|cannot|can[\u2019']t|can\s+not)\s+"
     r"(?:yet\s+|further\s+|independently\s+|directly\s+|actually\s+|fully\s+|also\s+)?"
     r"(?:check|trace|verify|confirm|look\s+up|follow|resolve)\b"
-    r"|\b(?:not|never)\s+(?:yet\s+|been\s+|independently\s+|directly\s+)?(?:checked|traced|verified|confirmed|looked\s+up)\b",
+    r"|\b(?:was|were|is|are)\s+not\s+(?:yet\s+)?(?:checked|traced|verified|looked\s+up)\b",
     re.I)
 NO_ANSWER = "no-answer"
 

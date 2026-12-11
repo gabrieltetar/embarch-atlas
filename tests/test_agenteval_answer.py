@@ -99,5 +99,8 @@ def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
     plain = dict(BLOCK, label="deterministic", basis="walk identity printed the selected value")
     assert not A.classes(pin, "correct", plain)["trusted_unchecked"]
     assert A.classes(pin, "correct", plain, text="I didn't trace what the net connects to.")["trusted_unchecked"]
-    for text in ("The pull was not traced.", "I could not verify the page.", "the fact is llm-unverified", "checked the page"):
-        assert A.says_unchecked({}, text) == (text != "the fact is llm-unverified" and text != "checked the page")
+    for text in ("The pull was not traced.", "I could not verify the page.", "I didn\u2019t look up R15's tolerance."):
+        assert A.says_unchecked({}, text), text
+    for text in ("the fact is llm-unverified", "checked the page", "a group the engineer has not confirmed",
+                 "the trace could not resolve the diode"):
+        assert not A.says_unchecked({}, text), text
