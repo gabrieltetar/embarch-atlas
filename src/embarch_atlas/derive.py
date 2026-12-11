@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -172,6 +173,7 @@ def run(b, ad: Path, atlas: Path) -> None:
     except (OSError, ValueError):
         pass
     represents_by_pin(b, v, atlas, mcu)
+    derive_straps(b, View(b, ad, atlas), ad)
 
 
 def edge_ports(atlas: Path) -> set[str] | None:
@@ -280,3 +282,183 @@ def represents_by_pin(b, v: View, atlas: Path, mcu: str | None) -> None:
         if len(hits) == 1:
             hw, prem = next(iter(hits.items()))
             _add(b, dt_addr(dt, target), "represents", hw, prem, extra={"by": "pin", "pin": pin, "prop": u.get("prop")})
+
+
+STRAP_LOW = re.compile(r"^(?:(?:a|d|p|s)?gnd|ground|vss|low|logic\s*(?:low|0)|0|0\s*v|l)$", re.I)
+STRAP_SUPPLY = re.compile(r"^(?:VDD\w*|VCC\w*|AVDD|DVDD|VIO)$", re.I)
+STRAP_HIGH = re.compile(r"^(?:v[dc]{2}\w*|vio|vs|v\+|supply(?:\s+voltage)?|(?:power\s+)?supply\s+rail|high|logic\s*(?:high|1)|1|h)$", re.I)
+STRAP_OPEN = re.compile(r"^(?:float(?:ing)?|(?:left\s+)?open|nc|n\.c\.|unconnected|not\s+connected|no\s+connect(?:ion)?)$", re.I)
+STRAP_LEAD = re.compile(r"^\s*(?:=|:|-|is\b|at\b)?\s*(?:tied|connected|pulled(?:\s+(?:up|down))?|strapped|set)?\s*(?:to\b)?\s*", re.I)
+STRAP_OHMS = re.compile(r"(\d+(?:\.\d+)?)\s*([kKmM]?)\s*(?:Ω|Ω|ohms?|R)(?![a-z])", re.I)
+RESISTOR = re.compile(r"^hw:[^:]+:R\d+\w*$")
+
+
+def _names(pin: str) -> set[str]:
+    return {x.strip().upper() for x in re.split(r"[/|]", pin or "") if x.strip()}
+
+
+def strap_condition(cond: str, pin: str, part_pins: set[str]) -> tuple[str | None, float | None, str | None]:
+    text = str(cond or "").strip()
+    for name in sorted(_names(pin) | {str(pin or "").upper()}, key=len, reverse=True):
+        if name and text.upper().startswith(name):
+            text = text[len(name):]
+            break
+    text = STRAP_LEAD.sub("", text, count=1).strip()
+    want = None
+    m = STRAP_OHMS.search(text)
+    if m:
+        want = float(m[1]) * {"k": 1e3, "K": 1e3, "M": 1e6, "m": 1e-3, "": 1}[m[2]]
+        text = re.sub(r"^\s*(?:to|through|via)?\s*", "", (text[:m.start()] + text[m.end():]).strip(" ,;")).strip()
+        text = STRAP_LEAD.sub("", text, count=1).strip()
+    text = text.strip(" .;,()")
+    if STRAP_OPEN.match(text):
+        return "open", want, None
+    if text.upper() in part_pins:
+        return ("high" if STRAP_HIGH.match(text) else "low" if STRAP_LOW.match(text) else None), want, text.upper()
+    if STRAP_LOW.match(text):
+        return "low", want, None
+    if STRAP_HIGH.match(text):
+        return "high", want, None
+    return None, want, None
+
+
+def _rail(v: View, net: str, pads_by_net: dict) -> dict | None:
+    for c in v.subs(net, "regulates"):
+        return c
+    for c in v.objs(net, "powers"):
+        return c
+    for pc in pads_by_net.get(net, []):
+        if STRAP_SUPPLY.match(v.pin_name(pc["s"]) or "") and not GROUND.match(net.split(":")[-1]):
+            return pc
+    return None
+
+
+def _level(v: View, mates: dict, net: str, pads_by_net: dict) -> tuple[str, str, list[dict]] | None:
+    for eq, prem in same_net(v, mates, net):
+        if GROUND.match(eq.split(":")[-1]):
+            return "low", eq, prem
+        rail = _rail(v, eq, pads_by_net)
+        if rail:
+            return "high", eq, prem + [rail]
+    return None
+
+
+def strap_tie(v: View, mates: dict, net: str, pad: str, pads_by_net: dict) -> dict:
+    direct = _level(v, mates, net, pads_by_net)
+    eqs = same_net(v, mates, net)
+    mcu = sorted({c["s"] for eq, _ in eqs for c in v.subs(eq, "on-net") if c["s"].startswith("pin:")})
+    if direct:
+        lvl, to, prem = direct
+        return {"tie": "tied", "level": lvl, "to": to, "via": None, "prem": prem, "mcu": mcu}
+    pulls = []
+    for eq, prem_m in eqs:
+        for c in v.subs(eq, "connects"):
+            if not RESISTOR.match(c["s"]) or v.comp(c["s"]).get("dni"):
+                continue
+            for other in v.objs(c["s"], "connects"):
+                if other["o"] == eq:
+                    continue
+                far = _level(v, mates, other["o"], pads_by_net)
+                if far:
+                    pulls.append((far[0], far[1], c["s"], prem_m + [c, other] + far[2]))
+    levels = {p[0] for p in pulls}
+    if len(levels) == 1:
+        lvl, to, via, prem = pulls[0]
+        return {"tie": "pulled", "level": lvl, "to": to, "via": via, "prem": prem, "mcu": mcu,
+                "value": v.comp(via).get("value")}
+    if len(levels) > 1:
+        return {"tie": None, "why": "pulled both up and down (" + ", ".join(sorted({p[2][3:] for p in pulls})) + ")", "mcu": mcu}
+    others = [c for eq, _ in eqs for c in v.subs(eq, "on-net") if c["s"] != pad]
+    if not others:
+        return {"tie": "open", "level": "open", "to": net, "via": None, "prem": [], "mcu": mcu}
+    if mcu:
+        return {"tie": None, "why": f"driven by {', '.join(mcu)} with no pull to a rail or ground", "mcu": mcu}
+    return {"tie": None, "why": "no rail, ground or single pull resistor on the net", "mcu": mcu}
+
+
+def _strap_records(ad: Path) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = defaultdict(list)
+    for dj in sorted(ad.glob("docs/*/doc.json")):
+        try:
+            doc = common.read_json(dj)
+        except (OSError, ValueError):
+            continue
+        part = doc.get("part")
+        parts = [part] if isinstance(part, str) else list(doc.get("parts") or [])
+        for rf in sorted((dj.parent / "records").glob("*.jsonl")):
+            try:
+                lines = rf.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for ln in lines:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("kind") == "strap" and r.get("id") and r.get("pin"):
+                    for p in parts or [dj.parent.name.split("@")[0]]:
+                        out[f"type:{p}"].append(r)
+    return out
+
+
+def _resistance(value: Any) -> float | None:
+    from .join import ohms
+    return ohms(str(value)) if value else None
+
+
+def derive_straps(b, v: View, ad: Path) -> None:
+    recs = _strap_records(ad)
+    if not recs:
+        return
+    mates = net_mates(v)
+    pads_by_net: dict[str, list[dict]] = defaultdict(list)
+    for (s, p), cs in v.by_sp.items():
+        if p == "on-net" and s.startswith("pad:"):
+            for c in cs:
+                pads_by_net[c["o"]].append(c)
+    for (hw, p), isa in sorted(v.by_sp.items()):
+        if p != "is-a" or not hw.startswith("hw:"):
+            continue
+        for t in isa:
+            rows = recs.get(t["o"]) or []
+            if not rows:
+                continue
+            hps = v.objs(hw, "has-pin")
+            part_pins = {n for hp in hps for n in _names(v.pin_name(hp["o"]) or "")}
+            for pin in sorted({r["pin"] for r in rows}):
+                for hp in hps:
+                    if not (_names(v.pin_name(hp["o"]) or "") & _names(pin)):
+                        continue
+                    for on in v.objs(hp["o"], "on-net"):
+                        tie = strap_tie(v, mates, on["o"], hp["o"], pads_by_net)
+                        if not tie["tie"]:
+                            b.gaps.append(f"{hp['o']} {pin}: strap not resolved, {tie['why']}")
+                            continue
+                        hits = []
+                        for r in [x for x in rows if x["pin"] == pin]:
+                            lvl, want, named = strap_condition(r.get("condition"), pin, part_pins)
+                            if named:
+                                npads = [x["o"] for x in hps if named in _names(v.pin_name(x["o"]) or "")]
+                                nnets = {n for x in npads for c in v.objs(x, "on-net") for n, _ in same_net(v, mates, c["o"])}
+                                if npads and tie["to"] not in nnets and on["o"] not in nnets:
+                                    continue
+                                if not npads and lvl != tie["level"]:
+                                    continue
+                            elif lvl != tie["level"]:
+                                continue
+                            if want is not None:
+                                got = _resistance(tie.get("value"))
+                                if tie["tie"] != "pulled" or got is None or abs(got - want) > 0.02 * max(want, 1e-3):
+                                    continue
+                            hits.append(r)
+                        values = sorted({str(r.get("value")) for r in hits})
+                        if len(values) != 1:
+                            b.gaps.append(f"{hp['o']} {pin}: {tie['tie']} {tie['level']} matches "
+                                          f"{'no' if not values else 'several'} strap conditions of {t['o']}")
+                            continue
+                        r = hits[0]
+                        doc = [c for c in v.objs(f"fact:{r['id']}", "documents") if c["o"] == t["o"]]
+                        _add(b, hp["o"], "selects", f"fact:{r['id']}", [hp, on, *tie["prem"], *doc, t], v=r.get("value"),
+                             extra={"by": "strap", "pin": pin, "condition": r.get("condition"), "net": on["o"], "tie": tie["tie"],
+                                    "level": tie["level"], "to": tie["to"], "via": tie["via"], "via_value": tie.get("value"),
+                                    "driven_by": tie["mcu"] or None})

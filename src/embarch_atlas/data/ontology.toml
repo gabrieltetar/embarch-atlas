@@ -361,6 +361,15 @@ derived = false
 measured = 71
 
 [[predicates]]
+name = "selects"
+family = "knowledge"
+domain = ["pad"]
+range = ["fact"]
+inverse = "selected-by"
+derived = true
+measured = 0
+
+[[predicates]]
 name = "limits"
 family = "knowledge"
 domain = ["fact"]

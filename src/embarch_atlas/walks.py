@@ -508,10 +508,23 @@ def identity(g: Graph, start: str) -> Result:
             r.lines.append(f"{n} on {b['o']} at {addr}")
             r.cite(n, b["o"])
             r.use(b["id"])
+    addrs = {}
+    for n in nodes:
+        for b in g.out(n, "on-bus"):
+            if b["v"] and str(b["v"]).isdigit():
+                addrs[n] = int(b["v"])
     for hw in hws:
         types = [c["o"] for c in g.out(hw, "is-a")]
         r.lines.append(f"{n if nodes else start} represents {g.label(hw)}" + (f", a {', '.join(types)}" if types else ""))
         r.cite(hw, *types)
+        picked = {}
+        for hp in g.out(hw, "has-pin"):
+            for c in g.out(hp["o"], "selects"):
+                picked[c["o"][5:]] = c
+                r.lines.append("  " + strap_line(g, hp["o"], c, addrs))
+                r.use(c["id"])
+                x = json.loads(c["extra"] or "{}")
+                r.cite(hp["o"], x.get("net"), x.get("to"), x.get("via"))
         for t in types:
             for c in g.inn(t, "documents"):
                 ln = g.facts().get(c["s"][5:])
@@ -519,12 +532,39 @@ def identity(g: Graph, start: str) -> Result:
                     m = re.search(r"pin=([^;]+);", ln)
                     strap_pin = m.group(1).strip() if m else ""
                     nets = [net for _, name, net in g.nets_of(hw) if strap_pin and name == strap_pin]
-                    r.lines.append(f"  strap {ln}" + (f"  [{strap_pin} is on {', '.join(nets)}]" if nets else ""))
+                    mark = "  [selected on this board]" if c["s"][5:] in picked else ""
+                    if not picked and strap_pin:
+                        mark = "  [no selection derived: the netlist ties the pin to no rail, ground or single pull]"
+                    r.lines.append(f"  strap {ln}" + (f"  [{strap_pin} is on {', '.join(nets)}]" if nets else "") + mark)
                     r.use(c["id"])
     if not r.lines:
         r.lines.append(f"{start}: no part or bus identity found")
     r.next = [f'trace(from="{start}", via="register")', f'trace(from="{start}", via="limit")']
     return r
+
+
+ADDRESS_VALUE = re.compile(r"^\s*0x([0-9a-f]+)\s*$", re.I)
+
+
+def strap_line(g: Graph, pad: str, c, addrs: dict[str, int]) -> str:
+    x = json.loads(c["extra"] or "{}")
+    if x.get("tie") == "pulled":
+        how = f"pulled {'up' if x.get('level') == 'high' else 'down'} to {x.get('to')} by {g.label(x['via'])}"
+    elif x.get("tie") == "tied":
+        how = f"tied to {x.get('to')}"
+    else:
+        how = "left open"
+    if x.get("driven_by"):
+        how += f" (also on {', '.join(x['driven_by'])}, which firmware can drive)"
+    prem = json.loads(c["premises"] or "[]")
+    line = (f"strap {x.get('pin')} ({pad[4:]}) on {x.get('net')}: {how} -> selects {c['v']} "
+            f"(derived from {len(prem)} claims by {c['o'][5:]}: {x.get('condition')}; prov={label_of(c)})")
+    m = ADDRESS_VALUE.match(str(c["v"] or ""))
+    if m:
+        for node, a in sorted(addrs.items()):
+            line += (f"; {node}'s reg {hex(a)} agrees" if a == int(m.group(1), 16)
+                     else f"; {node}'s reg {hex(a)} DIFFERS from the strap's {c['v']}")
+    return line
 
 
 def code(g: Graph, start: str) -> Result:

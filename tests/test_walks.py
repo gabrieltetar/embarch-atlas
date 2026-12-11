@@ -190,3 +190,52 @@ def test_the_label_rule_ships_in_the_skill_and_the_server_instructions():
     skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
     assert "weakest provenance the atlas printed" in skill and "is labelled `llm-unverified`, never `llm-verified`" in skill
     assert "weakest prov the atlas printed" in mcp_server.INSTRUCTIONS and "never verified" in mcp_server.INSTRUCTIONS
+
+
+def _rewire(l, board, ref, pin, net):
+    import json as _json
+    from embarch_atlas import claims
+    p = l["ad"] / "boards" / board / "netlist.json"
+    nl = _json.loads(p.read_text())
+    nl["components"][ref]["pins"][pin]["net"] = net
+    p.write_text(_json.dumps(nl))
+    atlas = next(x for x in (l["ad"] / "atlases").iterdir() if x.is_dir())
+    (atlas / "graph.db").unlink(missing_ok=True)
+    return claims.build(l["ad"], atlas)
+
+
+def test_the_identity_walk_resolves_a_strap_to_its_pull_and_derives_the_address(lumen):
+    out = call(lumen, "trace", "imu", "identity")
+    assert ("strap SA0 (main:U7-5) on net:main:IMU_SA0: pulled up to net:main:3V3_SNS by main:R19 10kΩ -> selects 0x19" in out)
+    assert "by imx330.strap.SA0.SA0___VDDIO: SA0 = VDDIO; prov=llm-verified" in out and "dt:imu's reg 0x19 agrees" in out
+    assert "[selected on this board]" in out and "pad:main:U7-5" in out
+    out = call(lumen, "trace", "als", "identity")
+    assert "strap ADDR (head:U1-5) on net:head:GND: tied to net:head:GND -> selects 0x29" in out
+    assert "selects (1): fact:imx330.strap.SA0.SA0___VDDIO [0x19]" in call(lumen, "about", "main:U7-SA0")
+
+
+def test_a_strap_moved_to_ground_selects_the_other_address_and_says_the_devicetree_differs(lumen):
+    _rewire(lumen, "main", "R19", "2", "GND")
+    out = call(lumen, "trace", "imu", "identity")
+    assert "pulled down to net:main:GND by main:R19 10kΩ -> selects 0x18" in out
+    assert "dt:imu's reg 0x19 DIFFERS from the strap's 0x18" in out
+
+
+def test_a_strap_pulled_both_ways_derives_nothing_and_says_so(lumen):
+    r = _rewire(lumen, "main", "R12", "1", "IMU_SA0")
+    assert any("hw:main:U7" not in g and "pad:main:U7-5 SA0: strap not resolved, pulled both up and down" in g for g in r["gaps"])
+    out = call(lumen, "trace", "imu", "identity")
+    assert "selects" not in out and "[no selection derived" in out
+
+
+def test_strap_conditions_read_generically():
+    from embarch_atlas import derive
+    pins = {"VDD", "VDDIO", "SDA", "SCL", "ADDR", "A0", "SA0", "SDO", "MODE"}
+    assert derive.strap_condition("SDO/SA0 = supply voltage", "SDO/SA0", pins) == ("high", None, None)
+    assert derive.strap_condition("SA0 = GND", "SA0", pins) == ("low", None, None)
+    assert derive.strap_condition("ADDR floating", "ADDR", pins) == ("open", None, None)
+    assert derive.strap_condition("ADDR = VDD", "ADDR", pins) == ("high", None, "VDD")
+    assert derive.strap_condition("ADDR = 10 kΩ to GND", "ADDR", pins) == ("low", 10000.0, None)
+    assert derive.strap_condition("A0 tied to SDA", "A0", pins) == (None, None, "SDA")
+    assert derive.strap_condition("MODE high", "MODE", pins) == ("high", None, None)
+    assert derive.strap_condition("SA0 pulled down to ground", "SA0", pins) == ("low", None, None)

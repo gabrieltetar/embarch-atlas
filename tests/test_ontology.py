@@ -18,7 +18,7 @@ def lumen(tmp_path_factory):
 def test_the_ontology_file_is_valid_and_complete():
     assert ontology.validate() == []
     o = ontology.load()
-    assert len(o["predicates"]) == 29 and len(o["walks"]) == 12
+    assert len(o["predicates"]) == 30 and len(o["walks"]) == 12
     measured = {p["name"] for p in o["predicates"] if p["measured"]}
     assert len(measured) == 26
     assert not {"serves", "fixed-by", "violates"} & set(ontology.predicates())
@@ -54,7 +54,7 @@ def test_a_claim_outside_its_predicates_range_is_refused():
 def test_the_lookup_prints_counts_walks_and_the_boundary(lumen):
     out = query.ontology(query.Atlas(lumen["atlas_dir"], lumen["atlas"]))
     assert out.startswith("src: ontology.toml")
-    assert "29 predicates, 12 walks" in out and "power: which rail feeds this part" in out
+    assert "30 predicates, 12 walks" in out and "power: which rail feeds this part" in out
     assert "Coverage boundary:" in out and "not populated here:" in out
     assert "uses-pin: dt|dtprop|periph -> pin; inverse pin-used-by; read; 16" in out and "on-bus: dt|hw|code -> dt|periph" in out
     assert "the `ontology` lookup" in (lumen["atlas_dir"] / "atlases" / lumen["atlas"] / "MAP.md").read_text()
