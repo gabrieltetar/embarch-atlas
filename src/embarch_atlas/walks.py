@@ -520,6 +520,7 @@ def identity(g: Graph, start: str) -> Result:
                     strap_pin = m.group(1).strip() if m else ""
                     nets = [net for _, name, net in g.nets_of(hw) if strap_pin and name == strap_pin]
                     r.lines.append(f"  strap {ln}" + (f"  [{strap_pin} is on {', '.join(nets)}]" if nets else ""))
+                    r.use(c["id"])
     if not r.lines:
         r.lines.append(f"{start}: no part or bus identity found")
     r.next = [f'trace(from="{start}", via="register")', f'trace(from="{start}", via="limit")']
@@ -581,6 +582,14 @@ WALKS = {"power": power, "probe": probe, "signal": signal, "interrupt": interrup
          "config": config, "init": init, "identity": identity, "code": code, "impact": impact, "cause": cause}
 
 
+def label_of(c) -> str:
+    extra = json.loads(c["extra"] or "{}") if isinstance(c["extra"], str) else (c["extra"] or {})
+    for k in ("label", "record_prov"):
+        if extra.get(k) in prov.LABEL_RANK:
+            return extra[k]
+    return c["prov"]
+
+
 def stale_tag(g: Graph, cid: str, f=None) -> str:
     if f is None or not f.known:
         return ""
@@ -594,7 +603,7 @@ def footer(g: Graph, r: Result, f=None) -> list[str]:
         c = g.get(cid)
         if c is None:
             continue
-        provs.append(c["prov"])
+        provs.append(label_of(c))
         if f is not None and f.known:
             mk, why = claims.freshness(g.con, cid, f)
             marks[mk] += 1
@@ -603,7 +612,7 @@ def footer(g: Graph, r: Result, f=None) -> list[str]:
             if mk == "fresh":
                 for rel in sorted(claims.fw_files(g.con, cid)):
                     spared += [x for x in f.unaffected(rel) if x not in spared]
-    weakest = prov.weakest(*provs) or "none"
+    weakest = prov.weakest_label(*provs) or "none"
     out = [f"— {g.atlas.name} · pinned build · image application · {len(r.used)} claims · weakest: {weakest}"]
     if f is not None and f.known and r.used:
         out.append(f"  fresh {marks['fresh']}" + (f" (unaffected by your edit to {', '.join(spared)})" if spared and marks["fresh"] else "")

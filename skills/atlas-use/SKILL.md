@@ -60,6 +60,16 @@ truncation line remains; do not fall back to reading files by hand.
 - **Respect provenance.** `prov=llm-unverified` or `src=figure` facts are leads, not
   truth: check the page before relying on one. `deterministic` and `llm-verified` facts
   can be used directly.
+- **An answer's label is its weakest fact.** When you label an answer with a provenance, use
+  the weakest provenance the atlas printed for the facts the answer uses (`prov=` on a fact
+  or derived line, `weakest:` in a walk footer, `(proposed, llm-unverified)` on a group),
+  weakest first: `proposed` and `llm-unverified`, then `llm-verified`, then `deterministic`,
+  then `engineer-declared`. A fact you used but no lookup printed has no provenance yet.
+- **Unchecked is never verified.** An answer that rests on a fact you did not look up, or
+  did not check (a strap level you did not trace, a net you did not follow, a page you did
+  not read), is labelled `llm-unverified`, never `llm-verified`, `deterministic` or
+  `engineer-declared`, and it names what was not checked. Look the fact up first when one
+  call would settle it.
 - **A quirk beats a table.** Read the card's quirks before trusting a limit or a
   register reset: conditions in footnotes, values that differ between tables,
   figure-only behaviour, silent defaults.

@@ -30,6 +30,8 @@ INSTRUCTIONS = (
     "Use it before answering any hardware question. Protocol: MAP.md (already in context) "
     "-> part_card -> doc_section (find_fact, then find_text for page text) -> Read the PDF page to verify. Every answer starts with a "
     "`src:` line: cite it. prov=llm-unverified and figure facts are leads, not truth. "
+    "An answer's provenance label is the weakest prov the atlas printed for the facts it uses; an answer that "
+    "rests on a fact you did not look up or did not check is labelled llm-unverified, never verified. "
     "Mismatches are candidates for the engineer, never facts. For C source the build compiled (Zephyr or firmware), "
     "`code` and `states` answer from that build's own files: use them instead of grep and sed. "
     "An answer that ends `truncated: call again with offset=N` "

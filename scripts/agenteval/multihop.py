@@ -7,6 +7,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import answer as answer_mod
 from . import golden as golden_mod
 from . import grade as grade_mod
 
@@ -116,7 +117,8 @@ def table(runs: list[dict], qby: dict[str, dict], hand_hw: dict[str, int] | None
     cells: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for r in runs:
         cells[(r["arm"], r["model_alias"])].append(r)
-    head = ("| arm | model | runs | correct | E1 % | wrong | wrong, trusted label | abstained | invalid | "
+    head = ("| arm | model | runs | correct | E1 % | wrong | wrong, trusted label | trusted label beside unchecked text | "
+            "abstained | invalid | "
             "atlas lookups/run | by-hand reads/run | correct with a lookup | cites an address | freshness stated | "
             "freshness right | hand hw reads/run | $ |")
     lines = [head, "|" + "|".join("---" for _ in range(head.count("|") - 1)) + "|"]
@@ -127,6 +129,7 @@ def table(runs: list[dict], qby: dict[str, dict], hand_hw: dict[str, int] | None
         c, w, a = v.get("correct", 0), v.get("wrong", 0), v.get("abstained", 0)
         e1 = 100 * c / (c + w + a) if (c + w + a) else 0
         trusted = sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted") and regrade(r, qby[r["qid"]]) == "wrong")
+        unchecked = sum(1 for r in rs if answer_mod.trusted_unchecked(r.get("answer"), r.get("final_text")))
         look = sum(r["metrics"].get("lookups") or 0 for r in rs) / max(n, 1)
         hand = sum(r["metrics"].get("by_hand") or 0 for r in rs) / max(n, 1)
         correct = [r for r in rs if regrade(r, qby[r["qid"]]) == "correct"]
@@ -138,7 +141,7 @@ def table(runs: list[dict], qby: dict[str, dict], hand_hw: dict[str, int] | None
         cost = sum(r["metrics"].get("cost_usd") or 0 for r in rs)
         hh = [hand_hw[r["run_id"]] for r in rs if hand_hw and r["run_id"] in hand_hw]
         hand_txt = f"{sum(hh) / len(hh):.1f}" if hh else "-"
-        lines.append(f"| {arm} | {model} | {n} | {c} | {e1:.1f} | {w} | {trusted} | {a} | {v.get('invalid', 0)} | "
+        lines.append(f"| {arm} | {model} | {n} | {c} | {e1:.1f} | {w} | {trusted} | {unchecked} | {a} | {v.get('invalid', 0)} | "
                      f"{look:.1f} | {hand:.1f} | {with_lookup}/{len(correct)} | {cites_addr}/{n} | {stated}/{n} | "
                      f"{(str(fright) + '/' + str(len(fq))) if fq else '-'} | {hand_txt} | {cost:.2f} |")
     return lines

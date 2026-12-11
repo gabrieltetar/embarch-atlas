@@ -54,7 +54,7 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
                 r["judge"] = j
             else:
                 r["verdict"] = grade_mod.grade(q, block).verdict
-            r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []))
+            r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"))
         r["kind"], r["difficulty"], r["leak"], r["type"] = q["kind"], q["difficulty"], q["leak"], q["type"]
         r["covered"] = golden_mod.covered(q)
         out.append(r)

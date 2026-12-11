@@ -482,7 +482,7 @@ class Runner:
         else:
             rec.update(final=False, verdict=ans.INVALID, reason=f"first failure: {cause}", judge=None)
         labels = set(m["labels_seen"])
-        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels)
+        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels, stream.final_text())
         return rec
 
     def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:

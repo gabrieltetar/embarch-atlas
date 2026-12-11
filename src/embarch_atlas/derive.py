@@ -52,9 +52,18 @@ def _weak(*cs: dict) -> str:
     return prov.weakest(*(c["prov"] for c in cs if c)) or "deterministic"
 
 
+def _label(c: dict) -> str:
+    x = c.get("extra") or {}
+    for k in ("label", "record_prov"):
+        if x.get(k) in prov.LABEL_RANK:
+            return x[k]
+    return c["prov"]
+
+
 def _add(b, s, p, o, premises: list[dict], v: Any = None, status: str = "confirmed", extra: dict | None = None):
+    label = prov.weakest_label(*(_label(c) for c in premises if c)) or "deterministic"
     return b.add(s, p, o, v=v, prov=_weak(*premises), status=status, src={"kind": "derivation", "path": f"derive.{p}"},
-                 premises=[c["id"] for c in premises], extra=extra)
+                 premises=[c["id"] for c in premises], extra={**(extra or {}), "label": label})
 
 
 def net_mates(v: View) -> dict[str, list[tuple[str, list[dict]]]]:

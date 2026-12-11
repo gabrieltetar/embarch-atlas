@@ -88,3 +88,16 @@ def test_a_map_question_names_its_keys_to_the_agent():
     q = {"q": "Which pin and level?", "type": "map", "expect": {"pin": "PA4", "active": "high", "tol_pct": 1}}
     assert A.question_text(q) == "Which pin and level?\n\nGive `items` as an object with exactly these keys: `pin`, `active`."
     assert A.question_text({"q": "Which pin?", "type": "pin", "expect": {"pins": ["PA4"]}}) == "Which pin?"
+
+
+def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
+    pin = {"type": "string"}
+    block = dict(BLOCK, label="llm-verified", basis="the strap table from the walk; I did not check which level the net is tied to")
+    c = A.classes(pin, "correct", block)
+    assert c["trusted_unchecked"] and c["verdict"] == "correct"
+    assert not A.classes(pin, "correct", dict(block, label="llm-unverified"))["trusted_unchecked"]
+    plain = dict(BLOCK, label="deterministic", basis="walk identity printed the selected value")
+    assert not A.classes(pin, "correct", plain)["trusted_unchecked"]
+    assert A.classes(pin, "correct", plain, text="I didn't trace what the net connects to.")["trusted_unchecked"]
+    for text in ("The pull was not traced.", "I could not verify the page.", "the fact is llm-unverified", "checked the page"):
+        assert A.says_unchecked({}, text) == (text != "the fact is llm-unverified" and text != "checked the page")

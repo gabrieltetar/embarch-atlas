@@ -177,3 +177,16 @@ def test_no_walk_on_a_page_before_the_last(lumen, monkeypatch):
     monkeypatch.setitem(query.BUDGET, "net_find", 40)
     out = call(lumen, "net_find", "*")
     assert "truncated: call again" in out and "\nwalk " not in out
+
+
+def test_the_footer_names_the_weakest_label_the_walk_printed(lumen):
+    out = call(lumen, "trace", "imu", "identity")
+    assert "prov=llm-verified" in out and "· weakest: llm-verified" in out
+    assert "· weakest: deterministic" in call(lumen, "trace", "head:U1", "power")
+
+
+def test_the_label_rule_ships_in_the_skill_and_the_server_instructions():
+    from embarch_atlas import mcp_server
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    assert "weakest provenance the atlas printed" in skill and "is labelled `llm-unverified`, never `llm-verified`" in skill
+    assert "weakest prov the atlas printed" in mcp_server.INSTRUCTIONS and "never verified" in mcp_server.INSTRUCTIONS

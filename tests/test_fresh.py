@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -177,7 +178,7 @@ def test_an_untouched_symbol_in_an_edited_fragment_says_so(lumen):
 def test_a_walk_footer_names_the_edit_its_fresh_claims_escaped(lumen):
     edit(lumen, "app/boards/lumen.overlay", "startup-delay-us = <2000>", "startup-delay-us = <6000>")
     out = ask(lumen, "dt_node", "imu")
-    assert "fresh 1 (unaffected by your edit to app/boards/lumen.overlay)" in out
+    assert re.search(r"fresh [1-9]\d* \(unaffected by your edit to app/boards/lumen\.overlay\)", out)
 
 
 def test_every_hardware_lookup_ends_with_a_freshness_footer(lumen):
