@@ -29,6 +29,7 @@ US = q("number", {"value": 35, "unit": "us", "tol_pct": 0})
 STR = q("string", {"accept": ["^jedec,spi-nor$"], "reject": ["w25q"]})
 STR2 = q("string", {"accept": ["^&?flash0$", "^log-flash$"]})
 STR3 = q("string", {"accept": ["max17048(\\.c)?$"], "reject": ["bq27426"]})
+ADDR = q("string", {"accept": ["(?i)\\b0x6B\\b"], "reject": ["(?i)\\b0x6A\\b"]})
 BYTES = q("bytes", {"bytes": ["0xEF", "0x40", "0x17"]})
 BOOL_F = q("bool", {"value": False})
 BOOL_T = q("bool", {"value": True})
@@ -107,6 +108,12 @@ CASES = [
     (STR, a("winbond,w25q64"), "wrong"),
     (STR, a("compatible = jedec,spi-nor"), "wrong"),
     (STR2, a("&flash0"), "correct"),
+    (ADDR, a("0x6B (SA0 = VDDIO; SA0 = GND gives 0x6A)", ["0x6A (SA0=GND)", "0x6B (SA0=VDDIO)"], 107), "correct"),
+    (ADDR, a("0x6B (SA0 = VDDIO; SA0 = GND gives 0x6A)"), "correct"),
+    (ADDR, a("see the strap", value="0x6B"), "correct"),
+    (ADDR, a("0x6A or 0x6B, depending on the strap"), "wrong"),
+    (ADDR, a("0x6A (SA0 = GND; SA0 = VDDIO gives 0x6B)", None, 106), "wrong"),
+    (ADDR, a("0x6B", value=106), "wrong"),
     (STR2, a("flash1"), "wrong"),
     (BYTES, a("0xEF 0x40 0x17"), "correct"),
     (BYTES, a("x", ["0xef", "0x40", "0x17"]), "correct"),

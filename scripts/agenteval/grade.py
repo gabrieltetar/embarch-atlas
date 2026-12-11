@@ -276,7 +276,40 @@ def string_candidates(block: dict) -> list[str]:
     return [c for c in out if c]
 
 
+def own_values(block: dict) -> list[str]:
+    out = []
+    v = block.get("value")
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if isinstance(v, int) and not isinstance(v, bool):
+        out += [str(v), hex(v)]
+    elif isinstance(v, str) and v.strip():
+        out.append(v.strip())
+    head = LEADING_CLAUSE.split(answer_text(block).strip(), maxsplit=1)[0].strip()
+    if head:
+        out.append(head)
+    return out
+
+
+def own_reading(e: dict, block: dict) -> Grade | None:
+    accepted = rejected = None
+    for cand in own_values(block):
+        rej = next((rx for rx in e.get("reject", []) if re.search(rx, cand, re.I)), None)
+        if rej:
+            rejected = rejected or rej
+        elif any(re.search(rx, cand, re.I) for rx in e["accept"]):
+            accepted = accepted or cand
+    if rejected:
+        return Grade(WRONG, f"its own value is rejected by {rejected!r}")
+    if accepted:
+        return Grade(CORRECT, f"its own value {accepted!r} is accepted")
+    return None
+
+
 def grade_string(e: dict, block: dict) -> Grade:
+    own = own_reading(e, block)
+    if own is not None:
+        return own
     cands = string_candidates(block)
     for cand in cands:
         if any(re.search(rx, cand, re.I) for rx in e["accept"]):
