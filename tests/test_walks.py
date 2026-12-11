@@ -239,3 +239,9 @@ def test_strap_conditions_read_generically():
     assert derive.strap_condition("A0 tied to SDA", "A0", pins) == (None, None, "SDA")
     assert derive.strap_condition("MODE high", "MODE", pins) == ("high", None, None)
     assert derive.strap_condition("SA0 pulled down to ground", "SA0", pins) == ("low", None, None)
+
+
+def test_the_skill_says_a_yes_no_question_is_answered_as_asked():
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    assert "**Answer a yes/no question as asked.**" in skill
+    assert "never \"yes, indirectly\" or \"yes, but\n  only\"" in skill and "goes in the basis, stated apart from the verdict" in skill

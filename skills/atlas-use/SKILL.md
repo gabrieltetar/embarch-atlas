@@ -70,6 +70,12 @@ truncation line remains; do not fall back to reading files by hand.
   not read), is labelled `llm-unverified`, never `llm-verified`, `deterministic` or
   `engineer-declared`, and it names what was not checked. Look the fact up first when one
   call would settle it.
+- **Answer a yes/no question as asked.** The verdict answers the question's direct sense,
+  about the thing it names: "is X controlled by Y?" asks whether Y acts on X itself (its own
+  enable, switch, reset or pin), not whether Y can reach X through something broader. Start
+  the answer with the bare verdict, `yes` or `no`, never "yes, indirectly" or "yes, but
+  only". An indirect path (a pin that cuts an upstream rail, a reset that takes the whole
+  board down) goes in the basis, stated apart from the verdict.
 - **A quirk beats a table.** Read the card's quirks before trusting a limit or a
   register reset: conditions in footnotes, values that differ between tables,
   figure-only behaviour, silent defaults.
