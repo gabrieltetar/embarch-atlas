@@ -114,9 +114,14 @@ def pinned(a, layer: bool = True) -> Source:
 
 
 def _use_layer(src: Source, a, layer: Path) -> None:
+    from . import codeload
     from . import load as LD
     from .stale import head
     src.label = LD.layer_label(a.atlas, layer)
+    src.layer = layer
+    cc = codeload.layer_cc(layer)
+    if cc is not None:
+        src.cc, src.bdir = cc, cc.parent
     stamp = _json_or_none(a.atlas / "atlas.json") or {}
     src.pinned = {"name": a.atlas.name, "dt": a.atlas / "dt.json", "kconfig": a.atlas / "kconfig.json",
                   "uncommitted": not stamp.get("dirty") and bool(stamp.get("commit")) and stamp.get("commit") == head(a.dir)}

@@ -1429,8 +1429,12 @@ def code(a: Atlas, symbol: str, build: str | None = None, show: str = "all", mat
     `vs`: another build dir, or "pinned": each definition's diff between the two (a file: its changed,
     added and removed definitions). From the pinned build, or the build dir `build` names."""
     from . import buildq, codeq
+    plane = None
     try:
         src = buildq.source(a, build)
+        if getattr(src, "layer", None) is not None:
+            from . import codeload
+            plane = codeload.ensure(src.layer, Path(a.dir).resolve().parents[1])
         idx = codeq.for_source(src)
         other = oidx = None
         if vs:
@@ -1442,6 +1446,10 @@ def code(a: Atlas, symbol: str, build: str | None = None, show: str = "all", mat
     head = codeq.src_line(src, idx) + (f" vs {codeq.src_line(other, oidx)}" if other else "")
     extra = (f"query={symbol!r}" + (f" show={show}" if show != "all" and not vs else "")
              + (f" match={match!r}" if match else "") + (f" vs={vs!r}" if vs else ""))
+    if plane:
+        body += (f"\ncode plane: {plane['state']} from the bench build's compile_commands.json"
+                 + (f" ({plane['units']} units, {plane['claims']} claims, {plane['seconds']} s)" if plane.get("units") is not None
+                    else f" ({plane['claims']} claims)"))
     return _cap(_header(head, extra=extra) + body + "\n", "code", offset)
 
 

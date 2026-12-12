@@ -119,7 +119,7 @@ class Graph:
 
     def src_of(self, c: sqlite3.Row) -> str:
         for s in json.loads(c["src"] or "[]"):
-            if s.get("kind") == "file":
+            if s.get("kind") in ("file", "tu"):
                 return f"{s['path']}:{s['line']}" if s.get("line") else s["path"]
         return ""
 
@@ -622,6 +622,15 @@ def code(g: Graph, start: str) -> Result:
     for c in g.out(node, "binds"):
         r.lines.append(f"{node} bound by {c['o']}")
         r.cite(c["o"])
+        r.use(c["id"])
+    for p in ("reads", "calls"):
+        rows = g.out(node, p) if node.startswith("code:") else g.inn(node, p)
+        for c in rows[:12]:
+            other = c["o"] if node.startswith("code:") else c["s"]
+            verb = p if node.startswith("code:") else ("read by" if p == "reads" else "called by")
+            r.lines.append(f"{node} {verb} {other} ({g.src_of(c)})")
+            r.cite(other)
+            r.use(c["id"])
     if start.startswith("cfg:"):
         return config(g, start)
     try:

@@ -306,6 +306,8 @@ def project(ad: Path, atlas: Path | None) -> tuple[Builder, list, list[dict], li
         from . import derive
         derive.run(b, ad, atlas)
         project_bounds(b, atlas)
+        from . import codeload
+        codeload.project(b, ad, atlas)
         edges = project_graph(b, atlas)
         sl = _jsonl(atlas / "second_look.jsonl")
         v = _json(atlas / "violations.json") or {}
@@ -442,11 +444,21 @@ def freshness(con: sqlite3.Connection, cid: str, f, seen: set[str] | None = None
             mk = f.loc_mark(path[3:], int(s["line"]))
             if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
                 worst = mk
+        elif s.get("kind") == "tu" and path.startswith("fw:"):
+            mk = tu_mark(f, path[3:])
+            if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
+                worst = mk
     for pid in json.loads(row["premises"] or "[]"):
         mk = freshness(con, pid, f, seen)
         if RANK_MARK[mk[0]] > RANK_MARK[worst[0]]:
             worst = mk
     return worst
+
+
+def tu_mark(f, rel: str) -> tuple[str, str | None]:
+    if rel not in f.files:
+        return "unknown", rel
+    return ("stale", rel) if rel in f.changes() else ("fresh", None)
 
 
 def fw_files(con: sqlite3.Connection, cid: str, seen: set[str] | None = None) -> set[str]:
@@ -458,7 +470,7 @@ def fw_files(con: sqlite3.Connection, cid: str, seen: set[str] | None = None) ->
     if row is None:
         return set()
     out = {str(s["path"])[3:] for s in json.loads(row["src"] or "[]")
-           if s.get("kind") == "file" and str(s.get("path") or "").startswith("fw:")}
+           if s.get("kind") in ("file", "tu") and str(s.get("path") or "").startswith("fw:")}
     for pid in json.loads(row["premises"] or "[]"):
         out |= fw_files(con, pid, seen)
     return out
