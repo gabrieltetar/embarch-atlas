@@ -104,3 +104,8 @@ def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
     for text in ("the fact is llm-unverified", "checked the page", "a group the engineer has not confirmed",
                  "the trace could not resolve the diode"):
         assert not A.says_unchecked({}, text), text
+
+
+def test_grader_only_keys_never_reach_the_question():
+    q = {"q": "Which file and input?", "type": "map", "expect": {"file": "power.c", "adc_input": "AIN0", "aliases": {"adc_input": ["ADC channel 0"]}, "tol_pct": 5}}
+    assert A.question_text(q) == "Which file and input?\n\nGive `items` as an object with exactly these keys: `file`, `adc_input`."
