@@ -23,8 +23,9 @@ def path(atlas_dir: Path) -> Path:
 
 
 def log(atlas_dir: Path, tool: str, query: str, kind: str, why: str) -> None:
-    rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": tool, "query": query, "type": kind,
-           "why": why[:300]}
+    now = time.time()
+    rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "at": now, "tool": tool, "query": query,
+           "type": kind, "why": why[:300]}
     try:
         with open(path(atlas_dir), "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")

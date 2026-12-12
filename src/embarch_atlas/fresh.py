@@ -420,6 +420,9 @@ def own_answer(text: str) -> str:
     return "\n".join(lines[:end])
 
 
+CHECKED = "; the working tree was checked against the build, file by file"
+
+
 def footer(f: Freshness, cited: int, built: str | None = None) -> list[str]:
     ed = f.edits()
     if ed and built:
@@ -431,7 +434,7 @@ def footer(f: Freshness, cited: int, built: str | None = None) -> list[str]:
     if cited:
         return []
     name = f.stamp().get("id") or f.atlas.name
-    return [f"freshness: fresh: no firmware input changed since the build ({name})"]
+    return [f"freshness: fresh: no firmware input changed since the build ({name}){CHECKED}"]
 
 
 def mark_lines(lines: list[str], f: Freshness | None) -> list[str]:
@@ -502,7 +505,8 @@ def annotate(text: str, f: Freshness | None, tool: str, built: str | None = None
         tail.append(f"freshness: {total} firmware facts cited: {counts[FRESH]} "
                     + (unaffected_tag(spared) if spared and counts[FRESH] else "fresh") + f", {counts[STALE]} stale"
                     + (f" ({', '.join(stale_files)}: edited, not built; the next EmbArch build refreshes them)" if stale_files else "")
-                    + (f", {counts[UNKNOWN]} unknown (no build record)" if counts[UNKNOWN] else ""))
+                    + (f", {counts[UNKNOWN]} unknown (no build record)" if counts[UNKNOWN] else "")
+                    + (CHECKED if not f.edits() and not counts[STALE] and not counts[UNKNOWN] else ""))
     if scope:
         sc = f.scope(scope)
         if sc and (not total or NEGATIVE.search(own_answer(text))):

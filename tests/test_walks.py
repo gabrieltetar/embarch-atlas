@@ -245,3 +245,34 @@ def test_the_skill_says_a_yes_no_question_is_answered_as_asked():
     skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
     assert "**Answer a yes/no question as asked.**" in skill
     assert "never \"yes, indirectly\" or \"yes, but\n  only\"" in skill and "goes in the basis, stated apart from the verdict" in skill
+
+
+def test_a_switch_node_walks_to_the_parts_its_rail_powers(lumen):
+    out = call(lumen, "dt_node", "sns_switch")
+    assert "main:U8 switches net:main:3V3_SNS = net:head:3V3_SNS: powers head:U1 ALS17 (VDD), main:U7 IMX330 (VDD, VDDIO)" in out
+
+
+def test_the_init_walk_of_a_switch_prints_each_load_and_its_timing_under_its_label(lumen):
+    out = call(lumen, "trace", "sns_switch", "init")
+    assert "tON" in out and "head:U1 timing: als17.ec.tPU" in out and "main:U7 timing: imx330.ec.tBOOT" in out
+    assert "· weakest: llm-verified" in out
+
+
+def test_a_walk_that_prints_document_facts_counts_them_in_its_footer(lumen):
+    impact = call(lumen, "trace", "main:U8", "impact")
+    assert "· 0 claims" not in impact and "· weakest: deterministic" in impact
+    reg = call(lumen, "trace", "imu", "register")
+    assert "prov=llm-verified" in reg and "· weakest: llm-verified" in reg
+
+
+def test_a_clean_tree_footer_says_the_working_tree_was_checked(lumen):
+    assert "the working tree was checked against the build, file by file" in call(lumen, "trace", "main:U8", "impact")
+    assert "3 fresh, 0 stale; the working tree was checked against the build" in call(lumen, "dt_node", "sns_switch")
+
+
+def test_the_skill_says_a_printed_fact_is_checked_and_to_look_up_what_the_answer_rests_on():
+    from embarch_atlas import mcp_server
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    assert "A printed fact is checked to its provenance" in skill and "Outside this question:" in skill
+    assert "Write \"not checked\" only\n  for what no lookup holds" in skill
+    assert "make it instead" in mcp_server.INSTRUCTIONS and "working-tree check" in mcp_server.INSTRUCTIONS

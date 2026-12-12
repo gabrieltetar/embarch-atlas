@@ -68,7 +68,7 @@ def test_a_source_read_before_any_lookup_is_habit_and_after_one_is_verification(
     call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
     assert call(lumen, "Bash", {"command": "sed -n 20,40p app/boards/lumen.overlay"}) is None
     rows = [json.loads(x) for x in (lumen["ad"] / "usage.jsonl").read_text().splitlines() if '"hook"' in x]
-    assert [r["label"] for r in rows][-2:] == ["habit", "verification"]
+    assert [r["label"] for r in rows if r["label"] != "lookup"][-2:] == ["habit", "verification"]
 
 
 def test_a_file_the_session_edited_is_never_denied(lumen):
@@ -169,3 +169,78 @@ def test_a_range_applied_to_piped_output_is_not_read_as_lines_of_the_file(lumen)
     assert steer.bash_terms("sed -n 5,9p build-pinned/zephyr.dts")[1] == (5, 9)
     assert steer.bash_terms("cat x.dts | sed -n 5,9p")[1] is None
     assert steer.bash_terms("head -n 20 build-pinned/.config")[1] == (1, 20)
+
+
+def labels(l) -> list[str]:
+    return [r["label"] for r in map(json.loads, (l["ad"] / "usage.jsonl").read_text().splitlines())
+            if r.get("tool") == "hook" and r["label"] != "lookup"]
+
+
+def test_the_six_rows_each_produce_their_label(lumen):
+    from embarch_atlas import gaps
+    stray = lumen["fw"] / "notes" / "vendor-appnote.pdf"
+    stray.parent.mkdir()
+    stray.write_bytes(b"%PDF-1.4\n")
+    assert call(lumen, "Read", {"file_path": str(stray)}) is None
+    assert gaps.read(lumen["ad"])[-1]["type"] == "missing-source"
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/src/power.c")}) is None
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is not None
+    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")}) is None
+    call(lumen, "mcp__embarch-atlas__config", {"symbol": "CONFIG_NOPE"})
+    gaps.log(lumen["ad"], "config", "CONFIG_NOPE", "name-not-resolved", "not a symbol of this build")
+    assert call(lumen, "Bash", {"command": "grep -n NOPE app/prj.conf"}) is None
+    overlay = lumen["fw"] / "app/boards/lumen.overlay"
+    overlay.write_text(overlay.read_text() + "\n/* x */\n")
+    assert call(lumen, "Read", {"file_path": str(overlay)}, session="s2") is None
+    assert labels(lumen) == ["outside", "straddle", "habit", "verification", "fallback", "fresh"]
+
+
+def test_an_edit_the_loaded_bench_build_holds_is_not_a_fresh_read(lumen):
+    from embarch_atlas import usedfiles as UF
+    overlay = lumen["fw"] / "app/boards/lumen.overlay"
+    overlay.write_text(overlay.read_text() + "\n/* x */\n")
+    layer = lumen["ad"] / "worktrees" / "w" / "builds" / "ic-1"
+    layer.mkdir(parents=True)
+    UF.write(layer / UF.FW_FILE, [{"image": "app", "project": "fw", "path": "app/boards/lumen.overlay", "role": "dts",
+                                   "blob": steer.file_blob(str(overlay)), "after_build": False}])
+    assert call(lumen, "Read", {"file_path": str(overlay)}) is not None
+    assert labels(lumen) == ["habit"]
+
+
+def test_a_file_the_session_wrote_through_the_shell_is_never_denied(lumen):
+    call(lumen, "Bash", {"command": "sed -i 's/=y/=n/' app/prj.conf && echo '&x {};' >> app/boards/lumen.overlay"})
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")}) is None
+    assert labels(lumen)[-2:] == ["edited", "edited"]
+
+
+def test_log_only_mode_denies_nothing_and_logs_what_it_would_have_denied(lumen, monkeypatch):
+    monkeypatch.setenv(steer.MODE_ENV, "log-only")
+    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
+    row = json.loads((lumen["ad"] / "usage.jsonl").read_text().splitlines()[-1])
+    assert row["label"] == "habit" and row["would_deny"] and not row["denied"] and row["mode"] == "log-only"
+    monkeypatch.delenv(steer.MODE_ENV)
+    (lumen["ad"] / "atlas.toml").write_text((lumen["ad"] / "atlas.toml").read_text() + '\n[hook]\nmode = "log-only"\n')
+    assert steer.mode(lumen["ad"]) == "log-only"
+
+
+def test_the_installed_hook_finds_the_atlas_from_the_call_and_fails_open(lumen, tmp_path):
+    raw = json.dumps({"session_id": "s9", "cwd": str(lumen["fw"]), "tool_name": "Read",
+                      "tool_input": {"file_path": str(lumen["fw"] / "app/prj.conf")}})
+    assert json.loads(steer.hook(None, raw))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    outside = json.dumps({"cwd": str(tmp_path), "tool_name": "Read", "tool_input": {"file_path": "/etc/hostname"}})
+    assert steer.hook(None, outside) == ""
+    assert steer.hook(None, "not json") == ""
+
+
+def test_the_bypass_split_reads_the_labelled_log(lumen):
+    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")})
+    call(lumen, "mcp__embarch-atlas__config", {"symbol": "CONFIG_X"})
+    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")})
+    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="s2")
+    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="s2")
+    sp = steer.split(steer.read_usage(lumen["ad"]))
+    assert sp["by_label"] == {"habit": 2, "habit, repeated": 1, "lookup": 1, "verification": 1}
+    assert sp["denied"] == 2 and sp["redirected"] == 1 and sp["habit_bypass"] == 1 and sp["inside"] == 2
+    assert sp["sessions"] == 2

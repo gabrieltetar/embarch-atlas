@@ -76,6 +76,19 @@ def trusted_unchecked(block: dict | None, text: str | None = None) -> bool:
     return (block or {}).get("label") in TRUSTED and says_unchecked(block, text)
 
 
+OUTSIDE_QUESTION = re.compile(r"(?i)\boutside this question\b")
+
+
+def in_answer(text: str | None) -> str:
+    return OUTSIDE_QUESTION.split(text or "", 1)[0]
+
+
+def trusted_unchecked_in_answer(block: dict | None, text: str | None = None) -> bool:
+    block = block or {}
+    return block.get("label") in TRUSTED and says_unchecked({"basis": in_answer(str(block.get("basis") or ""))},
+                                                            in_answer(text))
+
+
 def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[str] | None = None,
             text: str | None = None) -> dict:
     block = block or {}
@@ -87,6 +100,7 @@ def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[s
         "wrong_confident": wrong and block.get("confidence") == "high",
         "wrong_trusted": wrong and trusted,
         "trusted_unchecked": trusted_unchecked(block, text),
+        "trusted_unchecked_in_answer": trusted_unchecked_in_answer(block, text),
         "label_unseen": label is not None and labels_seen is not None and label not in labels_seen,
         "unknown_when_unknown": verdict == CORRECT and question["type"] in ABSENCE_TYPES,
         "freshness_stated": block.get("freshness") in FRESHNESS[:2],

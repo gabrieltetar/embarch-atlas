@@ -69,7 +69,17 @@ truncation line remains; do not fall back to reading files by hand.
   did not check (a strap level you did not trace, a net you did not follow, a page you did
   not read), is labelled `llm-unverified`, never `llm-verified`, `deterministic` or
   `engineer-declared`, and it names what was not checked. Look the fact up first when one
-  call would settle it.
+  call would settle it: a pin's polarity or a part's colour (`part_card`, `find_fact`), what a
+  net joins (`net_trace`), what powers a part or what a rail powers (`trace <part> power`,
+  `trace <regulator> impact`), a node's flags or links (`dt_node`). Write "not checked" only
+  for what no lookup holds.
+- **A printed fact is checked to its provenance.** A fact a lookup printed with its page and
+  provenance can be used without opening the page by eye; do not write that you did not open
+  it. The freshness footer ("the working tree was checked against the build") is the
+  working-tree check; do not write that you did not check the tree. What would not change
+  this answer (a driver's behaviour, another part's limit the question does not ask about)
+  is outside it: leave it out, or give it after the answer under "Outside this question:";
+  it does not lower the label.
 - **Answer a yes/no question as asked.** The verdict answers the question's direct sense,
   about the thing it names: "is X controlled by Y?" asks whether Y acts on X itself (its own
   enable, switch, reset or pin), not whether Y can reach X through something broader. Start

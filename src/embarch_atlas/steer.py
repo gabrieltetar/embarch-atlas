@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,6 +20,12 @@ EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 ATLAS_PREFIX = "mcp__embarch-atlas__"
 RECENT = 6
 HASH_LIMIT = 8 << 20
+MODES = ("deny-once", "log-only")
+MODE_ENV = "EMBARCH_ATLAS_HOOK_MODE"
+GAP_TAIL_BYTES = 16384
+SOURCE_EXT = (".pdf", ".dts", ".dtsi", ".overlay", ".conf", ".kicad_sch", ".sch", ".net")
+WRITERS = re.compile(r"^(tee|touch|truncate|cp|mv|install|patch)$")
+INPLACE = {"sed": ("-i", "--in-place"), "perl": ("-i", "-pi", "-pi.bak"), "ruby": ("-i",)}
 READERS = re.compile(r"^(cat|head|tail|sed|awk|grep|egrep|fgrep|rg|less|more|strings|xxd|od|nl|cut|sort|uniq|wc|diff|python3?|"
                      r"pdftotext|pdftoppm|pdfinfo|mutool|jq|yq)$")
 GIT_READS = ("show", "diff", "log", "grep", "blame", "cat-file")
@@ -48,6 +55,7 @@ SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
 SUGGEST_MAX = 4
 PLAIN_PROPS = {"compatible", "status", "phandle"}
 READ_DEFAULT_LINES = 2000
+WHOLE_FILE = (1, 1 << 30)
 MIN_TERM = 3
 
 
@@ -293,6 +301,8 @@ def wants(kind: str, target: str) -> str:
 def suggest(b: "Boundary", kind: str, target: str, tool: str, inp: dict) -> tuple[list[str], list[str]]:
     terms, rng = call_terms(tool, inp)
     want = wants(kind, target)
+    if not terms and not rng and kind in ("devicetree", "kconfig") and tool != "Glob":
+        rng = WHOLE_FILE
     hits: list[tuple] = []
     if want == "document":
         hits += doc_hits(b, target, terms)
@@ -322,12 +332,15 @@ def blob(data: bytes) -> str:
 def generate(ad: Path, atlas: Path, fw: Path) -> dict:
     from . import usedfiles as UF
     files: dict[str, str] = {}
+    blobs: dict[str, str] = {}
     for r in UF.read(atlas / UF.FW_FILE):
         if r.get("project") != UF.FW_PROJECT:
             continue
         kind = {"dts": "devicetree", "conf": "kconfig", "kconfig": "kconfig"}.get(r.get("role"), "code")
         if files.get(r["path"]) not in ("devicetree", "kconfig"):
             files[r["path"]] = kind
+        if r.get("blob") and kind in ("devicetree", "kconfig"):
+            blobs[r["path"]] = r["blob"]
     docs = []
     for d in sorted((ad / "docs").glob("*/doc.json")):
         try:
@@ -359,7 +372,8 @@ def generate(ad: Path, atlas: Path, fw: Path) -> dict:
     d = (stamp.get("build") or {}).get("dir")
     if d:
         dirs.append(os.path.normpath(str(ad / d)))
-    return {"atlas": atlas.name, "fw": str(fw), "files": dict(sorted(files.items())), "documents": sorted(set(docs)),
+    return {"atlas": atlas.name, "fw": str(fw), "files": dict(sorted(files.items())), "blobs": dict(sorted(blobs.items())),
+            "documents": sorted(set(docs)),
             "internal_blobs": internal, "internal_sizes": sorted(sizes), "internal_dirs": dirs,
             "nodes": nodes_of(atlas), "symbols": symbols_of(atlas), "sources": sources_of(ad, atlas),
             "doc_parts": doc_parts_of(ad), "generated": time.time()}
@@ -374,6 +388,17 @@ def write_boundary(ad: Path, atlas: Path, fw: Path) -> Path:
     p = boundary_path(atlas)
     p.write_text(json.dumps(b, indent=1) + "\n")
     return p
+
+
+def loaded_blobs(ad: Path, rel: str) -> set[str]:
+    from . import usedfiles as UF
+    out = set()
+    for led in sorted(Path(ad).glob(f"worktrees/*/builds/*/{UF.FW_FILE}")):
+        try:
+            out |= {r["blob"] for r in UF.read(led) if r.get("path") == rel and r.get("blob")}
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
 
 
 def loaded_build_dirs(ad: Path, fw: str = "") -> list[str]:
@@ -432,6 +457,19 @@ class Boundary:
         self.symbol_set = set(self.symbols)
         self.sources = {k: [tuple(x) for x in v] for k, v in (data.get("sources") or {}).items()}
         self.doc_parts = dict(data.get("doc_parts") or {})
+        self.built_blobs = dict(data.get("blobs") or {})
+
+    def rel(self, path: str) -> str | None:
+        p = os.path.normpath(path)
+        return os.path.relpath(p, self.fw) if self.fw and under(p, self.fw) else None
+
+    def changed_since_build(self, path: str) -> bool:
+        rel = self.rel(path)
+        built = self.built_blobs.get(rel or "")
+        if not built or not os.path.isfile(path):
+            return False
+        now = file_blob(path)
+        return now is not None and now != built and now not in loaded_blobs(self.ad, rel or "")
 
     def classify(self, path: str) -> str:
         p = os.path.normpath(path)
@@ -458,6 +496,38 @@ def _tokens(cmd: str) -> list[str]:
         return list(lex)
     except ValueError:
         return cmd.split()
+
+
+def bash_writes(cmd: str, cwd: str) -> list[str]:
+    out: list[str] = []
+    toks = _tokens(cmd)
+    cur = cwd
+    seg: list[str] = []
+
+    def path(t: str) -> str:
+        return os.path.normpath(os.path.join(cur, os.path.expanduser(t)))
+
+    for i, t in enumerate(toks + [";"]):
+        if t in (">", ">>", "&>", "1>", "2>") and i + 1 < len(toks) and toks[i + 1] not in SEPARATORS:
+            if toks[i + 1] not in ("/dev/null", "&1", "&2"):
+                out.append(path(toks[i + 1]))
+            continue
+        if t not in SEPARATORS and not set(t) <= set(";&|()<>"):
+            seg.append(t)
+            continue
+        if seg:
+            name = os.path.basename(seg[0])
+            args = [a for a in seg[1:] if not a.startswith("-")]
+            if name in ("cd", "pushd") and args:
+                cur = path(args[0])
+            elif name in INPLACE and any(a in INPLACE[name] or a.startswith("-i") for a in seg[1:]):
+                out += [path(a) for a in args[1:]] if name == "sed" and not any(a.startswith("-e") for a in seg[1:]) else [path(a) for a in args]
+            elif WRITERS.match(name) and args:
+                out += [path(a) for a in (args[-1:] if name in ("cp", "mv", "install") else args)]
+            elif name == "git" and seg[1:2] in (["checkout"], ["restore"], ["apply"]) and args[1:]:
+                out += [path(a) for a in args[1:]]
+        seg = []
+    return out
 
 
 def bash_targets(cmd: str, cwd: str) -> list[str]:
@@ -504,6 +574,44 @@ def targets(tool: str, inp: dict, cwd: str) -> list[str]:
 RANK = {"internal": 5, "devicetree": 4, "kconfig": 4, "document": 4, "code": 2, "atlas": 1, "outside": 0}
 
 
+def mode(ad: Path) -> str:
+    env = os.environ.get(MODE_ENV, "")
+    if env in MODES:
+        return env
+    try:
+        import tomllib
+        with open(Path(ad) / "atlas.toml", "rb") as fh:
+            m = str((tomllib.load(fh).get("hook") or {}).get("mode") or "")
+        return m if m in MODES else MODES[0]
+    except (OSError, ValueError):
+        return MODES[0]
+
+
+def missed_since(ad: Path, at: float) -> bool:
+    p = Path(ad) / "gaps.jsonl"
+    try:
+        with open(p, "rb") as fh:
+            fh.seek(max(0, p.stat().st_size - GAP_TAIL_BYTES))
+            tail = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for ln in reversed(tail):
+        try:
+            row = json.loads(ln)
+            when = float(row["at"])
+        except (ValueError, TypeError, KeyError):
+            continue
+        if row.get("tool") in READ_TOOLS:
+            continue
+        return when >= at
+    return False
+
+
+def source_like(path: str) -> bool:
+    name = os.path.basename(path)
+    return name.lower().endswith(SOURCE_EXT) or name.startswith("Kconfig")
+
+
 def state_path(ad: Path, session: str) -> Path:
     return Path(ad) / SESSIONS / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', session or 'none')}.json"
 
@@ -529,6 +637,7 @@ def call_key(tool: str, inp: dict) -> str:
 def decide(b: Boundary, st: dict, tool: str, inp: dict, cwd: str) -> tuple[str, str | None, list[str]]:
     if tool.startswith(ATLAS_PREFIX):
         st["calls"] = (st["calls"] + ["atlas"])[-RECENT:]
+        st["atlas_at"] = time.time()
         return "lookup", None, []
     if tool in EDIT_TOOLS:
         p = inp.get("file_path") or inp.get("notebook_path")
@@ -537,6 +646,10 @@ def decide(b: Boundary, st: dict, tool: str, inp: dict, cwd: str) -> tuple[str, 
         return "edit", None, []
     if tool not in READ_TOOLS:
         return "other", None, []
+    if tool == "Bash":
+        wrote = bash_writes(str(inp.get("command") or ""), cwd)
+        if wrote:
+            st["edited"] = sorted(set(st["edited"]) | set(wrote))
     ts = targets(tool, inp, cwd)
     kinds = [(b.classify(t), t) for t in ts]
     asked = "atlas" in st["calls"]
@@ -547,9 +660,16 @@ def decide(b: Boundary, st: dict, tool: str, inp: dict, cwd: str) -> tuple[str, 
         return "edited", None, [t for _, t in kinds]
     kind, target = max(kinds, key=lambda x: RANK[x[0]])
     if kind in ("outside", "atlas"):
+        if kind == "outside" and source_like(target) and os.path.isfile(target):
+            from . import gaps
+            gaps.log(b.ad, tool, target, "missing-source", "a hardware source the atlas does not hold was read by hand")
         return kind, None, [target]
     if kind == "code":
         return "straddle", None, [target]
+    if kind in ("devicetree", "kconfig") and b.changed_since_build(target):
+        return "fresh", None, [target]
+    if kind != "internal" and asked and missed_since(b.ad, float(st.get("atlas_at") or 0)):
+        return "fallback", None, [target]
     if kind != "internal" and asked:
         return "verification", None, [target]
     key = call_key(tool, inp)
@@ -567,7 +687,9 @@ def message(kind: str, target: str, b: Boundary, sugg: list[str] | None = None, 
             "kconfig": f"{rel} is a configuration fragment inside the hardware atlas's boundary",
             "document": f"{rel} is a hardware document the atlas has distilled"}[kind]
     asked = ", ".join(repr(t) for t in (terms or [])[:SUGGEST_MAX])
-    if sugg:
+    if sugg and not terms and kind in ("devicetree", "kconfig"):
+        ask = f"This file sets, first: {'; '.join(sugg)}. Ask the atlas for the one you need"
+    elif sugg:
         ask = f"Ask the atlas for exactly this: {'; '.join(sugg)}" + (f" (what this call searched for: {asked})" if asked else "")
     else:
         ask = (f"No node, property or symbol of this atlas matches {asked}" if asked else
@@ -603,10 +725,16 @@ def run_hook(ad: Path, raw: str) -> str:
     st = load_state(sp)
     label, deny, ts = decide(b, st, tool, inp, cwd)
     save_state(sp, st)
+    m = mode(ad)
+    if label == "lookup":
+        log(ad, {"tool": "hook", "label": "lookup", "call": tool[len(ATLAS_PREFIX):], "session": ev.get("session_id"),
+                 "at": time.time()})
     if label not in ("lookup", "edit", "other"):
-        log(ad, {"tool": "hook", "label": label, "call": tool, "targets": ts[:4], "denied": deny is not None,
+        kind = b.classify(ts[0]) if ts else "outside"
+        log(ad, {"tool": "hook", "label": label, "kind": kind, "call": tool, "targets": ts[:4],
+                 "denied": deny is not None and m == "deny-once", "would_deny": deny is not None, "mode": m,
                  "session": ev.get("session_id"), "at": time.time()})
-    if deny is None:
+    if deny is None or m != "deny-once":
         return ""
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                               "permissionDecisionReason": deny}})
@@ -625,11 +753,85 @@ def current(ad: Path) -> Path | None:
     return found[-1].parent if found else None
 
 
-def cmd_hook(args) -> int:
+def atlas_for(explicit: str | None, raw: str) -> Path | None:
     from . import common
-    out = run_hook(common.atlas_dir(args.atlas_dir), sys.stdin.read())
+    if explicit:
+        return Path(explicit)
+    try:
+        cwd = Path(str(json.loads(raw or "{}").get("cwd") or os.getcwd()))
+        ad = common.atlas_dir(None, start=cwd)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    return ad if (ad / "atlas.toml").is_file() else None
+
+
+def hook(explicit: str | None, raw: str) -> str:
+    try:
+        ad = atlas_for(explicit, raw)
+        return run_hook(ad, raw) if ad is not None else ""
+    except Exception as e:
+        return json.dumps({"systemMessage": f"embarch-atlas hand-read hook: error, call let through: {e}"})
+
+
+def cmd_hook(args) -> int:
+    out = hook(args.atlas_dir, sys.stdin.read())
     if out:
         print(out)
+    return 0
+
+
+INSIDE = ("habit", "verification", "fallback", "fresh", "straddle", "edited")
+
+
+def read_usage(ad: Path, since: float = 0.0) -> list[dict]:
+    try:
+        lines = (Path(ad) / USAGE).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if r.get("tool") == "hook" and float(r.get("at") or 0) >= since:
+            out.append(r)
+    return out
+
+
+def split(rows: list[dict]) -> dict:
+    by: dict[str, int] = {}
+    for r in rows:
+        by[r["label"]] = by.get(r["label"], 0) + 1
+    redirected = 0
+    sessions: dict[str, list[dict]] = {}
+    for r in rows:
+        sessions.setdefault(str(r.get("session")), []).append(r)
+    for rs in sessions.values():
+        for i, r in enumerate(rs):
+            if r.get("denied") and i + 1 < len(rs) and rs[i + 1]["label"] == "lookup":
+                redirected += 1
+    hand = sum(n for k, n in by.items() if k != "lookup")
+    passed_habit = by.get("habit, repeated", 0) + sum(1 for r in rows if r["label"] == "habit" and not r.get("denied"))
+    inside = sum(1 for r in rows if r["label"] in INSIDE + ("habit, repeated",) and not r.get("denied"))
+    return {"lookups": by.get("lookup", 0), "hand_calls": hand, "by_label": dict(sorted(by.items())),
+            "denied": sum(1 for r in rows if r.get("denied")), "redirected": redirected,
+            "habit_bypass": passed_habit, "inside": inside, "sessions": len(sessions),
+            "gap_reads": sum(1 for r in rows if r["label"] == "outside" and any(source_like(t) for t in r.get("targets") or []))}
+
+
+def cmd_bypass(args) -> int:
+    from . import common
+    ad = common.atlas_dir(args.atlas_dir)
+    since = time.mktime(time.strptime(args.since, "%Y-%m-%d")) if args.since else 0.0
+    sp = split(read_usage(ad, since))
+    print(f"{sp['sessions']} sessions, {sp['lookups']} atlas lookups, {sp['hand_calls']} hand calls the hook saw")
+    for k, n in sp["by_label"].items():
+        if k != "lookup":
+            print(f"  {k:22s} {n}")
+    print(f"denied once: {sp['denied']}, followed by an atlas lookup: {sp['redirected']}")
+    print(f"habit bypass that read a file: {sp['habit_bypass']} of {sp['inside']} hand reads inside the boundary")
+    print(f"hardware sources read outside the boundary (gap lines): {sp['gap_reads']}")
     return 0
 
 
@@ -655,13 +857,16 @@ def register(sub, groups) -> None:
     h = sub.add_parser("hand-read-hook", help="the hand-read hook (PreToolUse): reads the call on stdin, denies a habit read once "
                                     "with the lookup to make instead")
     h.set_defaults(func=cmd_hook)
+    u = sub.add_parser("bypass", help="the hand-read hook's labelled usage log: hand reads by label, denials, habit bypass")
+    u.add_argument("--since", help="only calls from this date on (YYYY-MM-DD)")
+    u.set_defaults(func=cmd_bypass)
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m embarch_atlas.steer")
-    p.add_argument("--atlas-dir", required=True)
+    p.add_argument("--atlas-dir")
     a = p.parse_args(argv)
-    out = run_hook(Path(a.atlas_dir), sys.stdin.read())
+    out = hook(a.atlas_dir, sys.stdin.read())
     if out:
         print(out)
     return 0

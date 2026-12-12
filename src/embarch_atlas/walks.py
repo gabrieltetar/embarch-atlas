@@ -385,6 +385,7 @@ def register(g: Graph, start: str) -> Result:
                 ln = g.facts().get(fc["s"][5:])
                 if ln:
                     r.lines.append(f"  {ln}")
+                    r.use(fc["id"])
             r.use(x["id"])
         r.cite(node, p)
     for t in _type_of(g, start):
@@ -396,6 +397,7 @@ def register(g: Graph, start: str) -> Result:
                     ln = g.facts().get(fc["s"][5:])
                     if ln:
                         r.lines.append(f"  {ln}")
+                        r.use(fc["id"])
             r.cite(t)
     on_bus = g.out(node, "on-bus")
     for b in on_bus:
@@ -412,6 +414,7 @@ def register(g: Graph, start: str) -> Result:
                     ln = g.facts().get(fc["s"][5:])
                     if ln:
                         r.lines.append(f"    {ln}")
+                        r.use(fc["id"])
     if not r.lines:
         r.lines.append(f"{start}: no peripheral instance or register map found")
     r.next = [f'trace(from="{start}", via="identity")']
@@ -469,6 +472,40 @@ def _fw_files(g: Graph) -> list[str]:
     return sorted({x["path"] for x in rows if x.get("project") == UF.FW_PROJECT and x.get("role") in ("tu", "header")})
 
 
+def loads(g: Graph, hw: str, r: Result) -> list[tuple[list[str], list[tuple[str, list[str]]]]]:
+    out = []
+    for reg in g.out(hw, "regulates"):
+        r.use(reg["id"])
+        eq = [n for n, _ in g.same(reg["o"])]
+        fed: list[tuple[str, list[str]]] = []
+        for n in eq:
+            for pc in g.out(n, "powers"):
+                if pc["o"].startswith("hw:") and pc["o"] != hw and pc["o"] not in [x for x, _ in fed]:
+                    r.use(pc["id"])
+                    pins = [name for _, name, net in g.nets_of(pc["o"]) if net in eq and SUPPLY.match(name)]
+                    fed.append((pc["o"], pins))
+        r.cite(*eq, *[x for x, _ in fed])
+        out.append((eq, fed))
+    return out
+
+
+def loads_line(g: Graph, hw: str, eq: list[str], fed: list[tuple[str, list[str]]]) -> str:
+    verb = "switches" if g.out(hw, "switches") else "regulates"
+    return (f"{hw[3:]} {verb} {' = '.join(eq)}: powers "
+            + (", ".join(g.label(x) + (f" ({', '.join(pins)})" if pins else "") for x, pins in fed) or "nothing found"))
+
+
+def timing_lines(g: Graph, hw: str, r: Result, most: int = 3) -> list[str]:
+    out = []
+    for t in [c["o"] for c in g.out(hw, "is-a")]:
+        for c in g.inn(t, "documents"):
+            ln = g.facts().get(c["s"][5:])
+            if ln and "kind=timing" in ln and len(out) < most:
+                out.append(f"{hw[3:]} timing: {ln}")
+                r.use(c["id"])
+    return out
+
+
 def init(g: Graph, start: str) -> Result:
     r = Result("init", start)
     node = start.split("#")[0]
@@ -490,6 +527,13 @@ def init(g: Graph, start: str) -> Result:
             ln = g.facts().get(c["s"][5:])
             if ln and "kind=timing" in ln:
                 r.lines.append(f"  {t} timing: {ln}")
+                r.use(c["id"])
+    own = [node] if node.startswith("hw:") else [c["o"] for c in g.out(node, "represents")]
+    for hw in own:
+        for eq, fed in loads(g, hw, r):
+            r.lines.append("  " + loads_line(g, hw, eq, fed))
+            for x, _ in fed:
+                r.lines += [f"    {ln}" for ln in timing_lines(g, x, r)]
     if not r.lines:
         r.lines.append(f"{start}: requires nothing the devicetree names")
     r.next = [f'trace(from="{start}", via="power")']
@@ -519,6 +563,9 @@ def identity(g: Graph, start: str) -> Result:
         types = [c["o"] for c in g.out(hw, "is-a")]
         r.lines.append(f"{n if nodes else start} represents {g.label(hw)}" + (f", a {', '.join(types)}" if types else ""))
         r.cite(hw, *types)
+        r.use(*[c["id"] for c in g.inn(hw, "represents")], *[c["id"] for c in g.out(hw, "is-a")])
+        for eq, fed in loads(g, hw, r):
+            r.lines.append("  " + loads_line(g, hw, eq, fed))
         picked = {}
         for hp in g.out(hw, "has-pin"):
             for c in g.out(hp["o"], "selects"):
@@ -596,12 +643,13 @@ def impact(g: Graph, start: str) -> Result:
             parts = sorted({x["s"].rsplit("-", 1)[0][4:] for x in g.inn(c["o"], "on-net") if x["s"].startswith("pad:")})
             r.lines.append(f"{start[3:]} {c['v'] or ''} joins {c['o']}: {', '.join(parts)}")
             r.cite(c["o"])
-        for c in g.out(start, "regulates"):
-            fed = sorted({x["o"][3:] for x in g.out(c["o"], "powers") if x["o"].startswith("hw:")})
-            r.lines.append(f"{start[3:]} regulates {c['o']}: feeds {', '.join(fed) or 'nothing found'}")
+            r.use(c["id"])
+        for eq, fed in loads(g, start, r):
+            r.lines.append(loads_line(g, start, eq, fed))
         for c in g.inn(start, "represents"):
             r.lines.append(f"{start[3:]} is described by {c['s']}")
             r.cite(c["s"])
+            r.use(c["id"])
     else:
         return limit(g, start)
     if not r.lines:

@@ -102,7 +102,8 @@ def test_an_atlas_with_no_ledger_answers_as_before(lumen):
     (at / UF.FW_FILE).unlink()
     fresh._CACHE.clear()
     after = ask(lumen, "dt_node", "sns_switch")
-    assert "freshness:" not in after and after == before.split("freshness:")[0].rstrip("\n") + "\n"
+    unmarked = "".join(ln for ln in before.split("freshness:")[0].rstrip("\n").splitlines(True) if not ln.startswith("  fresh "))
+    assert "freshness:" not in after and after == unmarked.rstrip("\n") + "\n"
 
 
 def test_a_conf_edit_stales_the_symbol_it_changes_and_not_its_neighbours(lumen):

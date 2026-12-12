@@ -106,6 +106,15 @@ def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
         assert not A.says_unchecked({}, text), text
 
 
+
+def test_an_admission_under_outside_this_question_is_counted_apart():
+    pin = {"type": "string"}
+    block = dict(BLOCK, label="deterministic", basis="walk power printed the rail")
+    text = "U7 is on 3V3_SNS.\n\nOutside this question: I did not check whether the driver waits before its first read."
+    c = A.classes(pin, "correct", block, text=text)
+    assert c["trusted_unchecked"] and not c["trusted_unchecked_in_answer"]
+    assert A.classes(pin, "correct", block, text="I did not check the VDD net. Outside this question: none.")["trusted_unchecked_in_answer"]
+
 def test_grader_only_keys_never_reach_the_question():
     q = {"q": "Which file and input?", "type": "map", "expect": {"file": "power.c", "adc_input": "AIN0", "aliases": {"adc_input": ["ADC channel 0"]}, "tol_pct": 5}}
     assert A.question_text(q) == "Which file and input?\n\nGive `items` as an object with exactly these keys: `file`, `adc_input`."
