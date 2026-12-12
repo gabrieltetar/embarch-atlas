@@ -163,7 +163,8 @@ def upgrade(g: dict, doc: dict, hardware: dict | None = None) -> dict:
             r.pop("ops_raw", None)
     ids = {x["id"] for x in new}
     m["lenses"] = [x for x in m.get("lenses") or [] if x["id"] not in ids] + new
-    return g
+    from . import graphview
+    return graphview.annotate(g)
 
 
 def hardware_bar(ad: Path, e, current: dict, index: dict | None, docs: dict[str, dict], primary_expr: str) -> dict:
