@@ -79,6 +79,53 @@ def test_the_hand_read_rule_denies_a_habit_read_once_and_labels_the_rest(lumen):
     assert [r["label"] for r in rows] == ["habit", "habit, repeated", "edited"]
 
 
+def denies(name: str, command: str) -> bool:
+    return bool(re.compile(rule(name)["pattern"], re.IGNORECASE).search(command))
+
+
+CASES = json.loads((REPO / "hooks" / "rules-tests" / "block-hand-firmware-build-cases.json").read_text())
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["command"][:40] for c in CASES])
+def test_the_build_redirect_catches_hand_builds_and_lets_host_runs_through(case):
+    assert denies("block-hand-firmware-build", case["command"]) == (case["expect"] == "block"), case["command"]
+
+
+def test_the_build_redirect_cases_cover_both_sides_and_the_marked_repeat():
+    expects = {c["expect"] for c in CASES}
+    assert expects == {"block", "allow"} and any("EMBARCH_HAND_BUILD=1" in c["command"] for c in CASES if c["expect"] == "allow")
+    assert any("twister" in c["command"] for c in CASES if c["expect"] == "allow")
+    assert any("native_sim" in c["command"] for c in CASES if c["expect"] == "allow")
+
+
+def test_the_build_redirect_names_the_tool_to_use_and_how_to_repeat():
+    r = rule("block-hand-firmware-build")
+    assert r["action"] == "block" and r["event"] == "bash" and r["enabled"] == "true"
+    assert "`build`" in r["message"] and "`build_and_flash`" in r["message"] and "EMBARCH_HAND_BUILD=1" in r["message"]
+    assert "twister" in r["message"]
+
+
+def test_the_build_redirect_is_matched_by_hookify_when_it_is_installed():
+    roots = sorted(Path.home().glob(".claude*/plugins/cache/claude-plugins-official/hookify/*/core/rule_engine.py"))
+    if not roots:
+        pytest.skip("hookify is not installed here")
+    sys.path.insert(0, str(roots[-1].parents[1]))
+    try:
+        from core.config_loader import load_rule_file
+        from core.rule_engine import RuleEngine
+    finally:
+        sys.path.pop(0)
+    r = load_rule_file(str(RULES / "block-hand-firmware-build.md"))
+    for case in CASES:
+        ev = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": case["command"]}}
+        out = RuleEngine().evaluate_rules([r], ev)
+        blocked = (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"
+        assert blocked == (case["expect"] == "block"), case["command"]
+    hand = load_rule_file(str(RULES / "atlas-hand-read.md"))
+    ev = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "/x/app.overlay"}}
+    assert RuleEngine().evaluate_rules([hand], ev) == {}
+
+
 def test_the_hand_read_rule_does_nothing_where_there_is_no_atlas(tmp_path):
     ev = {"cwd": str(tmp_path), "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "/etc/hostname"}}
     assert run_rule("atlas-hand-read", ev) is None
