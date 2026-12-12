@@ -73,6 +73,8 @@ class Graph:
         return ((self.nl.get(board) or {}).get("components") or {}).get(ref) or {}
 
     def pin_name(self, pad: str) -> str:
+        if pad.count(":") < 2:
+            return pad.partition(":")[2]
         _, board, rest = pad.split(":", 2)
         ref, _, num = rest.rpartition("-")
         return ((((self.nl.get(board) or {}).get("components") or {}).get(ref) or {}).get("pins") or {}).get(num, {}).get("name") or num
@@ -767,7 +769,7 @@ def about(ad: Path, atlas: Path, thing: str, f=None) -> str:
             for p in sorted(groups):
                 vals = groups[p]
                 out.append(f"  {p} ({len(vals)}): " + ", ".join(vals[:10]) + (f" … +{len(vals) - 10}" if len(vals) > 10 else ""))
-            name = DEFAULT.get(ontology.class_of(s) or "")
+            name = part_walk(g, s) if ontology.class_of(s) == "hw" else DEFAULT.get(ontology.class_of(s) or "")
             if name:
                 r = WALKS[name](g, s)
                 out += [f"walk {name}:"] + [f"  {ln}" for ln in r.lines[:12]] + footer(g, r, f)

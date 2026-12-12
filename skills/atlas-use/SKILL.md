@@ -82,6 +82,10 @@ truncation line remains; do not fall back to reading files by hand.
 - **Mismatches are candidates.** `atlases/<id>/checks.md` lists what passed and what
   disagrees (schematic vs DT vs driver vs datasheet). Report a candidate with both
   sides' sources; never "fix" one side to match the other without the engineer.
+- **A lookup ends in one of three states.** No `end:` line: answered. `end: answered in part (<the missing hop>)`:
+  use what it gave and say which hop the atlas could not make. `end: not covered (<reason>)`: the atlas does not
+  cover this; say so in your answer, then search by hand. Both are logged as coverage gaps for the engineer
+  (`embarch-atlas gaps`); a hand search is the right move only after one of them.
 - **Never infer a board fact.** If the atlas does not have it (a mating rule not yet
   declared, a part without a datasheet), say it is missing and name the document or the
   answer the engineer would need to supply. Missing documents are listed in

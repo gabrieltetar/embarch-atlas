@@ -128,6 +128,11 @@ def _stamped(fn):
                     notes = []
                 if notes:
                     out = out.rstrip("\n") + "\n" + "\n".join(f"load: {n}" for n in notes) + "\n"
+        if getattr(a, "atlas", None) is not None and fn.__name__ in GAP_TOOLS:
+            from . import gaps
+            bound = _bind(sig, a, args, kw)
+            query_text = next((str(v) for k, v in bound.items() if k not in ("a", "offset") and v), "") if bound else ""
+            out = gaps.mark(a.dir, fn.__name__, query_text, out)
         first, nl, rest = out.partition("\n")
         if "stale=" in first or "· platform " in first:
             return out
@@ -142,6 +147,17 @@ def _stamped(fn):
 FRESH_TOOLS = ("dt_node", "config", "pin_trace", "card", "net_trace", "find_fact", "parts", "part_card", "doc_section",
                "find_text", "schematic_text", "register_lookup", "net_find", "group", "connected", "violations", "rule",
                "mismatch_report", "code", "about", "trace")
+GAP_TOOLS = ("about", "trace", "pin_trace", "net_trace", "dt_node", "config", "find_fact", "card", "part_card",
+             "register_lookup", "net_find", "find_text")
+
+
+def _bind(sig, a, args, kw) -> dict | None:
+    try:
+        return dict(sig.bind(a, *args, **kw).arguments)
+    except TypeError:
+        return None
+
+
 WALK_TOOLS = {"card": "address", "pin_trace": "query", "net_trace": "query", "dt_node": "node", "find_fact": "query",
               "parts": "refs", "net_find": "pattern", "part_card": "part", "config": "symbol"}
 FACT_WALK_PARTS = 3
@@ -2602,6 +2618,8 @@ def about(a: Atlas, thing: str, offset: int = 0) -> str:
         body = walks.about(a.dir, a.atlas, thing, fresh.for_atlas(a.dir, a.atlas))
     except (OSError, RuntimeError, ValueError) as e:
         return f"src: none\n\n{e}\n"
+    if "names nothing in this atlas" in body:
+        return f"src: none\n\n{body.strip()} Call `ontology` for what this atlas covers.\n"
     return _cap(_header(f"{a.atlas.name}/graph.db", extra=f"thing={thing!r}") + body, "about", offset)
 
 
@@ -2618,6 +2636,8 @@ def trace(a: Atlas, start: str, via: str, to: str | None = None, offset: int = 0
         body = walks.run(a.dir, a.atlas, start, via, fresh.for_atlas(a.dir, a.atlas))
     except (OSError, RuntimeError, ValueError) as e:
         return f"src: none\n\n{e}\n"
+    if "names nothing in this atlas" in body or body.startswith("no walk "):
+        return f"src: none\n\n{body.strip()} Call `ontology` for what this atlas covers.\n"
     if to:
         keep = [ln for ln in body.splitlines() if to in ln or ln.startswith(("walk ", "—", "  cites", "  next", "  fresh"))]
         body = "\n".join(keep) + "\n"

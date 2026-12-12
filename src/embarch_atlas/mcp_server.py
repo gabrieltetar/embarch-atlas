@@ -32,6 +32,8 @@ INSTRUCTIONS = (
     "`src:` line: cite it. prov=llm-unverified and figure facts are leads, not truth. "
     "An answer's provenance label is the weakest prov the atlas printed for the facts it uses; an answer that "
     "rests on a fact you did not look up or did not check is labelled llm-unverified, never verified. "
+    "A lookup that ends `end: not covered` is outside the atlas: say the atlas does not cover it, then search by hand; "
+    "`end: answered in part` names the hop it could not make. "
     "Mismatches are candidates for the engineer, never facts. For C source the build compiled (Zephyr or firmware), "
     "`code` and `states` answer from that build's own files: use them instead of grep and sed. "
     "An answer that ends `truncated: call again with offset=N` "

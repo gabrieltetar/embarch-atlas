@@ -38,6 +38,8 @@ MODULES = [
     "claims",
     "load",
     "steer",
+    "gaps",
+    "cases",
     "graph",
     "flight",
     "card",
