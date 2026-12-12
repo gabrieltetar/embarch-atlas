@@ -1012,6 +1012,8 @@ def run_join(J, stamp: dict, pins: dict) -> dict:
     """The analysis for `join`: reuses the join's DT, docs and bindings; writes limits.json."""
     rep = analyze(J.dt, J.docs, pins, J.bindings, stamp)
     write_json(J.atlas / "limits.json", rep)
+    from embarch_atlas import bounds
+    bounds.write(J.atlas, bounds.table(rep, J.dt, J.docs))
     return rep
 
 
@@ -1027,7 +1029,10 @@ def run(ad: Path, atlas: Path, log=print) -> dict:
     pins = read_json(atlas / "pins.json") if (atlas / "pins.json").is_file() else {}
     bp = ad / "boards" / "bindings.json"
     bindings = read_json(bp) if bp.is_file() else {}
-    rep = analyze(dt, Docs(ad), pins, bindings, stamp)
+    docs = Docs(ad)
+    rep = analyze(dt, docs, pins, bindings, stamp)
     write_json(atlas / "limits.json", rep)
+    from embarch_atlas import bounds
+    bounds.write(atlas, bounds.table(rep, dt, docs))
     log(f"{stamp.get('id')}: {rep['summary']}")
     return rep

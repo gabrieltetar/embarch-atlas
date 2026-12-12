@@ -2473,8 +2473,11 @@ BUDGET.update({"violations": 3000, "rule": 1200})
 def violations(a: Atlas, rule: str | None = None, cls: str | None = None, severity: str | None = None, entity: str | None = None,
                state: str | None = None, offset: int = 0) -> str:
     """The rule check's violations of this atlas, filtered, the counts line and the not-a-measurement sentence first."""
-    from . import drc
-    return _cap(drc.mcp_violations(a.atlas, rule, cls, severity, entity, state), "violations", offset)
+    from . import bounds, drc
+    out = drc.mcp_violations(a.atlas, rule, cls, severity, entity, state)
+    if a.atlas is not None and out.startswith("src: ") and not out.startswith("src: none"):
+        out = bounds.mark_violations(a.dir, a.atlas, out)
+    return _cap(out, "violations", offset)
 
 
 def rule(a: Atlas, rule_id: str, offset: int = 0) -> str:

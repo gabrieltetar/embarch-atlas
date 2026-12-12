@@ -260,6 +260,23 @@ def project_graph(b: Builder, atlas: Path) -> list[tuple[int, str, str, str, str
     return out
 
 
+def project_bounds(b: Builder, atlas: Path) -> None:
+    from . import bounds
+    rows = bounds.load(atlas)
+    if not rows:
+        return
+    conf = {c["s"]: cid for cid, c in b.claims.items() if c["p"] == "configures" and c["s"].startswith("dt:")}
+    docs = {c["s"]: cid for cid, c in b.claims.items() if c["p"] == "documents"}
+    for r in rows:
+        if r.get("verdict") not in ("inside", "outside"):
+            continue
+        fact = f"fact:{r['record']}"
+        b.add(fact, "limits", r["property"], v=r["verdict"], src={"kind": "store", "path": f"atlases/{atlas.name}/{bounds.FILE}"},
+              premises=[conf.get(r["property"]), docs.get(fact)],
+              extra={"record_prov": r.get("prov"), "compare": r.get("compare"), "group": r.get("group"),
+                     "mapping": r.get("mapping"), "via": r.get("via")})
+
+
 def _json(p: Path) -> Any:
     try:
         return common.read_json(p)
@@ -288,6 +305,7 @@ def project(ad: Path, atlas: Path | None) -> tuple[Builder, list, list[dict], li
         project_kconfig(b, atlas)
         from . import derive
         derive.run(b, ad, atlas)
+        project_bounds(b, atlas)
         edges = project_graph(b, atlas)
         sl = _jsonl(atlas / "second_look.jsonl")
         v = _json(atlas / "violations.json") or {}

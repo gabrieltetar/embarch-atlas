@@ -39,6 +39,7 @@ MODULES = [
     "load",
     "steer",
     "gaps",
+    "bounds",
     "cases",
     "graph",
     "flight",
