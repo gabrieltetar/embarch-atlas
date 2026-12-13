@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__embarch-atlas__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-atlas hand-read-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

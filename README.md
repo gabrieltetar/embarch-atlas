@@ -41,9 +41,15 @@ Python 3.12+, poppler (`pdftotext`, `pdfinfo`, `pdftoppm`), `uv`, and a Zephyr w
 workspace for the builds.
 
 ```sh
-./install.py            # .venv, the `embarch-atlas` command in ~/.local/bin, the skills in ~/.claude/skills
+./install.py            # .venv and the `embarch-atlas` command in ~/.local/bin
 ./install.py --check    # drift report
 ```
+
+The skills and the two hooks ship as a Claude Code plugin, `plugin/`, listed in the EmbArch marketplace
+(`claude plugin install embarch-atlas@embarch`, which `embarch setup` runs in each Claude login it is told
+about). Its hand-read hook calls `embarch-atlas hand-read-hook` from `PATH`. A skill copy an earlier
+`install.py` left in the login's `skills/` folder shows in `--check`; `./install.py --remove-skill-copies`
+deletes it.
 
 ## Use
 

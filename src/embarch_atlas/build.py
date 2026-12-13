@@ -368,10 +368,11 @@ def _tool_git_sha() -> str | None:
 
 
 def skill_versions() -> dict:
-    """sha256[:12] of each atlas skill's SKILL.md: the installed copy, else the repo's."""
+    """sha256[:12] of each atlas skill's SKILL.md: a copy left in the login's skills folder, else the plugin's."""
     out = {}
-    repo_skills = Path(__file__).resolve().parents[2] / "skills"
-    for base in (Path.home() / ".claude" / "skills", repo_skills):
+    repo_skills = Path(__file__).resolve().parents[2] / "plugin" / "skills"
+    login = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    for base in (login / "skills", repo_skills):
         for s in sorted(base.glob("atlas-*/SKILL.md")) if base.is_dir() else []:
             out.setdefault(s.parent.name, sha256_file(s)[:12])
     return out

@@ -66,7 +66,14 @@ MODULES = [
 ]
 
 
+HOOK_VERB = "hand-read-hook"
+
+
 def main(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if args_in[:1] == [HOOK_VERB]:
+        from . import steer
+        return steer.main(args_in[1:])
     parser = argparse.ArgumentParser(prog="embarch-atlas", description=__doc__.splitlines()[0])
     parser.add_argument("--atlas-dir", help="the project's atlas dir (default: <git toplevel>/embarch/atlas)")
     sub = parser.add_subparsers(dest="verb", required=True)

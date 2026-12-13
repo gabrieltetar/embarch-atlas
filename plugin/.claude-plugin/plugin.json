@@ -1,0 +1,10 @@
+{
+  "name": "embarch-atlas",
+  "version": "0.1.0",
+  "description": "EmbArch hardware atlas: the four atlas skills (translate the hardware documents, build, update, use), the hand-read hook that points a session at the atlas lookup instead of a whole datasheet or devicetree, and the rule that sends a firmware build through the EmbArch build tool. Needs the embarch-atlas command on PATH.",
+  "author": {
+    "name": "Gabriel Tetar"
+  },
+  "homepage": "https://github.com/gabrieltetar/embarch-atlas",
+  "license": "MIT"
+}
