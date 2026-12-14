@@ -10,6 +10,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-api hook --rules-dir \"${CLAUDE_PLUGIN_ROOT}/rules\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

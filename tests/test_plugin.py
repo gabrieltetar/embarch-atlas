@@ -41,7 +41,7 @@ def test_every_rule_has_cases_on_both_sides():
     rules = sorted((PLUGIN / "rules").glob("*.md"))
     assert rules
     for r in rules:
-        cases = json.loads((PLUGIN / "rules-tests" / f"{r.stem}-cases.json").read_text())
+        cases = json.loads((PLUGIN / "rules" / f"{r.stem}.cases.json").read_text())
         assert {c["expect"] for c in cases} == {"block", "allow"}, r.name
         assert frontmatter(r)["name"] == r.stem
 
@@ -57,5 +57,5 @@ def test_every_hook_command_is_found_on_path_and_has_a_timeout():
 
 def test_nothing_the_plugin_ships_names_a_home_folder():
     for p in sorted(PLUGIN.rglob("*")):
-        if p.is_file() and "rules-tests" not in p.parts:
+        if p.is_file() and not p.name.endswith(".cases.json"):
             assert not HOME_PATH.search(p.read_text()), p.relative_to(REPO)
