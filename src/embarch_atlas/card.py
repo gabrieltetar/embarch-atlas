@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import common
+from .addresses import CHANNEL
 
 SCHEMA = 1
 WHY_MAX = 5
@@ -92,7 +93,7 @@ class View:
             return a, None
         if a.startswith("prob:") and a[5:] in self.problems:
             return a, None
-        m = re.fullmatch(r"(?:hw:)?(?:(\w+):)?([A-Z]+\d+[A-Z]?)", a)
+        m = re.fullmatch(r"(?:hw:)?(?:(\w+):)?([A-Z]+\d+[A-Z]?" + CHANNEL + ")", a)
         if m:
             boards = [m.group(1)] if m.group(1) else sorted({n.get("board") for n in self.nodes.values() if n.get("board")})
             for b in boards:

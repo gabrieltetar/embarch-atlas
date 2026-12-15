@@ -38,7 +38,7 @@
   "roles": {
    "type": "object",
    "propertyNames": {
-    "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)?$"
    },
    "additionalProperties": {
     "allOf": [
@@ -52,7 +52,7 @@
         "anyOf": [
          {
           "type": "string",
-          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)?$"
          },
          {
           "type": "null"

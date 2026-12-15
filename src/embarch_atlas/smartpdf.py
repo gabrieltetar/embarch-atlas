@@ -162,6 +162,21 @@ def outline_tree(toc: list) -> list[dict[str, Any]]:
     return root
 
 
+def bus_members(net_node: dict[str, Any]) -> list[dict[str, Any]]:
+    return [c for c in net_node["children"] if c["title"] not in NET_KINDS]
+
+
+def read_net(N: dict[str, Any], net_node: dict[str, Any]) -> None:
+    for kind in net_node["children"]:
+        key = NET_KINDS.get(kind["title"])
+        if key == "pins":
+            N["pins"] += [c["title"] for c in kind["children"]]
+        elif key:
+            N[key] += len(kind["children"])
+            if key == "ports":
+                N["port_names"] += [c["title"] for c in kind["children"]]
+
+
 def read_outline(toc: list) -> dict[str, dict[str, Any]]:
     """Sheets -> {page, parent, components {sheet_ref: [(phys_ref, pin)]}, nets {net: {pins, labels, ports, port_names}}, ports}.
 
@@ -179,20 +194,20 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
                 base, n = name, 2
                 while name in sheets:
                     name, n = f"{base}#{n}", n + 1
-                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": []}
+                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": [], "buses": {}}
                 sheets[name] = S
                 for comp in (secs.get("Components") or {"children": []})["children"]:
                     S["components"][comp["title"]] = [physical_ref(comp["title"], p["title"]) for p in comp["children"]]
                 for net in (secs.get("Nets") or {"children": []})["children"]:
-                    N = S["nets"].setdefault(net["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})
-                    for kind in net["children"]:
-                        key = NET_KINDS.get(kind["title"])
-                        if key == "pins":
-                            N["pins"] += [c["title"] for c in kind["children"]]
-                        elif key:
-                            N[key] += len(kind["children"])
-                            if key == "ports":
-                                N["port_names"] += [c["title"] for c in kind["children"]]
+                    members = bus_members(net)
+                    if not members:
+                        read_net(S["nets"].setdefault(net["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []}), net)
+                        continue
+                    S["buses"][net["title"]] = [m["title"] for m in members]
+                    for m in members:
+                        N = S["nets"].setdefault(m["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})
+                        N["bus"] = net["title"]
+                        read_net(N, m)
                 S["ports"] = sorted(p["title"] for p in (secs.get("Ports") or {"children": []})["children"])
                 this = name
             visit([c for c in node["children"] if c["title"] not in SECTIONS or not secs], this)
@@ -201,7 +216,113 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
     return sheets
 
 
-def join_board_nets(sheets: dict[str, dict[str, Any]], issues: list[str]
+# ---------------------------------------------------------------- multi-channel sheets
+
+REPEAT_SHEET = re.compile(r"^Repeat\(([^,()\s]+),(\d+),(\d+)\)$")
+REPEAT_ENTRY = re.compile(r"^Repeat\(([^,()\s]+)\)$")
+BUS_NAME = re.compile(r"^(.+)\[(\d+)\.\.(\d+)\]$")
+CHANNEL_SEPS = (".", "_")
+
+
+def page_repeats(words: Iterable[str]) -> tuple[dict[str, tuple[int, int]], set[str]]:
+    symbols: dict[str, tuple[int, int]] = {}
+    entries: set[str] = set()
+    for t in words:
+        m = REPEAT_SHEET.match(t)
+        if m:
+            symbols[m[1]] = (int(m[2]), int(m[3]))
+            continue
+        m = REPEAT_ENTRY.match(t)
+        if m:
+            entries.add(m[1])
+    return symbols, entries
+
+
+def sheet_repeats(doc, sheets: dict[str, dict[str, Any]]) -> dict[str, tuple[dict[str, tuple[int, int]], set[str]]]:
+    parents = {S["parent"] for S in sheets.values() if S["parent"] in sheets}
+    out = {}
+    for name in parents:
+        pg = sheets[name]["page"]
+        if pg and pg <= doc.page_count:
+            symbols, entries = page_repeats(w[4] for w in doc[pg - 1].get_text("words"))
+            if symbols:
+                out[name] = (symbols, entries)
+    return out
+
+
+def channel_tag(names: list[str], index: int, room: str) -> str | None:
+    if not names:
+        return None
+    for sep in CHANNEL_SEPS:
+        for tag in (f"{sep}{index}", f"{sep}{room}"):
+            if all(n.endswith(tag) and len(n) > len(tag) for n in names):
+                return tag
+    return None
+
+
+def read_channels(sheets: dict[str, dict[str, Any]], repeats: dict[str, tuple[dict[str, tuple[int, int]], set[str]]],
+                  issues: list[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for parent in sorted(repeats, key=natural_key):
+        symbols, entries = repeats[parent]
+        for sym, (first, last) in sorted(symbols.items()):
+            idx = list(range(min(first, last), max(first, last) + 1))
+            for pos, i in enumerate(idx):
+                room = f"{sym}{i}"
+                S = sheets.get(room)
+                if S is None or S["parent"] != parent:
+                    issues.append(f"channel {room} of Repeat({sym},{first},{last}) on sheet {parent} is not in the outline")
+                    continue
+                tag = channel_tag(S["ports"], i, room)
+                if S["ports"] and tag is None:
+                    issues.append(f"channel {room}: its ports share no channel suffix, so none joins the parent sheet")
+                    continue
+                out[room] = {"of": sym, "index": i, "position": pos, "count": len(idx), "tag": tag, "parent": parent,
+                             "entries": entries}
+    return out
+
+
+def channel_links(sheets: dict[str, dict[str, Any]], channels: dict[str, dict[str, Any]],
+                  issues: list[str]) -> list[tuple[str, str]]:
+    links: list[tuple[str, str]] = []
+    for room in sorted(channels, key=natural_key):
+        C = channels[room]
+        S, P = sheets[room], sheets[C["parent"]]
+        port_net = {p: net for net, N in S["nets"].items() for p in N.get("port_names", [])}
+        for port in S["ports"]:
+            entry = port[:-len(C["tag"])]
+            net = port_net.get(port)
+            if net is None:
+                continue
+            if entry in C["entries"]:
+                buses = [b for b in P["buses"] if (m := BUS_NAME.match(b)) and m[1] == entry]
+                spans = {b: BUS_NAME.match(b) for b in buses}
+                fit = [b for b, m in spans.items() if abs(int(m[3]) - int(m[2])) + 1 == C["count"]]
+                if len(fit) != 1:
+                    issues.append(f"channel {room}: repeated entry {entry} meets no bus {entry}[..] of {C['count']} "
+                                  f"members on sheet {C['parent']}, so net {net} joins nothing there")
+                    continue
+                m = spans[fit[0]]
+                member = f"{entry}{min(int(m[2]), int(m[3])) + C['position']}"
+                if member not in P["buses"][fit[0]]:
+                    issues.append(f"channel {room}: bus {fit[0]} on sheet {C['parent']} has no member {member}")
+                    continue
+                links.append((net, member))
+            elif entry in P["nets"]:
+                links.append((net, entry))
+            else:
+                issues.append(f"channel {room}: entry {entry} is no net on sheet {C['parent']}, so net {net} joins nothing there")
+    return links
+
+
+def sheet_entry(S: dict[str, Any], channel: dict[str, Any] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {"page": S["page"], "parent": S["parent"]}
+    if channel:
+        out["channel"] = {"of": channel["of"], "index": channel["index"], "tag": channel["tag"]}
+    return out
+
+
+def join_board_nets(sheets: dict[str, dict[str, Any]], issues: list[str], links: Iterable[tuple[str, str]] = ()
                     ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Board nets from the sheets' nets: same name is one net (Altium joins those through ports, sheet
     entries and power ports), and so are nets that carry a port of the same name on different sheets,
@@ -235,7 +356,14 @@ def join_board_nets(sheets: dict[str, dict[str, Any]], issues: list[str]
         first, *rest = sorted(nets_of)
         for n in rest:
             parent[find(n)] = find(first)
+    linked: set[str] = set()
+    for a, b in links:
+        if a in net_sheets and b in net_sheets:
+            parent[find(a)] = find(b)
+            linked.add(a)
     for p, nets_of in sorted(port_nets.items()):
+        if nets_of <= linked:
+            continue
         if len(port_sheets[p]) < 2 and not (net_sheets.get(p, set()) - port_sheets[p]):
             sh = ", ".join(sorted(port_sheets[p], key=natural_key))
             issues.append(f"port {p} on sheet {sh} (net {', '.join(sorted(nets_of))}) has no partner on another sheet")
@@ -264,7 +392,7 @@ def join_board_nets(sheets: dict[str, dict[str, Any]], issues: list[str]
             B["sheets"].add(sname)
             B["labels"] += N["labels"]
             B["ports"] += N["ports"]
-            if N["labels"] and not N["ports"]:
+            if N["labels"] and not N["ports"] and not N.get("bus"):
                 label_only[b].append(sname)
     return nets, label_only
 
@@ -773,7 +901,8 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
 
     # board nets: one per name, then nets that meet through the same off-sheet port are one net
     refs = set(phys)
-    nets, label_only = join_board_nets(sheets, issues)
+    channels = read_channels(sheets, sheet_repeats(doc, sheets), issues)
+    nets, label_only = join_board_nets(sheets, issues, channel_links(sheets, channels, issues))
     for net, shs in sorted(label_only.items()):
         if len(nets[net]["sheets"]) > 1 and shs:
             issues.append(f"net {net} reaches sheet(s) {', '.join(sorted(shs, key=natural_key))} only through a net label "
@@ -930,7 +1059,7 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
         "board": board,
         "source": {"file": source_file or pdf.name, "sha256": common.sha256_file(pdf)},
         "method": METHOD,
-        "sheets": {s: {"page": sheets[s]["page"], "parent": sheets[s]["parent"]} for s in sorted(sheets, key=natural_key)},
+        "sheets": {s: sheet_entry(sheets[s], channels.get(s)) for s in sorted(sheets, key=natural_key)},
         "components": components,
         "nets": net_out,
         "counts": counts,
@@ -1039,6 +1168,7 @@ _ISSUE_PATTERNS = (   # (kind, regex with optional net / sheets / page groups), 
     ("pin-without-part", re.compile(r"^net (?P<net>.+?) lists pin ")),
     ("pad-name-unpaired", re.compile(r"^(?P<sheets>.+?): pad \S+ has no name: ")),
     ("pin-bookmark-designators", re.compile(r"^.+? on (?P<sheets>.+?): pin bookmarks name several designators")),
+    ("channel-unjoined", re.compile(r"^channel (?P<sheets>[^\s:]+)[: ]")),
 )
 
 

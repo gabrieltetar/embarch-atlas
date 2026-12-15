@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .join import Join, load_join, ohms, pin_norm, pin_sort_key, split_key
+from .addresses import CHANNEL
 
 PASSIVE_RE = re.compile(r"(R|C|L|FB)\d+\w*$")
 SERIES_RE = re.compile(r"(R|L|FB)\d+\w*$")
@@ -66,7 +67,7 @@ def resolve(J: Join, query: str, board: str | None) -> dict:
         boards, item = [head], rest
     else:
         boards, item = ([board] if board in J.boards else sorted(J.boards)), q
-    m = re.fullmatch(r"([A-Za-z]+\d+\w*)-(.+)", item)
+    m = re.fullmatch(r"([A-Za-z]+\d+\w*" + CHANNEL + r")-(.+)", item)
     if m:
         for b in boards:
             if m[1] in J.boards[b].comps:

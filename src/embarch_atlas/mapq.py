@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import features, groupfile, netalias, prov, roles
+from .addresses import CHANNEL
 from .common import OwnedFileError, read_json, read_jsonl
 
 PORT_RE = re.compile(r"^(P[A-Z]\d{1,2}|P\d\.\d{1,2})$")
@@ -530,7 +531,7 @@ def entity_of(c: dict, boards: set[str]) -> str | None:
         return key
     if PORT_RE.match(key):
         return f"pin:{key}"
-    m = re.match(r"^([A-Za-z0-9_]+):([A-Z]+\d+\w*)$", key)
+    m = re.match(r"^([A-Za-z0-9_]+):([A-Z]+\d+\w*" + CHANNEL + ")$", key)
     if m and m[1] in boards:
         return f"hw:{m[1]}:{m[2]}"
     return None

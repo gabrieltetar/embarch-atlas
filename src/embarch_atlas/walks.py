@@ -7,14 +7,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import claims, common, ontology, prov
+from .addresses import CHANNEL
 
 SUPPLY = re.compile(r"^(VDD\w*|VCC\w*|VIN|VS|VBAT|AVDD|DVDD|VDDIO|\+)$", re.I)
 EVENT = re.compile(r"^(INT\d*|nINT|IRQ|ALRT|ALERT|DRDY|INTB?)$", re.I)
-TP = re.compile(r"^hw:[^:]+:TP\d+$")
+TP = re.compile(r"^hw:[^:]+:TP\d+" + CHANNEL + "$")
 GROUND = re.compile(r"^net:[^:]+:((A|D|P|S|C)?GND\w*|VSS\w*|0V)$", re.I)
 DEFAULT = {"hw": "power", "pad": "signal", "net": "probe", "pin": "signal", "dt": "identity", "dtprop": "config",
            "cfg": "config", "type": "limit", "reg": "register", "periph": "register"}
-PAD_NAME = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+\d+[A-Za-z]?)-(\w+)$")
+PAD_NAME = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+\d+[A-Za-z]?" + CHANNEL + r")-(\w+)$")
 SECTION_LINES = 12
 SECTIONS_LINES = 24
 SECTIONS_MAX = 4
@@ -251,7 +252,7 @@ def probe(g: Graph, start: str) -> Result:
                 hw = x["s"].rsplit("-", 1)[0].replace("pad:", "hw:", 1)
                 if TP.match(hw):
                     tps.add(hw)
-                elif re.match(r"^hw:[^:]+:J\d+$", hw):
+                elif re.match(r"^hw:[^:]+:J\d+" + CHANNEL + "$", hw):
                     conn.add(x["s"])
             caps.update(c["s"] for c in g.inn(n, "decouples"))
         r.lines.append(f"{' = '.join(allnets)}: test points {', '.join(sorted(t[3:] for t in tps)) or 'none'}; "
@@ -329,7 +330,7 @@ def interrupt(g: Graph, start: str) -> Result:
                 cap = "unknown" if ports is None else ("can raise an edge interrupt" if port in ports else
                                                        f"CANNOT raise an edge interrupt (port {port} has no GPIOTE link in the devicetree)")
                 users = g.dt_users(p["s"])
-                pulls = [c for n, _ in eq for c in g.inn(n, "connects") if re.match(r"^hw:[^:]+:R\d+$", c["s"])]
+                pulls = [c for n, _ in eq for c in g.inn(n, "connects") if re.match(r"^hw:[^:]+:R\d+" + CHANNEL + "$", c["s"])]
                 pull_txt = ", ".join(sorted({f"{c['s'][3:]} {c['v'] or ''}".strip() for c in pulls})) or "no resistor on the net"
                 u = "; ".join(f"{x['s']}{_flags(x)} ({g.src_of(x)})" for x in users) or "no devicetree user"
                 r.lines.append(f"{hw} {name} ({pad[4:]}) -> {' = '.join(n for n, _ in eq)} -> {p['s']}: {cap}; "

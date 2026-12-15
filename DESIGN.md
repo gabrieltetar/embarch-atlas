@@ -1222,6 +1222,29 @@ name on another sheet, a sheet-level port of that name, or a net of that name on
 `issues` entry. The geometric cross-check (`geom.py`) still compares per sheet and per name, never
 across a port, so its `crosscheck` mark on a joined net is the picked name's sheet net only.
 
+**Buses.** The outline puts a bus under `Nets` as a node of its own (`B[1..8]`) whose children are its member
+nets (`B1` ... `B8`, each with its own `Pins`, `NetLabels` and `Ports`). Each member is a sheet net and joins
+like any other; the bus node is not a net, and a member reached through its bus is not reported as joined only by
+a net label.
+
+**Multi-channel designs (Altium repeated sheets).** One sheet placed N times under a parent shows in the outline as
+N sheets of the same `.SchDoc`, `<symbol><k>` for channel k, and the parent page prints `Repeat(<symbol>,<first>,<last>)`
+on the sheet symbol and `Repeat(<entry>)` on each sheet entry it repeats. A channel copy's parts, nets and ports
+carry the channel suffix (`Q4.3`, `NetQ4.3_1`, port `VLV_ON.3` for entry `VLV_ON`); hard-annotated parts and global nets
+(power ports) do not. Each copy's parts stay distinct parts (`Q4.1` ... `Q4.8`, one MPN each). Every port of a copy
+must end in one suffix, a separator (`.` or `_`) then the channel number or the room name; `netlist.json` records it
+under the sheet as `channel: {of, index, tag}`. A port joins the parent at its entry: a repeated entry feeds the
+parent's bus named after it with one member per channel, and channel k in the repeat range takes the bus's k-th
+member in its own range (`VLV_ON.3` joins `VLV_ON3` of `VLV_ON[1..8]`); any other entry is one parent net every channel
+shares (`VLV_FAULT.1` ... `VLV_FAULT.8` join `VLV_FAULT`). The joined net takes the parent's name, its channel names
+going to `aliases`. A channel the outline lacks, a copy whose ports share no suffix, and an entry with no such bus
+or net on the parent are `issues` of kind `channel-unjoined`, and that channel net stays on its own; without the
+`Repeat(...)` text on the parent page no sheet is read as a channel and its ports report no partner, as before.
+Measured on one Altium export, whose suffix is `.<index>`; the `_<index>` and room-name forms are accepted by
+the same rule and unmeasured. A part address takes the suffix (`hw:<board>:Q4.3`; `addresses.REFDES`), and so
+do the schemas' refdes patterns and every reader that splits or classifies a reference. The geometric
+cross-check does not follow a bus, so a member net whose pins meet only through the bus wire reads `disagree`.
+
 `issues` holds oddities worth an engineer's look (e.g. a printed comment naming a
 different part than the MPN parameter). `bom.json` rows are `{ref, mpn, value, dni,
 description, tolerance, voltage, power, datasheet_link, comment, manufacturer, footprint, in_bom, pins}`.

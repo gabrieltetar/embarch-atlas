@@ -307,7 +307,7 @@
      "type": "array",
      "items": {
       "type": "string",
-      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)?$"
      },
      "uniqueItems": true
     },
@@ -318,7 +318,7 @@
       "properties": {
        "ref": {
         "type": "string",
-        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)?$"
        },
        "prov": {
         "$ref": "#/$defs/prov"
@@ -344,7 +344,7 @@
             "anyOf": [
              {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)?$"
              },
              {
               "type": "null"

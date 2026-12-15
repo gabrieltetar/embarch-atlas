@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from . import rules, story as storymod
+from .addresses import CHANNEL
 from .organize import CONNECTOR_REF, ROUND_CAP, Facts
 
 RANK = ("G1", "G10", "G2", "G12", "G11", "G9", "G3", "G4", "G5", "G13", "G14", "G15", "G16", "G7", "G6", "G8", "G17")
@@ -648,7 +649,7 @@ def _requirements(ad: Path) -> list[dict]:
 
 
 MPN_TOKEN = re.compile(r"\b([A-Z]{2,}[A-Z0-9-]*\d[A-Z0-9-]*)\b")
-REFDES = re.compile(r"\b([A-Z]{1,3}\d{1,4})\b")
+REFDES = re.compile(r"\b([A-Z]{1,3}\d{1,4}" + CHANNEL + r")\b")
 
 
 def coverage(F: Facts, doc: dict | None, org: dict, ad: Path) -> list[dict]:
