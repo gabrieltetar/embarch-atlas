@@ -28,7 +28,7 @@ def build_module_pdf(path: Path) -> Path:
         rotated(page, x - 1, 183, pin)                    # the pad-number row, beside the name row
         if name:
             rotated(page, x - 1, 170, name)
-    rotated(page, 171, 140, "BBB")                        # a second word in pad 5's column
+    rotated(page, 171, 200, "BBB")                        # a second word in pad 5's column
     anchor(page, 85, 120, "PIU906")                       # side pad: number and name share a row inside the outline
     visible(page, 95, 115, "6")
     visible(page, 115, 115, "RST")

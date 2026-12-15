@@ -20,17 +20,22 @@ def board(tmp_path):
 
 
 def test_apply_marks_every_name_with_its_source():
-    nl = netlist("B", {"U1": comp({"1": "A", "2": "B", "3": "C"})})
+    nl = netlist("B", {"U1": comp({"1": "A", "2": "B", "3": "C", "4": "D"})})
     nl["components"]["U1"]["pins"]["1"]["name"] = "IN"
-    pinnames.apply(nl, {"U1": {"2": {"name": "GND", "prov": "llm-unverified"}, "1": {"name": "X", "prov": "engineer-declared"}}})
+    nl["components"]["U1"]["pins"]["4"]["name"] = "OUT"
+    pinnames.apply(nl, {"U1": {"2": {"name": "GND", "prov": "llm-unverified"}, "1": {"name": "X", "prov": "llm-unverified"},
+                               "4": {"name": "Y", "prov": "engineer-declared"}}})
     pins = nl["components"]["U1"]["pins"]
-    assert (pins["1"]["name"], pins["1"]["name_source"]) == ("IN", "pdf-text")      # the PDF's text wins
+    assert (pins["1"]["name"], pins["1"]["name_source"]) == ("IN", "pdf-text")
     assert (pins["2"]["name"], pins["2"]["name_source"]) == ("GND", "overlay:llm-unverified")
     assert pins["3"]["name"] is None and "name_source" not in pins["3"]
+    assert (pins["4"]["name"], pins["4"]["name_source"]) == ("Y", "overlay:engineer-declared")
+    assert pins["4"]["replaced"] == {"name": "OUT", "name_source": "pdf-text"}
     c = nl["counts"]
-    assert (c["pins_named"], c["pins_named_from_overlay"], c["pins_unnamed_on_3plus_pin_parts"]) == (2, 1, 1)
+    assert (c["pins_named"], c["pins_named_from_overlay"], c["pins_unnamed_on_3plus_pin_parts"]) == (3, 2, 1)
     pinnames.apply(nl, {})                                                             # a dropped entry does not linger
     assert pins["2"]["name"] is None and nl["counts"]["pins_unnamed_on_3plus_pin_parts"] == 2
+    assert (pins["4"]["name"], pins["4"]["name_source"]) == ("OUT", "pdf-text") and "replaced" not in pins["4"]
     assert MIN_NAMED_PINS == 3
 
 

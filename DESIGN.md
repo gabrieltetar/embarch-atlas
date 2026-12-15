@@ -1176,10 +1176,15 @@ carries `name_source`, `pdf-text`, `text-layer` or `overlay:<prov>`, so a hand-t
 **Text-layer recovery.** A module symbol often prints its pad names as rotated words inside the outline, in a
 row beside the pad-number row, so no word sits just past the anchor. After `pin_name_for`, `recover_pad_names`
 reads the page's visible words for each pad of a 3+-pin part still unnamed: a pad on a vertical anchor (top or
-bottom row) takes the rotated words that share the x column of its printed number (its anchor's when the number
-is not printed); a pad on a horizontal anchor takes the upright words on its row, on its side of the outline.
-Words stay inside the symbol's outline (the popup rectangle, else the pad extent), and a number, designator,
-the part's comment, MPN or value, and another pad's number are never names. One candidate is a name, written
+bottom row) takes the rotated words that share the x column of its printed number or of its anchor (the pin
+line), on its half of the outline; a pad on a horizontal anchor takes the upright words on its row, on its side of
+the outline. Words stay inside the symbol's outline (the popup rectangle, else the pad extent), and a number,
+designator, the part's comment, MPN or value, and any pin number of the part are never names. A BGA symbol shows
+why each of these holds: its ball numbers sit beside the pin line, so the top row's numbers share the number
+column of the bottom row's, while a ball's name is centred on its pin line and, on the bottom row, its text box
+starts a little inside the anchor, so `pin_name_for` misses it; read without the three, a bottom ball took the
+top ball's number above it as its name (measured on one real export: 16 bottom balls of one MCU's ball-grid
+package). One candidate is a name, written
 with `name_source: "text-layer"` (a PDF-text name never gets this; an overlay entry still fills what stays blank);
 none or several leave the pad blank and put `<sheet>: pad <ref>-<pin> has no name: <reason>` in `issues` (kind
 `pad-name-unpaired` in `issues.md`). `counts` gains `pins_named_from_text_layer` and `pins_unpaired_text_layer`.
@@ -1206,7 +1211,9 @@ candidate naming each DT node and property, counted in `DT pins resolve to a sch
 under Not run without one): a pin check that could not run reads as unresolved, never as passing. The two are the
 atlas's own report of what the ingest puts in `issues.md`. Tested on synthetic netlists and PDFs only; whether a
 real board's unnamed pads are the shape `recover_pad_names` handles is for its ingest to say.
-A PDF-text name always wins; an overlay entry for a pin the PDF names is left unused. A re-run of `schematic`
+A PDF-text or text-layer name wins over an `llm-unverified` or `engineer-confirmed` entry, which is left unused
+on a pin the PDF names. An `engineer-declared` entry corrects a name the PDF got wrong: it replaces it, and the
+pin keeps what it replaced as `replaced: {name, name_source}`, put back when the entry goes. A re-run of `schematic`
 re-applies the overlay, so its names stay in effect; `join` reads `netlist.json`, so `part_pin_name`,
 `pin_trace` and the pin map see them (`pin_trace` marks an overlay name with `pin_name_source`). `counts`
 gains `pins_named_from_overlay` and `pins_unnamed_on_3plus_pin_parts`, and `schematic` prints both beside
@@ -1586,7 +1593,7 @@ An atlas id is `<target>@<commit12>`.
 | `board-diff --cad <project dir \| .PrjPcb> --board <label> [--rev <commit>] [--variant <name>] [--json]` | `boarddiff` | diffs `cad`'s read of an Altium project against `boards/<label>/netlist.json`: parts on one side only, part number or value differing, pins on one side only, pins on another net, a renamed net as a name-only difference; a PDF-auto-named net the CAD names is not a difference; `--variant` lists the parts it does not fit, against the PDF's all-fitted view, uncounted; exit 0 clean, 1 differs, 2 refused; writes no atlas state |
 | `schematic [<pdf>] --board <label>` | `smartpdf` | netlist.json, bom.json, nets.md, parts.md, issues.md (path printed) |
 | `interfaces` | `interfaces` | propose board-to-board mating rules with scores |
-| `declare-pin-name <board> <ref> <pin> <name> [--prov llm-unverified \| engineer-declared \| engineer-confirmed] [--note <text>]` | `pinnames` | records a name for a pin the schematic PDF left unnamed in `boards/<board>/pin_names.json` and merges it into that board's `netlist.json`, `nets.md` and `parts.md` (default `--prov llm-unverified`); refuses a board with no netlist, a ref the netlist lacks, a pin number the part lacks, and a pin the PDF's text already named; the same board/ref/pin again replaces its entry |
+| `declare-pin-name <board> <ref> <pin> <name> [--prov llm-unverified \| engineer-declared \| engineer-confirmed] [--note <text>]` | `pinnames` | records a name for a pin the schematic PDF left unnamed, or with `--prov engineer-declared` corrects one it named, in `boards/<board>/pin_names.json` and merges it into that board's `netlist.json`, `nets.md` and `parts.md` (default `--prov llm-unverified`); refuses a board with no netlist, a ref the netlist lacks, a pin number the part lacks, and any other provenance on a pin the PDF's text already named; the same board/ref/pin again replaces its entry |
 | `declare-interface <board>:<ref> <board>:<ref> (--rule <rule> \| --pin-map 1:6,..) [--prov engineer-declared \| engineer-confirmed] [--note <text>]` | `interfaces` | records the engineer's answer to which connectors mate as an `interfaces` entry in `boards/system.json`, other entries untouched (the same id is replaced); refuses a ref that is not a connector on that board's netlist, a rule outside identity / mirror / row-swap / column-reverse, a pin map naming a contact the connector lacks. It does not promote a proposal by id |
 | `missing [--answer <MPN> supplied \| not-needed --why <text> \| standard-function <fn> --pins <map>]` | `missing` | the proposed matches, then the missing-documents questions from BOM vs manifest, open ones ranked by net_trace walks stopped, then the documents nothing uses; `--answer` records the engineer's answer in `answers.toml` |
 | `missing --confirm <MPN> [--file <file>]` / `--confirm-all` / `--reject <MPN> --file <file>` | `missing` | accept or refuse a document for a part, recorded in `answers.toml` (`--confirm` with no file takes the part's strongest proposal; `--confirm-all` the first row of each part and the MCU row). `reference-manual` in place of `<MPN>` answers the MCU row |

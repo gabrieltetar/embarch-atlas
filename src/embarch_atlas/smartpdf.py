@@ -742,11 +742,9 @@ def recover_pad_names(pins: list[tuple[str, tuple]], words: list[tuple], region:
     """({pin: name}, {pin: why not}) for pads `pin_name_for` left unnamed, from the page's text layer.
 
     A module symbol prints its pad names inside the outline, often as rotated text in a row beside the row of
-    pad numbers, so the name is not the word just past the anchor. A pad on a vertical anchor (top or bottom
-    row) takes the rotated words in its column, the column being its pad number's x (its anchor's when the
-    number is not printed); a pad on a horizontal anchor (side column) takes the upright words on its row, on
-    the pad's side of the outline. Both stay inside `region` (the symbol's outline), and a number, a designator,
-    the part's own comment, MPN or value, and another pad's number are never a name. Exactly one candidate is a
+    pad numbers, so the name is not the word just past the anchor. Words stay inside `region` (the symbol's
+    outline), and a number, a designator, the part's own comment, MPN or value, and another pad's number are
+    never a name. Exactly one candidate is a
     name; none or several leave the pad out, with the reason.
     """
     got: dict[str, str] = {}
@@ -772,7 +770,8 @@ def recover_pad_names(pins: list[tuple[str, tuple]], words: list[tuple], region:
                 continue
             rotated = abs(w[6][1]) > abs(w[6][0])
             if vertical:
-                if rotated and abs(wx - cx) <= PIN_NAME_AXIS:
+                on_column = abs(wx - cx) <= PIN_NAME_AXIS or abs(wx - bx) <= PIN_NAME_AXIS
+                if rotated and on_column and (wy - mid[1]) * (by - mid[1]) > 0:
                     cands.append(t)
             elif not rotated and abs(wy - cy) <= PIN_NAME_AXIS and (wx - mid[0]) * (bx - mid[0]) > 0:
                 cands.append(t)
@@ -967,7 +966,7 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
                 if open_pads:
                     region = rect or (None if len(mine) < 2 else (min(b[0] for b in mine), min(b[1] for b in mine),
                                                                   max(b[2] for b in mine), max(b[3] for b in mine)))
-                    found, why = recover_pad_names(open_pads, words, region, exclude)
+                    found, why = recover_pad_names(open_pads, words, region, exclude | set(phys[pref]["pins"]))
                     for pin, nm in found.items():
                         names_of[(pref, pin, sref)] = nm
                         recovered.add((pref, pin))
