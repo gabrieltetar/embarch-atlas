@@ -23,9 +23,10 @@ ADDRESS = re.compile(r"(?<![\w.])(" + "|".join(ADDRESS_KINDS) + r"):[\w@.#/+-]*[
 SUBSETS = ("multi_hop", "outside", "edited")
 SUBSET_RULES = {
     "multi_hop": "two or more facts in its need list",
-    "outside": "a need list that is present and empty: no fact in any plane answers it",
-    "edited": "a fresh field: the question is asked on an edited tree",
+    "outside": "a need list that is present and empty",
+    "edited": "a fresh field on a run over an edited tree, else fresh: edited",
 }
+MUST_NAME = {"multi_hop": ("D5",), "outside": ("D4", "D8")}
 BARS = {
     "D1": "total tokens per question lower than no component, both models",
     "D2": "dollars per correct answer at least 30 % lower than no component, both models",
@@ -39,14 +40,13 @@ BARS = {
 }
 
 
-def subsets(questions: list[dict], override: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
+def subsets(questions: list[dict], override: dict[str, list[str]] | None = None, dirty: bool = False) -> dict[str, list[str]]:
     override = override or {}
     ids = [q["id"] for q in questions]
-    present = set(ids)
     rules = {
         "multi_hop": lambda q: len(q.get("needs") or []) >= 2,
         "outside": lambda q: "needs" in q and q["needs"] == [],
-        "edited": lambda q: bool(q.get("fresh")),
+        "edited": lambda q: bool(q.get("fresh")) if dirty else q.get("fresh") == "edited",
     }
     out = {}
     for key in SUBSETS:
@@ -65,6 +65,7 @@ class Set:
     runs: list[dict]
     subsets: dict[str, list[str]]
     baseline: str = "A"
+    named: set[str] = field(default_factory=set)
     frozen: str | None = None
     results: Path | None = None
     miss_logs: dict[str, str] = field(default_factory=dict)
@@ -185,6 +186,13 @@ class Family:
             out.append((rx, ra))
         return out
 
+    def unnamed(self, key: str, sets: list[Set] | None = None) -> str:
+        missing = [s.name for s in (sets or self.sets) if key not in s.named]
+        if not missing:
+            return ""
+        return (f"the {key.replace('_', '-')} subset of {', '.join(missing)} is derived ({SUBSET_RULES[key]}), "
+                f"not named in [subsets]")
+
     def miss_log(self, arm: str) -> str | None:
         for s in self.sets:
             if arm in s.miss_logs:
@@ -263,7 +271,7 @@ def gate_rows(f: Family, x: str) -> list[Row]:
             ax, aa = _acc([r for r, _ in p]), _acc([r for _, r in p])
             checks.append(Check(f"{m} against {a} {STRONG}", len(p), ax is not None and aa is not None and ax >= aa))
         vals = _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, inside)), _pct)
-        rows.append(Row(f"D4 {s.name}", checks, vals))
+        rows.append(Row(f"D4 {s.name}", checks, vals, unchecked=f.unnamed("outside", [s])))
 
     hops = f.qkeys("multi_hop")
     p = f.pairs(x, CHEAP, a, STRONG, hops)
@@ -271,7 +279,8 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     walk = walk_share(f, x, hops)
     rows.append(Row("D5", [Check(f"{CHEAP} against {a} {STRONG}", len(p), ax is not None and aa is not None and ax > aa)],
                     _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, hops)), _pct),
-                    note=f"correct multi-hop answers citing an address a walk printed: {walk}; printed, not gated"))
+                    note=f"correct multi-hop answers citing an address a walk printed: {walk}; printed, not gated",
+                    unchecked=f.unnamed("multi_hop")))
 
     trusted = [r for r in f.runs(x, None, every) if (r.get("classes") or {}).get("wrong_trusted")]
     checks = [Check(m, len(f.pairs(x, m, a, m, every)), not trusted) for m in MODELS]
@@ -293,7 +302,8 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     rows.append(Row("D8", checks, {arm: f"said so {sum(r['verdict'] == 'correct' for r in f.runs(arm, None, out_keys))}"
                                         f"/{len(f.runs(arm, None, out_keys))}" for arm in shown},
                     note=(f"miss logged in {log}: {len(logged)}/{len(rs)}" if log else ""),
-                    unchecked="" if log else f"no miss log is configured for arm {x}, so the logging is unchecked"))
+                    unchecked="; ".join(u for u in ("" if log else f"no miss log is configured for arm {x}, so the logging is unchecked",
+                                                     f.unnamed("outside")) if u)))
 
     ed = f.qkeys("edited")
     rs = f.runs(x, None, ed)
@@ -395,7 +405,8 @@ def render_family(f: Family) -> list[str]:
     lines = [f"## Family {f.name}", ""]
     for s in f.sets:
         lines.append(f"- set {s.name}: {len(s.questions)} questions; " + "; ".join(
-            f"{k.replace('_', '-')} {len(v)}" for k, v in s.subsets.items()))
+            f"{k.replace('_', '-')} {len(v)}{'' if k in s.named or k not in MUST_NAME else ' (derived)'}"
+            for k, v in s.subsets.items()))
     lines += ["", f"No component: arm {f.baseline}. Frozen design: " + (f"arm {f.frozen}." if f.frozen else "none in this run."), ""]
     for x in f.components():
         rows = gate_rows(f, x)
@@ -424,8 +435,9 @@ def render(families: list[Family]) -> str:
              f"The status compares paired runs only; each arm's column is over all its graded runs on the gate's questions.",
              "Dollars: " + ("from the token counts at the configured list prices, else the CLI's `total_cost_usd`."
                             if priced else "the CLI's `total_cost_usd`, which it computes at API list prices."),
-             "Gate subsets: " + "; ".join(f"{k.replace('_', '-')}, {v}" for k, v in SUBSET_RULES.items())
-             + ", unless the config's [subsets] names them.", ""]
+             "Gate subsets come from the config's [subsets], by id. Unnamed, they are derived (" + "; ".join(
+                 f"{k.replace('_', '-')}: {v}" for k, v in SUBSET_RULES.items())
+             + "), and a gate resting on a derived multi-hop or outside subset (D4, D5, D8) is reported, not passed.", ""]
     for f in families:
         lines += render_family(f)
     return "\n".join(lines).rstrip("\n") + "\n"

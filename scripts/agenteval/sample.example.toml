@@ -48,4 +48,5 @@ prompt = ["/home/eng/work/proto/prompts/map.md"]
 miss_log = "misses.jsonl"
 
 [subsets]
+multi_hop = ["pl1-cube-29", "pl1-cube-30", "pl1-cube-31", "pl1-cube-32", "pl1-cube-33", "pl1-cube-34", "pl1-cube-35", "pl1-cube-36"]
 outside = ["pl1-cube-39", "pl1-cube-40"]

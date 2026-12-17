@@ -152,7 +152,8 @@ def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
     name = cfg.sample.name if cfg.sample else gs.path.stem
     family = cfg.sample.family if cfg.sample else "unnamed"
     labels = {n: c.label for n, c in cfg.candidates.items()}
-    s = gates.Set(name=name, family=family, runs=runs, subsets=gates.subsets(chosen, cfg.subsets), baseline=cfg.baseline,
+    s = gates.Set(name=name, family=family, runs=runs, subsets=gates.subsets(chosen, cfg.subsets, cfg.dirty is not None), baseline=cfg.baseline,
+                  named=set(cfg.subsets),
                   frozen=cfg.frozen_arm(present), results=cfg.results, miss_logs=dict(cfg.miss_logs), labels=labels,
                   questions=[q["id"] for q in chosen])
     return s, cfg.prices

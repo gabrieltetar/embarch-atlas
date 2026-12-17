@@ -492,7 +492,9 @@ class Runner:
         lines.append(f"golden set {self.gs.path} sha256 {self.gs.sha256}")
         lines.append("splits: " + (", ".join(self.splits) if self.splits else "all rows") +
                      f"; {len(self.questions)} of {len(self.gs.questions)} questions")
-        lines += [f"gate subset {k}: {len(v)} ({', '.join(v) or '-'})" for k, v in gates_mod.subsets(self.questions, self.cfg.subsets).items()]
+        for k, v in gates_mod.subsets(self.questions, self.cfg.subsets, self.cfg.dirty is not None).items():
+            how = "named in [subsets]" if k in self.cfg.subsets else f"derived: {gates_mod.SUBSET_RULES[k]}"
+            lines.append(f"gate subset {k}: {len(v)} ({', '.join(v) or '-'}), {how}")
         lines.append(f"plan: {len(self.questions)} questions x {len(self.arm_names)} arms ({', '.join(self.arm_names)}) x "
                      f"{len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {e['runs']} runs, "
                      f"{self.cfg.parallel} in parallel, {self.cfg.wall_s:g} s and ${self.cfg.budget_usd:g} cap per run")

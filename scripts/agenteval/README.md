@@ -37,7 +37,7 @@ Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts 
 
 **Splits.** `run`, `probe`, `report` and `gates` take `--splits` (or `[eval] splits`): only the listed splits' questions are run or scored, `unsplit` naming the rows without one; with neither, every row. `--questions` selects inside the chosen splits. A confirm or vault question is never printed by its text: the local report shows its run id and verdict only, `meaning` prints `sealed` in place of the judge's reading, and the public report and the gate report never print question text or answers at all.
 
-**Gate subsets**, read from the rows unless the config's `[subsets]` names them by id: `multi_hop`, a need list of two or more facts (D5); `outside`, a need list present and empty, nothing in any plane answering it (D8; D4 takes the rest); `edited`, a row with `fresh` (D10). The dry run prints each subset's ids.
+**Gate subsets** are named by id in the config's `[subsets]`: `multi_hop` (D5), `outside` (D8; D4 takes the rest) and `edited` (D10). The rows hold no field that marks a multi-hop or out-of-boundary question reliably: a single-fact question often lists two needs (a pin and its net), and an out-of-boundary question may list the fact it would need. So an unnamed `multi_hop` or `outside` subset is derived (two or more needs; an empty need list), printed as derived, and every gate resting on it (D4, D5, D8) is reported, not passed. An unnamed `edited` subset is every row with `fresh` when the config names a `dirty` tree, else the rows marked `fresh: edited`. The dry run prints each subset's ids and whether it was named or derived.
 
 ## The gate report (`agent_eval.py gates`)
 
@@ -62,7 +62,7 @@ Dollars are the CLI's `total_cost_usd`, which it computes at API list prices; a 
 The floor is arm A and the frozen design on the fresh sets: each family's run-to-run spread, each gate's headroom, and what a run costs off Zephyr. Per sample, with `sample.example.toml` as the template:
 
 1. `agent_eval.py golden <set>`: the set loads, its splits and need lists are counted, and its sha256 is the one to record.
-2. Write the sample's config: `[sample]` with its build outputs, `[project]` only where a frozen atlas exists at the sample's commit, `arms = ["A"]` or `["A", "D"]`, `splits = ["tune", "confirm"]`, both models, two repeats, and `hide` covering every pass folder and notes folder the agent must not read.
+2. Write the sample's config: `[sample]` with its build outputs, `[project]` only where a frozen atlas exists at the sample's commit, `arms = ["A"]` or `["A", "D"]`, `splits = ["tune", "confirm"]`, both models, two repeats, `hide` covering every pass folder and notes folder the agent must not read, and `[subsets]` naming the multi-hop and out-of-boundary question ids.
 3. `agent_eval.py run --config <toml> --dry-run`: every arm ready, the build outputs placed, the subsets, the plan and the cost estimate; nothing runs.
 4. `agent_eval.py probe --config <toml>`: each arm's sandbox checked with no model call.
 5. `agent_eval.py run --config <toml>`, in the background, watched from `results/runs.jsonl`; it stops at the quota line or the first rate limit and resumes where it stopped.

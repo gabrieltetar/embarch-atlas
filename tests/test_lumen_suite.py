@@ -143,7 +143,8 @@ def test_the_multihop_table_counts_lookups_citations_and_freshness(tmp_path, lum
 def test_the_lumen_sets_feed_the_edited_and_multi_hop_gate_subsets(lumen):
     dirty = golden.load(lumen["golden_dirty"]).questions
     hops = golden.load(lumen["golden"]).questions
-    assert gates.subsets(dirty)["edited"] == [q["id"] for q in dirty] and len(dirty) == 8
+    assert gates.subsets(dirty, dirty=True)["edited"] == [q["id"] for q in dirty] and len(dirty) == 8
+    assert gates.subsets(dirty)["edited"] == [q["id"] for q in dirty if q["fresh"] == "edited"]
     assert gates.subsets(hops) == {"multi_hop": [], "outside": [], "edited": []}
     named = gates.subsets(hops, {"multi_hop": [q["id"] for q in hops if q["type"] not in ("unknown", "none")]})
     assert len(named["multi_hop"]) == len(hops) - sum(q["type"] in ("unknown", "none") for q in hops) >= 40

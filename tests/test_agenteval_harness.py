@@ -97,7 +97,8 @@ def test_the_no_component_arm_holds_the_listed_build_outputs_whatever_the_bindin
     text = r.dry_run()
     assert "arm A (documents) x sonnet: ready" in text and "build outputs placed in the view: 3" in text
     assert f"sample pl1-cube: binding stm32cube, family stm32cube, {t['fw']} at main ({t['commit'][:12]})" in text
-    assert "gate subset outside: 1 (cube-03)" in text and "gate subset multi_hop: 0 (-)" in text
+    assert "gate subset outside: 1 (cube-03), derived: a need list that is present and empty" in text
+    assert "gate subset multi_hop: 0 (-), derived: two or more facts in its need list" in text
     assert "refused" not in text
 
 
@@ -331,10 +332,11 @@ def canned_family() -> gates.Family:
                 ok = not (arm == "A" and m == "sonnet" and i <= 5)
                 runs2.append(rec(q, arm, m, rep, ok, 20000 if arm == "lean" else 50000, 0.05 if arm == "lean" else 0.2,
                                  fresh="fresh" if arm == "lean" else None))
+    named = set(gates.SUBSETS)
     s1 = gates.Set("pl1", "zephyr", runs1, {"multi_hop": ["q29"], "outside": ["q30"], "edited": []}, frozen="D",
-                   miss_logs={"lean": "misses.jsonl"}, labels={"lean": "lean profile"}, questions=first)
+                   miss_logs={"lean": "misses.jsonl"}, labels={"lean": "lean profile"}, questions=first, named=named)
     s2 = gates.Set("lumen", "zephyr", runs2, {"multi_hop": [], "outside": [], "edited": []}, frozen="D",
-                   labels={"lean": "lean profile"}, questions=second)
+                   labels={"lean": "lean profile"}, questions=second, named=named)
     return gates.Family([s1, s2])
 
 
@@ -375,10 +377,25 @@ def test_a_gate_with_an_unchecked_part_is_reported_not_passed():
     assert gates.Row("D3", [gates.Check("sonnet", 50, True), gates.Check("opus", 50, True)], {}).status == "passed"
 
 
-def test_the_subsets_come_from_the_need_lists_unless_the_config_names_them():
-    qs = [{"id": "a", "needs": [{}, {}]}, {"id": "b", "needs": []}, {"id": "c", "fresh": "edited"}, {"id": "d"}]
+def test_the_subsets_come_from_the_config_else_from_the_rows():
+    qs = [{"id": "a", "needs": [{}, {}]}, {"id": "b", "needs": []}, {"id": "c", "fresh": "edited"}, {"id": "d"},
+          {"id": "e", "fresh": "fresh"}]
     assert gates.subsets(qs) == {"multi_hop": ["a"], "outside": ["b"], "edited": ["c"]}
+    assert gates.subsets(qs, dirty=True)["edited"] == ["c", "e"]
     assert gates.subsets(qs, {"outside": ["d", "zz"]})["outside"] == ["d"]
+
+
+def test_a_gate_resting_on_a_derived_subset_is_reported_not_passed():
+    f = canned_family()
+    for s in f.sets:
+        s.named = {"edited"}
+    rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
+    assert {g: r.status for g, r in rows.items() if g in ("D1", "D3", "D4 pl1", "D5", "D8")} == {
+        "D1": "passed", "D3": "passed", "D4 pl1": "reported", "D5": "reported", "D8": "reported"}
+    assert rows["D4 pl1"].unchecked == ("the outside subset of pl1 is derived (a need list that is present and empty), "
+                                        "not named in [subsets]")
+    assert "the multi-hop subset of pl1, lumen is derived" in rows["D5"].unchecked
+    assert "- set pl1: 30 questions; multi-hop 1 (derived); outside 1 (derived); edited 0" in gates.render([f])
 
 
 def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, monkeypatch, capsys):
@@ -391,14 +408,15 @@ def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, mon
     capsys.readouterr()
     assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
     text = capsys.readouterr().out
-    assert "## Family stm32cube" in text and "- set pl1-cube: 3 questions; multi-hop 0; outside 1; edited 0" in text
+    assert "## Family stm32cube" in text
+    assert "- set pl1-cube: 3 questions; multi-hop 0 (derived); outside 1 (derived); edited 0" in text
     assert "### Arm lean (lean profile) against arm A" in text and "Frozen design: none in this run." in text
     assert "Gates: passed -; failed -; reported D1, D2, D3, D4 pl1-cube, D5, D6, D7, D8, D10." in text
     assert "| D3 | reported | sonnet 3, opus 0 |" in text
     for q in QUESTIONS:
         assert q["q"] not in text
     assert agent_eval.main(["gates", "--config", str(cfgp), "--splits", "tune"]) == 0
-    assert "- set pl1-cube: 1 questions; multi-hop 0; outside 0; edited 0" in capsys.readouterr().out
+    assert "- set pl1-cube: 1 questions; multi-hop 0 (derived); outside 0 (derived); edited 0" in capsys.readouterr().out
 
 
 overlay_ok, _ = S.overlay_works(Path("/tmp"))
