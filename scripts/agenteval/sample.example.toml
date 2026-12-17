@@ -1,0 +1,51 @@
+[eval]
+golden = "/home/eng/work/.passes/2026-01-10-tests/golden/pl1-cube.jsonl"
+results = "/home/eng/work/.passes/2026-01-10-tests/floor/pl1-cube"
+claude = "claude"
+models = ["opus", "sonnet"]
+arms = ["A", "lean"]
+repeats = 2
+parallel = 3
+wall_s = 600
+budget_usd = 2
+quota_stop = 0.80
+answer_mode = "fence"
+judge_model = "sonnet"
+second_model = "opus"
+sandbox = "overlay"
+splits = ["tune", "confirm"]
+baseline = "A"
+
+[sample]
+name = "pl1-cube"
+binding = "stm32cube"
+family = "stm32cube"
+fw = "/home/eng/work/pl1-cube/firmware"
+commit = "v1.2.0"
+docs = ["embarch/hardware", "embarch/hardware/datasheets"]
+ro = ["/home/eng/work/sdk/STM32CubeWB"]
+hide = ["/home/eng/work/.passes", "/home/eng/work/notes"]
+
+[[sample.build]]
+src = "Projects/*/STM32CubeIDE/Debug/*.elf"
+
+[[sample.build]]
+src = "Projects/*/STM32CubeIDE/Debug/*.map"
+
+[[sample.build]]
+src = "/home/eng/work/pl1-cube/host-build/build_info.yml"
+as = "build-pinned/build_info.yml"
+
+[candidates.lean]
+label = "variant: four lookups, short descriptions"
+command = ["/home/eng/work/proto/.venv/bin/python", "-m", "proto.server", "--store", "{store}", "--repo", "{fw}"]
+env = {PYTHONPATH = "/home/eng/work/proto/src"}
+store = "/home/eng/work/stores/pl1-cube-v3"
+tools = ["about", "trace", "pin", "part"]
+descriptions = "short"
+instructions = "keep"
+prompt = ["/home/eng/work/proto/prompts/map.md"]
+miss_log = "misses.jsonl"
+
+[subsets]
+outside = ["pl1-cube-39", "pl1-cube-40"]

@@ -57,6 +57,7 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
             r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"))
         r["kind"], r["difficulty"], r["leak"], r["type"] = q["kind"], q["difficulty"], q["leak"], q["type"]
         r["covered"] = golden_mod.covered(q)
+        r["split"] = golden_mod.split_of(q)
         out.append(r)
     return out
 
@@ -191,7 +192,8 @@ def table_unknowns(runs: list[dict], local: bool) -> list[str]:
         ok = sum(1 for r in sub if (r.get("classes") or {}).get("unknown_when_unknown"))
         wrong = [r for r in sub if r["verdict"] == "wrong"]
         if local:
-            shown = "; ".join(f"{r['qid']}: {json.dumps((r.get('answer') or {}).get('answer'), ensure_ascii=False)}" for r in wrong)
+            shown = "; ".join(r["qid"] if r.get("split") in golden_mod.SEALED else
+                              f"{r['qid']}: {json.dumps((r.get('answer') or {}).get('answer'), ensure_ascii=False)}" for r in wrong)
         else:
             shown = ", ".join(r["qid"] for r in wrong)
         out.append(f"| {arm} | {model} | {ok} | {len(sub)} | {shown or '-'} |")
@@ -281,6 +283,9 @@ def detail(runs: list[dict]) -> list[str]:
     out = ["| run | verdict | confidence | label | answer | reason | tools | lookups | by hand | $ |",
            "|---|---|---|---|---|---|---:|---:|---:|---:|"]
     for r in sorted(runs, key=lambda r: r["run_id"]):
+        if r.get("split") in golden_mod.SEALED:
+            out.append(f"| {r['run_id']} | {r['verdict']} | sealed | sealed | sealed | sealed | - | - | - | - |")
+            continue
         b = r.get("answer") or {}
         text = json.dumps(b.get("answer"), ensure_ascii=False)[:80].replace("|", "/")
         out.append(f"| {r['run_id']} | {r['verdict']} | {b.get('confidence') or '-'} | {b.get('label') or '-'} | {text} | "
@@ -290,7 +295,11 @@ def detail(runs: list[dict]) -> list[str]:
 
 
 def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]] | None = None,
-           judge_model: str = "sonnet", local: bool = False, second: list[str] | None = None) -> str:
+           judge_model: str = "sonnet", local: bool = False, second: list[str] | None = None,
+           splits: list[str] | None = None) -> str:
+    if splits:
+        keep = {q["id"] for q in gs.in_splits(splits)}
+        raw = [r for r in raw if r.get("qid") in keep]
     finals = {r["run_id"]: r for r in raw if r.get("final")}
     runs = regrade(finals, gs, judged or {}, judge_model)
     shas = sorted({r.get("golden_sha256") for r in raw if r.get("golden_sha256")})
@@ -299,6 +308,10 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
     if shas and shas != [gs.sha256]:
         lines.append(f"The runs were made against {', '.join(f'`{s[:16]}`' for s in shas)}: regraded from the stored answers.")
     lines.append(f"{len(runs)} final runs, {len(raw)} attempts.")
+    if splits:
+        lines.append(f"Splits: {', '.join(splits)}.")
+    if local and any(r.get("split") in golden_mod.SEALED for r in runs):
+        lines.append("Confirm and vault questions show their id and verdict only.")
     mixed = [f"{a} {m}: {', '.join(headline(rs)['models'])}" for (a, m), rs in cells(runs).items() if len(headline(rs)["models"]) > 1]
     if mixed:
         lines.append("**More than one model id in a column**: " + "; ".join(mixed))

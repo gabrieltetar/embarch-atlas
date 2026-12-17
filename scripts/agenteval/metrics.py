@@ -11,6 +11,8 @@ from .answer import LABELS
 
 LABEL_WORD = {lab: re.compile(rf"(?<![\w-]){re.escape(lab)}(?![\w-])") for lab in LABELS}
 RATE_LIMIT_STATUS = 429
+MODEL_TOKEN_FIELDS = {"input": "inputTokens", "output": "outputTokens", "cache_write": "cacheCreationInputTokens",
+                      "cache_read": "cacheReadInputTokens"}
 
 
 @dataclass
@@ -154,6 +156,8 @@ def metrics(s: Stream, server: str = byhand.ATLAS_SERVER) -> dict:
         },
         "cost_usd": float(r["total_cost_usd"]) if isinstance(r.get("total_cost_usd"), (int, float)) else None,
         "cost_by_model": {m: float((u or {}).get("costUSD") or 0) for m, u in model_usage.items()},
+        "tokens_by_model": {m: {k: int((u or {}).get(src) or 0) for k, src in MODEL_TOKEN_FIELDS.items()}
+                            for m, u in model_usage.items()},
         "model": main_model(s),
         "models": sorted(set(s.models) | set(model_usage)),
         "cli_version": (s.init or {}).get("claude_code_version"),

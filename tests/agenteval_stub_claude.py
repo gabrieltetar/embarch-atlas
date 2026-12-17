@@ -2,6 +2,9 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 FLAGS = ["-p", "--print", "--model", "--output-format", "--verbose", "--setting-sources", "--strict-mcp-config",
          "--mcp-config", "--tools", "--allowedTools", "--allowed-tools", "--permission-mode", "--disable-slash-commands",
@@ -25,7 +28,8 @@ def main(argv):
     plan = json.loads(open(os.environ["AGENTEVAL_STUB_PLAN"]).read())
     question = sys.stdin.read()
     system = arg(argv, "--system-prompt") or ""
-    arm = "B" if "# The hardware atlas" in system else "A"
+    marked = [name for name, text in plan.get("markers", {}).items() if text in system]
+    arm = marked[0] if marked else "B" if "# The hardware atlas" in system else "A"
     model = arg(argv, "--model")
     with open(plan["count"], "a") as f:
         f.write(f"{arm} {model} {question[:40]}\n")
@@ -38,6 +42,12 @@ def main(argv):
     tools = (arg(argv, "--tools") or "").split(",")
     for s, conf in servers.items():
         args = conf.get("args", [])
+        if any(str(a).endswith("toolproxy.py") for a in args):
+            sys.path.insert(0, str(SCRIPTS))
+            from agenteval.arms import list_server
+            listed, _ = list_server([conf["command"], *args], conf.get("env"))
+            tools += [f"mcp__{s}__{t['name']}" for t in listed]
+            continue
         left = {args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"}
         tools += [f"mcp__{s}__{t}" for t in ("pin_trace", "near", "product", "chain") if t not in left]
     full = f"claude-{model}-5-5"

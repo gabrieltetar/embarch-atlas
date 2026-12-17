@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import answer, golden, multihop, runner
+from agenteval import answer, gates, golden, multihop, runner
 from agenteval import sandbox as SB
 from agenteval.lumen import make, questions
 from agenteval_project import make_project
@@ -138,3 +138,12 @@ def test_the_multihop_table_counts_lookups_citations_and_freshness(tmp_path, lum
     (res / "runs.jsonl").write_text(json.dumps(rec) + "\n")
     text = multihop.report([(res, lumen["golden_dirty"])], "t")
     assert "| B | sonnet | 1 | 1 | 100.0 |" in text and "1/1 | 1/1 | 1/1 | 1/1 |" in text and "dt_node 2" in text
+
+
+def test_the_lumen_sets_feed_the_edited_and_multi_hop_gate_subsets(lumen):
+    dirty = golden.load(lumen["golden_dirty"]).questions
+    hops = golden.load(lumen["golden"]).questions
+    assert gates.subsets(dirty)["edited"] == [q["id"] for q in dirty] and len(dirty) == 8
+    assert gates.subsets(hops) == {"multi_hop": [], "outside": [], "edited": []}
+    named = gates.subsets(hops, {"multi_hop": [q["id"] for q in hops if q["type"] not in ("unknown", "none")]})
+    assert len(named["multi_hop"]) == len(hops) - sum(q["type"] in ("unknown", "none") for q in hops) >= 40

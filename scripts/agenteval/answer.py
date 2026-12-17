@@ -119,8 +119,11 @@ def question_text(question: dict) -> str:
     return text
 
 
-def system_prompt(docs_dir: str, atlas: dict | None = None) -> str:
-    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir)
+ZEPHYR_BUILD_LINE = "- The build output of that commit in `build-pinned/`: `.config`, `zephyr.dts` and `compile_commands.json`."
+
+
+def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE) -> str:
+    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", build_line)
     if atlas:
         extra = (PROMPTS / "atlas.md").read_text()
         for key in ("atlas_rel", "map", "skill"):

@@ -8,6 +8,7 @@ import re
 import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 import tomllib
@@ -18,10 +19,12 @@ from pathlib import Path
 
 from . import answer as ans
 from . import arms as arms_mod
+from . import gates as gates_mod
 from . import golden as golden_mod
 from . import grade as grade_mod
 from . import judge as judge_mod
 from . import metrics as met
+from . import sample as smp
 from . import sandbox as sbx
 
 COST_PER_RUN = {"opus": 0.35, "sonnet": 0.18}
@@ -37,6 +40,8 @@ FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
 STRIP_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_AGENT_.*|MCP_.*)$")
 SUBTYPE_CAUSE = {"error_max_budget_usd": "budget", "error_max_turns": "turns",
                  "error_max_structured_output_retries": "no-answer"}
+SOURCE_KEYS = ("atlas_dir", "atlas", "python", "atlas_src", "skill")
+SUBSET_KEYS = ("multi_hop", "outside", "edited")
 
 
 class EvalError(RuntimeError):
@@ -67,29 +72,76 @@ class Config:
     prompt_extra: list[str] = field(default_factory=list)
     dirty: Path | None = None
     bench: Path | None = None
+    sample: smp.Sample | None = None
+    candidates: dict[str, arms_mod.Candidate] = field(default_factory=dict)
+    splits: list[str] = field(default_factory=list)
+    baseline: str = "A"
+    frozen: str | None = None
+    subsets: dict[str, list[str]] = field(default_factory=dict)
+    miss_logs: dict[str, str] = field(default_factory=dict)
+    prices: dict[str, dict[str, float]] = field(default_factory=dict)
+    source_problems: dict[str, str] = field(default_factory=dict)
+    base_source: arms_mod.Source | None = None
 
     @property
     def runs_path(self) -> Path:
         return self.results / "runs.jsonl"
+
+    def frozen_arm(self, arms: list[str] | None = None) -> str | None:
+        names = arms if arms is not None else self.arms
+        if self.frozen:
+            return self.frozen if self.frozen in names else None
+        return next((a for a in ("D", "B") if a in names), None)
 
 
 def _path(v) -> Path | None:
     return Path(os.path.expanduser(str(v))) if v not in (None, "") else None
 
 
+def _source(merged: dict) -> arms_mod.Source:
+    return arms_mod.Source(_path(merged["atlas_dir"]), str(merged["atlas"]), _path(merged["python"]),
+                           _path(merged["atlas_src"]), _path(merged["skill"]))
+
+
 def load_config(path: Path) -> Config:
     raw = tomllib.loads(Path(path).read_text())
     ev, pj = raw.get("eval", {}), raw.get("project", {})
-    base = {k: pj.get(k) for k in ("atlas_dir", "atlas", "python", "atlas_src", "skill")}
-    sources = {}
+    base = {k: pj.get(k) for k in SOURCE_KEYS}
+    sources, source_problems, miss_logs = {}, {}, {}
     for name in arms_mod.ARMS:
-        merged = {**base, **{k: v for k, v in (raw.get("arms", {}).get(name) or {}).items() if v not in (None, "")}}
+        over = raw.get("arms", {}).get(name) or {}
+        merged = {**base, **{k: v for k, v in over.items() if k in SOURCE_KEYS and v not in (None, "")}}
+        if over.get("miss_log") or pj.get("miss_log"):
+            miss_logs[name] = str(over.get("miss_log") or pj.get("miss_log"))
         missing = [k for k, v in merged.items() if not v]
         if missing:
-            raise EvalError(f"arm {name}: [project] or [arms.{name}] lacks {', '.join(missing)}")
-        sources[name] = arms_mod.Source(_path(merged["atlas_dir"]), str(merged["atlas"]), _path(merged["python"]),
-                                        _path(merged["atlas_src"]), _path(merged["skill"]))
+            source_problems[name] = f"[project] or [arms.{name}] lacks {', '.join(missing)}"
+            continue
+        sources[name] = _source(merged)
     cfg = Config(golden=_path(ev["golden"]), results=_path(ev["results"]), sources=sources)
+    cfg.source_problems, cfg.miss_logs = source_problems, miss_logs
+    if all(base.values()):
+        cfg.base_source = _source(base)
+    try:
+        cfg.sample = smp.load(raw["sample"]) if "sample" in raw else None
+        for name, c in (raw.get("candidates") or {}).items():
+            cfg.candidates[name] = arms_mod.load_candidate(name, c)
+            if cfg.candidates[name].miss_log:
+                cfg.miss_logs[name] = cfg.candidates[name].miss_log
+    except (smp.SampleError, arms_mod.CandidateError) as e:
+        raise EvalError(str(e)) from None
+    cfg.splits = [str(x) for x in ev.get("splits", [])]
+    bad = golden_mod.check_splits(cfg.splits)
+    if bad:
+        raise EvalError(f"splits: no split {', '.join(bad)}")
+    cfg.baseline = str(ev.get("baseline") or "A")
+    cfg.frozen = str(ev["frozen"]) if ev.get("frozen") else None
+    subsets = raw.get("subsets") or {}
+    unknown = sorted(set(subsets) - set(SUBSET_KEYS))
+    if unknown:
+        raise EvalError(f"[subsets] has no {', '.join(unknown)}; it names {', '.join(SUBSET_KEYS)}")
+    cfg.subsets = {k: [str(x) for x in v] for k, v in subsets.items()}
+    cfg.prices = {str(k): {kk: float(vv) for kk, vv in v.items()} for k, v in (raw.get("prices") or {}).items()}
     for key in ("claude", "answer_mode", "judge_model", "second_model", "sandbox"):
         if key in ev:
             setattr(cfg, key, str(ev[key]))
@@ -110,6 +162,8 @@ def load_config(path: Path) -> Config:
         if not (ans.PROMPTS / extra).is_file():
             raise EvalError(f"prompt_extra: no prompts/{extra}")
     cfg.dirty = _path(pj.get("dirty"))
+    if cfg.sample and cfg.sample.hide:
+        cfg.hide += cfg.sample.hide
     if cfg.dirty is not None and not cfg.dirty.is_dir():
         raise EvalError(f"dirty: {cfg.dirty} is not a folder")
     cfg.bench = _path(pj.get("bench"))
@@ -200,17 +254,22 @@ def atlas_prompt_parts(src: arms_mod.Source, atlas_rel: str) -> dict:
 @dataclass
 class ArmContext:
     arm: arms_mod.Arm
-    source: arms_mod.Source
+    source: arms_mod.Source | None
     project: sbx.Project
     system: str
     missing: list[str]
     dirty: Path | None = None
     bench: Path | None = None
+    key: str | None = None
 
     @property
     def template_key(self) -> str:
-        return (self.project.commit[:12] + (f"-dirty-{sbx.dirty_key(self.dirty)[:8]}" if self.dirty else "")
-                + (f"-bench-{sbx.dirty_key(self.bench)[:8]}" if self.bench else ""))
+        if self.key is None:
+            outputs = sbx.outputs_key(self.project.outputs)
+            self.key = (self.project.commit[:12] + (f"-dirty-{sbx.dirty_key(self.dirty)[:8]}" if self.dirty else "")
+                        + (f"-bench-{sbx.dirty_key(self.bench)[:8]}" if self.bench else "")
+                        + (f"-out-{outputs[:8]}" if outputs else ""))
+        return self.key
 
 
 def system_sha(text: str) -> str:
@@ -220,8 +279,9 @@ def system_sha(text: str) -> str:
 class Runner:
     def __init__(self, cfg: Config, gs: golden_mod.GoldenSet, arms: list[str], models: list[str], repeats: int,
                  questions: list[dict], judge_caller: judge_mod.Caller | None = None, judging: bool = True,
-                 log=lambda m: print(m, flush=True)):
+                 log=lambda m: print(m, flush=True), splits: list[str] | None = None):
         self.cfg, self.gs, self.arm_names, self.models, self.repeats = cfg, gs, arms, models, repeats
+        self.splits = list(splits or [])
         self.questions = questions
         self.qby = {q["id"]: q for q in questions}
         self.judge_caller = judge_caller
@@ -235,24 +295,80 @@ class Runner:
         self.stop = threading.Event()
         self.stop_reason: str | None = None
         self.contexts: dict[str, ArmContext] = {}
+        self.arm_table: dict[str, arms_mod.Arm] = {}
         self.templates: dict[str, Path] = {}
         self.overlay_ok: bool | None = None
+
+    def arm(self, name: str) -> arms_mod.Arm | None:
+        if name not in self.arm_table:
+            if name in arms_mod.ARMS:
+                self.arm_table[name] = arms_mod.ARMS[name]
+            elif name in self.cfg.candidates:
+                self.arm_table[name] = arms_mod.candidate_arm(self.cfg.candidates[name])
+            else:
+                return None
+        return self.arm_table[name]
+
+    def refusal(self, name: str) -> str | None:
+        arm = self.arm(name)
+        if arm is None:
+            return f"no arm {name}"
+        if arm.candidate is not None:
+            if self.cfg.sample is None and self.cfg.base_source is None:
+                return f"arm {name} ({arm.label}) refused: a candidate needs a [sample] or a [project] atlas to find its repository"
+            return None
+        if name in self.cfg.sources:
+            return None
+        if arm.atlas or self.cfg.sample is None:
+            return f"arm {name} ({arm.label}) refused: {self.cfg.source_problems.get(name, 'no atlas source')}"
+        return None
+
+    def project_for(self, arm: arms_mod.Arm, src: arms_mod.Source | None) -> tuple[sbx.Project, str, list[str]]:
+        s = self.cfg.sample
+        base = self.cfg.base_source
+        if s is not None:
+            outputs, problems = s.outputs()
+            if arm.candidate is not None:
+                atlas_dir = arm.candidate.store
+            elif arm.atlas:
+                atlas_dir = src.atlas_dir
+            else:
+                atlas_dir = base.atlas_dir if base else None
+            project = sbx.project_from_sample(s.fw, s.commit, s.docs, outputs, s.atlas_rel, atlas_dir,
+                                              hide=self.hidden(), ro=[*s.ro, *self.cfg.ro])
+            missing = [f"sample {s.name}: {p}" for p in problems]
+            if arm.atlas:
+                missing += atlas_against_sample(src, s)
+            return project, smp.outputs_line(outputs), missing
+        anchor = src or base
+        project = sbx.project_from_atlas(anchor.atlas_dir, anchor.atlas, hide=self.hidden(), ro=self.cfg.ro)
+        if arm.candidate is not None:
+            project.atlas_dir = arm.candidate.store
+        return project, ans.ZEPHYR_BUILD_LINE, []
 
     def context(self, name: str) -> ArmContext:
         if name in self.contexts:
             return self.contexts[name]
-        arm, src = arms_mod.ARMS[name], self.cfg.sources[name]
-        project = sbx.project_from_atlas(src.atlas_dir, src.atlas, hide=self.hidden(), ro=self.cfg.ro)
+        arm = self.arm(name)
+        src = self.cfg.sources.get(name) if arm.candidate is None else None
+        project, build_line, missing = self.project_for(arm, src)
         docs_rel = ", ".join(os.path.relpath(d, project.fw) for d in project.docs) or "the repository"
-        missing = arms_mod.readiness(arm, src)
+        missing += arms_mod.readiness(arm, src, project.fw)
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
-        system = ans.system_prompt(docs_rel, atlas).rstrip("\n")
+        system = ans.system_prompt(docs_rel, atlas, build_line).rstrip("\n")
         for extra in (*arm.prompt_extra, *self.cfg.prompt_extra):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
+        if arm.candidate is not None:
+            for p in arm.candidate.prompt:
+                if p.is_file():
+                    system += "\n\n" + p.read_text().rstrip("\n")
         ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench)
         self.contexts[name] = ctx
         return ctx
+
+    def ready_arms(self) -> list[str]:
+        return [n for n in self.arm_names if self.refusal(n) is None]
 
     def hidden(self) -> list[Path]:
         return [*self.cfg.hide, self.cfg.results, self.cfg.golden.parent]
@@ -260,7 +376,9 @@ class Runner:
     def needed(self, ctx: ArmContext) -> list[Path]:
         claude = Path(shlex.split(self.cfg.claude)[0])
         resolved = Path(os.path.realpath(claude)) if claude.is_absolute() else None
-        out = [ctx.source.python.parent, ctx.source.atlas_src]
+        out = [ctx.source.python.parent, ctx.source.atlas_src] if ctx.source else []
+        if ctx.arm.candidate is not None:
+            out += arms_mod.candidate_needed(ctx.arm.candidate)
         if resolved:
             out += [resolved.parent, claude.parent]
         if self.cfg.config_dir:
@@ -280,26 +398,27 @@ class Runner:
     def argv(self, ctx: ArmContext, model: str, atlas_path: Path) -> list[str]:
         a = [*shlex.split(self.cfg.claude), "-p", "--model", model, "--output-format", "stream-json", "--verbose",
              "--setting-sources", "", "--strict-mcp-config",
-             "--mcp-config", arms_mod.mcp_config(ctx.arm, ctx.source, atlas_path),
+             "--mcp-config", arms_mod.mcp_config(ctx.arm, ctx.source, atlas_path, ctx.project.atlas_rel),
              "--tools", ",".join(arms_mod.BASE_TOOLS), "--allowedTools", ",".join(arms_mod.allowed_tools(ctx.arm)),
              "--permission-mode", "dontAsk", "--disable-slash-commands",
              "--system-prompt", ctx.system, "--max-budget-usd", f"{self.cfg.budget_usd:g}", "--no-session-persistence"]
         if self.cfg.answer_mode == "schema":
             a += ["--json-schema", json.dumps(ans.answer_schema())]
-        hook = arms_mod.hook_settings(ctx.arm, ctx.source, atlas_path)
+        hook = arms_mod.hook_settings(ctx.arm, ctx.source, atlas_path, ctx.project.atlas_rel)
         if hook:
             a += ["--settings", hook]
         return a
 
     def plan_for(self, ctx: ArmContext, run_dir: Path, mode: str) -> sbx.Plan:
         tpl = self.cfg.results / "templates" / ctx.template_key
-        return sbx.make_plan(ctx.project, tpl, run_dir, ctx.arm.atlas, config_dirs(self.cfg), self.needed(ctx), mode)
+        return sbx.make_plan(ctx.project, tpl, run_dir, ctx.arm.mounts, config_dirs(self.cfg), self.needed(ctx), mode)
 
     def problems(self, check_flags: bool = True) -> list[str]:
         out = []
         for name in self.arm_names:
-            if name not in arms_mod.ARMS:
-                out.append(f"no arm {name}")
+            why = self.refusal(name)
+            if why:
+                out.append(why)
                 continue
             ctx = self.context(name)
             out += [f"arm {name} ({ctx.arm.label}) refused: {m}" for m in ctx.missing]
@@ -328,7 +447,7 @@ class Runner:
         d = self.cfg.results / "prompts"
         d.mkdir(parents=True, exist_ok=True)
         out = {}
-        for name in self.arm_names:
+        for name in self.ready_arms():
             ctx = self.context(name)
             p = d / f"{name}.system.md"
             p.write_text(ctx.system)
@@ -341,6 +460,10 @@ class Runner:
         paths = self.write_prompts()
         lines = []
         for name in self.arm_names:
+            why = self.refusal(name)
+            if why:
+                lines.append(f"arm {name}: REFUSED, {why}")
+                continue
             ctx = self.context(name)
             plan = self.plan_for(ctx, self.cfg.results / "runs" / "RUN_ID" / "a1", mode)
             for model in self.models:
@@ -355,10 +478,21 @@ class Runner:
                 lines.append(f"  bench build: {ctx.bench} at {plan.cwd / sbx.BENCH_AS}, its finish marker set when the template is made; "
                              + ("loaded with `embarch-atlas load --build-dir` before each question" if ctx.arm.preload
                                 else "not loaded by this arm"))
+            if ctx.project.outputs is not None:
+                lines.append(f"  build outputs placed in the view: {len(ctx.project.outputs)}")
+                lines += [f"    - {src} at {dest}" for src, dest in ctx.project.outputs]
+            if ctx.arm.candidate is not None:
+                lines += ["  " + l for l in describe_candidate(ctx.arm.candidate, ctx.project.fw)]
             lines.append(f"  system prompt: {paths[name]} ({len(ctx.system.encode())} bytes, sha256 {system_sha(ctx.system)[:16]})")
         e = self.estimate()
         lines.append("")
+        if self.cfg.sample:
+            s = self.cfg.sample
+            lines.append(f"sample {s.name}: binding {s.binding}, family {s.family}, {s.fw} at {s.ref} ({s.commit[:12]})")
         lines.append(f"golden set {self.gs.path} sha256 {self.gs.sha256}")
+        lines.append("splits: " + (", ".join(self.splits) if self.splits else "all rows") +
+                     f"; {len(self.questions)} of {len(self.gs.questions)} questions")
+        lines += [f"gate subset {k}: {len(v)} ({', '.join(v) or '-'})" for k, v in gates_mod.subsets(self.questions, self.cfg.subsets).items()]
         lines.append(f"plan: {len(self.questions)} questions x {len(self.arm_names)} arms ({', '.join(self.arm_names)}) x "
                      f"{len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {e['runs']} runs, "
                      f"{self.cfg.parallel} in parallel, {self.cfg.wall_s:g} s and ${self.cfg.budget_usd:g} cap per run")
@@ -422,10 +556,11 @@ class Runner:
                 return None, True, time.monotonic() - t0
 
     def pins_for(self, arm: str | None) -> grade_mod.PinNets | None:
-        if arm is None or arm not in self.cfg.sources:
+        src = self.cfg.sources.get(arm) or self.cfg.base_source if arm is not None else None
+        if src is None:
             return None
         if arm not in self.pins:
-            self.pins[arm] = grade_mod.PinNets(self.cfg.sources[arm].atlas_dir)
+            self.pins[arm] = grade_mod.PinNets(src.atlas_dir)
         return self.pins[arm]
 
     def grade(self, q: dict, block: dict | None, final_text: str, arm: str | None = None) -> tuple[str, str, dict | None]:
@@ -457,7 +592,7 @@ class Runner:
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
         rc, timed_out, wall = self.launch(argv, plan, ans.question_text(q), run_dir)
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
-        m = met.metrics(stream)
+        m = met.metrics(stream, ctx.arm.server)
         extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
         paths = sbx.touched_paths(stream.tool_uses, plan.cwd)
         escapes = sbx.audit(paths, plan.allowed_roots(), plan.forbidden_roots())
@@ -486,11 +621,17 @@ class Runner:
         return rec
 
     def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:
-        if not (ctx.arm.preload and ctx.bench and ctx.arm.atlas):
+        c = ctx.arm.candidate
+        if c is not None and c.preload:
+            store = plan.atlas_path if c.store else None
+            argv = [arms_mod.fill(x, store, plan.cwd) for x in c.preload]
+            env = {**agent_env(self.cfg), **arms_mod.candidate_env(c, store, plan.cwd)}
+        elif ctx.arm.preload and ctx.bench and ctx.arm.atlas:
+            argv = [str(ctx.source.python), "-m", "embarch_atlas.cli", "--atlas-dir", str(plan.atlas_path), "load",
+                    "--build-dir", str(plan.cwd / sbx.BENCH_AS)]
+            env = {**agent_env(self.cfg), "PYTHONPATH": str(ctx.source.atlas_src)}
+        else:
             return None
-        argv = [str(ctx.source.python), "-m", "embarch_atlas.cli", "--atlas-dir", str(plan.atlas_path), "load",
-                "--build-dir", str(plan.cwd / sbx.BENCH_AS)]
-        env = {**agent_env(self.cfg), "PYTHONPATH": str(ctx.source.atlas_src)}
         try:
             r = subprocess.run(sbx.command(plan, argv), capture_output=True, text=True, timeout=PRELOAD_S, env=env,
                                cwd=str(plan.cwd) if plan.mode == sbx.COPY else None)
@@ -566,18 +707,53 @@ def classify(stream: met.Stream, m: dict, extracted: ans.Extracted, escapes: lis
     if stream.result.get("is_error") or (sub and sub != "success"):
         return INVALID, "api-error", f"{sub} {stream.result.get('api_error_status') or ''}".strip()
     servers = m.get("mcp_status") or {}
-    if arm.atlas and servers.get(arms_mod.SERVER) != "connected":
-        return INVALID, "mcp-missing", f"the atlas MCP server is {servers.get(arms_mod.SERVER) or 'absent'}"
-    if not arm.atlas and any(t.startswith("mcp__") for t in m.get("init_tools") or []):
-        return INVALID, "harness", "arm A was offered MCP tools"
+    if arm.has_server and servers.get(arm.server) != "connected":
+        return INVALID, "mcp-missing", f"the {arm.server} MCP server is {servers.get(arm.server) or 'absent'}"
+    if not arm.has_server and any(t.startswith("mcp__") for t in m.get("init_tools") or []):
+        return INVALID, "harness", f"arm {arm.name} was offered MCP tools"
     offered = set(m.get("init_tools") or [])
     present, absent = arms_mod.expected_tools(arm)
     lacking, extra = [t for t in present if t not in offered], [t for t in absent if t in offered]
+    if arm.candidate is not None and arm.candidate.tools is not None:
+        prefix = f"mcp__{arm.server}__"
+        extra += sorted(t for t in offered if t.startswith(prefix) and t[len(prefix):] not in arm.candidate.tools)
     if lacking or extra:
         return INVALID, "harness", f"arm {arm.name} was offered the wrong lookups: lacking {lacking}, extra {extra}"
     if extracted.cause:
         return INVALID, extracted.cause, extracted.detail
     return VALID, None, extracted.detail
+
+
+def atlas_against_sample(src: arms_mod.Source, s: smp.Sample) -> list[str]:
+    try:
+        fw = tomllib.loads((src.atlas_dir / "atlas.toml").read_text())["project"]["fw"]
+        commit = json.loads((src.atlas_dir / "atlases" / src.atlas / "atlas.json").read_text())["commit"]
+    except (OSError, KeyError, ValueError) as e:
+        return [f"atlas {src.atlas} could not be read: {e}"]
+    out = []
+    if Path(fw).resolve() != s.fw.resolve():
+        out.append(f"atlas {src.atlas} belongs to {fw}, not the sample's {s.fw}")
+    if commit != s.commit:
+        out.append(f"atlas {src.atlas} is pinned at {commit[:12]}, the sample at {s.commit[:12]}")
+    return out
+
+
+def describe_candidate(c: arms_mod.Candidate, fw: Path) -> list[str]:
+    surface, _ = arms_mod.candidate_surface(c, fw)
+    out = [f"candidate server {c.server}: {arms_mod.shell_words(c)}" + (f"; store {c.store} at the atlas folder" if c.store else "; no store")]
+    prof = "every tool the server lists" if c.tools is None else f"{len(c.tools)} tools"
+    out.append(f"toolset profile: {prof}, descriptions {c.descriptions}, server instructions {c.instructions}")
+    if surface:
+        out.append(f"offered: {len(surface.tools)} of {surface.full_tools} tools ({', '.join(surface.tools) or '-'}), "
+                   f"{surface.tool_bytes} bytes of tool definitions against {surface.full_bytes} for the full list, "
+                   f"{surface.instruction_bytes} bytes of server instructions")
+    if c.hook:
+        out.append(f"hook: {c.hook}")
+    if c.preload:
+        out.append("preload before each question: " + " ".join(c.preload))
+    if c.miss_log:
+        out.append(f"miss log: {c.miss_log}, read from the store's run layer")
+    return out
 
 
 def shell_line(argv: list[str], system: str, system_path: Path) -> str:
@@ -631,7 +807,7 @@ out = {"uid": os.getuid(), "cwd": os.getcwd(), "head": head,
        "claude_local_md": os.path.exists(os.path.join(fw, "CLAUDE.local.md")),
        "mcp_json": os.path.exists(os.path.join(fw, ".mcp.json")),
        "atlas": os.path.isdir(spec["atlas"]),
-       "build_pinned": listing(os.path.join(fw, "build-pinned")),
+       "outputs": {d: os.path.exists(os.path.join(fw, d)) for d in spec["outputs"]},
        "docs": {d: len(os.listdir(d)) if os.path.isdir(d) else 0 for d in spec["docs"]},
        "hidden_dirs": {h: listing(h) for h in spec["hide_dirs"]},
        "hidden_files": {h: size(h) for h in spec["hide_files"]},
@@ -644,8 +820,15 @@ if spec.get("tools"):
     r = subprocess.run([sys.executable, "-c", spec["tools"]["code"], spec["atlas"], spec["tools"]["atlas"]],
                        capture_output=True, text=True, env=env, timeout=120)
     out["mcp_tools"] = r.stdout.split() if r.returncode == 0 else ("ERR " + (r.stderr.strip().splitlines() or ["?"])[-1])[:200]
+if spec.get("candidate"):
+    c = spec["candidate"]
+    r = subprocess.run([sys.executable, "-c", c["code"], c["scripts"], json.dumps(c)], capture_output=True, text=True, timeout=120)
+    out["candidate_tools"] = r.stdout.split() if r.returncode == 0 else ("ERR " + (r.stderr.strip().splitlines() or ["?"])[-1])[:200]
 print(json.dumps(out))
 '''
+LIST_CANDIDATE = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom agenteval.arms import list_server\n"
+                  "c = json.loads(sys.argv[2])\ntools, _ = list_server(c['argv'], c['env'])\n"
+                  "print('\\n'.join(t['name'] for t in tools))\n")
 
 
 def probe(runner: Runner) -> tuple[int, str]:
@@ -660,13 +843,22 @@ def probe(runner: Runner) -> tuple[int, str]:
         runner.template(ctx)
         plan = runner.plan_for(ctx, run_dir, mode)
         sbx.prepare(plan)
+        expected = ctx.project.expected_outputs()
         spec = {"fw": str(plan.cwd), "atlas": str(plan.atlas_path), "docs": [str(plan.cwd / os.path.relpath(d, ctx.project.fw)) for d in ctx.project.docs],
-                "hide_dirs": [str(h) for h in plan.hide_dirs], "hide_files": [str(h) for h in plan.hide_files]}
+                "hide_dirs": [str(h) for h in plan.hide_dirs], "hide_files": [str(h) for h in plan.hide_files],
+                "outputs": expected}
+        c = ctx.arm.candidate
         if ctx.arm.atlas:
             spec["tools"] = {"src": str(ctx.source.atlas_src), "code": arms_mod.LIST_TOOLS, "atlas": ctx.source.atlas}
-        watched = [ctx.project.fw / ".git", ctx.source.atlas_dir / "atlases" / ctx.source.atlas] + list(ctx.project.docs)
+        if c is not None:
+            store = plan.atlas_path if c.store else None
+            spec["candidate"] = {"code": LIST_CANDIDATE, "scripts": str(arms_mod.PROXY.parent.parent),
+                                 "argv": arms_mod.candidate_argv(c, store, plan.cwd), "env": arms_mod.candidate_env(c, store, plan.cwd)}
+        watched = [ctx.project.fw / ".git", *([ctx.source.atlas_dir / "atlases" / ctx.source.atlas] if ctx.source else []),
+                   *([c.store] if c is not None and c.store else [])] + list(ctx.project.docs)
+        python = ctx.source.python if ctx.source else c.python if c is not None else Path(sys.executable)
         before = sbx.mtimes(watched)
-        r = subprocess.run(sbx.command(plan, [str(ctx.source.python), "-I", "-c", PROBE, json.dumps(spec)]),
+        r = subprocess.run(sbx.command(plan, [str(python), "-I", "-c", PROBE, json.dumps(spec)]),
                            capture_output=True, text=True, timeout=300, env=agent_env(runner.cfg))
         unchanged = sbx.mtimes(watched) == before
         if r.returncode:
@@ -680,9 +872,9 @@ def probe(runner: Runner) -> tuple[int, str]:
             ("HEAD is the pinned commit", o["head"] == ctx.project.commit),
             ("CLAUDE.local.md absent", not o["claude_local_md"]),
             (".mcp.json absent", not o["mcp_json"]),
-            ("atlas " + ("present" if ctx.arm.atlas else "absent"), o["atlas"] == ctx.arm.atlas),
-            ("build-pinned holds .config, zephyr.dts, compile_commands.json",
-             o["build_pinned"] == [".config", "compile_commands.json", "zephyr.dts"]),
+            ("atlas folder " + ("present" if ctx.arm.mounts else "absent"), o["atlas"] == ctx.arm.mounts),
+            (("the build outputs are in place: " + ", ".join(expected)) if expected else "no build output is listed",
+             all(o["outputs"].values())),
             ("documents visible", all(n > 0 for n in o["docs"].values()) and bool(o["docs"])),
             ("documents read-only", str(o["write_docs"]).startswith("ERR") or o["write_docs"] == "none"),
             ("every hidden folder is empty or absent", all(v == [] or str(v).startswith("ERR") for v in o["hidden_dirs"].values())),
@@ -694,6 +886,12 @@ def probe(runner: Runner) -> tuple[int, str]:
             tools = o.get("mcp_tools")
             checks.append(("the atlas MCP server lists its lookups and no live tool",
                            isinstance(tools, list) and "pin_trace" in tools and "reg_read" not in tools))
+        if c is not None:
+            got = o.get("candidate_tools")
+            surface, _ = arms_mod.candidate_surface(c, ctx.project.fw)
+            want = surface.tools if surface else None
+            checks.append(("the candidate's server lists its toolset profile through the proxy",
+                           isinstance(got, list) and want is not None and sorted(got) == sorted(want)))
         if plan.mode == sbx.OVERLAY:
             checks.append(("a PID namespace of its own", o["procs"] < 20))
         failed = [c for c, ok in checks if not ok]

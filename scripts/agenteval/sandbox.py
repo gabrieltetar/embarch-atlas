@@ -36,12 +36,19 @@ class SandboxError(RuntimeError):
 class Project:
     fw: Path
     commit: str
-    atlas_dir: Path
+    atlas_dir: Path | None
     atlas_rel: str = DEFAULT_ATLAS_REL
     docs: list[Path] = field(default_factory=list)
     build_dir: Path | None = None
     ro: list[Path] = field(default_factory=list)
     hide: list[Path] = field(default_factory=list)
+    outputs: list[tuple[Path, str]] | None = None
+
+    def expected_outputs(self) -> list[str]:
+        if self.outputs is not None:
+            return [dest for _, dest in self.outputs]
+        return [f"{BUILD_PINNED}/{name}" for name, cands in BUILD_FILES.items()
+                if self.build_dir and any((self.build_dir / rel).is_file() for rel in cands)]
 
     @property
     def atlas_mount(self) -> Path:
@@ -95,6 +102,48 @@ def project_from_atlas(atlas_dir: Path, atlas_id: str, mount_at: Path | None = N
     return p
 
 
+def project_from_sample(fw: Path, commit: str, docs: list[Path], outputs: list[tuple[Path, str]],
+                        atlas_rel: str = DEFAULT_ATLAS_REL, atlas_dir: Path | None = None,
+                        hide: list[Path] | None = None, ro: list[Path] | None = None) -> Project:
+    fw = Path(fw)
+    keep = fw / atlas_rel
+    p = Project(fw=fw, commit=commit, atlas_dir=Path(atlas_dir) if atlas_dir else None, atlas_rel=atlas_rel,
+                docs=list(docs), build_dir=None, ro=list(ro or []), outputs=list(outputs))
+    p.hide = sibling_worktrees(fw, keep_under=keep) + list(hide or [])
+    return p
+
+
+def outputs_key(outputs: list[tuple[Path, str]] | None) -> str | None:
+    if outputs is None:
+        return None
+    import hashlib
+    h = hashlib.sha256()
+    for src, dest in outputs:
+        h.update(f"{dest}\0{src}\0".encode())
+        files = sorted(p for p in Path(src).rglob("*") if p.is_file()) if Path(src).is_dir() else [Path(src)]
+        for f in files:
+            st = f.stat()
+            h.update(f"{f}\0{st.st_size}\0{st.st_mtime_ns}\0".encode())
+    return h.hexdigest()
+
+
+def place_outputs(outputs: list[tuple[Path, str]], repo: Path) -> dict[str, str]:
+    placed = {}
+    for src, dest in outputs:
+        target = repo / dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if Path(src).is_dir():
+            if target.exists() and not target.is_dir():
+                target.unlink()
+            shutil.copytree(src, target, symlinks=True, dirs_exist_ok=True)
+        else:
+            if target.is_dir():
+                shutil.rmtree(target)
+            shutil.copy2(src, target)
+        placed[dest] = str(src)
+    return placed
+
+
 def dirty_key(dirty: Path | None) -> str:
     import hashlib
     h = hashlib.sha256()
@@ -121,9 +170,11 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     stamp = dest / "template.json"
     want = dirty_key(dirty) if dirty else None
     want_bench = dirty_key(bench) if bench else None
+    want_outputs = outputs_key(project.outputs)
     if stamp.exists():
         got = json.loads(stamp.read_text())
-        if got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench:
+        if (got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench
+                and got.get("outputs") == want_outputs):
             return dest
     if dest.exists():
         shutil.rmtree(dest)
@@ -143,21 +194,24 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
         shutil.copyfile(f, repo / rel)
         edited.append(rel.as_posix())
     copied = {}
-    bp = repo / BUILD_PINNED
-    bp.mkdir(exist_ok=True)
-    for name, candidates in BUILD_FILES.items():
-        for rel in candidates:
-            src = (project.build_dir / rel) if project.build_dir else None
-            if src and src.is_file():
-                shutil.copy2(src, bp / name)
-                copied[name] = rel
-                break
+    if project.outputs is not None:
+        copied = place_outputs(project.outputs, repo)
+    else:
+        bp = repo / BUILD_PINNED
+        bp.mkdir(exist_ok=True)
+        for name, candidates in BUILD_FILES.items():
+            for rel in candidates:
+                src = (project.build_dir / rel) if project.build_dir else None
+                if src and src.is_file():
+                    shutil.copy2(src, bp / name)
+                    copied[name] = rel
+                    break
     placed = None
     if bench:
         placed = place_bench(Path(bench), repo / BENCH_AS)
     stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
                                  "dirty": want, "edited": edited, "bench": want_bench,
-                                 "bench_placed_at": placed}, indent=1))
+                                 "bench_placed_at": placed, "outputs": want_outputs}, indent=1))
     return dest
 
 
@@ -194,11 +248,12 @@ class Plan:
 
     def forbidden_roots(self) -> list[str]:
         out = [*map(str, self.hide_dirs), *map(str, self.hide_files)]
+        atlas = [str(self.project.atlas_dir)] if self.project.atlas_dir else []
         if not self.with_atlas:
             out.append(str(self.project.atlas_mount))
-            out.append(str(self.project.atlas_dir))
+            out += atlas
         if self.mode == COPY:
-            out += [str(self.project.fw), str(self.project.atlas_dir)]
+            out += [str(self.project.fw), *atlas]
             out = [r for r in out if not is_under(self.cwd, r)]
         return out
 
@@ -223,8 +278,11 @@ def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool,
     for h in project.hide:
         (hide_files if Path(h).is_file() else hide_dirs).append(Path(h))
     hide_dirs += cdirs
+    if with_atlas and project.atlas_dir is None:
+        raise SandboxError("the arm mounts an atlas folder but the project names none")
+    atlas = [project.atlas_dir] if project.atlas_dir else []
     plan = Plan(project, Path(template), Path(run_dir), with_atlas, mode, hide_dirs, hide_files,
-                [project.fw, *project.docs, project.atlas_dir, *(needed or [])])
+                [project.fw, *project.docs, *atlas, *(needed or [])])
     for h in plan.hide_dirs + plan.hide_files:
         for n in plan.needed:
             if is_under(n, h):
@@ -233,12 +291,12 @@ def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool,
         for p in (plan.template, plan.run_dir):
             if is_under(p, r):
                 raise SandboxError(f"{p} is under the read-only root {r}; the run could not write its layer")
-    under_tmp = [p for p in [project.fw, plan.template, plan.run_dir, *project.docs, project.atlas_dir] if is_under(p, "/tmp")]
+    under_tmp = [p for p in [project.fw, plan.template, plan.run_dir, *project.docs, *atlas] if is_under(p, "/tmp")]
     if under_tmp:
         plan.mask_tmp = False
         plan.notes.append("/tmp is not masked: a path the run needs is under it")
     if mode == OVERLAY:
-        for p in [project.fw, plan.template, plan.run_dir, project.atlas_dir, *project.docs]:
+        for p in [project.fw, plan.template, plan.run_dir, *atlas, *project.docs]:
             if UNSAFE_IN_OPTIONS.search(str(p)):
                 raise SandboxError(f"{p} holds a comma, colon, backslash or space, which an overlay option cannot carry")
     return plan

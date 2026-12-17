@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import golden, judge, multihop, report, runner
+from agenteval import gates, golden, judge, multihop, report, runner
 
 
 def cmd_golden(a) -> int:
@@ -28,15 +28,17 @@ def make_runner(a, judging: bool = True) -> runner.Runner:
     if getattr(a, "parallel", None):
         cfg.parallel = a.parallel
     gs = golden.load(cfg.golden)
-    qs = gs.pilot() if getattr(a, "pilot", False) else gs.questions
+    splits = a.splits.split(",") if getattr(a, "splits", None) else cfg.splits
+    pool = gs.in_splits(splits)
+    qs = [q for q in pool if q.get("pilot")] if getattr(a, "pilot", False) else pool
     if getattr(a, "questions", None):
         want = set(a.questions.split(","))
-        qs = [q for q in gs.questions if q["id"] in want]
+        qs = [q for q in pool if q["id"] in want]
     arms = a.arms.split(",") if getattr(a, "arms", None) else cfg.arms
     models = a.models.split(",") if getattr(a, "models", None) else cfg.models
     repeats = a.repeats if getattr(a, "repeats", None) else (1 if getattr(a, "pilot", False) else cfg.repeats)
     caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if judging else None
-    return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging)
+    return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging, splits=splits)
 
 
 def cmd_run(a) -> int:
@@ -117,7 +119,8 @@ def cmd_meaning(a) -> int:
                 continue
             j = judge.meaning(q, rec["answer"], cfg.judge_model, caller, cache)
             counts[j.verdict] = counts.get(j.verdict, 0) + 1
-            print(f"{Path(results).name}\t{rec['run_id']}\t{j.verdict}\t{'cached' if j.cached else 'new'}\t{j.reading or j.error or ''}")
+            said = "sealed" if golden.sealed(q) else (j.reading or j.error or "")
+            print(f"{Path(results).name}\t{rec['run_id']}\t{j.verdict}\t{'cached' if j.cached else 'new'}\t{said}")
     print("hedged yes/no answers: " + (", ".join(f"{v} {n}" for v, n in sorted(counts.items())) or "none"))
     return 0
 
@@ -127,8 +130,47 @@ def cmd_report(a) -> int:
     gs = golden.load(cfg.golden)
     raw = runner.read_runs(cfg.runs_path)
     judged = report.load_judged(cfg.results / "judged.jsonl")
+    splits = a.splits.split(",") if a.splits else cfg.splits
     text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
-                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model))
+                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model), splits=splits)
+    if a.out:
+        Path(a.out).write_text(text)
+    else:
+        print(text, end="")
+    return 0
+
+
+def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
+    cfg = runner.load_config(path)
+    gs = golden.load(cfg.golden)
+    chosen = gs.in_splits(splits if splits else cfg.splits)
+    keep = {q["id"] for q in chosen}
+    raw = [r for r in runner.read_runs(cfg.runs_path) if r.get("qid") in keep]
+    judged = report.load_judged(cfg.results / "judged.jsonl")
+    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model)
+    present = sorted({r["arm"] for r in runs})
+    name = cfg.sample.name if cfg.sample else gs.path.stem
+    family = cfg.sample.family if cfg.sample else "unnamed"
+    labels = {n: c.label for n, c in cfg.candidates.items()}
+    s = gates.Set(name=name, family=family, runs=runs, subsets=gates.subsets(chosen, cfg.subsets), baseline=cfg.baseline,
+                  frozen=cfg.frozen_arm(present), results=cfg.results, miss_logs=dict(cfg.miss_logs), labels=labels,
+                  questions=[q["id"] for q in chosen])
+    return s, cfg.prices
+
+
+def cmd_gates(a) -> int:
+    splits = a.splits.split(",") if a.splits else None
+    by: dict[str, list[gates.Set]] = {}
+    prices: dict = {}
+    try:
+        for path in a.config:
+            s, p = gate_set(Path(path), splits)
+            by.setdefault(s.family, []).append(s)
+            prices.update(p)
+    except (runner.EvalError, golden.GoldenError, KeyError) as e:
+        print(f"config: {e}", file=sys.stderr)
+        return 2
+    text = gates.render([gates.Family(sets, prices) for _, sets in sorted(by.items())])
     if a.out:
         Path(a.out).write_text(text)
     else:
@@ -140,6 +182,7 @@ def add_selection(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", required=True, help="the eval's TOML (local: it names the project and the golden set)")
     p.add_argument("--arms", help="comma-separated arms (default: the config's)")
     p.add_argument("--models", help="comma-separated model aliases (default: the config's)")
+    p.add_argument("--splits", help="comma-separated splits to run: tune, confirm, vault, unsplit (default: the config's, else every row)")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -174,8 +217,14 @@ def parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("report", help="print the tables: the local detail form, or --public for numbers and question ids only")
     rp.add_argument("--config", required=True)
     rp.add_argument("--public", action="store_true")
+    rp.add_argument("--splits", help="comma-separated splits to report (default: the config's, else every row)")
     rp.add_argument("--out")
     rp.set_defaults(func=cmd_report)
+    gt = sub.add_parser("gates", help="the gate report: D1 to D8 and D10 per family, each passed, failed or reported, from one or more configs")
+    gt.add_argument("--config", required=True, action="append", help="an eval's TOML; repeat it for every set of the families")
+    gt.add_argument("--splits", help="comma-separated splits to score (default: each config's, else every row)")
+    gt.add_argument("--out")
+    gt.set_defaults(func=cmd_gates)
     return p
 
 

@@ -1,0 +1,451 @@
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import agent_eval
+from agenteval import answer, arms, gates, golden, runner
+from agenteval import metrics as M
+from agenteval import sandbox as S
+from agenteval_fake_mcp import INSTRUCTIONS
+from agenteval_project import make_project
+from agenteval_sample import FAKE_MCP, MAP, QUESTIONS, candidate_toml, make_cube, write_config
+from agenteval_streams import init, lines, result
+
+REPO = Path(__file__).resolve().parents[1]
+LOOKUP = ["mcp__embarch-atlas__pin", {"name": "PA4"}, "pin: pin:PA4 net:LOG_FLASH_NCS prov=deterministic"]
+
+
+def block(b, label=None, confidence="high"):
+    return {"items": None, "value": None, "unit": None, "cites": ["pl1.ioc line 3"], "basis": "x",
+            "confidence": confidence, "label": label, **b}
+
+
+RIGHT = {"cube-01": block({"answer": "PA4", "items": ["PA4"]}),
+         "cube-02": block({"answer": "6700 bytes", "value": 6700, "unit": "B"}),
+         "cube-03": block({"answer": "unknown"})}
+READS = {"cube-01": "pl1.ioc", "cube-02": "STM32CubeIDE/Debug/pl1.map", "cube-03": "build-pinned/info/build_info.txt"}
+
+
+def stub_plan(t, by_arm: dict, markers=None) -> Path:
+    by_q = {}
+    for q in QUESTIONS:
+        by_q[answer.question_text(q)] = {arm: spec(q["id"]) for arm, spec in by_arm.items()}
+    p = t["base"] / "stub-plan.json"
+    p.write_text(json.dumps({"by_q": by_q, "count": str(t["base"] / "stub-calls.txt"), "markers": markers or {}}))
+    return p
+
+
+def finals(results: Path) -> dict:
+    return runner.final_records(runner.read_runs(results / "runs.jsonl"))
+
+
+def make_runner(cfg, arms_=None):
+    gs = golden.load(cfg.golden)
+    return runner.Runner(cfg, gs, arms_ or cfg.arms, cfg.models, 1, gs.questions, log=lambda *_: None)
+
+
+def test_a_sample_config_needs_no_atlas(tmp_path):
+    t = make_cube(tmp_path)
+    cfg = runner.load_config(write_config(t, arms=("A", "B")))
+    s = cfg.sample
+    assert (s.name, s.binding, s.family, s.ref, s.commit) == ("pl1-cube", "stm32cube", "stm32cube", "main", t["commit"])
+    assert s.docs == [t["hw"]] and cfg.sources == {} and cfg.base_source is None
+    assert "lacks atlas_dir" in cfg.source_problems["B"]
+    r = make_runner(cfg)
+    assert r.refusal("A") is None and r.refusal("B").startswith("arm B (atlas) refused: [project] or [arms.B] lacks")
+    assert r.refusal("Z") == "no arm Z"
+
+
+@pytest.mark.parametrize("sample, error", [
+    ('fw = "/nowhere"', "is not a git repository"),
+    ('commit = "no-such-ref"', "is not a commit of"),
+    ('colour = "red"', "has no key colour"),
+    ('binding = "STM 32"', "lower-case words joined by hyphens"),
+])
+def test_a_malformed_sample_is_refused_by_name(tmp_path, sample, error):
+    t = make_cube(tmp_path)
+    p = write_config(t)
+    key = sample.split(" = ")[0]
+    text = "\n".join(line for line in p.read_text().splitlines() if not line.startswith(f"{key} = "))
+    p.write_text(text.replace("[sample]\n", f"[sample]\n{sample}\n", 1) + "\n")
+    with pytest.raises(runner.EvalError) as e:
+        runner.load_config(p)
+    assert error in str(e.value)
+
+
+def test_the_no_component_arm_holds_the_listed_build_outputs_whatever_the_binding(tmp_path):
+    t = make_cube(tmp_path)
+    r = make_runner(runner.load_config(write_config(t)))
+    ctx = r.context("A")
+    assert ctx.missing == []
+    assert ctx.project.expected_outputs() == ["STM32CubeIDE/Debug", "build-pinned/pl1.map", "build-pinned/info/build_info.txt"]
+    repo = r.template(ctx) / "repo"
+    assert (repo / "STM32CubeIDE" / "Debug" / "pl1.map").read_text() == MAP
+    assert (repo / "STM32CubeIDE" / "Debug" / "pl1.elf").is_file() and (repo / "build-pinned" / "pl1.map").is_file()
+    assert (repo / "build-pinned" / "info" / "build_info.txt").is_file() and (repo / "pl1.ioc").is_file()
+    assert not (repo / "embarch").exists()
+    assert ("The build outputs of that commit: `STM32CubeIDE/Debug/`, `build-pinned/pl1.map`, "
+            "`build-pinned/info/build_info.txt`.") in ctx.system
+    assert "zephyr.dts" not in ctx.system and "`embarch/hardware`" in ctx.system
+    text = r.dry_run()
+    assert "arm A (documents) x sonnet: ready" in text and "build outputs placed in the view: 3" in text
+    assert f"sample pl1-cube: binding stm32cube, family stm32cube, {t['fw']} at main ({t['commit'][:12]})" in text
+    assert "gate subset outside: 1 (cube-03)" in text and "gate subset multi_hop: 0 (-)" in text
+    assert "refused" not in text
+
+
+def test_a_build_output_that_cannot_be_placed_refuses_the_arm(tmp_path):
+    t = make_cube(tmp_path)
+    build = ('[[sample.build]]\nsrc = "STM32CubeIDE/Release/*.elf"\n\n'
+             f'[[sample.build]]\nsrc = "{t["host"]}/pl1.map"\nas = "embarch/atlas/pl1.map"\n\n'
+             '[[sample.build]]\nsrc = "STM32CubeIDE/Debug/pl1.map"\nas = "out/pl1.map"\n\n'
+             f'[[sample.build]]\nsrc = "{t["host"]}/pl1.map"\nas = "out/pl1.map"\n\n'
+             '[[sample.build]]\nsrc = "STM32CubeIDE/Debug/*"\nas = "one/place"\n\n'
+             f'[[sample.build]]\nsrc = "{t["host"]}/build_info.txt"\nas = "../outside.txt"\n')
+    r = make_runner(runner.load_config(write_config(t, build=build)))
+    text = "\n".join(r.problems(check_flags=False))
+    assert "arm A (documents) refused: sample pl1-cube: build output STM32CubeIDE/Release/*.elf matches nothing" in text
+    assert "lands at embarch/atlas/pl1.map, which is inside embarch/atlas, which the no-component arm hides" in text
+    assert "both land at out/pl1.map" in text
+    assert "matches 2 paths but names one destination, one/place" in text
+    assert "lands at ../outside.txt, which is not a path inside the repository" in text
+    assert r.run() == 2 and not (t["results"] / "runs.jsonl").exists()
+
+
+def test_a_stub_run_on_a_cube_sample_reads_its_build_outputs_and_honours_splits(tmp_path, monkeypatch, capsys):
+    t = make_cube(tmp_path)
+    cfgp = write_config(t)
+    plan = stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid], "read": READS[qid]}})
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--dry-run", "--splits", "tune"]) == 0
+    out = capsys.readouterr().out
+    assert "splits: tune; 1 of 3 questions" in out and "plan: 1 questions x 1 arms (A)" in out
+    assert agent_eval.main(["run", "--config", str(cfgp), "--dry-run", "--splits", "holdout"]) == 2
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge", "--splits", "tune"]) == 0
+    assert set(finals(t["results"])) == {"cube-01.A.sonnet.r1"}
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    f = finals(t["results"])
+    assert {rid: r["verdict"] for rid, r in f.items()} == {"cube-01.A.sonnet.r1": "correct", "cube-02.A.sonnet.r1": "correct",
+                                                            "cube-03.A.sonnet.r1": "correct"}
+    runs = t["results"] / "runs"
+    assert ".text 0x08000000 0x1a2c" in (runs / "cube-02.A.sonnet.r1" / "a1" / "stream.jsonl").read_text()
+    assert "gcc-arm-none-eabi" in (runs / "cube-03.A.sonnet.r1" / "a1" / "stream.jsonl").read_text()
+    assert all(r["escapes"] == [] for r in f.values())
+    capsys.readouterr()
+    assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
+    local = capsys.readouterr().out
+    assert "| cube-02.A.sonnet.r1 | correct | sealed | sealed | sealed | sealed |" in local
+    assert "| cube-03.A.sonnet.r1 | correct | sealed |" in local and "6700 bytes" not in local
+    assert "Confirm and vault questions show their id and verdict only." in local and '"PA4"' in local
+    for q in QUESTIONS:
+        assert q["q"] not in local
+    assert agent_eval.main(["report", "--config", str(cfgp), "--splits", "tune"]) == 0
+    tune = capsys.readouterr().out
+    assert "1 final runs" in tune and "cube-02" not in tune
+
+
+def pl1_config(t: dict, commit: str, results: Path, arms_=("A", "B")) -> Path:
+    build = "embarch/atlas/atlases/" + t["atlas_id"] + "/build"
+    p = t["base"] / "pl1.toml"
+    p.write_text(f'''[eval]
+golden = "{t["eval"]}/golden.jsonl"
+results = "{results}"
+arms = {json.dumps(list(arms_))}
+models = ["sonnet"]
+sandbox = "copy"
+
+[project]
+atlas_dir = "{t["atlas"]}"
+atlas = "{t["atlas_id"]}"
+python = "{sys.executable}"
+atlas_src = "{REPO / "src"}"
+skill = "{REPO / "skills" / "atlas-use" / "SKILL.md"}"
+
+[sample]
+name = "pl1"
+binding = "zephyr"
+fw = "{t["fw"]}"
+commit = "{commit}"
+docs = ["embarch/hardware"]
+
+[[sample.build]]
+src = "{build}/zephyr/.config"
+
+[[sample.build]]
+src = "{build}/zephyr/zephyr.dts"
+
+[[sample.build]]
+src = "{build}/compile_commands.json"
+''')
+    return p
+
+
+def test_the_frozen_arm_beside_a_sample_must_hold_the_samples_commit(tmp_path):
+    t = make_project(tmp_path)
+    (t["eval"] / "golden.jsonl").write_text((REPO / "tests" / "fixtures" / "pl1" / "golden.jsonl").read_text())
+    r = make_runner(runner.load_config(pl1_config(t, t["pinned"], tmp_path / "results")))
+    assert r.problems(check_flags=False) == []
+    a, b = r.context("A"), r.context("B")
+    assert a.project.expected_outputs() == ["build-pinned/.config", "build-pinned/zephyr.dts", "build-pinned/compile_commands.json"]
+    assert b.project.atlas_dir == t["atlas"] and "# PL-1 pocket pH logger" in b.system and "PL-1 pocket" not in a.system
+    plan = r.plan_for(a, tmp_path / "results" / "runs" / "x" / "a1", S.COPY)
+    assert str(t["atlas"]) in plan.forbidden_roots() and not plan.with_atlas
+    later = make_runner(runner.load_config(pl1_config(t, "main", tmp_path / "results")))
+    probs = later.problems(check_flags=False)
+    assert probs == [f"arm B (atlas) refused: atlas {t['atlas_id']} is pinned at {t['pinned'][:12]}, the sample at "
+                     f"{S.git('-C', str(t['fw']), 'rev-parse', 'HEAD').strip()[:12]}"]
+
+
+def test_the_tool_proxy_offers_only_the_profile_with_short_descriptions(tmp_path):
+    lean = arms.load_candidate("lean", {"command": [sys.executable, str(FAKE_MCP)], "tools": ["pin", "about"],
+                                        "descriptions": "short", "instructions": "drop"})
+    tools, instructions = arms.list_server(arms.candidate_argv(lean, None, tmp_path))
+    assert [x["name"] for x in tools] == ["pin", "about"] and instructions is None
+    assert tools[0]["description"] == "Trace a pin to its net and parts."
+    assert tools[0]["inputSchema"]["properties"]["name"]["description"] == "A pin or net name."
+    every = arms.load_candidate("every", {"command": [sys.executable, str(FAKE_MCP)]})
+    full, instr = arms.list_server(arms.candidate_argv(every, None, tmp_path))
+    assert len(full) == 3 and instr == INSTRUCTIONS and full[0]["description"].endswith("with every address.")
+    capped = arms.load_candidate("capped", {"command": [sys.executable, str(FAKE_MCP)], "descriptions": 12})
+    assert arms.list_server(arms.candidate_argv(capped, None, tmp_path))[0][0]["description"] == "Trace a pin"
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": arms.PROTOCOL, "capabilities": {}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "trace", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "pin", "arguments": {"name": "PA4"}}}]
+    r = subprocess.run(arms.candidate_argv(lean, None, tmp_path), input="".join(json.dumps(m) + "\n" for m in msgs),
+                       capture_output=True, text=True, timeout=60)
+    replies = {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
+    assert replies[3]["error"]["message"] == "tool trace is not in this arm's toolset profile"
+    assert replies[4]["result"]["content"][0]["text"].startswith("pin: pin:PA4")
+
+
+@pytest.mark.parametrize("raw, error", [
+    ({"command": ["x"], "tools": []}, "tools is a non-empty list"),
+    ({"command": ["x"], "descriptions": "tiny"}, "descriptions is full, short"),
+    ({"command": []}, "command is a non-empty list"),
+    ({"command": ["x"], "toolz": ["a"]}, "no key toolz"),
+])
+def test_a_malformed_candidate_is_refused_by_name(raw, error):
+    with pytest.raises(arms.CandidateError) as e:
+        arms.load_candidate("lean", raw)
+    assert error in str(e.value)
+    with pytest.raises(arms.CandidateError):
+        arms.load_candidate("B", {"command": ["x"]})
+
+
+def test_a_candidate_arm_comes_from_the_config_alone(tmp_path, monkeypatch):
+    t = make_cube(tmp_path)
+    argv_log = tmp_path / "fake-argv.jsonl"
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t, env={"FAKE_MCP_ARGV": str(argv_log)}, miss_log="misses.jsonl"))
+    r = make_runner(runner.load_config(cfgp))
+    assert r.problems() == []
+    text = r.dry_run()
+    assert "arm lean (lean profile) x sonnet: ready" in text
+    assert "offered: 2 of 3 tools (pin, about)" in text and "toolset profile: 2 tools, descriptions short" in text
+    ctx = r.context("lean")
+    assert ctx.system.endswith("# Candidate map\n\nAsk the store first.") and "Candidate map" not in r.context("A").system
+    plan = r.plan_for(ctx, t["results"] / "runs" / "x" / "a1", S.COPY)
+    argv = r.argv(ctx, "sonnet", plan.atlas_path)
+    server = json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]["embarch-atlas"]
+    assert server["args"][:2] == ["-I", str(arms.PROXY)] and json.loads(server["args"][2])["tools"] == ["pin", "about"]
+    assert server["args"][-4:] == ["--store", str(plan.atlas_path), "--fw", str(plan.cwd)]
+    assert argv[argv.index("--allowedTools") + 1] == "Read,Grep,Glob,Bash,mcp__embarch-atlas"
+    plan_file = stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]},
+                              "lean": lambda qid: {"answer": dict(RIGHT[qid], label="deterministic"), "tools": [LOOKUP],
+                                                   "write": "embarch/atlas/misses.jsonl"}},
+                          markers={"lean": "# Candidate map"})
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan_file))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    f = finals(t["results"])
+    lean = f["cube-01.lean.sonnet.r1"]
+    assert lean["status"] == "valid" and lean["verdict"] == "correct" and lean["metrics"]["lookups"] == 1
+    assert sorted(x for x in lean["metrics"]["init_tools"] if x.startswith("mcp__")) == [
+        "mcp__embarch-atlas__about", "mcp__embarch-atlas__pin"]
+    assert f["cube-01.A.sonnet.r1"]["metrics"]["init_tools"] == ["Read", "Grep", "Glob", "Bash"]
+    seen = [json.loads(x) for x in argv_log.read_text().splitlines()]
+    view = str(t["results"] / "runs" / "cube-01.lean.sonnet.r1" / "a1" / "copy" / "repo")
+    assert ["--store", f"{view}/embarch/atlas", "--fw", view] in seen
+    missing = make_runner(runner.load_config(write_config(t, arms=("lean",), extra=candidate_toml(t, tools=["pin", "walk"]))))
+    assert missing.problems(check_flags=False) == [
+        "arm lean (lean profile) refused: the toolset profile names walk, which the server does not list"]
+
+
+def test_classify_holds_a_candidate_to_its_profile():
+    arm = arms.candidate_arm(arms.load_candidate("lean", {"command": ["x"], "tools": ["pin", "about"]}))
+    ok = answer.extract("```json\n{\"answer\": \"x\"}\n```")
+
+    def verdict(tools, servers=("embarch-atlas",)):
+        s = M.parse(lines([init(servers=list(servers), tools=["Read", *tools]), result("x")]))
+        return runner.classify(s, M.metrics(s), ok, [], False, 0, "", arm)[:2]
+
+    both = ["mcp__embarch-atlas__pin", "mcp__embarch-atlas__about"]
+    assert verdict(both) == ("valid", None)
+    assert verdict([*both, "mcp__embarch-atlas__trace"]) == ("invalid", "harness")
+    assert verdict(both[:1]) == ("invalid", "harness")
+    assert verdict(both, servers=()) == ("invalid", "mcp-missing")
+
+
+def test_the_metrics_keep_tokens_per_model_and_dollars_can_come_from_list_prices():
+    s = M.parse(lines([init(), result("x", cost=9.0, model="claude-sonnet-5-5", tokens=(1_000_000, 100_000, 0, 2_000_000))]))
+    m = M.metrics(s)
+    assert m["tokens_by_model"] == {"claude-sonnet-5-5": {"input": 1_000_000, "output": 100_000, "cache_write": 0,
+                                                          "cache_read": 2_000_000}}
+    r = {"metrics": m}
+    assert gates.dollars(r) == 9.0
+    assert gates.dollars(r, {"claude-sonnet": {"input": 3, "output": 15, "cache_read": 0.3}}) == pytest.approx(3 + 1.5 + 0.6)
+    assert gates.dollars(r, {"claude-opus": {"input": 5}}) == 9.0
+
+
+def rec(qid, arm, model, rep, ok, tokens=1000, cost=0.1, trusted=False, fresh=None, layer=()):
+    b = {"answer": "x", "cites": ["pin:PA4"], "label": "deterministic", "freshness": fresh}
+    return {"run_id": f"{qid}.{arm}.{model}.r{rep}", "qid": qid, "arm": arm, "model_alias": model, "repeat": rep,
+            "verdict": "correct" if ok else "wrong", "answer": b, "layer": list(layer),
+            "metrics": {"tokens": {"input": tokens, "output": 0, "cache_write": 0, "cache_read": 0}, "cost_usd": cost,
+                        "tool_calls": {"Read": 2}},
+            "classes": {"wrong_trusted": trusted, "freshness_right": None}}
+
+
+def canned_family() -> gates.Family:
+    first = [f"q{i:02d}" for i in range(1, 31)]
+    second = [f"r{i:02d}" for i in range(1, 11)]
+    runs1, runs2 = [], []
+    for rep in (1, 2):
+        for i, q in enumerate(first, 1):
+            out = q == "q30"
+            runs1.append(rec(q, "A", "sonnet", rep, i <= 20, 50000, 0.2))
+            runs1.append(rec(q, "A", "opus", rep, i <= 27, 50000, 0.2))
+            runs1.append(rec(q, "D", "sonnet", rep, i <= 25, 40000, 0.15))
+            runs1.append(rec(q, "D", "opus", rep, i <= 25, 40000, 0.15))
+            for m in ("sonnet", "opus"):
+                runs1.append(rec(q, "lean", m, rep, i not in (5, 6), 20000, 0.05, trusted=(m, i, rep) == ("opus", 5, 1),
+                                 fresh="fresh", layer=["upper/atlas/misses.jsonl"] if out else []))
+        for i, q in enumerate(second, 1):
+            for arm, m in (("A", "sonnet"), ("A", "opus"), ("D", "sonnet"), ("D", "opus"), ("lean", "sonnet"), ("lean", "opus")):
+                ok = not (arm == "A" and m == "sonnet" and i <= 5)
+                runs2.append(rec(q, arm, m, rep, ok, 20000 if arm == "lean" else 50000, 0.05 if arm == "lean" else 0.2,
+                                 fresh="fresh" if arm == "lean" else None))
+    s1 = gates.Set("pl1", "zephyr", runs1, {"multi_hop": ["q29"], "outside": ["q30"], "edited": []}, frozen="D",
+                   miss_logs={"lean": "misses.jsonl"}, labels={"lean": "lean profile"}, questions=first)
+    s2 = gates.Set("lumen", "zephyr", runs2, {"multi_hop": [], "outside": [], "edited": []}, frozen="D",
+                   labels={"lean": "lean profile"}, questions=second)
+    return gates.Family([s1, s2])
+
+
+def test_the_gate_report_judges_each_gate_on_its_paired_runs():
+    f = canned_family()
+    rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
+    assert {g: r.status for g, r in rows.items()} == {
+        "D1": "passed", "D2": "passed", "D3": "passed", "D4 pl1": "passed", "D4 lumen": "reported", "D5": "reported",
+        "D6": "failed", "D7": "passed", "D8": "reported", "D10": "reported"}
+    assert rows["D1"].counts == "sonnet 80, opus 80"
+    assert rows["D4 pl1"].counts == "sonnet against A opus 58, opus against A opus 58"
+    assert rows["D4 lumen"].counts == "sonnet against A opus 20, opus against A opus 20"
+    assert rows["D5"].counts == "sonnet against A opus 2" and rows["D10"].counts == "sonnet 0, opus 0"
+    assert rows["D8"].note == "miss logged in misses.jsonl: 4/4" and rows["D8"].unchecked == ""
+    assert rows["D1"].values["lean"] == "sonnet 20.0k; opus 20.0k" and rows["D1"].values["A"] == "sonnet 50.0k; opus 50.0k"
+    assert rows["D6"].values == {"lean": "1", "A": "0", "D": "0"}
+    frozen = {r.gate: r.status for r in gates.gate_rows(f, "D")}
+    assert frozen["D7"] == "failed" and frozen["D8"] == "reported"
+    text = gates.render([f])
+    assert "## Family zephyr" in text and "- set pl1: 30 questions; multi-hop 1; outside 1; edited 0" in text
+    assert "### Arm lean (lean profile) against arm A" in text and "### Arm D (frozen design) against arm A" in text
+    assert "Gates: passed D1, D2, D3, D4 pl1, D7; failed D6; reported D4 lumen, D5, D8, D10." in text
+    assert "| gate | status | paired runs | lean (candidate) | A (no component) | D (frozen) | bar |" in text
+    assert "| D1 | passed | sonnet 80, opus 80 | sonnet 20.0k; opus 20.0k | sonnet 50.0k; opus 50.0k | sonnet 42.5k; opus 42.5k |" in text
+    assert text.index("### Arm D") < text.index("### Arm lean")
+    assert "| lean | opus | 80 | 76 | $0.053 | $0.050 | 20.0k | 2 | 1 |" in text
+
+
+def test_a_gate_with_an_unchecked_part_is_reported_not_passed():
+    f = canned_family()
+    f.sets[0].miss_logs = {}
+    row = next(r for r in gates.gate_rows(f, "lean") if r.gate == "D8")
+    assert row.status == "reported" and "no miss log is configured for arm lean" in row.unchecked
+    many = gates.Row("D8", [gates.Check("sonnet", 60, True), gates.Check("opus", 60, True)], {}, unchecked="x")
+    assert many.status == "reported"
+    assert gates.Row("D3", [gates.Check("sonnet", 60, False), gates.Check("opus", 10, True)], {}).status == "failed"
+    assert gates.Row("D3", [gates.Check("sonnet", 60, True), gates.Check("opus", 49, True)], {}).status == "reported"
+    assert gates.Row("D3", [gates.Check("sonnet", 50, True), gates.Check("opus", 50, True)], {}).status == "passed"
+
+
+def test_the_subsets_come_from_the_need_lists_unless_the_config_names_them():
+    qs = [{"id": "a", "needs": [{}, {}]}, {"id": "b", "needs": []}, {"id": "c", "fresh": "edited"}, {"id": "d"}]
+    assert gates.subsets(qs) == {"multi_hop": ["a"], "outside": ["b"], "edited": ["c"]}
+    assert gates.subsets(qs, {"outside": ["d", "zz"]})["outside"] == ["d"]
+
+
+def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, monkeypatch, capsys):
+    t = make_cube(tmp_path)
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(
+        t, {"A": lambda qid: {"answer": RIGHT[qid]}, "lean": lambda qid: {"answer": RIGHT[qid], "tools": [LOOKUP]}},
+        markers={"lean": "# Candidate map"})))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    capsys.readouterr()
+    assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert "## Family stm32cube" in text and "- set pl1-cube: 3 questions; multi-hop 0; outside 1; edited 0" in text
+    assert "### Arm lean (lean profile) against arm A" in text and "Frozen design: none in this run." in text
+    assert "Gates: passed -; failed -; reported D1, D2, D3, D4 pl1-cube, D5, D6, D7, D8, D10." in text
+    assert "| D3 | reported | sonnet 3, opus 0 |" in text
+    for q in QUESTIONS:
+        assert q["q"] not in text
+    assert agent_eval.main(["gates", "--config", str(cfgp), "--splits", "tune"]) == 0
+    assert "- set pl1-cube: 1 questions; multi-hop 0; outside 0; edited 0" in capsys.readouterr().out
+
+
+overlay_ok, _ = S.overlay_works(Path("/tmp"))
+
+
+@pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
+def test_the_probe_checks_a_sample_and_a_candidate_in_the_overlay(monkeypatch):
+    base = Path.home() / ".cache"
+    base.mkdir(exist_ok=True)
+    root = Path(tempfile.mkdtemp(prefix="agenteval-harness-", dir=base))
+    try:
+        t = make_cube(root)
+        cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t), sandbox="overlay")
+        code, text = runner.probe(make_runner(runner.load_config(cfgp)))
+        assert code == 0, text
+        assert "ok   the build outputs are in place: STM32CubeIDE/Debug, build-pinned/pl1.map" in text
+        assert "ok   the candidate's server lists its toolset profile through the proxy" in text
+        assert "ok   atlas folder present" in text and "ok   atlas folder absent" in text
+    finally:
+        S.remove(root)
+
+
+def test_the_gate_report_prints_the_run_to_run_spread():
+    text = gates.render([canned_family()])
+    assert "### Run-to-run spread, every arm" in text
+    assert "| lean | opus | r1 95.0 %, r2 95.0 % | 0.0 | r1 $0.053, r2 $0.053 |" in text
+
+
+def test_the_example_config_names_only_keys_the_loader_reads():
+    import tomllib
+    from agenteval import sample as smp
+    raw = tomllib.loads((REPO / "scripts" / "agenteval" / "sample.example.toml").read_text())
+    assert set(raw["sample"]) <= smp.KEYS and all(set(b) <= smp.BUILD_KEYS for b in raw["sample"]["build"])
+    for name, c in raw["candidates"].items():
+        assert arms.load_candidate(name, c).profile["tools"] == ["about", "trace", "pin", "part"]
+    assert set(raw["subsets"]) <= set(runner.SUBSET_KEYS) and set(raw["eval"]["splits"]) <= set(golden.SPLITS)
+    assert "D" not in raw["eval"]["arms"] and raw["eval"]["baseline"] == "A"
+
+
+def test_an_address_is_a_known_kind_and_an_id_not_a_file_and_line():
+    hit = lambda c: gates.cites_address({"answer": {"cites": [c]}})
+    assert hit("pin:PA4") and hit("part:main:U5") and hit("periph:SPI1, then net:LOG_FLASH_NCS")
+    assert not hit("main.c:42") and not hit("pl1.ioc line 3") and not hit("https://example.invalid/x") and not hit("p7")
+
+
+def test_a_server_that_dies_is_refused_with_its_last_words(tmp_path):
+    dead = arms.load_candidate("dead", {"command": [sys.executable, "-c", "import sys; sys.stderr.write('no store here\\n')"]})
+    with pytest.raises(arms.CandidateError) as e:
+        arms.list_server(arms.candidate_argv(dead, None, tmp_path), timeout=20)
+    assert "the server closed its output" in str(e.value) and "no store here" in str(e.value)
