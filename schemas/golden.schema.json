@@ -19,6 +19,8 @@
     "bench": {"type": ["string", "null"]},
     "leak": {"enum": ["none", "repo", "source", "repo-contradicts"]},
     "fresh": {"enum": ["fresh", "edited"]},
+    "needs": {"type": "array", "items": {"$ref": "#/$defs/need"}},
+    "split": {"enum": ["tune", "confirm", "vault"]},
     "lookup": {
       "type": "object",
       "required": ["tool"],
@@ -41,6 +43,15 @@
   ],
   "$defs": {
     "strings": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "need": {
+      "type": "object", "additionalProperties": false, "required": ["fact", "source", "plane"],
+      "description": "One fact of the chain the answer needs: the fact, where it is read (a document and page, or a file and line) and its plane",
+      "properties": {
+        "fact": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "plane": {"enum": ["silicon", "board", "binding", "code", "product", "knowledge"]}
+      }
+    },
     "pin": {"type": "object", "additionalProperties": false, "required": ["pins"], "properties": {"pins": {"$ref": "#/$defs/strings"}}},
     "net": {"type": "object", "additionalProperties": false, "required": ["nets"], "properties": {"nets": {"$ref": "#/$defs/strings"}}},
     "number": {
