@@ -1,0 +1,70 @@
+# The agent eval as the design search's harness
+
+`DESIGN.md`, "The agent eval", describes the eval as built for the frozen atlas: arms A to D, the golden set, the graders, the sandbox, the runner and the report. This file covers what the design search added on top: one no-component arm for every binding, candidate arms read from the config, the golden rows' need lists and splits, and the report per gate and per family. It closes with how to run the floor.
+
+## Arms per binding
+
+- **A, no component**, on any build system. A config's `[sample]` names the firmware repository, the commit (a SHA, tag or branch, resolved once to the full SHA when the config loads), the documents folders, the read-only roots (a west workspace, an SDK copy) and the build outputs to place in the view. Without `[sample]`, arm A still finds its project through the atlas, as before.
+- **The frozen design**, arms B, C and D, unchanged in what they offer. Beside a `[sample]`, every arm's view comes from the sample (repository, documents, build outputs), the atlas arms add the atlas on top, and an atlas whose `atlas.toml` names another repository or whose `atlas.json` names another commit than the sample refuses its arm. `[eval] frozen` names the frozen arm for the gate report; left out, it is D, else B, whichever the run holds.
+- **Candidates**, one arm per `[candidates.<name>]` table, named in `[eval] arms` like any other. A serving variant is a config change, not a code change.
+
+### Build outputs (`[[sample.build]]`)
+
+Each entry has a `src` (a file, a folder or a glob, relative to the repository or absolute) and an optional `as`, a path inside the view. Without `as`, a match inside the repository and outside its atlas folder lands at its own place in the tree (an STM32CubeIDE `Debug/` folder, an nRF5 SDK `_build_host/` folder), and any other match lands at `build-pinned/<its name>` (a Zephyr build folder kept under the atlas's `.work/`). The arm is refused, naming the entry, when a `src` matches nothing, when a glob with an `as` matches more than one path, when two entries land at one place, or when a destination falls outside the repository, inside `.git`, or inside the atlas folder, which arm A hides. The template copies the outputs once, after checking out the pinned commit, and the system prompt's build line lists what was placed. Without `[sample]` the prompt keeps the Zephyr line (`.config`, `zephyr.dts`, `compile_commands.json`), byte for byte.
+
+### A candidate (`[candidates.<name>]`)
+
+| Key | Meaning |
+|---|---|
+| `command` | the MCP server's argument vector; `{store}` becomes the store's path inside the view, `{fw}` the repository's |
+| `env` | the server's environment, with the same placeholders |
+| `store` | a folder mounted at the atlas folder, as an overlay of its own (writes land in the run's layer); left out, nothing is mounted |
+| `tools` | the toolset profile: the lookups offered; left out, every tool the server lists |
+| `descriptions` | `full`, `short` (the first sentence of each tool's and each parameter's description) or a number of characters |
+| `instructions` | `keep` or `drop` the server's instructions |
+| `prompt` | files appended to the system prompt, such as a map |
+| `hook` | a `PreToolUse` command for `Read`, `Grep`, `Glob`, `Bash` and the server's tools |
+| `preload` | an argument vector run inside the sandbox before each question |
+| `server` | the MCP server's name (default `embarch-atlas`, so lookups and labels are counted as for the atlas) |
+| `python` | the Python that runs the proxy (default the harness's) |
+| `miss_log` | the file, relative to the store, a miss is logged to; D8 reads it from the run's layer |
+
+The profile is enforced by `toolproxy.py`, a stdio relay between the session and the server: it filters and shortens the `tools/list` answer, drops the instructions when asked, and refuses a `tools/call` outside the profile, so the measured surface is the profile whatever the server does with it. Before any run, the harness starts the server once on the real store, lists its tools (no tool is called) and refuses the arm when the profile names a tool the server lacks; the dry run prints the tools offered and the bytes of their definitions against the full list. Each run checks the tools its session was offered against the profile, as for arms B to D.
+
+## The golden rows
+
+Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts the answer needs, each `{fact, source, plane}` with `source` a document and page or a file and line and `plane` one of `silicon`, `board`, `binding`, `code`, `product`, `knowledge`; and `split`, one of `tune`, `confirm`, `vault`. The loader refuses a malformed one naming its line and id, and `agent_eval.py golden` counts both.
+
+**Splits.** `run`, `probe`, `report` and `gates` take `--splits` (or `[eval] splits`): only the listed splits' questions are run or scored, `unsplit` naming the rows without one; with neither, every row. `--questions` selects inside the chosen splits. A confirm or vault question is never printed by its text: the local report shows its run id and verdict only, `meaning` prints `sealed` in place of the judge's reading, and the public report and the gate report never print question text or answers at all.
+
+**Gate subsets**, read from the rows unless the config's `[subsets]` names them by id: `multi_hop`, a need list of two or more facts (D5); `outside`, a need list present and empty, nothing in any plane answering it (D8; D4 takes the rest); `edited`, a row with `fresh` (D10). The dry run prints each subset's ids.
+
+## The gate report (`agent_eval.py gates`)
+
+`gates --config <toml> [--config <toml> ...] [--splits confirm]` reads every config's results, groups the sets by `[sample] family` (default: the binding) and prints, per family, every component arm against the no-component arm, with the frozen arm's numbers beside a candidate's from the same run. A **paired run** is one question, model and repeat graded in both arms (not invalid, not unjudged). A gate is **failed** when a comparison on at least 50 paired runs fails it, **passed** when every comparison holds at least 50 and passes, and **reported** otherwise, or when a part of its bar cannot be checked; reported gates are printed apart.
+
+| Gate | Comparison, per family |
+|---|---|
+| D1 | mean total tokens (input, output, cache write, cache read) per paired run lower than arm A's, each model |
+| D2 | dollars per correct answer at least 30 % under arm A's, each model |
+| D3 | accuracy (correct over graded) at least arm A's, each model |
+| D4 | one row per set, inside the boundary: each model at least arm A on Opus, paired by question and repeat |
+| D5 | multi-hop: Sonnet above arm A on Opus; the share of correct answers citing an address a walk printed is printed, not gated, as the spec names no share |
+| D6 | no wrong answer under a trusted label, over every graded run of the arm |
+| D7 | every graded answer cites an address (`kind:id`, of a kind in `gates.ADDRESS_KINDS`; `main.c:42` is a file and line, not an address), carries a provenance label and states its freshness |
+| D8 | every answer outside the boundary is right (says so), and each run's layer holds the arm's miss log (`gaps.jsonl` for the frozen design); with no miss log configured, reported |
+| D10 | every edited-tree answer right with its freshness right |
+
+Dollars are the CLI's `total_cost_usd`, which it computes at API list prices; a config's `[prices."<model id or prefix>"]` table (`input`, `output`, `cache_write`, `cache_read`, dollars per million tokens) replaces it from each run's tokens per model. Each family also gets a cost table (dollars per correct answer, median dollars per question, median total tokens, median tool calls, wrong answers under a trusted label, per arm and model) and the run-to-run spread (accuracy and dollars per correct answer per repeat).
+
+## Running the floor
+
+The floor is arm A and the frozen design on the fresh sets: each family's run-to-run spread, each gate's headroom, and what a run costs off Zephyr. Per sample, with `sample.example.toml` as the template:
+
+1. `agent_eval.py golden <set>`: the set loads, its splits and need lists are counted, and its sha256 is the one to record.
+2. Write the sample's config: `[sample]` with its build outputs, `[project]` only where a frozen atlas exists at the sample's commit, `arms = ["A"]` or `["A", "D"]`, `splits = ["tune", "confirm"]`, both models, two repeats, and `hide` covering every pass folder and notes folder the agent must not read.
+3. `agent_eval.py run --config <toml> --dry-run`: every arm ready, the build outputs placed, the subsets, the plan and the cost estimate; nothing runs.
+4. `agent_eval.py probe --config <toml>`: each arm's sandbox checked with no model call.
+5. `agent_eval.py run --config <toml>`, in the background, watched from `results/runs.jsonl`; it stops at the quota line or the first rate limit and resumes where it stopped.
+6. `agent_eval.py grade --config <toml> --judge --second-look`, then `report --config <toml>` for the local detail (tune rows in full, confirm rows by id and verdict).
+7. `agent_eval.py gates --config <toml> [--config <toml> ...] --splits confirm` across a family's configs: the gates, the cost table and the spread, the floor's numbers to beat.
