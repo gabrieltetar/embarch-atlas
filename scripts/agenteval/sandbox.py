@@ -26,6 +26,9 @@ OVERLAY, COPY = "overlay", "copy"
 UNSAFE_IN_OPTIONS = re.compile(r"[,:\\\s]")
 PATH_TOKEN = re.compile(r"^(?:/|~/|\.\.?/|[\w.@+-]+/)[^\s'\"`|;&<>(){}$^,]*$")
 GLOB_CHARS = re.compile(r"[*?\[]")
+PATH_REWRITE = 1
+WORKTREE_SHA = r"[0-9a-f]{7,40}"
+PATH_END = r"(?![\w.-])"
 
 
 class SandboxError(RuntimeError):
@@ -144,6 +147,46 @@ def place_outputs(outputs: list[tuple[Path, str]], repo: Path) -> dict[str, str]
     return placed
 
 
+def rewrite_rules(project: Project) -> list[tuple[bytes, re.Pattern, str]]:
+    fw = os.path.normpath(str(project.fw))
+    rules = []
+    for src, dest in sorted(project.outputs or [], key=lambda o: -len(str(o[0]))):
+        s, d = os.path.normpath(str(src)), os.path.normpath(os.path.join(fw, dest))
+        if s != d:
+            rules.append((s.encode(), re.compile(re.escape(s) + PATH_END), d))
+    work = os.path.join(fw, project.atlas_rel, ".work")
+    rules.append((work.encode(), re.compile(re.escape(work) + "/" + WORKTREE_SHA + "/" + re.escape(Path(fw).name) + PATH_END), fw))
+    return rules
+
+
+def rewrite_placed(repo: Path, project: Project) -> int:
+    rules = rewrite_rules(project)
+    done = 0
+    for _, dest in project.outputs or []:
+        root = repo / dest
+        files = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else []
+        for f in files:
+            if f.is_symlink():
+                continue
+            data = f.read_bytes()
+            if b"\0" in data or not any(lit in data for lit, _, _ in rules):
+                continue
+            text = data.decode("utf-8", "surrogateescape")
+            new = text
+            for _, rx, repl in rules:
+                new = rx.sub(lambda _m, r=repl: r, new)
+            if new == text:
+                continue
+            st = f.stat()
+            if not os.access(f, os.W_OK):
+                os.chmod(f, st.st_mode | 0o200)
+            f.write_bytes(new.encode("utf-8", "surrogateescape"))
+            os.chmod(f, st.st_mode)
+            os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+            done += 1
+    return done
+
+
 def dirty_key(dirty: Path | None) -> str:
     import hashlib
     h = hashlib.sha256()
@@ -171,10 +214,11 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     want = dirty_key(dirty) if dirty else None
     want_bench = dirty_key(bench) if bench else None
     want_outputs = outputs_key(project.outputs)
+    want_rewrite = PATH_REWRITE if project.outputs is not None else None
     if stamp.exists():
         got = json.loads(stamp.read_text())
         if (got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench
-                and got.get("outputs") == want_outputs):
+                and got.get("outputs") == want_outputs and got.get("rewrite") == want_rewrite):
             return dest
     if dest.exists():
         shutil.rmtree(dest)
@@ -194,8 +238,10 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
         shutil.copyfile(f, repo / rel)
         edited.append(rel.as_posix())
     copied = {}
+    rewritten = None
     if project.outputs is not None:
         copied = place_outputs(project.outputs, repo)
+        rewritten = rewrite_placed(repo, project)
     else:
         bp = repo / BUILD_PINNED
         bp.mkdir(exist_ok=True)
@@ -211,7 +257,8 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
         placed = place_bench(Path(bench), repo / BENCH_AS)
     stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
                                  "dirty": want, "edited": edited, "bench": want_bench,
-                                 "bench_placed_at": placed, "outputs": want_outputs}, indent=1))
+                                 "bench_placed_at": placed, "outputs": want_outputs, "rewrite": want_rewrite,
+                                 "rewritten": rewritten}, indent=1))
     return dest
 
 
@@ -520,6 +567,29 @@ def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) ->
             if p:
                 out.append(p)
     return out
+
+
+def masked_roots(plan: Plan) -> list[str]:
+    if plan.mode != OVERLAY:
+        return []
+    p = plan.project
+    out = [*map(str, plan.hide_dirs), *map(str, plan.hide_files)]
+    if not plan.with_atlas:
+        for root in [p.atlas_mount, *([p.atlas_dir] if p.atlas_dir else [])]:
+            if is_under(root, p.fw) and not (plan.template / "repo" / os.path.relpath(root, p.fw)).exists():
+                out.append(str(root))
+    return out
+
+
+def sort_paths(paths: list[str], plan: Plan) -> tuple[list[str], list[str]]:
+    masked, allowed, forbidden = masked_roots(plan), plan.allowed_roots(), plan.forbidden_roots()
+    escapes, hidden = set(), set()
+    for p in paths:
+        if any(is_under(p, m) for m in masked):
+            hidden.add(p)
+        elif any(is_under(p, f) for f in forbidden) or (not any(is_under(p, a) for a in allowed) and os.path.lexists(p)):
+            escapes.add(p)
+    return sorted(escapes), sorted(hidden)
 
 
 def audit(paths: list[str], allowed: list[str], forbidden: list[str]) -> list[str]:

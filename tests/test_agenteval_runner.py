@@ -252,9 +252,9 @@ def test_an_overlay_run_hides_the_golden_set_and_keeps_writes_in_the_layer(tmp_p
         r.cfg.config_dir = t["cfg"]
         assert r.run() == 0
         f = finals(root / "results")
-        esc = f["pl1-ds-01.A.sonnet.r1"]
-        assert esc["verdict"] == "invalid" and esc["cause"] == "escaped", (esc["detail"], esc["exit"])
-        stream = (root / "results" / "runs" / "pl1-ds-01.A.sonnet.r1" / "a2" / "stream.jsonl").read_text()
+        hid = f["pl1-ds-01.A.sonnet.r1"]
+        assert (hid["status"], hid["escapes"], hid["hidden_reads"], hid["attempt"]) == ("valid", [], [str(g)], 1), hid["detail"]
+        stream = (root / "results" / "runs" / "pl1-ds-01.A.sonnet.r1" / "a1" / "stream.jsonl").read_text()
         assert "secret" not in stream and "FileNotFoundError" in stream
         b = f["pl1-pn-01.B.sonnet.r1"]
         assert b["verdict"] == "correct" and b["sandbox"] == "overlay"

@@ -352,8 +352,8 @@ def walk_share(f: Family, x: str, keys: set[tuple[str, str]]) -> str:
 def effort_table(f: Family) -> list[str]:
     every = f.qkeys()
     out = ["| arm | model | judged runs | correct | $ per correct | median $ per question | median total tokens | "
-           "median tool calls | wrong, trusted label |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+           "median tool calls | wrong, trusted label | runs that read a hidden folder |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in [f.baseline] + f.components():
         for m in MODELS:
             rs = f.runs(arm, m, every)
@@ -362,8 +362,9 @@ def effort_table(f: Family) -> list[str]:
             c = sum(r["verdict"] == "correct" for r in rs)
             usd = [dollars(r, f.prices) for r in rs]
             trusted = sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted"))
+            hidden = sum(1 for r in rs if r.get("hidden_reads"))
             out.append(f"| {arm} | {m} | {len(rs)} | {c} | {_usd(sum(usd) / c) if c else '-'} | {_usd(_median(usd))} | "
-                       f"{_k(_median([_tokens(r) for r in rs]))} | {_median([_tools(r) for r in rs]):g} | {trusted} |")
+                       f"{_k(_median([_tokens(r) for r in rs]))} | {_median([_tools(r) for r in rs]):g} | {trusted} | {hidden} |")
     return out
 
 

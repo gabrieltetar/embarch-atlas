@@ -110,6 +110,7 @@ def headline(rs: list[dict]) -> dict:
         "usd_per_correct": cost / correct if correct else None,
         "secs_per_correct": secs / correct if correct else None,
         "models": sorted({r["metrics"].get("model") for r in rs if r["metrics"].get("model")}),
+        "hidden": sum(1 for r in rs if r.get("hidden_reads")),
     }
 
 
@@ -118,15 +119,15 @@ def _f(x, fmt="{:.0f}") -> str:
 
 
 def table_main(runs: list[dict]) -> list[str]:
-    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | read a hidden folder |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for (arm, model), rs in cells(runs).items():
         h = headline(rs)
         out.append(f"| {arm} | {model} | {h['runs']} | {h['valid']} | {h['correct']} | {_f(h['correct_pct'], '{:.1f}')} | "
                    f"{h['wrong']} | {h['wrong_confident']} | {h['wrong_trusted']} | {h['abstained']} | {h['invalid']} | "
                    f"{h['unjudged']} | {_f(h['bypass'] * 100 if h['bypass'] is not None else None, '{:.0f} %')} | "
                    f"{_f(h['med_tools'], '{:g}')} | {_f(h['med_tokens'], '{:.0f}')} | {_f(h['med_secs'], '{:.1f}')} | "
-                   f"{_f(h['med_usd'], '{:.3f}')} |")
+                   f"{_f(h['med_usd'], '{:.3f}')} | {h['hidden']} |")
     return out
 
 

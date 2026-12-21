@@ -637,7 +637,7 @@ class Runner:
         m = met.metrics(stream, ctx.arm.server)
         extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
         paths = sbx.touched_paths(stream.tool_uses, plan.cwd)
-        escapes = sbx.audit(paths, plan.allowed_roots(), plan.forbidden_roots())
+        escapes, hidden = sbx.sort_paths(paths, plan)
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
         status, cause, detail = classify(stream, m, extracted, escapes, timed_out, rc, stderr, ctx.arm)
         rec = {"run_id": rid, "qid": qid, "arm": arm, "model_alias": model, "repeat": rep, "attempt": attempt,
@@ -646,7 +646,8 @@ class Runner:
                "detail": detail, "golden_sha256": self.gs.sha256, "answer_mode": self.cfg.answer_mode,
                "system_sha256": system_sha(ctx.system), "sandbox": plan.mode, "kind": q["kind"],
                "difficulty": q["difficulty"], "leak": q["leak"], "type": q["type"], "answer": extracted.block,
-               "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "layer": sbx.upper_files(run_dir),
+               "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "hidden_reads": hidden,
+               "layer": sbx.upper_files(run_dir),
                "preload": preload}
         if status == VALID:
             verdict, reason, j = self.grade(q, extracted.block, stream.final_text(), arm)

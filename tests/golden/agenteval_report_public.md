@@ -13,10 +13,10 @@ Model ids: A sonnet = claude-sonnet-5-5; B sonnet = claude-sonnet-5-5
 
 ## 1. Arms and models
 
-| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| A | sonnet | 12 | 11 | 8 | 72.7 | 3 | 3 | 0 | 0 | 1 | 0 | 100 % | 1 | 22200 | 2.0 | 0.100 |
-| B | sonnet | 12 | 12 | 12 | 100.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 % | 1 | 22200 | 2.0 | 0.100 |
+| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | read a hidden folder |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | sonnet | 12 | 11 | 8 | 72.7 | 3 | 3 | 0 | 0 | 1 | 0 | 100 % | 1 | 22200 | 2.0 | 0.100 | 0 |
+| B | sonnet | 12 | 12 | 12 | 100.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 % | 1 | 22200 | 2.0 | 0.100 | 0 |
 
 ## 2a. Correct by kind
 

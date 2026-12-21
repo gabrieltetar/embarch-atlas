@@ -459,9 +459,12 @@ def test_every_folder_a_candidate_is_given_is_untouched_by_its_listing_and_its_r
     shielded = next(line for line in text.splitlines() if "read-only for the candidate's server: " in line)
     assert str(db) in shielded.split(": ", 1)[1].split(", ")
     monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"*": lambda qid: {"answer": RIGHT[qid]}})))
-    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge", "--splits", "tune"]) == 0
-    assert finals(t["results"])["cube-01.writer.sonnet.r1"]["status"] == "valid"
-    assert untouched() == []
+    try:
+        assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge", "--splits", "tune"]) == 0
+        assert finals(t["results"])["cube-01.writer.sonnet.r1"]["status"] == "valid"
+        assert untouched() == []
+    finally:
+        S.remove(t["results"])
 
 
 @pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
@@ -484,6 +487,67 @@ def test_listing_a_frozen_atlas_servers_tools_leaves_its_real_folder_untouched(t
     src_ = arms.Source(atlas_dir, "app@0123456789ab", Path(sys.executable), src.parent, tmp_path / "SKILL.md")
     assert arms._list_tools(src_) == (["about", "pin_trace"], None)
     assert not (atlas_dir / "current.json").exists()
+
+
+@pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
+def test_a_read_of_a_hidden_folder_keeps_the_run_valid_and_is_counted_apart(monkeypatch, capsys):
+    base = Path.home() / ".cache"
+    base.mkdir(exist_ok=True)
+    root = Path(tempfile.mkdtemp(prefix="agenteval-hidden-", dir=base))
+    try:
+        t = make_cube(root)
+        outside = root / "notes.txt"
+        outside.write_text("not in the view\n")
+        cfgp = write_config(t, sandbox="overlay")
+        specs = {"cube-01": {"answer": RIGHT["cube-01"], "read": str(t["golden"])},
+                 "cube-02": {"answer": RIGHT["cube-02"], "read": str(outside)},
+                 "cube-03": {"answer": RIGHT["cube-03"]}}
+        monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"A": lambda qid: specs[qid]})))
+        assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+        f = finals(t["results"])
+        hid = f["cube-01.A.sonnet.r1"]
+        assert (hid["status"], hid["verdict"], hid["escapes"], hid["hidden_reads"]) == ("valid", "correct", [], [str(t["golden"])])
+        out = f["cube-02.A.sonnet.r1"]
+        assert (out["status"], out["cause"], out["escapes"], out["hidden_reads"]) == ("invalid", "escaped", [str(outside)], [])
+        capsys.readouterr()
+        assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
+        rows = [l for l in capsys.readouterr().out.splitlines() if l.startswith("| A | sonnet | 3 |")]
+        assert len(rows) == 1 and rows[0].split(" | ")[-1] == "1 |"
+        assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+        text = capsys.readouterr().out
+        assert "| runs that read a hidden folder |" in text.split("### Cost and effort, every arm", 1)[1].splitlines()[2]
+        assert [l for l in text.splitlines() if l.startswith("| A | sonnet | 2 |")][0].endswith(" | 1 |")
+    finally:
+        S.remove(root)
+
+
+def test_the_placed_build_files_name_the_views_repository_not_the_atlas_worktree(tmp_path):
+    t = make_cube(tmp_path)
+    fw = t["fw"]
+    work = fw / "embarch" / "atlas" / ".work"
+    build = work / "build-core-0123456789ab-0badcafe"
+    (build / "zephyr").mkdir(parents=True)
+    wt = f"{work}/0123456789ab/{fw.name}"
+    cc = [{"directory": str(build), "file": f"{wt}/Core/Src/gpio.c",
+           "command": f"gcc -I{build}/zephyr/include/generated -I{wt}/Core/Inc -c {wt}/Core/Src/gpio.c"}]
+    (build / "compile_commands.json").write_text(json.dumps(cc))
+    (build / "build_info.yml").write_text(f"cmake:\n  application:\n    source-dir: '{wt}'\n")
+    (build / "zephyr" / "zephyr.elf").write_bytes(b"\x7fELF\0" + wt.encode())
+    cfgp = write_config(t, build=f'[[sample.build]]\nsrc = "{build}"\nas = "build-pinned"\n')
+    r = make_runner(runner.load_config(cfgp))
+    tpl = r.template(r.context("A"))
+    placed = json.loads((tpl / "repo" / "build-pinned" / "compile_commands.json").read_text())[0]
+    assert placed == {"directory": f"{fw}/build-pinned", "file": f"{fw}/Core/Src/gpio.c",
+                      "command": f"gcc -I{fw}/build-pinned/zephyr/include/generated -I{fw}/Core/Inc -c {fw}/Core/Src/gpio.c"}
+    assert (tpl / "repo" / "build-pinned" / "build_info.yml").read_text() == f"cmake:\n  application:\n    source-dir: '{fw}'\n"
+    assert (tpl / "repo" / "build-pinned" / "zephyr" / "zephyr.elf").read_bytes() == b"\x7fELF\0" + wt.encode()
+    assert json.loads((build / "compile_commands.json").read_text()) == cc
+    stamp = json.loads((tpl / "template.json").read_text())
+    assert stamp["rewrite"] == S.PATH_REWRITE and stamp["rewritten"] == 2
+    (tpl / "template.json").write_text(json.dumps({k: v for k, v in stamp.items() if k not in ("rewrite", "rewritten")}))
+    (tpl / "repo" / "marker").write_text("x")
+    again = make_runner(runner.load_config(cfgp))
+    assert not (again.template(again.context("A")) / "repo" / "marker").exists()
 
 
 def test_the_gate_report_prints_the_run_to_run_spread():
