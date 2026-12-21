@@ -9,7 +9,7 @@ from . import answer as ans
 from . import byhand
 from . import golden as golden_mod
 from . import grade as grade_mod
-from .metrics import capped
+from .metrics import capped, family_of
 
 VERDICTS = ("correct", "wrong", "abstained", "invalid", "unjudged")
 PAIRS = (("A", "B"), ("B", "C"))
@@ -274,7 +274,7 @@ def table_spend(raw: list[dict]) -> list[str]:
         by[r["model_alias"]].append(float((r.get("metrics") or {}).get("cost_usd") or 0))
     total, est_total = 0.0, 0.0
     for model, costs in sorted(by.items()):
-        est = COST_PER_RUN.get(model, COST_PER_RUN_DEFAULT)
+        est = COST_PER_RUN.get(family_of(model), COST_PER_RUN_DEFAULT)
         mean = sum(costs) / len(costs)
         total, est_total = total + sum(costs), est_total + est * len(costs)
         out.append(f"| {model} | {len(costs)} | {sum(costs):.2f} | {mean:.3f} | {est:.2f} | {mean / est:.2f}x |")

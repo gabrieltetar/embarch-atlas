@@ -55,7 +55,7 @@ def main(argv):
             continue
         left = {args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"}
         tools += [f"mcp__{s}__{t}" for t in ("pin_trace", "near", "product", "chain") if t not in left]
-    full = f"claude-{model}-5-5"
+    full = os.environ.get("STUB_SERVED") or (model if model.startswith("claude-") else f"claude-{model}-5-5")
     emit({"type": "system", "subtype": "init", "model": full, "tools": tools, "claude_code_version": "0.0.1",
           "mcp_servers": [{"name": s, "status": "connected"} for s in servers], "permissionMode": "dontAsk"})
     status = "rejected" if spec.get("rate_limited") else "allowed"
@@ -89,7 +89,7 @@ def main(argv):
     block = spec.get("answer", {"answer": "unknown", "confidence": "low"})
     text = spec.get("prose", "Working.") + ("" if spec.get("no_block") else "\n\n```json\n" + json.dumps(block) + "\n```\n")
     emit({"type": "assistant", "message": {"model": full, "content": [{"type": "text", "text": text}]}})
-    cost = spec.get("cost", 0.2 if model == "opus" else 0.1)
+    cost = spec.get("cost", 0.2 if "opus" in model else 0.1)
     emit({"type": "result", "subtype": "success", "is_error": False, "result": text, "num_turns": n + 1,
           "duration_ms": 1000 * (n + 1), "duration_api_ms": 900 * (n + 1), "total_cost_usd": cost,
           "usage": {"input_tokens": 100, "output_tokens": 50 * (n + 1), "cache_creation_input_tokens": 2000,

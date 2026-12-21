@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .metrics import capped
+from .metrics import capped, family_of
 
 PAIRED_MIN = 50
 REPORTED, PASSED, FAILED = "reported", "passed", "failed"
@@ -147,7 +147,7 @@ class Family:
         self.idx: dict[tuple, dict] = {}
         for s in sets:
             for r in s.runs:
-                self.idx[(s.name, r["qid"], r["arm"], r["model_alias"], r["repeat"])] = r
+                self.idx[(s.name, r["qid"], r["arm"], family_of(r["model_alias"]), r["repeat"])] = r
         self.arms = sorted({k[2] for k in self.idx})
 
     def components(self) -> list[str]:
@@ -446,9 +446,31 @@ def render_family(f: Family) -> list[str]:
     return lines
 
 
+def served(families: list[Family]) -> list[str]:
+    ids: dict[str, set[str]] = defaultdict(set)
+    clis: set[str] = set()
+    for f in families:
+        for (_, _, _, m, _), r in f.idx.items():
+            metrics = r.get("metrics") or {}
+            if metrics.get("model"):
+                ids[m].add(str(metrics["model"]))
+            for v in (r.get("cli_version"), metrics.get("cli_version")):
+                if v:
+                    clis.add(str(v).split()[0])
+    mixed = [m for m, v in ids.items() if len(v) > 1]
+    line = "Served model ids: " + ("; ".join(f"{m} {', '.join(sorted(v))}" for m, v in sorted(ids.items())) or "none recorded")
+    line += ". CLI version: " + (", ".join(sorted(clis)) or "none recorded") + "."
+    out = [line]
+    if mixed:
+        out.append(f"**More than one served model id** for {', '.join(sorted(mixed))}: the runs are not on one model version.")
+    if len(clis) > 1:
+        out.append("**More than one CLI version**: the runs are not on one CLI.")
+    return out
+
+
 def render(families: list[Family]) -> str:
     priced = any(f.prices for f in families)
-    lines = ["# Gate report (numbers and question ids only)", "",
+    lines = ["# Gate report (numbers and question ids only)", "", *served(families), "",
              f"A paired run is one question, model and repeat answered in both arms and graded in both (not invalid, not "
              f"unjudged). A gate is **reported**, not passed, when a comparison holds fewer than {PAIRED_MIN} paired runs "
              f"or a part of its bar is unchecked; it is **failed** when a comparison on at least {PAIRED_MIN} fails it. "

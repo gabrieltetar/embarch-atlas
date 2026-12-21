@@ -59,6 +59,7 @@ class Config:
     claude: str = "claude"
     config_dir: Path | None = None
     models: list[str] = field(default_factory=lambda: ["opus", "sonnet"])
+    model_ids: dict[str, str] = field(default_factory=dict)
     arms: list[str] = field(default_factory=lambda: ["A", "B", "C"])
     repeats: int = 2
     parallel: int = 3
@@ -89,6 +90,14 @@ class Config:
     @property
     def runs_path(self) -> Path:
         return self.results / "runs.jsonl"
+
+    def model_id(self, alias: str) -> str:
+        return self.model_ids.get(alias, alias)
+
+    def unmapped_models(self, models: list[str]) -> list[str]:
+        if not self.model_ids:
+            return []
+        return [m for m in dict.fromkeys([*models, self.judge_model, self.second_model]) if m not in self.model_ids]
 
     def frozen_arm(self, arms: list[str] | None = None) -> str | None:
         names = arms if arms is not None else self.arms
@@ -157,6 +166,10 @@ def load_config(path: Path) -> Config:
     for key in ("models", "arms"):
         if key in ev:
             setattr(cfg, key, [str(x) for x in ev[key]])
+    ids = raw.get("models") or {}
+    if not isinstance(ids, dict) or not all(isinstance(v, str) and v for v in ids.values()):
+        raise EvalError("[models] maps each model alias to its full model id, a string")
+    cfg.model_ids = {str(k): str(v) for k, v in ids.items()}
     cfg.config_dir = _path(ev.get("config_dir"))
     cfg.hide = [_path(h) for h in pj.get("hide", [])]
     cfg.ro = [_path(h) for h in pj.get("ro", [])]
@@ -235,6 +248,7 @@ def missing_flags(argv: list[str], flags: set[str], skip: int = 1) -> list[str]:
 
 def agent_env(cfg: Config) -> dict:
     env = {k: v for k, v in os.environ.items() if not STRIP_ENV.match(k)}
+    env["DISABLE_AUTOUPDATER"] = "1"
     if cfg.config_dir:
         env["CLAUDE_CONFIG_DIR"] = str(cfg.config_dir)
     return env
@@ -509,7 +523,7 @@ class Runner:
         return sbx.OVERLAY if self.overlay_ok else sbx.COPY
 
     def argv(self, ctx: ArmContext, model: str, atlas_path: Path) -> list[str]:
-        a = [*shlex.split(self.cfg.claude), "-p", "--model", model, "--output-format", "stream-json", "--verbose",
+        a = [*shlex.split(self.cfg.claude), "-p", "--model", self.cfg.model_id(model), "--output-format", "stream-json", "--verbose",
              "--setting-sources", "", "--strict-mcp-config",
              "--mcp-config", arms_mod.mcp_config(ctx.arm, ctx.source, atlas_path, ctx.project.atlas_rel),
              "--tools", ",".join(arms_mod.BASE_TOOLS), "--allowedTools", ",".join(arms_mod.allowed_tools(ctx.arm)),
@@ -536,6 +550,10 @@ class Runner:
                 continue
             ctx = self.context(name)
             out += [f"arm {name} ({ctx.arm.label}) refused: {m}" for m in ctx.missing]
+        out += [f"model {m} has no full model id in [models]" for m in self.cfg.unmapped_models(self.models)]
+        claude = shlex.split(self.cfg.claude)[0]
+        if check_flags and not os.path.isabs(claude):
+            out.append(f"claude is {claude}; it must be an absolute path to one CLI version")
         if check_flags and not out:
             flags = help_flags(shlex.split(self.cfg.claude))
             ctx = self.context(self.arm_names[0])
@@ -553,7 +571,7 @@ class Runner:
 
     def estimate(self) -> dict:
         n = {m: len(self.questions) * len(self.arm_names) * self.repeats for m in self.models}
-        dollars = {m: n[m] * COST_PER_RUN.get(m, COST_PER_RUN_DEFAULT) for m in self.models}
+        dollars = {m: n[m] * COST_PER_RUN.get(met.family_of(m), COST_PER_RUN_DEFAULT) for m in self.models}
         judged = sum(1 for q in self.questions if q["type"] == "judge") * len(self.arm_names) * self.repeats * len(self.models)
         judge = judged * JUDGE_PER_CALL * (1 + 1 / judge_mod.SECOND_LOOK_EVERY)
         runs = sum(n.values())
@@ -585,7 +603,7 @@ class Runner:
             ctx = self.context(name)
             plan = self.plan_for(ctx, self.cfg.results / "runs" / "RUN_ID" / "a1", mode)
             for model in self.models:
-                head = f"arm {name} ({ctx.arm.label}) x {model}"
+                head = f"arm {name} ({ctx.arm.label}) x {model}" + (f" ({self.cfg.model_id(model)})" if model in self.cfg.model_ids else "")
                 head += ": REFUSED, " + "; ".join(ctx.missing) if ctx.missing else ": ready"
                 lines.append(head)
                 lines.append("  command, inside the sandbox, in " + str(plan.cwd) + ":")
@@ -622,7 +640,7 @@ class Runner:
         lines.append(f"plan: {len(self.questions)} questions x {len(self.arm_names)} arms ({', '.join(self.arm_names)}) x "
                      f"{len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {e['runs']} runs, "
                      f"{self.cfg.parallel} in parallel, {self.cfg.wall_s:g} s and ${self.cfg.budget_usd:g} cap per run")
-        cost = ", ".join(f"{m} {e['by_model'][m]} x ${COST_PER_RUN.get(m, COST_PER_RUN_DEFAULT):.2f} = ${e['dollars'][m]:.0f}" for m in self.models)
+        cost = ", ".join(f"{m} {e['by_model'][m]} x ${COST_PER_RUN.get(met.family_of(m), COST_PER_RUN_DEFAULT):.2f} = ${e['dollars'][m]:.0f}" for m in self.models)
         lines.append(f"estimated cost: {cost}, judge about ${e['judge']:.2f}; total about ${e['total']:.0f} "
                      f"(range ${e['low']:.0f} to ${e['high']:.0f}); about {e['hours']:.1f} h of wall time")
         done = final_records(self.live_records())
@@ -723,8 +741,10 @@ class Runner:
         paths = sbx.touched_paths(stream.tool_uses, plan.cwd)
         escapes, hidden = sbx.sort_paths(paths, plan)
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
-        status, cause, detail = classify(stream, m, extracted, escapes, timed_out, rc, stderr, ctx.arm)
-        rec = {"run_id": rid, "qid": qid, "arm": arm, "model_alias": model, "repeat": rep, "attempt": attempt,
+        status, cause, detail = classify(stream, m, extracted, escapes, timed_out, rc, stderr, ctx.arm,
+                                         self.cfg.model_ids.get(model))
+        rec = {"run_id": rid, "qid": qid, "arm": arm, "model_alias": model, "model_id": self.cfg.model_id(model),
+               "repeat": rep, "attempt": attempt,
                "prompt_sha256": prompt_sha(ans.question_text(q)),
                "started": started, "wall_s": round(wall, 1), "exit": rc, "status": status, "cause": cause,
                "detail": detail, "golden_sha256": self.gs.sha256, "answer_mode": self.cfg.answer_mode,
@@ -820,7 +840,7 @@ class Runner:
 
 
 def classify(stream: met.Stream, m: dict, extracted: ans.Extracted, escapes: list[str], timed_out: bool,
-             rc: int | None, stderr: str, arm: arms_mod.Arm) -> tuple[str, str | None, str]:
+             rc: int | None, stderr: str, arm: arms_mod.Arm, want: str | None = None) -> tuple[str, str | None, str]:
     if met.rate_limited(stream):
         return RATE_LIMITED, "rate-limit", "the login reported a rate limit"
     if stream.result is None and timed_out:
@@ -830,6 +850,8 @@ def classify(stream: met.Stream, m: dict, extracted: ans.Extracted, escapes: lis
     if stream.result is None:
         tail = " | ".join(stderr.strip().splitlines()[-2:])[:300]
         return INVALID, "harness", f"no result event (exit {rc}): {tail}"
+    if want and not met.served_as_asked(m.get("model"), want):
+        return INVALID, "model", f"served {m.get('model') or 'no model id'}, asked {want}"
     sub = stream.result.get("subtype")
     if sub in SUBTYPE_CAUSE:
         cause = SUBTYPE_CAUSE[sub]

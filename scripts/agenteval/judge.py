@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,9 +104,9 @@ def verdict_of(block: dict, must: list[bool], must_not: list[bool]) -> str:
     return CORRECT if all(must) and not any(must_not) else WRONG
 
 
-def claude_caller(claude: str = "claude", env: dict | None = None) -> Caller:
+def claude_caller(claude: str = "claude", env: dict | None = None, models: dict[str, str] | None = None) -> Caller:
     def call(prompt: str, system: str, model: str) -> tuple[str, float | None]:
-        argv = [claude, "-p", "--model", model, "--output-format", "json", "--tools", "", "--strict-mcp-config",
+        argv = [*shlex.split(claude), "-p", "--model", (models or {}).get(model, model), "--output-format", "json", "--tools", "", "--strict-mcp-config",
                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--system-prompt", system,
                 "--no-session-persistence", "--max-budget-usd", str(JUDGE_BUDGET_USD)]
         r = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=JUDGE_TIMEOUT_S, env=env)

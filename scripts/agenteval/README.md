@@ -44,6 +44,10 @@ A run that wrote its result event is classed by that result, whatever its exit, 
 
 Each run records `harness_commit` (the last commit that touched `scripts/`, with `-dirty-<hash>` of the uncommitted change when there is one), `cli_version` (what `claude --version` printed when the run started), `atlas_src_commit` (the same for the arm's atlas source, when it has one) and `system_sha256`. A second start keeps every stored final run whose question text is unchanged, and refuses to start, naming the difference, when the harness commit or the CLI version differs from any stored run's, or an arm's system prompt or atlas source differs from that arm's stored runs. The dry run prints the same refusal and the state it compares. A changed state takes a new results folder.
 
+## Pinned models and CLI
+
+`claude` is an absolute path to one CLI version (the versioned binary, not a link an updater moves); a relative one is refused. Every `claude` the harness starts, the judge's included, runs with `DISABLE_AUTOUPDATER=1`. A config's `[models]` table maps each alias the config uses (its `models`, `judge_model` and `second_model`) to a full model id: the id is what `--model` gets, an alias with no entry refuses the run, and a run whose main served model (the one with the largest cost in `modelUsage`) does not start with the id asked for is invalid, cause `model`, and retried once. Without the table the aliases are passed as they are. Runs keep `model_alias` as the column name and record `model_id`; the gate report keys runs by model family (an alias or id naming `opus` or `sonnet`), so a config that names full ids in `models` is gated as well, and its head prints every served model id and CLI version, flagging more than one.
+
 ## The golden rows
 
 Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts the answer needs, each `{fact, source, plane}` with `source` a document and page or a file and line and `plane` one of `silicon`, `board`, `binding`, `code`, `product`, `knowledge`; and `split`, one of `tune`, `confirm`, `vault`. The loader refuses a malformed one naming its line and id, and `agent_eval.py golden` counts both.

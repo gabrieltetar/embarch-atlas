@@ -608,3 +608,41 @@ def test_a_server_that_dies_is_refused_with_its_last_words(tmp_path):
     with pytest.raises(arms.CandidateError) as e:
         arms.list_server(arms.candidate_argv(dead, None, tmp_path), timeout=20)
     assert "the server closed its output" in str(e.value) and "no store here" in str(e.value)
+
+
+def test_full_model_ids_are_asked_for_checked_against_the_served_id_and_gated(tmp_path, monkeypatch, capsys):
+    t = make_cube(tmp_path)
+    ids = '[models]\nsonnet = "claude-sonnet-5-5"\nopus = "claude-opus-5-5"\n'
+    cfgp = write_config(t, extra=ids)
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]}})))
+    cfg = runner.load_config(cfgp)
+    assert cfg.model_ids == {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+    assert runner.agent_env(cfg)["DISABLE_AUTOUPDATER"] == "1"
+    r = make_runner(cfg)
+    argv = r.argv(r.context("A"), "sonnet", t["fw"])
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
+    assert "arm A (documents) x sonnet (claude-sonnet-5-5): ready" in r.dry_run()
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    f = finals(t["results"])
+    assert {(x["status"], x["model_id"], x["metrics"]["model"]) for x in f.values()} == {("valid", "claude-sonnet-5-5", "claude-sonnet-5-5")}
+    capsys.readouterr()
+    assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert "Served model ids: sonnet claude-sonnet-5-5. CLI version: 0.0.1." in text
+    S.remove(t["results"])
+    monkeypatch.setenv("STUB_SERVED", "claude-haiku-5-5")
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    f = finals(t["results"])
+    assert {(x["status"], x["cause"], x["verdict"]) for x in f.values()} == {("invalid", "model", "invalid")}
+    assert "served claude-haiku-5-5, asked claude-sonnet-5-5" in f["cube-01.A.sonnet.r1"]["detail"]
+    monkeypatch.delenv("STUB_SERVED")
+    S.remove(t["results"])
+    full = write_config(t, models=["claude-sonnet-5-5"])
+    assert agent_eval.main(["run", "--config", str(full), "--no-judge"]) == 0
+    capsys.readouterr()
+    assert agent_eval.main(["gates", "--config", str(full)]) == 0
+    assert "| A | sonnet | 3 | 3 | $0.100 |" in capsys.readouterr().out
+    lacking = make_runner(runner.load_config(write_config(t, extra='[models]\nopus = "claude-opus-5-5"\n')))
+    assert lacking.problems(check_flags=False) == ["model sonnet has no full model id in [models]"]
+    relative = make_runner(runner.load_config(write_config(t, claude="claude")))
+    assert relative.problems() == ["claude is claude; it must be an absolute path to one CLI version"]

@@ -37,7 +37,7 @@ def make_runner(a, judging: bool = True) -> runner.Runner:
     arms = a.arms.split(",") if getattr(a, "arms", None) else cfg.arms
     models = a.models.split(",") if getattr(a, "models", None) else cfg.models
     repeats = a.repeats if getattr(a, "repeats", None) else (1 if getattr(a, "pilot", False) else cfg.repeats)
-    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if judging else None
+    caller = judge.claude_caller(cfg.claude, runner.agent_env(cfg), cfg.model_ids) if judging else None
     return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging, splits=splits)
 
 
@@ -108,7 +108,7 @@ def cmd_grade(a) -> int:
 
 def cmd_meaning(a) -> int:
     cfg = runner.load_config(Path(a.config))
-    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if a.judge else None
+    caller = judge.claude_caller(cfg.claude, runner.agent_env(cfg), cfg.model_ids) if a.judge else None
     cache = Path(a.cache) if a.cache else cfg.results / "judge-cache"
     counts: dict[str, int] = {}
     for results, gold in a.set or [(str(cfg.results), str(cfg.golden))]:

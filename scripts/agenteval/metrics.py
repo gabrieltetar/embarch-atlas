@@ -13,6 +13,7 @@ LABEL_WORD = {lab: re.compile(rf"(?<![\w-]){re.escape(lab)}(?![\w-])") for lab i
 RATE_LIMIT_STATUS = 429
 CAPPED = "capped"
 CAPS = ("timeout", "budget", "turns")
+FAMILIES = ("opus", "sonnet", "haiku", "fable")
 MODEL_TOKEN_FIELDS = {"input": "inputTokens", "output": "outputTokens", "cache_write": "cacheCreationInputTokens",
                       "cache_read": "cacheReadInputTokens"}
 
@@ -178,6 +179,14 @@ def metrics(s: Stream, server: str = byhand.ATLAS_SERVER) -> dict:
         "quota_rejected": rejected,
         "bad_lines": s.bad_lines,
     }
+
+
+def family_of(model: str) -> str:
+    return next((f for f in FAMILIES if f in str(model).lower()), str(model))
+
+
+def served_as_asked(served: str | None, asked: str) -> bool:
+    return bool(served) and str(served).startswith(asked)
 
 
 def capped(r: dict) -> bool:

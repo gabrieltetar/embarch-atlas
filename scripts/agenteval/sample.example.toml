@@ -1,7 +1,7 @@
 [eval]
 golden = "/home/eng/work/.passes/2026-01-10-tests/golden/pl1-cube.jsonl"
 results = "/home/eng/work/.passes/2026-01-10-tests/floor/pl1-cube"
-claude = "claude"
+claude = "/home/eng/.local/share/claude/versions/9.9.9"
 models = ["opus", "sonnet"]
 arms = ["A", "lean"]
 repeats = 2
@@ -15,6 +15,10 @@ second_model = "opus"
 sandbox = "overlay"
 splits = ["tune", "confirm"]
 baseline = "A"
+
+[models]
+opus = "claude-opus-9-9"
+sonnet = "claude-sonnet-9-9"
 
 [sample]
 name = "pl1-cube"
