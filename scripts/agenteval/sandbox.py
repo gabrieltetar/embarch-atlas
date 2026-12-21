@@ -3,6 +3,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -27,6 +28,10 @@ UNSAFE_IN_OPTIONS = re.compile(r"[,:\\\s]")
 PATH_TOKEN = re.compile(r"^(?:/|~/|\.\.?/|[\w.@+-]+/)[^\s'\"`|;&<>(){}$^,]*$")
 GLOB_CHARS = re.compile(r"[*?\[]")
 PATH_REWRITE = 1
+NO_FETCH_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "agenteval-no-transport", "GIT_TERMINAL_PROMPT": "0"}
+NO_GC = ("-c", "gc.auto=0", "-c", "maintenance.auto=false")
+TREE_MODE, GITLINK_MODE = b"40000", b"160000"
+SHOWN_MISSING = 5
 WORKTREE_SHA = r"[0-9a-f]{7,40}"
 PATH_END = r"(?![\w.-])"
 
@@ -69,6 +74,140 @@ def git(*args: str, cwd: Path | None = None) -> str:
     if r.returncode:
         raise SandboxError(f"git {args[0]} failed: {r.stderr.strip()[:300]}")
     return r.stdout
+
+
+def clone_git(fw: Path, *args: str, data: bytes | None = None) -> bytes:
+    r = subprocess.run(["git", *NO_GC, "-C", str(fw), *args], input=data, capture_output=True,
+                       env={**git_env(), **NO_FETCH_ENV})
+    if r.returncode:
+        raise SandboxError(f"git {args[0]} in {fw} failed: {r.stderr.decode(errors='replace').strip()[:300]}")
+    return r.stdout
+
+
+def is_partial_clone(fw: Path) -> bool:
+    r = subprocess.run(["git", "-C", str(fw), "config", "--get-regexp", r"^(remote\..*\.promisor|extensions\.partialclone)$"],
+                       capture_output=True, text=True, env=git_env())
+    for line in r.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if (key.lower() == "extensions.partialclone" and value) or value.strip().lower() in ("true", "yes", "on", "1"):
+            return True
+    return False
+
+
+def sparse_cone(fw: Path) -> list[str] | None:
+    def flag(key: str) -> bool:
+        r = subprocess.run(["git", "-C", str(fw), "config", "--type=bool", "--get", key], capture_output=True, text=True,
+                           env=git_env())
+        return r.stdout.strip() == "true"
+    if not flag("core.sparseCheckout"):
+        return None
+    if not flag("core.sparseCheckoutCone"):
+        raise SandboxError(f"{fw} is a sparse checkout without cone mode; the template holds a cone only")
+    return [line.strip().strip("/") for line in clone_git(fw, "sparse-checkout", "list").decode().splitlines() if line.strip()]
+
+
+def in_cone(path: str, cone: list[str] | None) -> bool:
+    if cone is None:
+        return True
+    parent = posixpath.dirname(path)
+    if not parent:
+        return True
+    return any(path.startswith(c + "/") or c.startswith(parent + "/") for c in cone)
+
+
+def _tree_entries(data: bytes) -> list[tuple[bytes, str, str]]:
+    out, i = [], 0
+    while i < len(data):
+        sp = data.index(b" ", i)
+        nul = data.index(b"\0", sp)
+        out.append((data[i:sp], data[sp + 1:nul].decode("utf-8", "surrogateescape"), data[nul + 1:nul + 21].hex()))
+        i = nul + 21
+    return out
+
+
+def cone_objects(fw: Path, commit: str, cone: list[str] | None) -> tuple[list[str], list[str], list[str]]:
+    listed = clone_git(fw, "rev-list", "--objects", "--no-walk", "--missing=print", commit).decode().splitlines()
+    missing = {line[1:].strip() for line in listed if line.startswith("?")}
+    root = clone_git(fw, "rev-parse", "--verify", f"{commit}^{{tree}}").decode().strip()
+    trees, blobs, lacking = [], [], []
+    proc = subprocess.Popen(["git", *NO_GC, "-C", str(fw), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env={**git_env(), **NO_FETCH_ENV})
+    try:
+        seen: dict[str, bytes] = {}
+        todo = [(root, "")]
+        while todo:
+            oid, path = todo.pop()
+            if oid in missing:
+                lacking.append(path or "/")
+                continue
+            if oid not in seen:
+                proc.stdin.write(oid.encode() + b"\n")
+                proc.stdin.flush()
+                head = proc.stdout.readline().split()
+                if len(head) != 3 or head[1] != b"tree":
+                    raise SandboxError(f"git cat-file in {fw}: {oid} at {path or '/'} is not a tree")
+                seen[oid] = proc.stdout.read(int(head[2]))
+                proc.stdout.read(1)
+                trees.append(oid)
+            for mode, name, child in _tree_entries(seen[oid]):
+                sub = f"{path}/{name}" if path else name
+                if mode == TREE_MODE:
+                    todo.append((child, sub))
+                elif mode != GITLINK_MODE and in_cone(sub, cone):
+                    if child in missing:
+                        lacking.append(sub)
+                    else:
+                        blobs.append(child)
+    finally:
+        proc.stdin.close()
+        proc.wait()
+    return trees, sorted(set(blobs)), sorted(lacking)
+
+
+CONE_OBJECTS: dict[tuple, tuple[list[str], list[str], list[str]]] = {}
+
+
+def partial_clone_objects(fw: Path, commit: str) -> tuple[list[str] | None, list[str], list[str], list[str]]:
+    cone = sparse_cone(fw)
+    key = (str(fw), commit, tuple(cone) if cone is not None else None)
+    if key not in CONE_OBJECTS:
+        CONE_OBJECTS[key] = cone_objects(fw, commit, cone)
+    return (cone, *CONE_OBJECTS[key])
+
+
+def lacking_text(fw: Path, commit: str, lacking: list[str]) -> str:
+    return (f"{fw} is a partial clone that lacks {len(lacking)} object(s) the template needs at {commit[:12]} "
+            f"(first: {', '.join(lacking[:SHOWN_MISSING])}); the harness reads its local objects only and never fetches. "
+            f"Fix: make the clone hold them once, outside the eval (a clone of {commit[:12]} without a blob filter), "
+            f"and point [sample] fw at it")
+
+
+def template_problem(project: Project) -> str | None:
+    if not is_partial_clone(project.fw):
+        return None
+    try:
+        _, _, _, lacking = partial_clone_objects(project.fw, project.commit)
+    except SandboxError as e:
+        return str(e)
+    return lacking_text(project.fw, project.commit, lacking) if lacking else None
+
+
+def local_checkout(project: Project, repo: Path) -> dict:
+    fw, commit = project.fw, project.commit
+    cone, trees, blobs, lacking = partial_clone_objects(fw, commit)
+    if lacking:
+        raise SandboxError(lacking_text(fw, commit, lacking))
+    pack = clone_git(fw, "pack-objects", "--stdout", "-q", data=("\n".join([commit, *trees, *blobs]) + "\n").encode())
+    git("init", "-q", str(repo))
+    r = subprocess.run(["git", "-C", str(repo), "index-pack", "--stdin"], input=pack, capture_output=True, env=git_env())
+    if r.returncode:
+        raise SandboxError(f"git index-pack in the template failed: {r.stderr.decode(errors='replace').strip()[:300]}")
+    git("-C", str(repo), "update-ref", "--no-deref", "HEAD", commit)
+    (repo / ".git" / "shallow").write_text(commit + "\n")
+    if cone is not None:
+        git("-C", str(repo), "sparse-checkout", "set", "--cone", *cone)
+    git("-C", str(repo), "read-tree", "-mu", "HEAD")
+    return {"source": "local objects", "cone": cone, "trees": len(trees), "blobs": len(blobs), "pack_bytes": len(pack)}
 
 
 def sibling_worktrees(fw: Path, keep_under: Path | None = None) -> list[Path]:
@@ -235,19 +374,25 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     want_bench = dirty_key(bench) if bench else None
     want_outputs = outputs_key(project.outputs)
     want_rewrite = PATH_REWRITE if project.outputs is not None else None
+    partial = is_partial_clone(project.fw)
     if stamp.exists():
         got = json.loads(stamp.read_text())
         if (got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench
-                and got.get("outputs") == want_outputs and got.get("rewrite") == want_rewrite):
+                and got.get("outputs") == want_outputs and got.get("rewrite") == want_rewrite
+                and bool(got.get("local")) == partial):
             return dest
     if dest.exists():
         shutil.rmtree(dest)
     repo = dest / "repo"
     repo.mkdir(parents=True)
-    git("init", "-q", str(repo))
-    git("-C", str(repo), "fetch", "-q", "--depth=1", str(project.fw), project.commit)
-    git("-C", str(repo), "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD")
-    (repo / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
+    local = None
+    if partial:
+        local = local_checkout(project, repo)
+    else:
+        git("init", "-q", str(repo))
+        git("-C", str(repo), "fetch", "-q", "--depth=1", str(project.fw), project.commit)
+        git("-C", str(repo), "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD")
+        (repo / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
     head = git("-C", str(repo), "rev-parse", "HEAD").strip()
     if head != project.commit:
         raise SandboxError(f"template HEAD {head} is not the pinned commit {project.commit}")
@@ -278,7 +423,7 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
                                  "dirty": want, "edited": edited, "bench": want_bench,
                                  "bench_placed_at": placed, "outputs": want_outputs, "rewrite": want_rewrite,
-                                 "rewritten": rewritten}, indent=1))
+                                 "rewritten": rewritten, "local": local}, indent=1))
     return dest
 
 

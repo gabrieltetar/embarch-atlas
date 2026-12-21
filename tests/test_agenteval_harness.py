@@ -16,7 +16,7 @@ from agenteval import metrics as M
 from agenteval import sandbox as S
 from agenteval_fake_mcp import INSTRUCTIONS
 from agenteval_project import make_project
-from agenteval_sample import FAKE_MCP, GPIO_C, MAP, QUESTIONS, candidate_toml, make_cube, toml_list, write_config
+from agenteval_sample import FAKE_MCP, GPIO_C, IOC, MAP, QUESTIONS, candidate_toml, make_cube, toml_list, write_config
 from agenteval_streams import init, lines, result
 
 REPO = Path(__file__).resolve().parents[1]
@@ -686,3 +686,48 @@ def test_a_linked_build_entry_is_placed_as_a_link_and_the_read_only_roots_are_na
     assert (sdk / "inc" / "board.h").read_text() == before
     system = r.context("A").system
     assert f"at these absolute paths: `{sdk}`." in system and "`sdk/`" in system
+
+
+def object_files(repo: Path) -> list[str]:
+    root = repo / ".git" / "objects"
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+
+def test_a_partial_clones_template_holds_its_cone_from_local_objects_only(tmp_path):
+    import shutil
+    from agenteval_project import git
+    t = make_cube(tmp_path)
+    up = t["fw"]
+    (up / "Other").mkdir()
+    (up / "Other" / "big.c").write_text("int big;\n")
+    git(up, "add", "Other/big.c")
+    git(up, "commit", "-q", "-m", "other")
+    git(up, "config", "uploadpack.allowfilter", "true")
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "--filter=blob:none", "--depth", "1", "--no-checkout", f"file://{up}", str(clone))
+    git(clone, "sparse-checkout", "set", "--cone", "Core")
+    git(clone, "checkout", "-q", "main")
+    for rel in ("STM32CubeIDE", "embarch"):
+        shutil.copytree(up / rel, clone / rel)
+    shutil.move(up, tmp_path / "upstream-gone")
+    before = object_files(clone)
+    cfgp = write_config(dict(t, fw=clone))
+    r = make_runner(runner.load_config(cfgp))
+    assert r.problems(check_flags=False) == []
+    tpl = r.template(r.context("A"))
+    repo = tpl / "repo"
+    assert (repo / "Core" / "Src" / "gpio.c").read_text() == GPIO_C and (repo / "pl1.ioc").read_text() == IOC
+    assert not (repo / "Other").exists() and (repo / "STM32CubeIDE" / "Debug" / "pl1.map").read_text() == MAP
+    head = git(clone, "rev-parse", "HEAD").strip()
+    assert (repo / ".git" / "HEAD").read_text().strip() == head and (repo / ".git" / "shallow").read_text().strip() == head
+    assert json.loads((tpl / "template.json").read_text())["local"]["cone"] == ["Core"]
+    assert git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+    with (clone / ".git" / "info" / "sparse-checkout").open("a") as f:
+        f.write("/Other/\n")
+    later = make_runner(runner.load_config(write_config(dict(t, fw=clone, results=tmp_path / "results-2"))))
+    probs = later.problems(check_flags=False)
+    assert len(probs) == 1 and "lacks 1 object(s) the template needs" in probs[0] and "(first: Other/big.c)" in probs[0]
+    assert "Fix: make the clone hold them once" in probs[0]
+    with pytest.raises(S.SandboxError, match="lacks 1 object"):
+        later.template(later.context("A"))
+    assert object_files(clone) == before

@@ -396,6 +396,9 @@ class Runner:
             project = sbx.project_from_sample(s.fw, s.commit, s.docs, outputs, s.atlas_rel, atlas_dir,
                                               hide=self.hidden(), ro=[*s.ro, *self.cfg.ro])
             missing = [f"sample {s.name}: {p}" for p in problems]
+            why = sbx.template_problem(project)
+            if why:
+                missing.append(f"sample {s.name}: {why}")
             if arm.atlas:
                 missing += atlas_against_sample(src, s)
             return project, smp.outputs_line(outputs), missing
