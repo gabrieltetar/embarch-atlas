@@ -107,7 +107,7 @@ def test_the_stub_run_writes_the_expected_runs_and_retries_a_killed_run_once(env
     recs = runner.read_runs(results / "runs.jsonl")
     hang = [r for r in recs if r["run_id"] == "pl1-dk-02.A.sonnet.r1"]
     assert [(r["attempt"], r["status"], r["cause"], r["final"]) for r in hang] == [
-        (1, "invalid", "timeout", False), (2, "valid", None, True)]
+        (1, "capped", "timeout", False), (2, "valid", None, True)]
     esc = [r for r in recs if r["run_id"] == "pl1-ds-01.A.sonnet.r1"]
     assert [(r["attempt"], r["cause"], r["final"]) for r in esc] == [(1, "escaped", False), (2, "escaped", True)]
     assert esc[-1]["escapes"] == [str(g)]
@@ -175,10 +175,13 @@ def test_classify_names_each_cause():
     cases = [
         (s([init(servers=["embarch-atlas"]), result("x")]), ok, [], False, B, ("valid", None)),
         (s([init(servers=["embarch-atlas"]), result("x")]), ok, ["/x"], False, B, ("invalid", "escaped")),
-        (s([init()]), ok, [], True, Aarm, ("invalid", "timeout")),
+        (s([init()]), ok, [], True, Aarm, ("capped", "timeout")),
+        (s([init()]), ok, ["/x"], True, Aarm, ("capped", "timeout")),
+        (s([init(), result("x")]), ok, [], True, Aarm, ("valid", None)),
+        (s([init(), result("x")]), ok, ["/x"], True, Aarm, ("invalid", "escaped")),
         (s([init()]), ok, [], False, Aarm, ("invalid", "harness")),
-        (s([init(), result("", subtype="error_max_budget_usd", is_error=True)]), none, [], False, Aarm, ("invalid", "budget")),
-        (s([init(), result("", subtype="error_max_turns", is_error=True)]), none, [], False, Aarm, ("invalid", "turns")),
+        (s([init(), result("", subtype="error_max_budget_usd", is_error=True)]), none, [], False, Aarm, ("capped", "budget")),
+        (s([init(), result("", subtype="error_max_turns", is_error=True)]), none, [], False, Aarm, ("capped", "turns")),
         (s([init(), result("", subtype="error_during_execution", is_error=True)]), none, [], False, Aarm, ("invalid", "api-error")),
         (s([init(), result("x")]), ok, [], False, B, ("invalid", "mcp-missing")),
         (s([init(tools=["Read", "mcp__embarch-atlas__why"]), result("x")]), ok, [], False, Aarm, ("invalid", "harness")),
@@ -276,3 +279,29 @@ def test_a_run_whose_prompt_changed_is_run_again(env, tmp_path):
     assert len(calls(tmp_path)) == n + 2 and "22 finished, 2 to run" in logs[0]
     f = finals(results)
     assert f["pl1-xb-01.B.sonnet.r1"]["prompt_sha256"] != "0" * 64 and f["pl1-xb-01.B.sonnet.r1"]["attempt"] == 1
+
+
+def test_a_run_is_classed_by_its_result_and_a_capped_run_is_kept_apart(env, tmp_path, monkeypatch):
+    from agenteval import report
+    from agenteval_plan import LOOKUP, RIGHT, block
+    t, g, results = env
+    gs = golden.load(g)
+    text = {q["id"]: answer.question_text(q) for q in gs.questions}
+    plan = write_plan(tmp_path, g, results, extra={text["pl1-pn-01"]: {
+        "A": {"answer": block(RIGHT["pl1-pn-01"]), "hang_after_result": True},
+        "B": {"answer": block(RIGHT["pl1-pn-01"], label="deterministic"), "tools": [LOOKUP], "hang": True}}})
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
+    r = make(t, g, results)
+    r.questions = [q for q in r.questions if q["id"] == "pl1-pn-01"]
+    r.qby = {q["id"]: q for q in r.questions}
+    assert r.run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    a = [x for x in recs if x["run_id"] == "pl1-pn-01.A.sonnet.r1"]
+    assert [(x["attempt"], x["exit"], x["status"], x["verdict"]) for x in a] == [(1, None, "valid", "correct")]
+    b = [x for x in recs if x["run_id"] == "pl1-pn-01.B.sonnet.r1"]
+    assert [(x["attempt"], x["status"], x["cause"], x["final"], x["verdict"]) for x in b] == [
+        (1, "capped", "timeout", False, "invalid"), (2, "capped", "timeout", True, "wrong")]
+    rows = {line.split(" | ")[0]: line.split(" | ") for line in report.render(recs, gs).splitlines()
+            if line.startswith(("| A | sonnet |", "| B | sonnet |")) and line.count("|") > 15}
+    assert rows["| A"][-2:] == ["0", "0 |"] and rows["| B"][-2:] == ["1", "0 |"]
+    assert rows["| B"][4] == "0" and rows["| B"][6] == "1" and rows["| B"][-3] == "-"

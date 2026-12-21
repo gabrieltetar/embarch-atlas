@@ -9,6 +9,7 @@ from . import answer as ans
 from . import byhand
 from . import golden as golden_mod
 from . import grade as grade_mod
+from .metrics import capped
 
 VERDICTS = ("correct", "wrong", "abstained", "invalid", "unjudged")
 PAIRS = (("A", "B"), ("B", "C"))
@@ -94,18 +95,20 @@ def headline(rs: list[dict]) -> dict:
     hand = sum(r["metrics"].get("by_hand") or 0 for r in rs if r.get("covered"))
     looks = sum(r["metrics"].get("lookups") or 0 for r in rs if r.get("covered"))
     correct = v["correct"]
-    cost = sum(_cost(r) for r in rs)
-    secs = sum(_secs(r) or 0 for r in rs)
+    kept = [r for r in rs if not capped(r)]
+    cost = sum(_cost(r) for r in kept)
+    secs = sum(_secs(r) or 0 for r in kept)
     return {
         "runs": len(rs), "valid": valid, **{k: v[k] for k in VERDICTS},
         "correct_pct": (100 * correct / valid) if valid else None,
         "wrong_confident": sum(1 for r in rs if (r.get("classes") or {}).get("wrong_confident")),
         "wrong_trusted": sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted")),
         "bypass": byhand.bypass_rate(hand, looks), "by_hand": hand, "lookups": looks,
-        "med_tools": _median([sum((r["metrics"].get("tool_calls") or {}).values()) for r in rs]),
-        "med_tokens": _median([_tokens(r) for r in rs]),
-        "med_secs": _median([_secs(r) for r in rs]),
-        "med_usd": _median([_cost(r) for r in rs]),
+        "med_tools": _median([sum((r["metrics"].get("tool_calls") or {}).values()) for r in kept]),
+        "med_tokens": _median([_tokens(r) for r in kept]),
+        "med_secs": _median([_secs(r) for r in kept]),
+        "med_usd": _median([_cost(r) for r in kept]),
+        "capped": len(rs) - len(kept),
         "usd": cost, "secs": secs,
         "usd_per_correct": cost / correct if correct else None,
         "secs_per_correct": secs / correct if correct else None,
@@ -119,15 +122,15 @@ def _f(x, fmt="{:.0f}") -> str:
 
 
 def table_main(runs: list[dict]) -> list[str]:
-    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | read a hidden folder |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | capped | read a hidden folder |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for (arm, model), rs in cells(runs).items():
         h = headline(rs)
         out.append(f"| {arm} | {model} | {h['runs']} | {h['valid']} | {h['correct']} | {_f(h['correct_pct'], '{:.1f}')} | "
                    f"{h['wrong']} | {h['wrong_confident']} | {h['wrong_trusted']} | {h['abstained']} | {h['invalid']} | "
                    f"{h['unjudged']} | {_f(h['bypass'] * 100 if h['bypass'] is not None else None, '{:.0f} %')} | "
                    f"{_f(h['med_tools'], '{:g}')} | {_f(h['med_tokens'], '{:.0f}')} | {_f(h['med_secs'], '{:.1f}')} | "
-                   f"{_f(h['med_usd'], '{:.3f}')} | {h['hidden']} |")
+                   f"{_f(h['med_usd'], '{:.3f}')} | {h['capped']} | {h['hidden']} |")
     return out
 
 
@@ -338,5 +341,7 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
     for title, table in sections:
         lines += ["", f"## {title}", "", *table]
     lines += ["", "E1 % is correct over valid runs (correct, wrong, abstained). E2 bypass is by-hand reads over by-hand reads plus atlas lookups, "
-              "on questions the atlas covers; one question per session here, a day's work per session in the recorded baseline."]
+              "on questions the atlas covers; one question per session here, a day's work per session in the recorded baseline. "
+              "A capped run (wall time with no result event, the budget cap or the turn cap) counts as wrong and is left out of "
+              "the medians, the dollars and the seconds of sections 1 and 7; section 0 holds every attempt's spend."]
     return "\n".join(lines) + "\n"

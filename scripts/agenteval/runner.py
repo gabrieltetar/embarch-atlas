@@ -32,7 +32,7 @@ COST_PER_RUN_DEFAULT = 0.35
 JUDGE_PER_CALL = 0.01
 SECONDS_PER_RUN = 110
 AGENT_FAILURES = ("timeout", "budget", "turns", "no-answer")
-VALID, INVALID, RATE_LIMITED = "valid", "invalid", "rate-limited"
+VALID, INVALID, RATE_LIMITED, CAPPED = "valid", "invalid", "rate-limited", met.CAPPED
 UNJUDGED = "unjudged"
 KILL_GRACE_S = 5
 PRELOAD_S = 120
@@ -738,16 +738,17 @@ def classify(stream: met.Stream, m: dict, extracted: ans.Extracted, escapes: lis
              rc: int | None, stderr: str, arm: arms_mod.Arm) -> tuple[str, str | None, str]:
     if met.rate_limited(stream):
         return RATE_LIMITED, "rate-limit", "the login reported a rate limit"
+    if stream.result is None and timed_out:
+        return CAPPED, "timeout", "wall time reached with no result event; the process tree was killed"
     if escapes:
         return INVALID, "escaped", f"{len(escapes)} path(s) outside the view"
-    if timed_out:
-        return INVALID, "timeout", "wall time reached; the process tree was killed"
     if stream.result is None:
         tail = " | ".join(stderr.strip().splitlines()[-2:])[:300]
         return INVALID, "harness", f"no result event (exit {rc}): {tail}"
     sub = stream.result.get("subtype")
     if sub in SUBTYPE_CAUSE:
-        return INVALID, SUBTYPE_CAUSE[sub], str(sub)
+        cause = SUBTYPE_CAUSE[sub]
+        return (CAPPED if cause in met.CAPS else INVALID), cause, str(sub)
     if stream.result.get("is_error") or (sub and sub != "success"):
         return INVALID, "api-error", f"{sub} {stream.result.get('api_error_status') or ''}".strip()
     servers = m.get("mcp_status") or {}

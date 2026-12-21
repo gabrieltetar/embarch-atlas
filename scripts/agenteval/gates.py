@@ -7,6 +7,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .metrics import capped
+
 PAIRED_MIN = 50
 REPORTED, PASSED, FAILED = "reported", "passed", "failed"
 JUDGED = ("correct", "wrong", "abstained")
@@ -171,17 +173,21 @@ class Family:
                 out |= {(s.name, q) for q in s.questions}
         return out
 
-    def runs(self, arm: str, model: str | None, keys: set[tuple[str, str]]) -> list[dict]:
+    def runs(self, arm: str, model: str | None, keys: set[tuple[str, str]], uncapped: bool = False) -> list[dict]:
         return [r for (sn, qid, a, m, _), r in sorted(self.idx.items())
-                if a == arm and (model is None or m == model) and (sn, qid) in keys and r.get("verdict") in JUDGED]
+                if a == arm and (model is None or m == model) and (sn, qid) in keys and r.get("verdict") in JUDGED
+                and not (uncapped and capped(r))]
 
-    def pairs(self, x: str, mx: str, a: str, ma: str, keys: set[tuple[str, str]]) -> list[tuple[dict, dict]]:
+    def pairs(self, x: str, mx: str, a: str, ma: str, keys: set[tuple[str, str]],
+              uncapped: bool = False) -> list[tuple[dict, dict]]:
         out = []
         for (sn, qid, arm, m, rep), rx in sorted(self.idx.items()):
             if arm != x or m != mx or (sn, qid) not in keys:
                 continue
             ra = self.idx.get((sn, qid, a, ma, rep))
             if ra is None or rx.get("verdict") not in JUDGED or ra.get("verdict") not in JUDGED:
+                continue
+            if uncapped and (capped(rx) or capped(ra)):
                 continue
             out.append((rx, ra))
         return out
@@ -243,18 +249,20 @@ def gate_rows(f: Family, x: str) -> list[Row]:
 
     checks = []
     for m in MODELS:
-        p = f.pairs(x, m, a, m, every)
+        p = f.pairs(x, m, a, m, every, uncapped=True)
         tx, ta = _mean_tokens([r for r, _ in p]), _mean_tokens([r for _, r in p])
         checks.append(Check(m, len(p), tx is not None and ta is not None and tx < ta))
-    rows.append(Row("D1", checks, _per_model(f, shown, lambda arm, m: _mean_tokens(f.runs(arm, m, every)), _k)))
+    rows.append(Row("D1", checks, _per_model(f, shown, lambda arm, m: _mean_tokens(f.runs(arm, m, every, uncapped=True)), _k),
+                    note=capped_note(f, shown, every)))
 
     checks = []
     for m in MODELS:
-        p = f.pairs(x, m, a, m, every)
+        p = f.pairs(x, m, a, m, every, uncapped=True)
         cx, ca = cost_per_correct([r for r, _ in p]), cost_per_correct([r for _, r in p])
         ok = cx is not None and (ca is None or cx <= (1 - D2_CUT) * ca)
         checks.append(Check(m, len(p), bool(p) and ok))
-    rows.append(Row("D2", checks, _per_model(f, shown, lambda arm, m: cost_per_correct(f.runs(arm, m, every)), _usd)))
+    rows.append(Row("D2", checks, _per_model(f, shown, lambda arm, m: cost_per_correct(f.runs(arm, m, every, uncapped=True)), _usd),
+                    note=capped_note(f, shown, every)))
 
     checks = []
     for m in MODELS:
@@ -313,6 +321,13 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     return rows
 
 
+def capped_note(f: Family, shown: list[str], keys: set[tuple[str, str]]) -> str:
+    n = {arm: sum(1 for r in f.runs(arm, None, keys) if capped(r)) for arm in shown}
+    if not any(n.values()):
+        return ""
+    return "capped runs left out: " + ", ".join(f"{arm} {k}" for arm, k in n.items())
+
+
 def d10_share(rs: list[dict]) -> str:
     good = sum(1 for r in rs if r["verdict"] == "correct" and (r.get("classes") or {}).get("freshness_right"))
     return f"{good}/{len(rs)} right with the right freshness"
@@ -352,19 +367,22 @@ def walk_share(f: Family, x: str, keys: set[tuple[str, str]]) -> str:
 def effort_table(f: Family) -> list[str]:
     every = f.qkeys()
     out = ["| arm | model | judged runs | correct | $ per correct | median $ per question | median total tokens | "
-           "median tool calls | wrong, trusted label | runs that read a hidden folder |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+           "median tool calls | wrong, trusted label | capped | runs that read a hidden folder |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in [f.baseline] + f.components():
         for m in MODELS:
             rs = f.runs(arm, m, every)
             if not rs:
                 continue
-            c = sum(r["verdict"] == "correct" for r in rs)
-            usd = [dollars(r, f.prices) for r in rs]
+            kept = [r for r in rs if not capped(r)]
+            c = sum(r["verdict"] == "correct" for r in kept)
+            usd = [dollars(r, f.prices) for r in kept]
             trusted = sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted"))
             hidden = sum(1 for r in rs if r.get("hidden_reads"))
-            out.append(f"| {arm} | {m} | {len(rs)} | {c} | {_usd(sum(usd) / c) if c else '-'} | {_usd(_median(usd))} | "
-                       f"{_k(_median([_tokens(r) for r in rs]))} | {_median([_tools(r) for r in rs]):g} | {trusted} | {hidden} |")
+            tools = _median([_tools(r) for r in kept])
+            out.append(f"| {arm} | {m} | {len(rs)} | {sum(r['verdict'] == 'correct' for r in rs)} | {_usd(sum(usd) / c) if c else '-'} | "
+                       f"{_usd(_median(usd))} | {_k(_median([_tokens(r) for r in kept]))} | {'-' if tools is None else f'{tools:g}'} | "
+                       f"{trusted} | {len(rs) - len(kept)} | {hidden} |")
     return out
 
 
@@ -383,8 +401,9 @@ def spread_table(f: Family) -> list[str]:
             spread = 100 * (max(accs.values()) - min(accs.values())) if len(accs) > 1 else None
             cpc = []
             for rep, rs in sorted(by.items()):
-                c = sum(r["verdict"] == "correct" for r in rs)
-                cpc.append(f"r{rep} {_usd(sum(dollars(r, f.prices) for r in rs) / c) if c else '-'}")
+                kept = [r for r in rs if not capped(r)]
+                c = sum(r["verdict"] == "correct" for r in kept)
+                cpc.append(f"r{rep} {_usd(sum(dollars(r, f.prices) for r in kept) / c) if c else '-'}")
             out.append(f"| {arm} | {m} | " + ", ".join(f"r{rep} {_pct(v)}" for rep, v in accs.items())
                        + f" | {'-' if spread is None else f'{spread:.1f}'} | {', '.join(cpc)} |")
     return out
@@ -438,7 +457,9 @@ def render(families: list[Family]) -> str:
                             if priced else "the CLI's `total_cost_usd`, which it computes at API list prices."),
              "Gate subsets come from the config's [subsets], by id. Unnamed, they are derived (" + "; ".join(
                  f"{k.replace('_', '-')}: {v}" for k, v in SUBSET_RULES.items())
-             + "), and a gate resting on a derived multi-hop or outside subset (D4, D5, D8) is reported, not passed.", ""]
+             + "), and a gate resting on a derived multi-hop or outside subset (D4, D5, D8) is reported, not passed.",
+             "A capped run (wall time with no result event, the budget cap or the turn cap) counts as wrong in accuracy and is "
+             "left out of D1's tokens, D2's dollars and the cost and effort medians; each arm's count is in the cost table.", ""]
     for f in families:
         lines += render_family(f)
     return "\n".join(lines).rstrip("\n") + "\n"

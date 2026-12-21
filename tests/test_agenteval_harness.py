@@ -365,6 +365,21 @@ def test_the_gate_report_judges_each_gate_on_its_paired_runs():
     assert "| lean | opus | 80 | 76 | $0.053 | $0.050 | 20.0k | 2 | 1 |" in text
 
 
+def test_a_capped_run_counts_as_wrong_and_stays_out_of_the_token_and_dollar_figures():
+    f = canned_family()
+    f.idx[("pl1", "q01", "lean", "opus", 1)].update(
+        status="capped", cause="timeout", verdict="wrong",
+        metrics={"tokens": {"input": 0, "output": 0, "cache_write": 0, "cache_read": 0}, "cost_usd": 0.0, "tool_calls": {}})
+    rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
+    assert rows["D1"].counts == "sonnet 80, opus 79" and rows["D2"].counts == "sonnet 80, opus 79"
+    assert rows["D3"].counts == "sonnet 80, opus 80"
+    assert rows["D1"].values["lean"] == "sonnet 20.0k; opus 20.0k"
+    assert rows["D1"].note == "capped runs left out: lean 1, A 0, D 0"
+    text = gates.render([f])
+    assert "| lean | opus | 80 | 75 | $0.053 | $0.050 | 20.0k | 2 | 1 | 1 | 0 |" in text
+    assert "| lean | sonnet | 80 | 76 | $0.053 | $0.050 | 20.0k | 2 | 0 | 0 | 0 |" in text
+
+
 def test_a_gate_with_an_unchecked_part_is_reported_not_passed():
     f = canned_family()
     f.sets[0].miss_logs = {}

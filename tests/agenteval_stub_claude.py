@@ -38,6 +38,8 @@ def main(argv):
     if spec.get("hang_once") and not os.path.exists(spec["hang_once"]):
         open(spec["hang_once"], "w").write("x")
         time.sleep(3600)
+    if spec.get("hang"):
+        time.sleep(3600)
     servers = json.loads(arg(argv, "--mcp-config") or "{}").get("mcpServers", {})
     tools = (arg(argv, "--tools") or "").split(",")
     for s, conf in servers.items():
@@ -90,6 +92,8 @@ def main(argv):
           "usage": {"input_tokens": 100, "output_tokens": 50 * (n + 1), "cache_creation_input_tokens": 2000,
                     "cache_read_input_tokens": 10000 * (n + 1)},
           "modelUsage": {full: {"costUSD": cost}}, "permission_denials": [], "terminal_reason": "completed"})
+    if spec.get("hang_after_result"):
+        time.sleep(3600)
     return 0
 
 

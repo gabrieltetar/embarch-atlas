@@ -11,6 +11,8 @@ from .answer import LABELS
 
 LABEL_WORD = {lab: re.compile(rf"(?<![\w-]){re.escape(lab)}(?![\w-])") for lab in LABELS}
 RATE_LIMIT_STATUS = 429
+CAPPED = "capped"
+CAPS = ("timeout", "budget", "turns")
 MODEL_TOKEN_FIELDS = {"input": "inputTokens", "output": "outputTokens", "cache_write": "cacheCreationInputTokens",
                       "cache_read": "cacheReadInputTokens"}
 
@@ -176,3 +178,7 @@ def metrics(s: Stream, server: str = byhand.ATLAS_SERVER) -> dict:
         "quota_rejected": rejected,
         "bad_lines": s.bad_lines,
     }
+
+
+def capped(r: dict) -> bool:
+    return r.get("status") == CAPPED or (r.get("status") == "invalid" and r.get("cause") in CAPS)

@@ -13,10 +13,10 @@ Model ids: A sonnet = claude-sonnet-5-5; B sonnet = claude-sonnet-5-5
 
 ## 1. Arms and models
 
-| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | read a hidden folder |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| A | sonnet | 12 | 11 | 8 | 72.7 | 3 | 3 | 0 | 0 | 1 | 0 | 100 % | 1 | 22200 | 2.0 | 0.100 | 0 |
-| B | sonnet | 12 | 12 | 12 | 100.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 % | 1 | 22200 | 2.0 | 0.100 | 0 |
+| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | capped | read a hidden folder |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | sonnet | 12 | 11 | 8 | 72.7 | 3 | 3 | 0 | 0 | 1 | 0 | 100 % | 1 | 22200 | 2.0 | 0.100 | 0 | 0 |
+| B | sonnet | 12 | 12 | 12 | 100.0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 % | 1 | 22200 | 2.0 | 0.100 | 0 | 0 |
 
 ## 2a. Correct by kind
 
@@ -84,4 +84,4 @@ Model ids: A sonnet = claude-sonnet-5-5; B sonnet = claude-sonnet-5-5
 | A | sonnet | escaped | 2 |
 | A | sonnet | timeout | 1 |
 
-E1 % is correct over valid runs (correct, wrong, abstained). E2 bypass is by-hand reads over by-hand reads plus atlas lookups, on questions the atlas covers; one question per session here, a day's work per session in the recorded baseline.
+E1 % is correct over valid runs (correct, wrong, abstained). E2 bypass is by-hand reads over by-hand reads plus atlas lookups, on questions the atlas covers; one question per session here, a day's work per session in the recorded baseline. A capped run (wall time with no result event, the budget cap or the turn cap) counts as wrong and is left out of the medians, the dollars and the seconds of sections 1 and 7; section 0 holds every attempt's spend.
