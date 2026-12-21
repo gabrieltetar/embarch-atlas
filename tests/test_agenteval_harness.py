@@ -439,6 +439,41 @@ def test_the_probe_checks_a_sample_and_a_candidate_in_the_overlay(monkeypatch):
         S.remove(root)
 
 
+@pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
+def test_listing_a_candidates_tools_leaves_its_real_store_and_repository_untouched(tmp_path, monkeypatch):
+    store, fw = tmp_path / "store", tmp_path / "fw"
+    store.mkdir()
+    fw.mkdir()
+    monkeypatch.setenv("FAKE_MCP_TOUCH", "1")
+    c = arms.load_candidate("writer", {"command": [sys.executable, str(FAKE_MCP), "--store", "{store}", "--fw", "{fw}"],
+                                       "store": str(store), "tools": ["pin"]})
+    surface, problems = arms.candidate_surface(c, fw)
+    assert problems == [] and surface.tools == ["pin"]
+    assert not (store / "touched-by-server").exists() and not (fw / "touched-by-server").exists()
+
+
+@pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
+def test_listing_a_frozen_atlas_servers_tools_leaves_its_real_folder_untouched(tmp_path):
+    src, atlas_dir = tmp_path / "src" / "embarch_atlas", tmp_path / "atlas"
+    src.mkdir(parents=True)
+    atlas_dir.mkdir()
+    (src / "__init__.py").write_text("")
+    (src / "mcp_server.py").write_text(
+        "from pathlib import Path\n"
+        "class Tool:\n"
+        "    def __init__(self, name):\n"
+        "        self.name = name\n"
+        "class Server:\n"
+        "    async def list_tools(self):\n"
+        "        return [Tool('pin_trace'), Tool('about')]\n"
+        "def build_server(atlas_dir, atlas, live=None):\n"
+        "    (Path(atlas_dir) / 'current.json').write_text('{}')\n"
+        "    return Server()\n")
+    src_ = arms.Source(atlas_dir, "app@0123456789ab", Path(sys.executable), src.parent, tmp_path / "SKILL.md")
+    assert arms._list_tools(src_) == (["about", "pin_trace"], None)
+    assert not (atlas_dir / "current.json").exists()
+
+
 def test_the_gate_report_prints_the_run_to_run_spread():
     text = gates.render([canned_family()])
     assert "### Run-to-run spread, every arm" in text

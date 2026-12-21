@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sandbox as sbx
 from . import toolproxy
 
 BASE_TOOLS = ("Read", "Grep", "Glob", "Bash")
@@ -93,11 +94,14 @@ def server_tools(src: Source) -> tuple[list[str], str | None]:
 
 def _list_tools(src: Source) -> tuple[list[str], str | None]:
     env = {**os.environ, "PYTHONPATH": str(src.atlas_src)}
+    scratch = Path(tempfile.mkdtemp(prefix="agenteval-list-"))
     try:
-        r = subprocess.run([str(src.python), "-c", LIST_TOOLS, str(src.atlas_dir), src.atlas], capture_output=True,
-                           text=True, timeout=120, env=env)
-    except (OSError, subprocess.SubprocessError) as e:
+        argv = sbx.shielded_command([str(src.python), "-c", LIST_TOOLS, str(src.atlas_dir), src.atlas], [src.atlas_dir], scratch)
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=120, env=env)
+    except (OSError, subprocess.SubprocessError, sbx.SandboxError) as e:
         return [], str(e)
+    finally:
+        sbx.remove(scratch)
     if r.returncode:
         return [], (r.stderr.strip().splitlines() or ["the server did not start"])[-1][:200]
     return r.stdout.split(), None
@@ -340,12 +344,16 @@ def candidate_surface(c: Candidate, fw: Path) -> tuple[Surface | None, list[str]
     if key in CANDIDATE_CACHE:
         return CANDIDATE_CACHE[key]
     raw_argv = [fill(x, c.store, fw) for x in c.command]
+    scratch = Path(tempfile.mkdtemp(prefix="agenteval-list-"))
     try:
-        tools, instructions = list_server(raw_argv, candidate_env(c, c.store, fw))
-    except (OSError, CandidateError) as e:
+        argv = sbx.shielded_command(raw_argv, [p for p in (c.store, fw) if p is not None], scratch)
+        tools, instructions = list_server(argv, candidate_env(c, c.store, fw))
+    except (OSError, CandidateError, sbx.SandboxError) as e:
         out = (None, [f"the server did not list its tools: {e}"])
         CANDIDATE_CACHE[key] = out
         return out
+    finally:
+        sbx.remove(scratch)
     names = [t.get("name") for t in tools if isinstance(t, dict)]
     problems = [f"the toolset profile names {t}, which the server does not list" for t in c.tools or [] if t not in names]
     kept = toolproxy.rewrite_tools({"tools": tools}, c.profile)["tools"]

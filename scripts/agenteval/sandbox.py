@@ -350,6 +350,23 @@ def script(plan: Plan) -> str:
     return "\n".join(lines) + "\n"
 
 
+def shielded_command(argv: list[str], roots: list[Path], scratch: Path) -> list[str]:
+    if UNSAFE_IN_OPTIONS.search(str(scratch)):
+        raise SandboxError(f"{scratch} holds a comma, colon, backslash or space, which an overlay option cannot carry")
+    roots = sorted({Path(r) for r in roots if Path(r).is_dir()}, key=lambda p: len(p.parts))
+    lines = ["set -e"]
+    for i, root in enumerate(roots):
+        for d in ("stage", "upper", "work"):
+            (scratch / f"{d}{i}").mkdir(parents=True, exist_ok=True)
+        lines.append(f"mount --bind {_q(root)} {_q(scratch / f'stage{i}')}")
+    for i, root in enumerate(roots):
+        lines.append(f"mount -t overlay overlay -o lowerdir={scratch / f'stage{i}'},upperdir={scratch / f'upper{i}'},"
+                     f"workdir={scratch / f'work{i}'} {_q(root)}")
+    lines.append('exec "$@"')
+    return ["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "sh", "-c", "\n".join(lines),
+            "sh", *argv]
+
+
 def command(plan: Plan, argv: list[str]) -> list[str]:
     if plan.mode == COPY:
         return ["env", "-C", str(plan.cwd), *argv]

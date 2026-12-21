@@ -23,6 +23,11 @@ def main(argv):
     if log:
         with open(log, "a") as f:
             f.write(json.dumps(argv) + "\n")
+    if os.environ.get("FAKE_MCP_TOUCH"):
+        for flag in ("--store", "--fw"):
+            if flag in argv:
+                with open(os.path.join(argv[argv.index(flag) + 1], "touched-by-server"), "w") as f:
+                    f.write("status\n")
     for line in sys.stdin:
         try:
             msg = json.loads(line)
