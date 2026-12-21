@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agenteval import answer, arms, golden, runner
 from agenteval import sandbox as S
-from agenteval_plan import StubJudge, calls, golden_copy, make_config, write_plan
+from agenteval_plan import REPO, StubJudge, calls, golden_copy, make_config, write_plan
 from agenteval_project import make_project
 
 
@@ -305,3 +305,28 @@ def test_a_run_is_classed_by_its_result_and_a_capped_run_is_kept_apart(env, tmp_
             if line.startswith(("| A | sonnet |", "| B | sonnet |")) and line.count("|") > 15}
     assert rows["| A"][-2:] == ["0", "0 |"] and rows["| B"][-2:] == ["1", "0 |"]
     assert rows["| B"][4] == "0" and rows["| B"][6] == "1" and rows["| B"][-3] == "-"
+
+
+def test_a_resume_across_a_changed_state_is_refused_by_name(env, tmp_path, monkeypatch):
+    t, g, results = env
+    assert make(t, g, results).run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    harness = runner.source_state(runner.HARNESS)
+    assert harness and {(r["harness_commit"], r["cli_version"]) for r in recs} == {(harness, "0.0.1 (Claude Code)")}
+    assert {r["atlas_src_commit"] for r in recs} == {runner.source_state(REPO / "src")} != {None}
+    n = len(calls(tmp_path))
+    monkeypatch.setenv("STUB_VERSION", "0.0.2")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert "refused: resume refused: the CLI version is 0.0.2 (Claude Code), the stored runs have 0.0.1 (Claude Code)" in logs
+    assert "the CLI version is 0.0.2" in make(t, g, results).dry_run()
+    monkeypatch.delenv("STUB_VERSION")
+    for key, value, said in (("system_sha256", "0" * 64, "arm A's system prompt sha256 is "),
+                             ("harness_commit", "f" * 40, f"the harness commit is {harness}, the stored runs have "),
+                             ("atlas_src_commit", "e" * 40, "arm A's atlas source is at ")):
+        (results / "runs.jsonl").write_text("".join(json.dumps(dict(r, **{key: value}) if r["arm"] == "A" else r) + "\n" for r in recs))
+        logs = []
+        assert make(t, g, results, logs).run() == 2, key
+        assert any(said in line and value in line for line in logs), (key, logs)
+    (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    assert make(t, g, results).run() == 0 and len(calls(tmp_path)) == n

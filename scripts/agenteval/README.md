@@ -40,6 +40,10 @@ Each run's tool calls are read for the paths they name. A path under a hidden ro
 
 A run that wrote its result event is classed by that result, whatever its exit, even when it then hung until the wall time and was killed. A run is **capped** when it reached the wall time with no result event, or its result says it hit the budget cap or the turn cap: it is retried once, and a second cap is final with the verdict `wrong`, so it counts in accuracy (D3 to D5) and in the paired counts of those gates. A capped run is left out of D1's tokens, D2's dollars and every median of the cost and effort tables, because a killed run reports no tokens and no dollars; both reports count the capped runs per arm and model, and section 0 of the local report still holds every attempt's spend. A wall-time cap with no result event is tested before an escape.
 
+## Resuming a run
+
+Each run records `harness_commit` (the last commit that touched `scripts/`, with `-dirty-<hash>` of the uncommitted change when there is one), `cli_version` (what `claude --version` printed when the run started), `atlas_src_commit` (the same for the arm's atlas source, when it has one) and `system_sha256`. A second start keeps every stored final run whose question text is unchanged, and refuses to start, naming the difference, when the harness commit or the CLI version differs from any stored run's, or an arm's system prompt or atlas source differs from that arm's stored runs. The dry run prints the same refusal and the state it compares. A changed state takes a new results folder.
+
 ## The golden rows
 
 Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts the answer needs, each `{fact, source, plane}` with `source` a document and page or a file and line and `plane` one of `silicon`, `board`, `binding`, `code`, `product`, `knowledge`; and `split`, one of `tune`, `confirm`, `vault`. The loader refuses a malformed one naming its line and id, and `agent_eval.py golden` counts both.

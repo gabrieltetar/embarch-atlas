@@ -21,6 +21,9 @@ def emit(ev):
 
 
 def main(argv):
+    if "--version" in argv:
+        print(os.environ.get("STUB_VERSION", "0.0.1") + " (Claude Code)")
+        return 0
     if "--help" in argv:
         drop = os.environ.get("STUB_DROP_FLAG")
         print("Usage: claude [options]\n" + "\n".join(f"  {f}  text" for f in FLAGS if f != drop))

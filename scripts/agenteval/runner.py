@@ -43,6 +43,8 @@ SUBTYPE_CAUSE = {"error_max_budget_usd": "budget", "error_max_turns": "turns",
 SOURCE_KEYS = ("atlas_dir", "atlas", "python", "atlas_src", "skill")
 SUBSET_KEYS = ("multi_hop", "outside", "edited")
 EVERY_ARM_EXTRA = ("freshness.md",)
+HARNESS = Path(__file__).resolve().parents[1]
+STATE_KEYS = (("harness_commit", "the harness commit"), ("cli_version", "the CLI version"))
 
 
 class EvalError(RuntimeError):
@@ -238,6 +240,45 @@ def agent_env(cfg: Config) -> dict:
     return env
 
 
+def cli_version(cfg: Config) -> str | None:
+    try:
+        r = subprocess.run([*shlex.split(cfg.claude), "--version"], capture_output=True, text=True, timeout=60, env=agent_env(cfg))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = r.stdout.strip().splitlines()
+    return lines[0].strip() if r.returncode == 0 and lines else None
+
+
+def source_state(path: Path | None) -> str | None:
+    if path is None or not Path(path).is_dir():
+        return None
+
+    def git(*a: str) -> bytes | None:
+        try:
+            r = subprocess.run(["git", "-C", str(path), *a], capture_output=True, timeout=60, env=smp._git_env())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    last = (git("log", "-1", "--format=%H", "--", ".") or b"").decode().strip()
+    if not last:
+        return None
+    if not (git("status", "--porcelain", "-z", "--", ".") or b""):
+        return last
+    h = hashlib.sha256(git("diff", "HEAD", "--binary", "--", ".") or b"")
+    for name in sorted(n for n in (git("ls-files", "--others", "--exclude-standard", "-z", "--", ".") or b"").split(b"\0") if n):
+        h.update(name)
+        try:
+            h.update((Path(path) / name.decode()).read_bytes())
+        except OSError:
+            pass
+    return f"{last}-dirty-{h.hexdigest()[:12]}"
+
+
+def _have(values: set) -> str:
+    return ", ".join(sorted("none recorded" if v is None else str(v) for v in values))
+
+
 def config_dirs(cfg: Config) -> list[Path]:
     dirs = set(sbx.login_dirs())
     if cfg.config_dir:
@@ -262,6 +303,7 @@ class ArmContext:
     dirty: Path | None = None
     bench: Path | None = None
     key: str | None = None
+    atlas_src_commit: str | None = None
 
     @property
     def template_key(self) -> str:
@@ -300,6 +342,7 @@ class Runner:
         self.templates: dict[str, Path] = {}
         self.overlay_ok: bool | None = None
         self.surfaces: dict[str, tuple[arms_mod.Surface | None, list[str]]] = {}
+        self._state: dict[str, str | None] | None = None
 
     def arm(self, name: str) -> arms_mod.Arm | None:
         if name not in self.arm_table:
@@ -365,7 +408,8 @@ class Runner:
             for p in arm.candidate.prompt:
                 if p.is_file():
                     system += "\n\n" + p.read_text().rstrip("\n")
-        ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench)
+        ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench,
+                         atlas_src_commit=source_state(src.atlas_src) if src else None)
         self.contexts[name] = ctx
         if arm.candidate is not None and not ctx.missing:
             ctx.missing += self.candidate_surface(ctx)[1]
@@ -406,6 +450,35 @@ class Runner:
             return []
         p = ctx.project
         return arms_mod.named_paths(c, p.atlas_mount if c.store else None, p.fw, [*p.docs, *p.ro])
+
+    def state(self) -> dict[str, str | None]:
+        if self._state is None:
+            self._state = {"harness_commit": source_state(HARNESS), "cli_version": cli_version(self.cfg)}
+        return self._state
+
+    def resume_problems(self) -> list[str]:
+        stored = self.live_records()
+        if not stored:
+            return []
+        out = []
+        for key, label in STATE_KEYS:
+            have = {r.get(key) for r in stored}
+            if have != {self.state()[key]}:
+                out.append(f"resume refused: {label} is {self.state()[key] or 'unknown'}, the stored runs have {_have(have)}")
+        for name in self.ready_arms():
+            rs = [r for r in stored if r.get("arm") == name]
+            if not rs:
+                continue
+            ctx = self.context(name)
+            want = system_sha(ctx.system)
+            have = {r.get("system_sha256") for r in rs}
+            if have != {want}:
+                out.append(f"resume refused: arm {name}'s system prompt sha256 is {want}, the stored runs have {_have(have)}")
+            have = {r.get("atlas_src_commit") for r in rs}
+            if have != {ctx.atlas_src_commit}:
+                out.append(f"resume refused: arm {name}'s atlas source is at {ctx.atlas_src_commit or 'none'}, "
+                           f"the stored runs have {_have(have)}")
+        return out
 
     def ready_arms(self) -> list[str]:
         return [n for n in self.arm_names if self.refusal(n) is None]
@@ -469,6 +542,10 @@ class Runner:
             miss = missing_flags(self.argv(ctx, self.models[0], ctx.project.atlas_mount), flags,
                                  skip=len(shlex.split(self.cfg.claude)))
             out += [f"`claude --help` does not list {f}" for f in miss]
+            if self.state()["cli_version"] is None:
+                out.append("`claude --version` printed no version")
+        if not out:
+            out += self.resume_problems()
         return out
 
     def items(self) -> list[tuple]:
@@ -530,6 +607,12 @@ class Runner:
         if self.cfg.sample:
             s = self.cfg.sample
             lines.append(f"sample {s.name}: binding {s.binding}, family {s.family}, {s.fw} at {s.ref} ({s.commit[:12]})")
+        st = self.state()
+        lines.append(f"harness {st['harness_commit'] or 'unknown'}; claude {self.cfg.claude}, version {st['cli_version'] or 'unknown'}")
+        for name in self.ready_arms():
+            ctx = self.context(name)
+            if ctx.source is not None:
+                lines.append(f"arm {name} atlas source {ctx.source.atlas_src} at {ctx.atlas_src_commit or 'unknown'}")
         lines.append(f"golden set {self.gs.path} sha256 {self.gs.sha256}")
         lines.append("splits: " + (", ".join(self.splits) if self.splits else "all rows") +
                      f"; {len(self.questions)} of {len(self.gs.questions)} questions")
@@ -645,7 +728,9 @@ class Runner:
                "prompt_sha256": prompt_sha(ans.question_text(q)),
                "started": started, "wall_s": round(wall, 1), "exit": rc, "status": status, "cause": cause,
                "detail": detail, "golden_sha256": self.gs.sha256, "answer_mode": self.cfg.answer_mode,
-               "system_sha256": system_sha(ctx.system), "sandbox": plan.mode, "kind": q["kind"],
+               "system_sha256": system_sha(ctx.system), "harness_commit": self.state()["harness_commit"],
+               "cli_version": self.state()["cli_version"], "atlas_src_commit": ctx.atlas_src_commit,
+               "sandbox": plan.mode, "kind": q["kind"],
                "difficulty": q["difficulty"], "leak": q["leak"], "type": q["type"], "answer": extracted.block,
                "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "hidden_reads": hidden,
                "layer": sbx.upper_files(run_dir),
