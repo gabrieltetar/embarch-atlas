@@ -42,6 +42,7 @@ SUBTYPE_CAUSE = {"error_max_budget_usd": "budget", "error_max_turns": "turns",
                  "error_max_structured_output_retries": "no-answer"}
 SOURCE_KEYS = ("atlas_dir", "atlas", "python", "atlas_src", "skill")
 SUBSET_KEYS = ("multi_hop", "outside", "edited")
+EVERY_ARM_EXTRA = ("freshness.md",)
 
 
 class EvalError(RuntimeError):
@@ -358,7 +359,7 @@ class Runner:
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
         system = ans.system_prompt(docs_rel, atlas, build_line).rstrip("\n")
-        for extra in (*arm.prompt_extra, *self.cfg.prompt_extra):
+        for extra in dict.fromkeys((*EVERY_ARM_EXTRA, *arm.prompt_extra, *self.cfg.prompt_extra)):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
         if arm.candidate is not None:
             for p in arm.candidate.prompt:

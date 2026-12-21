@@ -7,6 +7,7 @@
 - **A, no component**, on any build system. A config's `[sample]` names the firmware repository, the commit (a SHA, tag or branch, resolved once to the full SHA when the config loads), the documents folders, the read-only roots (a west workspace, an SDK copy) and the build outputs to place in the view. Without `[sample]`, arm A still finds its project through the atlas, as before.
 - **The frozen design**, arms B, C and D, unchanged in what they offer. Beside a `[sample]`, every arm's view comes from the sample (repository, documents, build outputs), the atlas arms add the atlas on top, and an atlas whose `atlas.toml` names another repository or whose `atlas.json` names another commit than the sample refuses its arm. `[eval] frozen` names the frozen arm for the gate report; left out, it is D, else B, whichever the run holds.
 - **Candidates**, one arm per `[candidates.<name>]` table, named in `[eval] arms` like any other. A serving variant is a config change, not a code change.
+- **Every arm's prompt asks for the `freshness` field**: `prompts/freshness.md` follows the system prompt in every arm, once, whether or not a config names it in `prompt_extra`, so D7 measures what the agent states, not what its prompt asked for.
 
 ### Build outputs (`[[sample.build]]`)
 

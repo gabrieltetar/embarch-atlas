@@ -550,6 +550,21 @@ def test_the_placed_build_files_name_the_views_repository_not_the_atlas_worktree
     assert not (again.template(again.context("A")) / "repo" / "marker").exists()
 
 
+def test_every_arm_is_asked_for_its_freshness_once(tmp_path):
+    section = (answer.PROMPTS / "freshness.md").read_text().rstrip("\n")
+    t = make_cube(tmp_path / "cube")
+    for extra in ([], ["freshness.md"]):
+        r = make_runner(runner.load_config(write_config(t, arms=("A", "lean"), extra=candidate_toml(t), prompt_extra=extra)))
+        for arm in ("A", "lean"):
+            assert r.context(arm).system.count(section) == 1, (arm, extra)
+        assert r.context("lean").system.endswith("# Candidate map\n\nAsk the store first.")
+    p = make_project(tmp_path / "pl1")
+    (p["eval"] / "golden.jsonl").write_text((REPO / "tests" / "fixtures" / "pl1" / "golden.jsonl").read_text())
+    r = make_runner(runner.load_config(pl1_config(p, p["pinned"], tmp_path / "results", arms_=("A", "B", "D"))))
+    for arm in ("A", "B", "D"):
+        assert r.context(arm).system.count(section) == 1, arm
+
+
 def test_the_gate_report_prints_the_run_to_run_spread():
     text = gates.render([canned_family()])
     assert "### Run-to-run spread, every arm" in text
