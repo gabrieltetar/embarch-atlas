@@ -15,7 +15,7 @@ from agenteval import metrics as M
 from agenteval import sandbox as S
 from agenteval_fake_mcp import INSTRUCTIONS
 from agenteval_project import make_project
-from agenteval_sample import FAKE_MCP, MAP, QUESTIONS, candidate_toml, make_cube, write_config
+from agenteval_sample import FAKE_MCP, MAP, QUESTIONS, candidate_toml, make_cube, toml_list, write_config
 from agenteval_streams import init, lines, result
 
 REPO = Path(__file__).resolve().parents[1]
@@ -439,17 +439,29 @@ def test_the_probe_checks_a_sample_and_a_candidate_in_the_overlay(monkeypatch):
         S.remove(root)
 
 
+def writer_toml(t: dict, db: Path) -> str:
+    return ("[candidates.writer]\nlabel = \"writes at start\"\n"
+            f"command = {toml_list([sys.executable, FAKE_MCP, '--store', '{store}', '--fw', '{fw}', '--db', db])}\n"
+            f"store = \"{t['store']}\"\ntools = [\"pin\"]\n")
+
+
 @pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
-def test_listing_a_candidates_tools_leaves_its_real_store_and_repository_untouched(tmp_path, monkeypatch):
-    store, fw = tmp_path / "store", tmp_path / "fw"
-    store.mkdir()
-    fw.mkdir()
+def test_every_folder_a_candidate_is_given_is_untouched_by_its_listing_and_its_run(tmp_path, monkeypatch):
+    t = make_cube(tmp_path)
+    db = tmp_path / "facts-db"
+    db.mkdir()
     monkeypatch.setenv("FAKE_MCP_TOUCH", "1")
-    c = arms.load_candidate("writer", {"command": [sys.executable, str(FAKE_MCP), "--store", "{store}", "--fw", "{fw}"],
-                                       "store": str(store), "tools": ["pin"]})
-    surface, problems = arms.candidate_surface(c, fw)
-    assert problems == [] and surface.tools == ["pin"]
-    assert not (store / "touched-by-server").exists() and not (fw / "touched-by-server").exists()
+    cfgp = write_config(t, arms=("writer",), extra=writer_toml(t, db), sandbox="overlay")
+    text = make_runner(runner.load_config(cfgp)).dry_run(check_flags=False)
+    untouched = lambda: [d for d in (db, t["store"], t["fw"]) if (d / "touched-by-server").exists()]
+    assert untouched() == []
+    assert "arm writer (writes at start) x sonnet: ready" in text and "offered: 1 of 3 tools (pin)" in text, text
+    shielded = next(line for line in text.splitlines() if "read-only for the candidate's server: " in line)
+    assert str(db) in shielded.split(": ", 1)[1].split(", ")
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"*": lambda qid: {"answer": RIGHT[qid]}})))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge", "--splits", "tune"]) == 0
+    assert finals(t["results"])["cube-01.writer.sonnet.r1"]["status"] == "valid"
+    assert untouched() == []
 
 
 @pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")

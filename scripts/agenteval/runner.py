@@ -298,6 +298,7 @@ class Runner:
         self.arm_table: dict[str, arms_mod.Arm] = {}
         self.templates: dict[str, Path] = {}
         self.overlay_ok: bool | None = None
+        self.surfaces: dict[str, tuple[arms_mod.Surface | None, list[str]]] = {}
 
     def arm(self, name: str) -> arms_mod.Arm | None:
         if name not in self.arm_table:
@@ -365,7 +366,45 @@ class Runner:
                     system += "\n\n" + p.read_text().rstrip("\n")
         ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench)
         self.contexts[name] = ctx
+        if arm.candidate is not None and not ctx.missing:
+            ctx.missing += self.candidate_surface(ctx)[1]
         return ctx
+
+    def candidate_surface(self, ctx: ArmContext) -> tuple[arms_mod.Surface | None, list[str]]:
+        name, c = ctx.arm.name, ctx.arm.candidate
+        if name in self.surfaces:
+            return self.surfaces[name]
+        run_dir = self.cfg.results / "listing" / name
+        try:
+            mode = self.mode()
+            self.template(ctx)
+            if run_dir.exists():
+                sbx.remove(run_dir)
+            run_dir.mkdir(parents=True)
+            plan = self.plan_for(ctx, run_dir, mode)
+            sbx.prepare(plan)
+            spec = arms_mod.listing_spec(c, plan.atlas_path if c.store else None, plan.cwd)
+            argv = [str(c.python), "-I", "-c", arms_mod.LIST_IN_VIEW, str(arms_mod.PROXY.parent.parent), json.dumps(spec)]
+            r = subprocess.run(sbx.command(plan, argv), capture_output=True, text=True, timeout=arms_mod.LIST_TIMEOUT_S + 60,
+                               env=agent_env(self.cfg), cwd=str(plan.cwd) if plan.mode == sbx.COPY else None)
+            if r.returncode:
+                raise arms_mod.CandidateError(" | ".join(r.stderr.strip().splitlines()[-2:])[:300] or f"exit {r.returncode}")
+            listed = json.loads(r.stdout.strip().splitlines()[-1])
+            out = arms_mod.surface_of(c, list(listed.get("tools") or []), listed.get("instructions"))
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError, sbx.SandboxError, arms_mod.CandidateError) as e:
+            out = (None, [f"the server did not list its tools inside the run sandbox: {e}"])
+        finally:
+            if run_dir.exists():
+                sbx.remove(run_dir)
+        self.surfaces[name] = out
+        return out
+
+    def shield_for(self, ctx: ArmContext) -> list[Path]:
+        c = ctx.arm.candidate
+        if c is None:
+            return []
+        p = ctx.project
+        return arms_mod.named_paths(c, p.atlas_mount if c.store else None, p.fw, [*p.docs, *p.ro])
 
     def ready_arms(self) -> list[str]:
         return [n for n in self.arm_names if self.refusal(n) is None]
@@ -411,7 +450,8 @@ class Runner:
 
     def plan_for(self, ctx: ArmContext, run_dir: Path, mode: str) -> sbx.Plan:
         tpl = self.cfg.results / "templates" / ctx.template_key
-        return sbx.make_plan(ctx.project, tpl, run_dir, ctx.arm.mounts, config_dirs(self.cfg), self.needed(ctx), mode)
+        return sbx.make_plan(ctx.project, tpl, run_dir, ctx.arm.mounts, config_dirs(self.cfg), self.needed(ctx), mode,
+                             self.shield_for(ctx))
 
     def problems(self, check_flags: bool = True) -> list[str]:
         out = []
@@ -482,7 +522,7 @@ class Runner:
                 lines.append(f"  build outputs placed in the view: {len(ctx.project.outputs)}")
                 lines += [f"    - {src} at {dest}" for src, dest in ctx.project.outputs]
             if ctx.arm.candidate is not None:
-                lines += ["  " + l for l in describe_candidate(ctx.arm.candidate, ctx.project.fw)]
+                lines += ["  " + l for l in describe_candidate(ctx.arm.candidate, self.candidate_surface(ctx)[0])]
             lines.append(f"  system prompt: {paths[name]} ({len(ctx.system.encode())} bytes, sha256 {system_sha(ctx.system)[:16]})")
         e = self.estimate()
         lines.append("")
@@ -740,8 +780,7 @@ def atlas_against_sample(src: arms_mod.Source, s: smp.Sample) -> list[str]:
     return out
 
 
-def describe_candidate(c: arms_mod.Candidate, fw: Path) -> list[str]:
-    surface, _ = arms_mod.candidate_surface(c, fw)
+def describe_candidate(c: arms_mod.Candidate, surface: arms_mod.Surface | None) -> list[str]:
     out = [f"candidate server {c.server}: {arms_mod.shell_words(c)}" + (f"; store {c.store} at the atlas folder" if c.store else "; no store")]
     prof = "every tool the server lists" if c.tools is None else f"{len(c.tools)} tools"
     out.append(f"toolset profile: {prof}, descriptions {c.descriptions}, server instructions {c.instructions}")
@@ -776,6 +815,8 @@ def describe_plan(plan: sbx.Plan) -> list[str]:
     out.append("atlas: " + (f"{p.atlas_dir} at {plan.atlas_path}" if plan.with_atlas else "none (hidden)"))
     out.append("documents, read-only: " + (", ".join(map(str, p.docs)) or "none"))
     out.append("read-only roots: " + (", ".join(map(str, p.ro)) or "none"))
+    if plan.shield_ro:
+        out.append("read-only for the candidate's server: " + ", ".join(map(str, plan.shield_ro)))
     out.append(f"hidden: {len(plan.hide_dirs)} folders, {len(plan.hide_files)} files")
     out += [f"  - {h}" for h in [*plan.hide_dirs, *plan.hide_files]]
     out.append("/tmp: " + ("the run's own tmp/" if plan.mask_tmp and plan.mode == sbx.OVERLAY else "shared"))
@@ -890,7 +931,7 @@ def probe(runner: Runner) -> tuple[int, str]:
                            isinstance(tools, list) and "pin_trace" in tools and "reg_read" not in tools))
         if c is not None:
             got = o.get("candidate_tools")
-            surface, _ = arms_mod.candidate_surface(c, ctx.project.fw)
+            surface, _ = runner.candidate_surface(ctx)
             want = surface.tools if surface else None
             checks.append(("the candidate's server lists its toolset profile through the proxy",
                            isinstance(got, list) and want is not None and sorted(got) == sorted(want)))

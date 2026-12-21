@@ -227,6 +227,7 @@ class Plan:
     needed: list[Path] = field(default_factory=list)
     mask_tmp: bool = True
     notes: list[str] = field(default_factory=list)
+    shield_ro: list[Path] = field(default_factory=list)
 
     @property
     def cwd(self) -> Path:
@@ -272,7 +273,7 @@ def login_dirs(home: Path | None = None) -> list[Path]:
 
 
 def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool, config_dirs: list[Path],
-              needed: list[Path] | None = None, mode: str = OVERLAY) -> Plan:
+              needed: list[Path] | None = None, mode: str = OVERLAY, shield_ro: list[Path] | None = None) -> Plan:
     cdirs, cfiles = config_masks(config_dirs)
     hide_dirs, hide_files = [], list(cfiles)
     for h in project.hide:
@@ -282,7 +283,7 @@ def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool,
         raise SandboxError("the arm mounts an atlas folder but the project names none")
     atlas = [project.atlas_dir] if project.atlas_dir else []
     plan = Plan(project, Path(template), Path(run_dir), with_atlas, mode, hide_dirs, hide_files,
-                [project.fw, *project.docs, *atlas, *(needed or [])])
+                [project.fw, *project.docs, *atlas, *(needed or [])], shield_ro=list(shield_ro or []))
     for h in plan.hide_dirs + plan.hide_files:
         for n in plan.needed:
             if is_under(n, h):
@@ -291,6 +292,12 @@ def make_plan(project: Project, template: Path, run_dir: Path, with_atlas: bool,
         for p in (plan.template, plan.run_dir):
             if is_under(p, r):
                 raise SandboxError(f"{p} is under the read-only root {r}; the run could not write its layer")
+    for r in plan.shield_ro:
+        for p in (plan.template, plan.run_dir):
+            if is_under(p, r):
+                raise SandboxError(f"{p} is under {r}, which the candidate's server is given read-only; the run could not write its layer")
+    if plan.shield_ro and mode == COPY:
+        plan.notes.append("copy mode: the paths the candidate's server is given outside its store and the repository are not read-only")
     under_tmp = [p for p in [project.fw, plan.template, plan.run_dir, *project.docs, *atlas] if is_under(p, "/tmp")]
     if under_tmp:
         plan.mask_tmp = False
@@ -321,6 +328,8 @@ def script(plan: Plan) -> str:
     for root in p.ro:
         if Path(root).is_dir():
             lines.append(f"mount --bind {_q(root)} {_q(root)} && mount -o remount,bind,ro {_q(root)}")
+    for named in plan.shield_ro:
+        lines.append(f"if [ -e {_q(named)} ]; then mount --bind {_q(named)} {_q(named)} && mount -o remount,bind,ro {_q(named)}; fi")
     stages = []
     for i, d in enumerate(plan.docs_inside()):
         st = r / "stage" / f"docs{i}"

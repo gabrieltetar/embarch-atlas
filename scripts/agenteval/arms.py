@@ -336,32 +336,41 @@ class Surface:
     full_bytes: int
 
 
-CANDIDATE_CACHE: dict[str, tuple[Surface | None, list[str]]] = {}
+LIST_IN_VIEW = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom agenteval.arms import CandidateError, list_server\n"
+                "c = json.loads(sys.argv[2])\ntry:\n    tools, instructions = list_server(c['argv'], c['env'])\n"
+                "except (CandidateError, OSError) as e:\n    sys.stderr.write(str(e) + '\\n')\n    sys.exit(1)\n"
+                "print(json.dumps({'tools': tools, 'instructions': instructions}))\n")
+PATH_SPLIT = re.compile(r"[=" + re.escape(os.pathsep) + r"]")
+WRITABLE_SYSTEM_ROOTS = ("/tmp", "/var/tmp", "/run")
+READ_ONLY_SYSTEM_ROOTS = tuple(r for r in sbx.SYSTEM_ROOTS if r not in WRITABLE_SYSTEM_ROOTS)
 
 
-def candidate_surface(c: Candidate, fw: Path) -> tuple[Surface | None, list[str]]:
-    key = json.dumps([c.name, c.command, c.env, str(c.store), c.profile, str(fw)])
-    if key in CANDIDATE_CACHE:
-        return CANDIDATE_CACHE[key]
-    raw_argv = [fill(x, c.store, fw) for x in c.command]
-    scratch = Path(tempfile.mkdtemp(prefix="agenteval-list-"))
-    try:
-        argv = sbx.shielded_command(raw_argv, [p for p in (c.store, fw) if p is not None], scratch)
-        tools, instructions = list_server(argv, candidate_env(c, c.store, fw))
-    except (OSError, CandidateError, sbx.SandboxError) as e:
-        out = (None, [f"the server did not list its tools: {e}"])
-        CANDIDATE_CACHE[key] = out
-        return out
-    finally:
-        sbx.remove(scratch)
+def surface_of(c: Candidate, tools: list[dict], instructions: str | None) -> tuple[Surface, list[str]]:
     names = [t.get("name") for t in tools if isinstance(t, dict)]
     problems = [f"the toolset profile names {t}, which the server does not list" for t in c.tools or [] if t not in names]
     kept = toolproxy.rewrite_tools({"tools": tools}, c.profile)["tools"]
     init = toolproxy.rewrite_init({"instructions": instructions} if instructions else {}, c.profile)
     surface = Surface([t["name"] for t in kept], len(json.dumps(kept).encode()),
                       len(str(init.get("instructions") or "").encode()), len(tools), len(json.dumps(tools).encode()))
-    CANDIDATE_CACHE[key] = (surface, problems)
     return surface, problems
+
+
+def listing_spec(c: Candidate, store_in_view: Path | None, fw_in_view: Path) -> dict:
+    return {"argv": [fill(x, store_in_view, fw_in_view) for x in c.command], "env": candidate_env(c, store_in_view, fw_in_view)}
+
+
+def named_paths(c: Candidate, store_in_view: Path | None, fw_in_view: Path, skip: list[Path]) -> list[Path]:
+    words = [fill(x, store_in_view, fw_in_view) for x in c.command] + [fill(v, store_in_view, fw_in_view) for v in c.env.values()]
+    out = set()
+    for w in words:
+        for part in PATH_SPLIT.split(w):
+            if not os.path.isabs(part) or not os.path.lexists(part):
+                continue
+            p = Path(os.path.normpath(part))
+            if any(sbx.is_under(p, r) for r in [fw_in_view, *skip, *READ_ONLY_SYSTEM_ROOTS]):
+                continue
+            out.add(p)
+    return sorted(out)
 
 
 def candidate_readiness(c: Candidate, fw: Path) -> list[str]:
@@ -376,9 +385,7 @@ def candidate_readiness(c: Candidate, fw: Path) -> list[str]:
     for p in c.prompt:
         if not p.is_file():
             missing.append(f"no prompt file {p}")
-    if missing:
-        return missing
-    return candidate_surface(c, fw)[1]
+    return missing
 
 
 def candidate_mcp_config(c: Candidate, store_in_view: Path | None, fw_in_view: Path) -> str:
