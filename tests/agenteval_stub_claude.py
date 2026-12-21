@@ -20,7 +20,21 @@ def emit(ev):
     sys.stdout.flush()
 
 
+def log_env(argv):
+    kind = ("version" if "--version" in argv else "help" if "--help" in argv
+            else "judge" if arg(argv, "--output-format") == "json" else "run")
+    with open(os.environ["STUB_ENV_LOG"], "a") as f:
+        f.write(f"{kind} {os.environ.get('CLAUDE_CONFIG_DIR')} {os.environ.get('DISABLE_AUTOUPDATER')}\n")
+
+
 def main(argv):
+    if os.environ.get("STUB_ENV_LOG"):
+        log_env(argv)
+    if arg(argv, "--output-format") == "json":
+        sys.stdin.read()
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.0,
+                          "result": json.dumps({"must": [], "must_not": []})}))
+        return 0
     if "--version" in argv:
         print(os.environ.get("STUB_VERSION", "0.0.1") + " (Claude Code)")
         return 0

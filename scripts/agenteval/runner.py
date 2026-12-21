@@ -236,8 +236,8 @@ def attempts_used(records: list[dict], rid: str) -> int:
     return sum(1 for r in records if r["run_id"] == rid and r.get("status") != RATE_LIMITED)
 
 
-def help_flags(claude: list[str]) -> set[str]:
-    r = subprocess.run([*claude, "--help"], capture_output=True, text=True, timeout=60)
+def help_flags(claude: list[str], env: dict | None = None) -> set[str]:
+    r = subprocess.run([*claude, "--help"], capture_output=True, text=True, timeout=60, env=env)
     return set(FLAG.findall(r.stdout + r.stderr))
 
 
@@ -555,7 +555,7 @@ class Runner:
         if check_flags and not os.path.isabs(claude):
             out.append(f"claude is {claude}; it must be an absolute path to one CLI version")
         if check_flags and not out:
-            flags = help_flags(shlex.split(self.cfg.claude))
+            flags = help_flags(shlex.split(self.cfg.claude), agent_env(self.cfg))
             ctx = self.context(self.arm_names[0])
             miss = missing_flags(self.argv(ctx, self.models[0], ctx.project.atlas_mount), flags,
                                  skip=len(shlex.split(self.cfg.claude)))

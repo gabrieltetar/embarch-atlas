@@ -646,3 +646,20 @@ def test_full_model_ids_are_asked_for_checked_against_the_served_id_and_gated(tm
     assert lacking.problems(check_flags=False) == ["model sonnet has no full model id in [models]"]
     relative = make_runner(runner.load_config(write_config(t, claude="claude")))
     assert relative.problems() == ["claude is claude; it must be an absolute path to one CLI version"]
+
+
+def test_every_claude_the_harness_starts_runs_on_the_configured_login(tmp_path, monkeypatch):
+    import argparse
+    t = make_cube(tmp_path)
+    login, log = tmp_path / "login", tmp_path / "env.log"
+    login.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "the-session-login"))
+    monkeypatch.setenv("STUB_ENV_LOG", str(log))
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]}})))
+    cfgp = write_config(t, config_dir=str(login))
+    assert agent_eval.main(["run", "--config", str(cfgp)]) == 0
+    r = agent_eval.make_runner(argparse.Namespace(config=str(cfgp)), judging=True)
+    assert r.judge_caller("the answer", "judge it", "sonnet")[0] == json.dumps({"must": [], "must_not": []})
+    seen = log.read_text().splitlines()
+    assert sorted({line.split()[0] for line in seen}) == ["help", "judge", "run", "version"]
+    assert {line.split(" ", 1)[1] for line in seen} == {f"{login} 1"}, seen
