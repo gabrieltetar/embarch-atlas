@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from agenteval import metrics as M
 from agenteval import sandbox as S
 from agenteval_fake_mcp import INSTRUCTIONS
 from agenteval_project import make_project
-from agenteval_sample import FAKE_MCP, MAP, QUESTIONS, candidate_toml, make_cube, toml_list, write_config
+from agenteval_sample import FAKE_MCP, GPIO_C, MAP, QUESTIONS, candidate_toml, make_cube, toml_list, write_config
 from agenteval_streams import init, lines, result
 
 REPO = Path(__file__).resolve().parents[1]
@@ -663,3 +664,25 @@ def test_every_claude_the_harness_starts_runs_on_the_configured_login(tmp_path, 
     seen = log.read_text().splitlines()
     assert sorted({line.split()[0] for line in seen}) == ["help", "judge", "run", "version"]
     assert {line.split(" ", 1)[1] for line in seen} == {f"{login} 1"}, seen
+
+
+def test_a_linked_build_entry_is_placed_as_a_link_and_the_read_only_roots_are_named(tmp_path):
+    t = make_cube(tmp_path)
+    fw, sdk = t["fw"], tmp_path / "vendor-sdk"
+    (sdk / "inc").mkdir(parents=True)
+    wt = f"{fw}/embarch/atlas/.work/0123456789ab/{fw.name}"
+    (sdk / "inc" / "board.h").write_text(f"#include \"{wt}/Core/Inc/main.h\"\n")
+    before = (sdk / "inc" / "board.h").read_text()
+    (fw / "sdk").symlink_to(sdk)
+    (fw / "Core" / "inc").symlink_to("Src")
+    build = '[[sample.build]]\nsrc = "sdk"\n\n[[sample.build]]\nsrc = "Core/inc"\n'
+    cfgp = write_config(t, build=build, sample=f'ro = ["{sdk}"]')
+    r = make_runner(runner.load_config(cfgp))
+    assert r.problems(check_flags=False) == []
+    repo = r.template(r.context("A")) / "repo"
+    assert (repo / "sdk").is_symlink() and os.readlink(repo / "sdk") == str(sdk)
+    assert (repo / "Core" / "inc").is_symlink() and os.readlink(repo / "Core" / "inc") == "Src"
+    assert (repo / "Core" / "inc" / "gpio.c").read_text() == GPIO_C
+    assert (sdk / "inc" / "board.h").read_text() == before
+    system = r.context("A").system
+    assert f"at these absolute paths: `{sdk}`." in system and "`sdk/`" in system

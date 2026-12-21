@@ -122,8 +122,16 @@ def question_text(question: dict) -> str:
 ZEPHYR_BUILD_LINE = "- The build output of that commit in `build-pinned/`: `.config`, `zephyr.dts` and `compile_commands.json`."
 
 
-def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE) -> str:
-    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", build_line)
+def ro_line(roots: list) -> str:
+    if not roots:
+        return ""
+    return ("- Source trees outside the repository that its build uses, read-only, at these absolute paths: "
+            + ", ".join(f"`{r}`" for r in roots) + ".")
+
+
+def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE, ro: list | None = None) -> str:
+    have = build_line + ("\n" + ro_line(ro) if ro else "")
+    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", have)
     if atlas:
         extra = (PROMPTS / "atlas.md").read_text()
         for key in ("atlas_rel", "map", "skill"):

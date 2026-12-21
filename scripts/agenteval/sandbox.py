@@ -116,6 +116,18 @@ def project_from_sample(fw: Path, commit: str, docs: list[Path], outputs: list[t
     return p
 
 
+def real_files(root: Path) -> list[Path]:
+    root = Path(root)
+    if root.is_symlink():
+        return []
+    if root.is_file():
+        return [root]
+    out = []
+    for d, _, names in os.walk(root, followlinks=False):
+        out += [Path(d) / n for n in names if not (Path(d) / n).is_symlink() and (Path(d) / n).is_file()]
+    return sorted(out)
+
+
 def outputs_key(outputs: list[tuple[Path, str]] | None) -> str | None:
     if outputs is None:
         return None
@@ -123,11 +135,20 @@ def outputs_key(outputs: list[tuple[Path, str]] | None) -> str | None:
     h = hashlib.sha256()
     for src, dest in outputs:
         h.update(f"{dest}\0{src}\0".encode())
-        files = sorted(p for p in Path(src).rglob("*") if p.is_file()) if Path(src).is_dir() else [Path(src)]
-        for f in files:
+        if Path(src).is_symlink():
+            h.update(f"link\0{os.readlink(src)}\0".encode())
+            continue
+        for f in real_files(Path(src)):
             st = f.stat()
             h.update(f"{f}\0{st.st_size}\0{st.st_mtime_ns}\0".encode())
     return h.hexdigest()
+
+
+def _clear(target: Path) -> None:
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+    elif target.is_dir():
+        shutil.rmtree(target)
 
 
 def place_outputs(outputs: list[tuple[Path, str]], repo: Path) -> dict[str, str]:
@@ -135,7 +156,10 @@ def place_outputs(outputs: list[tuple[Path, str]], repo: Path) -> dict[str, str]
     for src, dest in outputs:
         target = repo / dest
         target.parent.mkdir(parents=True, exist_ok=True)
-        if Path(src).is_dir():
+        if Path(src).is_symlink():
+            _clear(target)
+            os.symlink(os.readlink(src), target)
+        elif Path(src).is_dir():
             if target.exists() and not target.is_dir():
                 target.unlink()
             shutil.copytree(src, target, symlinks=True, dirs_exist_ok=True)
@@ -163,11 +187,7 @@ def rewrite_placed(repo: Path, project: Project) -> int:
     rules = rewrite_rules(project)
     done = 0
     for _, dest in project.outputs or []:
-        root = repo / dest
-        files = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else []
-        for f in files:
-            if f.is_symlink():
-                continue
+        for f in real_files(repo / dest):
             data = f.read_bytes()
             if b"\0" in data or not any(lit in data for lit, _, _ in rules):
                 continue

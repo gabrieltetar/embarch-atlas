@@ -415,7 +415,7 @@ class Runner:
         missing += arms_mod.readiness(arm, src, project.fw)
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
-        system = ans.system_prompt(docs_rel, atlas, build_line).rstrip("\n")
+        system = ans.system_prompt(docs_rel, atlas, build_line, [str(r) for r in dict.fromkeys(project.ro)]).rstrip("\n")
         for extra in dict.fromkeys((*EVERY_ARM_EXTRA, *arm.prompt_extra, *self.cfg.prompt_extra)):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
         if arm.candidate is not None:
