@@ -775,6 +775,7 @@ class Extract:
     pp: dict[str, str]
     instances: dict[tuple[str, int], str]
     failed: list[str]
+    inits: dict[str, dict] = field(default_factory=dict)
 
 
 def unit_lang(unit: str) -> str:
@@ -789,6 +790,7 @@ def extract(img: Image) -> Extract:
     macros: dict[str, Macro] = {}
     enums: dict[str, int] = {}
     rows, pp_hash, failed = [], {}, []
+    inits: dict[str, dict] = {}
     for unit, pp in zip(units, pps):
         rel = img.rel(unit) or unit
         rows.append({"unit": rel, "lang": unit_lang(unit), "preprocessed": pp is not None})
@@ -803,6 +805,9 @@ def extract(img: Image) -> Extract:
         clean = blank_literals(u.text)
         starts = line_starts(clean)
         enums = enums_of(clean, enums)
+        for name, origin, init in top_inits(u, clean, starts):
+            if project_file(img, origin[0]):
+                inits.setdefault(name, {"name": name, "unit": rel, "origin": list(origin), "init": init})
         for f in functions_of(u, clean):
             if not f.origin[0] or f.origin[0].startswith("<"):
                 continue
@@ -845,7 +850,7 @@ def extract(img: Image) -> Extract:
             t = re.search(r"\(\s*(NRF_\w+_Type)\s*\*\s*\)", inst.body) if inst else None
             if base is not None and t:
                 instances[(t.group(1), base)] = m.group(1)
-    return Extract(img, rows, fns, macros, enums, pp_hash, instances, failed)
+    return Extract(img, rows, fns, macros, enums, pp_hash, instances, failed, inits)
 
 
 def resolve_callee(ex: Extract, caller: Fn, name: str) -> Fn | None:
@@ -1016,7 +1021,7 @@ def sections_of(img: Image, path: Path) -> list[dict]:
     for line in run_tool(img, "readelf", "-SW", str(path)).splitlines():
         m = SECTION_ROW.match(line)
         if m and m.group(2) != "NULL" and m.group(2) != "":
-            out.append({"index": int(m.group(1)), "name": m.group(2), "type": m.group(3), "addr": int(m.group(4), 16),
+            out.append({"index": int(m.group(1)), "name": m.group(2), "type": m.group(3), "addr": int(m.group(4), 16), "offset": int(m.group(5), 16),
                         "size": int(m.group(6), 16), "flags": m.group(7)})
     return out
 
@@ -1272,7 +1277,7 @@ GPIO_NAME = re.compile(r"^P(\d)\.(\d{2})$")
 RELEASE_NOTES = "documentation/release_notes.txt"
 SDK_VERSION = re.compile(r"nRF5 SDK v?(\d+\.\d+\.\d+)")
 HOW = "init-code"
-GROUP_ROLE = {"macro": "macro", "const": "macro", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
+GROUP_ROLE = {"macro": "macro", "const": "macro", "data": "initializer", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
               "unit": "initializer", "link": "initializer"}
 
 
@@ -1289,6 +1294,7 @@ class Analysis:
     tool: str
     groups: dict[str, Any]
     idioms: dict[str, dict] = field(default_factory=dict)
+    data: dict[str, dict] = field(default_factory=dict)
 
 
 def project_file(img: Image, path: str) -> bool:
@@ -1434,6 +1440,9 @@ def settings_of(img: Image, ex: Extract, ps: PinState, cache: dict[str, list[str
         rows.append(combine("signal", [("; ".join(sorted({s for s, _ in ps.analog})), [e for _, e in ps.analog], ps.analog[0][1].fn)]))
     elif gpio:
         rows.append(combine("function", gpio))
+        if ps.gpiote:
+            channels = sorted({f"GPIOTE.{'IN' if g['mode'] == 1 else 'OUT'}{g['channel']}" for g, _ in ps.gpiote})
+            rows.append(combine("signal", [("; ".join(channels), [e for _, e in ps.gpiote], ps.gpiote[0][1].fn)]))
     for setting, cands in (("direction", direction), ("drive", drive), ("pull", pull), ("speed", speed)):
         row = combine(setting, cands)
         if row and not (setting == "speed" and row["status"] == "gap"):
@@ -1467,6 +1476,7 @@ def analyse(img: Image) -> Analysis:
     an = Analysis(img, ex, symbols, sections_of(img, elf) if elf.is_file() else [], regions_of(map_path(img)), pins, unresolved,
                   dep_inputs(img), tool_text(img.bin) if img.bin else "no toolchain found", {})
     an.idioms = idioms
+    an.data = data_objects(img, ex, symbols, an.sections)
     an.groups = groups_of(an)
     return an
 
@@ -1524,6 +1534,8 @@ def groups_of(an: Analysis) -> dict[str, Any]:
         key = f"symbol:{s.name}" + (f"#{s.file}" if s.file else "")
         g[key] = {"name": s.name, "demangled": s.demangled, "type": s.type, "addr": s.addr, "size": s.size, "section": s.section,
                   "file": s.file}
+    for name, row in an.data.items():
+        g[f"data:{name}"] = row
     for u in an.ex.units:
         g[f"unit:{u['unit']}"] = u
     for r in an.regions:
@@ -1852,6 +1864,7 @@ def emit_code(e: Emitter) -> dict[str, int]:
         fns = [f"{row['unit']}#{row['name']}"]
         for seq, r in enumerate(row["rows"]):
             cites = e.cites([r["origin"]], fns)
+            premises: list[str] = []
             if r["kind"] == "regop":
                 inst = instance_of(an.ex, r["type"], r["base"])
                 reg = member_reg(r["member"])
@@ -1860,10 +1873,19 @@ def emit_code(e: Emitter) -> dict[str, int]:
                 a = f"regop:{e.slug}:{part}>{st.esc(thing)}" + (f"!{n}" if n > 1 else "")
                 periph = f"periph:{e.chip_name}:{st.esc(inst)}"
                 reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{st.esc(reg)}"
-                v = {"in": symb, "on": f"{inst}->{r['member']}" if not r.get("via") else f"{r['via']}->{r['member']}", "type": r["type"],
+                value, refs = r["value"], []
+                target = address_of(e, r["expr"]) if value is None else None
+                if target is not None:
+                    value, refs = target
+                    premises += refs
+                v = {"in": symb, "on": f"NRF_{inst}->{r['member']}" if not r.get("via") else f"{r['via']}->{r['member']}", "type": r["type"],
                      "via": r.get("via"), "periph": periph if L.get(periph) else None, "reg": reg_a if L.get(reg_a) else None, "op": r["op"],
-                     "value": r["value"], "expr": r["expr"] if r["value"] is not None and r["expr"] != str(r["value"]) else
-                     (r["expr"] if r["value"] is None else None), "seq": seq}
+                     "value": value, "expr": r["expr"] if value is not None and r["expr"] != str(value) else
+                     (r["expr"] if value is None else None), "refs": refs or None, "seq": seq}
+                bits = field_for(e, reg_a, value) if L.get(reg_a) and r["op"] in ("=", "|=") else None
+                if bits:
+                    v["field"] = bits
+                    premises.append(bits)
                 if v["value"] is None:
                     v.pop("value")
             elif r["kind"] == "call":
@@ -1877,8 +1899,17 @@ def emit_code(e: Emitter) -> dict[str, int]:
                 a = f"assign:{e.slug}:{part}>{st.esc(thing)}" + (f"!{n}" if n > 1 else "")
                 v = {"in": symb, "target": r["target"], "value": r["value"] if r["value"] is not None else r["expr"],
                      "expr": r["expr"] if r["value"] is not None and r["expr"] != str(r["value"]) else None, "seq": seq}
-            L.fact(a, v, cites, "deterministic", image=e.image_id, deps=[dep])
+            L.fact(a, v, cites, "deterministic", image=e.image_id, deps=[dep], premises=premises or None)
             counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+    for key in sorted(k for k in an.groups if k.startswith("data:")):
+        r = an.groups[key]
+        a = f"const:{e.slug}:{st.esc(r['name'])}"
+        if L.get(a):
+            a = f"{a}#{st.esc(r['unit'].rsplit('/', 1)[-1])}"
+        cites = ([{"src": e.elf, "key": r["name"]}] if e.elf else []) + e.cites([r["origin"]])
+        v = {"name": r["name"], "value": r["value"], "from": r["section"], "expr": r["init"] if r["init"] != str(r["value"]) else None}
+        L.fact(a, v, cites, "deterministic", image=e.image_id, deps=[e.slice(key)])
+        counts["data"] = counts.get("data", 0) + 1
     for key in sorted(k for k in an.groups if k.startswith("link:")):
         r = an.groups[key]
         what = key.split(":")[1]
@@ -1969,3 +2000,102 @@ def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str 
     except (OSError, ValueError):
         return None
     return group_version(group_content(an, str(source.get("key"))))
+
+
+ADDR_OF = re.compile(r"&\s*\(\s*\(\s*(NRF_\w+_Type)\s*\*\s*\)\s*(0x[0-9A-Fa-f]+)[uUlL]*\s*\)\s*->\s*"
+                     r"([A-Za-z_]\w*(?:\s*\[\s*\d+\s*\])?(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\[\s*\d+\s*\])?)*)\s*\)?\s*$")
+
+
+def address_of(e: Emitter, expr: str) -> tuple[int, list[str]] | None:
+    m = ADDR_OF.search(expr)
+    if not m:
+        return None
+    inst = instance_of(e.an.ex, m.group(1), int(m.group(2), 16))
+    reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{st.esc(member_reg(m.group(3)))}"
+    reg = e.L.get(reg_a)
+    if reg is None or reg["status"] != "held":
+        return None
+    return int(m.group(2), 16) + int(reg["v"]["offset"], 16), [reg_a]
+
+
+def field_for(e: Emitter, reg_a: str, value: Any) -> str | None:
+    if not isinstance(value, int) or value <= 0:
+        return None
+    if not hasattr(e, "fields"):
+        e.fields = {}
+        for f in e.L.facts.values():
+            if f["kind"] == "field" and f["status"] == "held":
+                e.fields.setdefault(f["v"]["reg"], []).append(f)
+    hits = [f["a"] for f in e.fields.get(reg_a, [])
+            if value & ~(((1 << f["v"]["width"]) - 1) << f["v"]["lsb"]) & MASK32 == 0]
+    return hits[0] if len(hits) == 1 else None
+
+
+def top_inits(u: Unit, clean: str, starts: list[int]) -> list[tuple[str, tuple[str, int], str]]:
+    out = []
+    depth, last = 0, 0
+    opaque: list[bool] = []
+    n = len(clean)
+    i = 0
+    while i < n:
+        c = clean[i]
+        if c == "{":
+            scope = depth == 0 and bool(SCOPE_OPENERS.search(clean[last:i].strip()))
+            opaque.append(scope)
+            if not scope:
+                depth += 1
+            last = i + 1
+        elif c == "}":
+            if opaque and not opaque.pop():
+                depth = max(0, depth - 1)
+            last = i + 1
+        elif c in "([":
+            depth += 1
+        elif c in ")]":
+            depth = max(0, depth - 1)
+        elif c == ";" and depth == 0:
+            last = i + 1
+        elif c == "=" and depth == 0 and clean[i + 1:i + 2] != "=" and clean[i - 1:i] not in ("=", "!", "<", ">", "+", "-", "*", "/", "%",
+                                                                                              "&", "|", "^"):
+            m = re.search(r"([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*$", clean[max(last, i - 200):i])
+            end = statement_end(clean, i + 1, n)
+            if m and clean[end:end + 1] == ";":
+                out.append((m.group(1), origin_at(u, starts, max(last, i - 200) + m.start()), norm(clean[i + 1:end])))
+            i = end
+            last = end + 1
+        i += 1
+    return out
+
+
+ELEMENT_SIZES = (1, 2, 4, 8)
+DATA_LIMIT = 1024
+
+
+def data_objects(img: Image, ex: Extract, symbols: list[Symbol], sections: list[dict]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    by_name = {s["name"]: s for s in sections}
+    try:
+        blob = elf_path(img).read_bytes()
+    except OSError:
+        return out
+    for s in symbols:
+        sec = by_name.get(s.section)
+        init = ex.inits.get(s.name)
+        if s.type != "object" or init is None or sec is None or not s.section.startswith((".data", ".rodata")) or not 0 < s.size <= DATA_LIMIT:
+            continue
+        text = init["init"]
+        if re.search(r"\.\s*[A-Za-z_]\w*\s*=", text) or "{" in text[1:]:
+            continue
+        if text.startswith("{"):
+            members = [m for m in split_args(text[1:-1] if text.endswith("}") else text[1:]) if m]
+            elem = s.size // len(members) if members and s.size % len(members) == 0 else None
+        else:
+            elem = s.size
+        if elem not in ELEMENT_SIZES:
+            continue
+        start = sec["offset"] + s.addr - sec["addr"]
+        raw = blob[start:start + s.size]
+        values = [int.from_bytes(raw[k:k + elem], "little") for k in range(0, len(raw), elem)]
+        out[s.name] = {**init, "section": s.section, "addr": s.addr, "size": s.size, "element": elem,
+                       "value": values if text.startswith("{") else values[0]}
+    return out

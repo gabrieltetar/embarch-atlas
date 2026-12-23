@@ -25,6 +25,15 @@ typedef struct { struct { volatile uint32_t SCK; volatile uint32_t MOSI; } PSEL;
 #define NRF_P0 ((NRF_GPIO_Type*) NRF_P0_BASE)
 #define NRF_P1 ((NRF_GPIO_Type*) NRF_P1_BASE)
 #define NRF_SPIM0 ((NRF_SPIM_Type*) NRF_SPIM0_BASE)
+typedef struct { volatile uint32_t CR1; volatile uint32_t PSC; } NRF_TIM2_Type;
+typedef struct { volatile uint32_t APB1ENR1; volatile uint32_t CFGR; } NRF_RCC_Type;
+typedef struct { volatile uint32_t CONFIG[8]; } NRF_GPIOTE_Type;
+#define NRF_TIM2_BASE 0x40000000UL
+#define NRF_RCC_BASE 0x40021000UL
+#define NRF_GPIOTE_BASE 0x40006000UL
+#define NRF_TIM2 ((NRF_TIM2_Type*) NRF_TIM2_BASE)
+#define NRF_RCC ((NRF_RCC_Type*) NRF_RCC_BASE)
+#define NRF_GPIOTE ((NRF_GPIOTE_Type*) NRF_GPIOTE_BASE)
 """
 PINS = """#include "fake_sdk.h"
 #define io_dir_out(port, pin) NRF_P##port->PIN_CNF[pin] = (1UL << 0) + (1UL << 1)
@@ -40,6 +49,14 @@ PINS = """#include "fake_sdk.h"
 #define SWO_Pin 2
 """
 MAIN = """#include "pins.h"
+#define KELP_GAIN 0x30
+uint8_t kelp_cfg[] = { 0x10, KELP_GAIN + 0x02, 0x4A };
+void clock_setup(void)
+{
+    NRF_RCC->APB1ENR1 = 1;
+    NRF_RCC->CFGR = (uint32_t)(uintptr_t)&NRF_TIM2->PSC;
+    NRF_GPIOTE->CONFIG[2] = 1 | (3 << 8) | (0 << 13) | (1 << 16);
+}
 #include "sdk_config.h"
 static void gpio_setup(void)
 {
@@ -60,7 +77,8 @@ int main(void)
     gpio_setup();
     spi_setup();
     valve_cfg(2);
-    return SAMPLE_RATE_HZ;
+    clock_setup();
+    return SAMPLE_RATE_HZ + kelp_cfg[1];
 }
 """
 CONFIG = "#define SAMPLE_RATE_HZ 40\n#define KELP_LOG_ENABLED 1\n"
@@ -245,3 +263,33 @@ def test_a_second_build_in_another_folder_gives_the_same_bytes(made, tmp_path):
     assert again.manifest["content"] == store.manifest["content"]
     for name in st.contract()["fact_files"] + st.contract()["content_files"]:
         assert (tmp_path / "second" / "store" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()
+
+
+@needs_host
+def test_an_address_operand_resolves_to_the_register_it_names(made):
+    _, store = made
+    regop = held(store, "regop:kelp:clock_setup>RCC.CFGR")
+    assert regop["v"]["value"] == 0x40000028 and regop["v"]["refs"] == ["reg:stm32l432:TIM2:PSC"]
+    assert regop["v"]["on"] == "NRF_RCC->CFGR" and regop["premises"] == ["reg:stm32l432:TIM2:PSC"]
+
+
+@needs_host
+def test_a_value_inside_one_field_names_that_field(made):
+    _, store = made
+    regop = held(store, "regop:kelp:clock_setup>RCC.APB1ENR1")
+    assert regop["v"]["field"] == "field:stm32l432:RCC:APB1ENR1:TIM2EN" and regop["v"]["value"] == 1
+
+
+@needs_host
+def test_an_initialized_array_holds_the_values_the_elf_holds(made):
+    _, store = made
+    cfg = held(store, "const:kelp:kelp_cfg")
+    assert cfg["v"]["value"] == [0x10, 0x32, 0x4A] and cfg["v"]["from"] == ".data"
+    assert cfg["cites"][0] == {"src": "src:out:kelp:elf", "key": "kelp_cfg"}
+
+
+@needs_host
+def test_a_gpiote_channel_is_the_pins_signal(made):
+    _, store = made
+    assert held(store, "use:kelp:pin:P0.03#signal")["v"]["value"] == "GPIOTE.IN2"
+    assert held(store, "use:kelp:pin:P0.03#interrupt-edge")["v"]["value"] == "rising"
