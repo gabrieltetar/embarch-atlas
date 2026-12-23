@@ -545,6 +545,8 @@ class Scope:
         self.initializers: dict[str, tuple[str, list[str]]] = dict(base.initializers) if base else {}
         self.struct_members: dict[str, list[str]] = dict(base.struct_members) if base else {}
         self.instances: dict[str, Instance] = dict(base.instances) if base else {}
+        self.enum_at: dict[str, tuple[str, int]] = dict(base.enum_at) if base else {}
+        self.initializer_at: dict[str, tuple[str, int]] = dict(base.initializer_at) if base else {}
         self.cache: dict[str, int | None] = {}
         if base is None:
             for name, value in defines.items():
@@ -558,11 +560,12 @@ class Scope:
             self._structs(f.code)
             self.cache = {}
         for f in files:
-            self._enums(f.code)
+            self._enums(f)
             self.cache = {}
         for f in files:
             for m in INITIALIZER.finditer(f.code):
                 self.initializers[m.group(2)] = (m.group(1), split_top(m.group(3)))
+                self.initializer_at[m.group(2)] = (f.path, f.line_of(m.start(2)))
         for name in (self.objects if base is None else added):
             m = self.objects.get(name)
             c = re.fullmatch(r"\(\s*\(\s*(\w+)\s*\*\s*\)\s*(.+)\)", m.body) if m else None
@@ -572,8 +575,8 @@ class Scope:
                     self.instances[name] = Instance(name, c.group(1), addr)
         self.cache = {}
 
-    def _enums(self, code: str) -> None:
-        for m in ENUM.finditer(code):
+    def _enums(self, f: SourceFile) -> None:
+        for m in ENUM.finditer(f.code):
             n = -1
             for item in split_top(m.group(2)):
                 if not item:
@@ -589,7 +592,9 @@ class Scope:
                     n = v
                 else:
                     n += 1
-                self.enums.setdefault(name, n)
+                if name not in self.enums:
+                    self.enums[name] = n
+                    self.enum_at[name] = (f.path, f.line_of(m.start(2) + m.group(2).find(name)))
 
     def _structs(self, code: str) -> None:
         for m in STRUCT.finditer(code):
@@ -1068,8 +1073,13 @@ class Reader:
             scope = Scope([f], defined, self.base)
             self.find_idioms(scope, [f])
             self.labels(scope)
+            self.local_consts(scope, f)
             for fn in functions_of(f):
                 self.read_function(u, f, scope, fn)
+                self.remarks_in(u, f, fn)
+        for f in headers + [self.parsed[u.src] for u in self.build.units if u.src in self.parsed]:
+            self.macro_remarks(f)
+        self.L.cover("remark", self.img, [self.all])
 
     def consts(self, headers: list[SourceFile]) -> None:
         bodies: dict[str, dict[str, Macro]] = {}
@@ -1093,7 +1103,65 @@ class Reader:
                 if value is None and NUMBER.match(body):
                     continue
                 self.fact(address, v, [{"src": self.file_id[m.file], "line": m.line}], [self.file_id[m.file]])
+        self.local_consts(self.base, None)
         self.L.cover("const", self.img, [self.all])
+
+    def local_consts(self, scope: Scope, f: SourceFile | None) -> None:
+        for name, (path, line) in sorted(scope.enum_at.items()):
+            if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
+                self.const(name, path, line, {"name": name, "value": scope.enums[name], "from": "enum"})
+        for name, (path, line) in sorted(scope.initializer_at.items()):
+            if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
+                kind, values = scope.initializers[name]
+                out = []
+                for x in values:
+                    inst = scope.instance(x) if x else None
+                    n = inst.base if inst else scope.value(x)
+                    out.append(n if n is not None else collapse(x))
+                pins = []
+                inst = scope.instance(values[0]) if values else None
+                port = GPIO_PERIPH.match(inst.name) if inst else None
+                if port and len(out) > 1 and isinstance(out[1], int) and self.L.get(f"pin:{self.chip_name}:P{port.group(1)}{out[1]}"):
+                    pins.append(f"pin:{self.chip_name}:P{port.group(1)}{out[1]}")
+                self.const(name, path, line, {"name": name, "value": out, "from": "initializer",
+                                              "expr": "{" + ", ".join(collapse(x) for x in values) + "}", "refs": pins})
+
+    def const(self, name: str, path: str, line: int, v: dict) -> None:
+        address = self.a("const", st.esc(name))
+        if self.L.get(address) is not None:
+            address = self.a("const", f"{st.esc(name)}#{st.esc(path)}")
+            if self.L.get(address) is not None:
+                return
+        self.fact(address, v, [{"src": self.file_id[path], "line": line}], [self.file_id[path]])
+
+    def remark(self, path: str, owner: str, text: str, line: int, v: dict, seen: dict[str, int]) -> None:
+        text = collapse(text.strip("/*! <").strip())
+        if len(re.findall(r"[A-Za-z]", text)) < 3:
+            return
+        key = f"{st.esc(path)}#{st.esc(owner)}~{st.text_hash(text)}"
+        seen[key] = seen.get(key, 0) + 1
+        address = self.a("remark", key + (f"!{seen[key]}" if seen[key] > 1 else ""))
+        self.fact(address, {"text": text, **v}, [{"src": self.file_id[path], "line": line}], [self.file_id[path]])
+
+    def remarks_in(self, u: Unit, f: SourceFile, fn: SourceFunction) -> None:
+        symb = self.symb_name.get((fn.name, u.src)) or self.symb_name.get((fn.name.split("::")[-1], u.src))
+        if symb is None:
+            return
+        name = self.L.facts[symb + "|*"]["v"]["name"]
+        seen: dict[str, int] = {}
+        for offset, text in f.comments:
+            if fn.start < offset < fn.end:
+                self.remark(f.path, name, text, f.line_of(offset), {"in": symb}, seen)
+
+    def macro_remarks(self, f: SourceFile) -> None:
+        if "/CMSIS/" in f"/{f.path}":
+            return
+        lines = {m.line: m.name for m in f.macros}
+        seen: dict[str, int] = {}
+        for offset, text in f.comments:
+            line = f.line_of(offset)
+            if line in lines:
+                self.remark(f.path, lines[line], text, line, {"on": lines[line]}, seen)
 
     def find_idioms(self, scope: Scope, files: list[SourceFile]) -> None:
         for f in files:

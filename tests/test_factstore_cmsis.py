@@ -73,6 +73,18 @@ def test_the_code_plane_comes_from_the_elf_the_map_and_the_listing(made):
     assert fact(store, "sym:probe:LUMEN_BOARD")["v"]["value"] == 2 and fact(store, "sym:probe:DEBUG")["v"]["value"] == 1
     assert fact(store, "const:probe:TICK_PRIORITY")["v"] == {"name": "TICK_PRIORITY", "value": 5, "from": "macro",
                                                              "expr": "(BEACON_RATE_HZ + 1U)"}
+    assert fact(store, "const:probe:mode_alt")["v"] == {"name": "mode_alt", "value": 2, "from": "enum"}
+    beacon = fact(store, "const:probe:beacon")["v"]
+    assert beacon["from"] == "initializer" and beacon["value"] == [0x48000400, 3] and beacon["refs"] == ["pin:stm32l432:PB3"]
+
+
+def test_comments_become_remarks_in_their_function_or_on_their_macro(made):
+    _, store = made
+    remarks = {f["v"]["text"]: f for f in store.select(kind="remark")}
+    inside = remarks["the sense input stays analog for the comparator"]
+    assert inside["v"]["in"] == "symb:probe:board_init" and inside["a"].startswith("remark:probe:Core/Src/main.c#board_init~")
+    assert inside["cites"] == [{"src": "src:file:fw:Core/Src/main.c", "line": 8}]
+    assert remarks["blink rate of the beacon pad"]["v"]["on"] == "BEACON_RATE_HZ"
 
 
 def test_register_writes_are_read_statically_through_the_project_macros(made):

@@ -59,7 +59,7 @@ PADS_H = """#ifndef PADS_H
 \tMODIFY_REG(GPIO##port->MODER, 3U<<(2U*n), mode<<(2U*n)); \\
 \tMODIFY_REG(GPIO##port->PUPDR, 3U<<(2U*n), pull<<(2U*n));
 #define pad_high(port, n) GPIO##port->BSRR = (1U << n)
-#define BEACON_RATE_HZ 4u
+#define BEACON_RATE_HZ 4u /* blink rate of the beacon pad */
 #define TICK_PRIORITY (BEACON_RATE_HZ + 1U)
 typedef enum { mode_in, mode_out, mode_alt, mode_analog } pad_mode_t;
 typedef struct { GPIO_TypeDef *port; uint8_t n; } pad_t;
@@ -75,6 +75,7 @@ const pad_t beacon = {GPIOB, 3};
 void board_init(void)
 {
 \tSET_BIT(RCC->AHB2ENR, RCC_AHB2ENR_GPIOAEN);
+\t// the sense input stays analog for the comparator
 \tpad_mode(A, 0, mode_analog, 0);
 \tpad_mode(B, 3, mode_out, 1);
 \tpad_high(B, 3);
