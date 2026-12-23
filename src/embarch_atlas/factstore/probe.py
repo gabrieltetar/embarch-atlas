@@ -19,6 +19,8 @@ def is_glob(address: str) -> bool:
 
 
 def dig(fact: Mapping[str, Any], path: str) -> Any:
+    if "|" in path:
+        return next((v for v in (dig(fact, p) for p in path.split("|")) if v is not None), None)
     cur: Any = fact
     for part in path.split("."):
         if isinstance(cur, list) and part.isdigit() and int(part) < len(cur):

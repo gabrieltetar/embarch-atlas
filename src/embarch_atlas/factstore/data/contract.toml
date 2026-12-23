@@ -24,6 +24,7 @@ register_field_keys = ["lsb", "width", "access", "reset", "text", "step", "value
 [shapes]
 scalar = "a number is a JSON integer whatever base the source wrote it in, a Kconfig y or n is a JSON boolean, anything else is the source text with white space collapsed"
 hex = "0x and lower-case digits"
+source = "the source text of a const, an assign or a regop is expr where the reader resolved value to something else, and value otherwise; expr never repeats value: a probe asks v.expr|v.value"
 "call.args" = "a list of strings, one an argument in order, each the source text with white space collapsed: v.args.<n>"
 "const.value" = "a scalar; an initializer list is a list with one scalar a member in order, as the build output holds it where it resolves: v.value.<n>"
 "assign.value" = "as const.value"

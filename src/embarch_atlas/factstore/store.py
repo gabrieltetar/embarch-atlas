@@ -491,6 +491,8 @@ def _shape_errors(fact: Mapping[str, Any]) -> list[str]:
     out = []
     if kind in c["plain_values"] and "value" in v:
         out += _plain_errors(v["value"])
+        if v.get("expr") is not None and v["expr"] == v["value"]:
+            out.append("expr repeats value: it is written only where value was resolved to something else")
     for name in c["hex_fields"]:
         k, _, field = name.partition(".")
         if k == kind and v.get(field) is not None and not HEX_TEXT.match(str(v[field])):

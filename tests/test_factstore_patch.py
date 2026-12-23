@@ -105,6 +105,9 @@ def test_patch_4_the_paths_a_probe_asks_have_one_spelling_and_the_store_checks_i
     assert held("treg", {"v.name": "WHO_AM_I", "v.fields.ID": {"exists": True}, "v.fields.BDU": {"exists": False}})
     assert held("treg", {"v.name": "WHO_AM_I", "v.fields.*.step": {"q": "25 Hz"}}) and not held("treg", {"v.name": "WHO_AM_I", "v.fields.*.step": {"q": "50 Hz"}})
     assert held("const", {"v.name": "beacon_cfg", "v.value.*": "LAMP_MODE"}) and held("prop", {"v.name": "gpios", "v.value.*.1": 3})
+    assert held("regop", {"v.on": "PSC", "v.expr|v.value": "BEACON_PRESCALER"}) and held("assign", {"v.target": "GPIO_InitStruct.Pull", "v.expr|v.value": "GPIO_NOPULL"})
+    assert not held("regop", {"v.on": "PSC", "v.expr|v.value": 15999}) and held("regop", {"v.on": "PSC", "v.value": 15999})
+    assert any("expr repeats value" in e for e in errors(change=lambda f: f["assign:probe:MX_GPIO_Init>GPIO_InitStruct.Pull"]["v"].update(expr="GPIO_NOPULL")))
     assert "names no one value" in probe.lint({"all": [{"kind": "treg", "bind": {"$s": "v.fields.*.step"}}]})[0]
     refused = lambda change, message: any(message in e for e in errors(change=change))
     assert refused(lambda f: f["call:app:beacon_start>gpio_pin_configure_dt"]["v"].update(args=["&lamp", 1]), "args is not a string")
