@@ -1,0 +1,761 @@
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+from . import store as st
+from .ledger import Ledger, code_hash, file_hash
+
+VERSION = "0.1.0"
+TOOL = "embarch-atlas"
+CODE = Path(__file__).resolve()
+CONFIG = "atlas.toml"
+NETLIST = "netlist.json"
+BOM = "bom.json"
+PIN_NAMES = "pin_names.json"
+SYSTEM = "system.json"
+DOC = "doc.json"
+PERIPHERALS = "peripherals.json"
+MATCHES = "inventory/matches.json"
+INVENTORY = "inventory/manifest.json"
+DEFAULT_SOURCES = "embarch/hardware"
+DEFAULT_REVISION = "A"
+MIRROR = "mirror"
+OVERLAY_LLM = "overlay:llm"
+PROV = {"deterministic": "deterministic", "deterministic+crosschecked": "deterministic", "llm-verified": "llm-verified",
+        "llm-unverified": "proposed", None: "proposed", "engineer-declared": "engineer-declared",
+        "engineer-confirmed": "engineer-confirmed"}
+DOC_ROLES = {"datasheet": "datasheet", "reference-manual": "reference-manual", "svd": "svd", "prd": "prd", "appnote": "note",
+             "manual": "manual", "standard": "standard", "note": "note"}
+CHIP_DOCS = ("svd", "reference-manual")
+GPIO = re.compile(r"^(P[A-Z][0-9]{1,2}|P[0-9]\.[0-9]{2})(?![0-9A-Za-z])")
+DESIGNATOR = re.compile(r"^[A-Za-z]+")
+VALUE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([pnuµμmkKMG]?)\s*(Ω|Ohm|ohm|OHM|R|F|H|Hz)?\s*$")
+RKM = re.compile(r"^\s*([0-9]+)([RrKkMm])([0-9]+)\s*(Ω)?\s*$")
+UNIT_BY_CLASS = {"R": "Ohm", "RN": "Ohm", "NTC": "Ohm", "RT": "Ohm", "TH": "Ohm", "C": "F", "L": "H"}
+OHM_SIGNS = ("Ω", "Ohm", "ohm", "OHM", "R")
+UNIT_WORDS = {"°C": "degC", "Ω": "Ohm", "μ": "µ", "sec": "s", "Bits": "bit", "bits": "bit", "cycles": "cycle", "V/V": "", "°": "deg"}
+HEX_SUFFIX = re.compile(r"^([0-9A-Fa-f]+)h$")
+INT_TEXT = re.compile(r"^(0[xX][0-9A-Fa-f]+|0[bB][01]+|[0-9]+|[01]+b|[0-9A-Fa-f]+h)$")
+ENUM_NAME = re.compile(r"^(\S+?):\s")
+LIMIT_KEYS = {"min": "min", "typ": "typ", "nom": "typ", "max": "max"}
+RECORD_COMMON = {"id", "kind", "doc", "p", "prov", "src"}
+
+
+@dataclass
+class Doc:
+    doc_id: str
+    folder: Path
+    root: str
+    meta: dict
+    source: str
+    about: str
+    records: list[tuple[str, dict]] = field(default_factory=list)
+
+
+@dataclass
+class Hardware:
+    chip: str | None
+    part: str | None
+    boards: dict[str, dict]
+    documents: list[str]
+    readers: list[str]
+    config_source: str
+    hashes: list[dict] = field(default_factory=list)
+
+
+def board_id(label: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", label.lower())
+
+
+def stem(doc_id: str) -> str:
+    return st.esc(doc_id.partition("@")[0].lower())
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(Path(path).read_bytes().decode(st.UTF8))
+
+
+def read_records(path: Path) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_bytes().decode(st.UTF8).splitlines() if line.strip()]
+
+
+def decimal_of(x: Any) -> Decimal | None:
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        return None
+    try:
+        return Decimal(str(x).strip())
+    except InvalidOperation:
+        return None
+
+
+def quantity_of(number: Any, unit: str | None) -> dict | None:
+    d = decimal_of(number)
+    if d is None or not d.is_finite():
+        return None
+    text = str(unit or "").strip()
+    for word, canon in UNIT_WORDS.items():
+        text = text.replace(word, canon)
+    try:
+        return st.quantity(f"{st.decimal_text(d)} {text}".strip())
+    except ValueError:
+        return None
+
+
+def component_value(ref: str, text: Any) -> dict | None:
+    if not isinstance(text, str) or not text.strip():
+        return None
+    unit = UNIT_BY_CLASS.get((DESIGNATOR.match(ref) or [""])[0].upper())
+    m = RKM.match(text)
+    if m and unit == "Ohm":
+        prefix = {"R": "", "r": "", "K": "k", "k": "k", "M": "M", "m": "m"}[m.group(2)]
+        return st.quantity(f"{m.group(1)}.{m.group(3)} {prefix}Ohm")
+    m = VALUE.match(text)
+    if not m or unit is None:
+        return None
+    number, prefix, sign = m.groups()
+    prefix = {"K": "k", "μ": "µ"}.get(prefix, prefix)
+    if unit == "Ohm" and sign not in (None,) + OHM_SIGNS:
+        return None
+    if unit != "Ohm" and sign not in (None, unit):
+        return None
+    if unit == "Ohm" and prefix == "m" and sign == "R" and Decimal(number) == 0:
+        prefix = ""
+    try:
+        return st.quantity(f"{number} {prefix}{unit}")
+    except ValueError:
+        return None
+
+
+def int_of(text: Any) -> int | None:
+    if isinstance(text, bool):
+        return None
+    if isinstance(text, int):
+        return text
+    s = str(text).strip()
+    if not INT_TEXT.match(s):
+        return None
+    if s[:2] in ("0x", "0X"):
+        return int(s, 16)
+    if s[:2] in ("0b", "0B"):
+        return int(s[2:], 2)
+    if s.endswith("h"):
+        return int(s[:-1], 16)
+    if s.endswith("b"):
+        return int(s[:-1], 2)
+    return int(s)
+
+
+def hex_of(text: Any) -> str | None:
+    n = int_of(text)
+    return None if n is None else f"0x{n:x}"
+
+
+def pages_of(rec: Mapping[str, Any]) -> list[int]:
+    p = rec.get("p")
+    items = p if isinstance(p, list) else [p]
+    return sorted({int(x) for x in items if isinstance(x, int) and not isinstance(x, bool) and x >= 1})
+
+
+def cites_of(source: str, rec: Mapping[str, Any], label: str | None = None, key: str | None = None) -> list[dict]:
+    pages = pages_of(rec)
+    if pages:
+        return [{"src": source, "page": n, **({"label": label} if label else {})} for n in pages]
+    return [{"src": source, "key": key or str(rec.get("id"))}]
+
+
+def basis_of(rec: Mapping[str, Any], prov: str) -> dict | None:
+    if not prov.startswith("engineer-"):
+        return None
+    return {"by": "engineer", "on": str(rec.get("declared") or ""), "text": str(rec.get("note") or rec.get("basis") or "as the translation recorded it")}
+
+
+class Importer:
+    def __init__(self, ledger: Ledger, request: Mapping[str, Any]):
+        self.L = ledger
+        self.req = request
+        self.atlas = Path(request["atlas"])
+        self.config = tomllib.loads((self.atlas / CONFIG).read_bytes().decode(st.UTF8))
+        self.fw_root = request.get("fw_root", "fw")
+        self.fw = Path(request.get("fw_path") or self.config.get("project", {}).get("fw") or self.atlas.parents[1])
+        self.sources_dir = (self.config.get("project") or {}).get("sources") or DEFAULT_SOURCES
+        self.notes = dict(request.get("tool_notes") or {})
+        self.code = code_hash(CODE)
+        self.inventory = self._inventory()
+        self.chip: str | None = None
+        self.mcu_part: str | None = None
+        self.types: dict[str, str] = {}
+        self.parts_by_mpn: dict[str, list[str]] = {}
+
+    def _inventory(self) -> dict[str, str]:
+        p = self.atlas / INVENTORY
+        if not p.is_file():
+            return {}
+        return {d["sha256"]: d["file"] for d in read_json(p).get("documents") or [] if d.get("sha256") and d.get("file")}
+
+    def translation(self, root: str, folder: Path, rel: str, role: str, of: Iterable[str]) -> str:
+        path = folder / rel
+        version = file_hash(path)
+        if version is None:
+            raise FileNotFoundError(path)
+        notes = sorted((k for k in self.notes if f"{root}:{rel}".startswith(k)), key=len)
+        tool = self.notes[notes[-1]] if notes else TOOL
+        sid = f"src:tr:{root}:{st.esc(rel)}"
+        self.L.source({"id": sid, "kind": "translation", "role": role, "path": rel, "root": root, "version": version, "of": sorted(set(of)),
+                       "label": tool})
+        return sid
+
+    def document(self, sid: str, role: str, sha: str, file_name: str, label: str | None, board: str | None = None,
+                 revision: str | None = None) -> str:
+        rel = self.inventory.get(sha)
+        if rel:
+            path, root = f"{self.sources_dir}/{rel}", self.fw_root
+            on_disk = file_hash(self.fw / path)
+        elif Path(file_name).is_absolute():
+            path, root, on_disk = file_name, None, file_hash(Path(file_name))
+        else:
+            path, root = f"{self.sources_dir}/{file_name}", self.fw_root
+            on_disk = file_hash(self.fw / path)
+        self.L.hashes.append({"source": sid, "path": path, "recorded": sha, "on_disk": on_disk, "same": on_disk == sha})
+        return self.L.source({"id": sid, "kind": "document", "role": role, "path": path, "root": root, "version": sha, "label": label,
+                              "board": board, "revision": revision})
+
+    def run(self) -> Hardware:
+        boards = self.target_boards()
+        schematics = {}
+        for label in boards:
+            netlist = read_json(self.atlas / "boards" / label / NETLIST)
+            src = netlist.get("source") or {}
+            schematics[label] = self.document(f"src:doc:{board_id(label)}.schematic", "schematic", src["sha256"], src["file"], None,
+                                              board_id(label), self.revision(label))
+        config_tr = self.translation("atlas", self.atlas, CONFIG, "config", schematics.values())
+        docs = self.load_docs(schematics)
+        self.import_chip(docs, config_tr, schematics)
+        self.import_types(docs)
+        for d in docs:
+            self.import_doc(d)
+        for label in boards:
+            self.import_board(label, schematics[label])
+        self.import_interfaces(boards, schematics)
+        readers = self.register_readers()
+        return Hardware(self.chip, self.mcu_part, {board_id(b): {"label": b, "revision": self.revision(b), "schematic": schematics[b]}
+                                                  for b in boards},
+                        sorted(s["id"] for s in self.L.sources.values() if s["kind"] == "document"), readers, config_tr,
+                        list(self.L.hashes))
+
+    def target_boards(self) -> list[str]:
+        if self.req.get("boards"):
+            return list(self.req["boards"])
+        target = next((t for t in self.config.get("targets") or [] if t.get("name") == self.req.get("target")), None)
+        if target and target.get("schematic_boards"):
+            return list(target["schematic_boards"])
+        return [b["label"] for b in self.config.get("boards") or []]
+
+    def revision(self, label: str) -> str:
+        revs = [str(b["rev"]) for b in self.config.get("boards") or [] if b.get("label") == label and b.get("rev")]
+        return revs[-1] if revs else DEFAULT_REVISION
+
+    def load_docs(self, schematics: Mapping[str, str]) -> list[Doc]:
+        out = []
+        folders = [("atlas", self.atlas, None)] + [(s["name"], Path(s["atlas"]), set(s["docs"])) for s in self.req.get("shared") or []]
+        mine = {p.name for p in (self.atlas / "docs").glob("*") if (p / DOC).is_file()}
+        for root, folder, only in folders:
+            for d in sorted((folder / "docs").glob("*")):
+                if not (d / DOC).is_file() or (only is not None and d.name not in only) or (only is None and d.name not in mine):
+                    continue
+                if root != "atlas" and d.name in mine:
+                    continue
+                meta = read_json(d / DOC)
+                role = DOC_ROLES.get(meta.get("kind"), "note")
+                sid = self.document(f"src:doc:{st.esc(d.name)}", role, meta["sha256"], meta.get("file") or d.name,
+                                    str(meta.get("rev") or "") or None)
+                about = "chip" if self.is_chip_doc(meta) else ("product" if role == "prd" else "type")
+                out.append(Doc(d.name, d, root, meta, sid, about))
+        return out
+
+    def is_chip_doc(self, meta: Mapping[str, Any]) -> bool:
+        part = str((self.config.get("mcu") or {}).get("part") or "").upper()
+        if meta.get("kind") in CHIP_DOCS:
+            return True
+        return bool(part) and meta.get("kind") == "datasheet" and str(meta.get("part") or "").upper().startswith(part)
+
+    def doc_translation(self, d: Doc, rel: str, role: str) -> str:
+        return self.translation(d.root, d.folder.parents[1], f"docs/{d.doc_id}/{rel}", role, [d.source])
+
+    def import_chip(self, docs: list[Doc], config_tr: str, schematics: Mapping[str, str]) -> None:
+        mcu = self.config.get("mcu") or {}
+        part = mcu.get("part")
+        if not part:
+            return
+        self.chip = f"chip:{st.esc(part.lower())}"
+        svd = next((d for d in docs if d.meta.get("kind") == "svd" and d.about == "chip"), None)
+        v = {"part": part, "family": part}
+        cites, deps = [], [config_tr]
+        if svd is not None:
+            periph_tr = self.doc_translation(svd, PERIPHERALS, "svd-peripherals")
+            peripherals = read_json(svd.folder / PERIPHERALS)
+            v["family"] = peripherals.get("device") or part
+            v["core"] = (peripherals.get("cpu") or {}).get("name")
+            cites = [{"src": svd.source, "key": "device"}]
+            deps += [svd.source, periph_tr]
+            self.import_svd_peripherals(svd, peripherals, periph_tr)
+        else:
+            cites = [{"src": s, "page": 1} for s in schematics.values()]
+            deps += list(schematics.values())
+        self.L.fact(self.chip, v, cites, "deterministic", deps=deps, imported={"src": config_tr, "key": "mcu.part"})
+        self.L.unhome("silicon", CONFIG, "mcu.svd (a local path, the SVD document is the source)")
+
+    def import_svd_peripherals(self, svd: Doc, peripherals: Mapping[str, Any], tr: str) -> None:
+        chip = self.chip.split(":", 1)[1]
+        for name, p in sorted((peripherals.get("peripherals") or {}).items()):
+            self.L.fact(f"periph:{chip}:{st.esc(name)}", {"chip": self.chip, "name": name, "type": p.get("group"), "base": hex_of(p.get("base"))},
+                        [{"src": svd.source, "key": name}], "deterministic", deps=[svd.source, tr],
+                        imported={"src": tr, "key": f"peripherals.{name}"})
+            for k in ("derived_from", "desc", "size", "slice"):
+                if p.get(k) is not None:
+                    self.L.unhome("silicon", PERIPHERALS, f"peripherals.*.{k}", p[k])
+        for irq in peripherals.get("interrupts") or []:
+            periphs = [f"periph:{chip}:{st.esc(x)}" for x in irq.get("peripherals") or []]
+            for name in irq.get("names") or []:
+                self.L.fact(f"irq:{chip}:{st.esc(name)}", {"chip": self.chip, "name": name, "number": irq["value"],
+                                                           "periphs": [x for x in periphs if self.L.get(x)]},
+                            [{"src": svd.source, "key": name}], "deterministic", deps=[svd.source, tr],
+                            imported={"src": tr, "key": f"interrupts.{name}"}, merge=True)
+                if irq.get("desc"):
+                    self.L.unhome("silicon", PERIPHERALS, "interrupts.*.desc", irq["desc"][0])
+        self.L.cover("periph", self.chip, [svd.source, tr])
+        self.L.cover("irq", self.chip, [svd.source, tr])
+
+    def import_types(self, docs: list[Doc]) -> None:
+        matches = self.atlas / MATCHES
+        rows = read_json(matches).get("matches") or {} if matches.is_file() else {}
+        by_sha: dict[str, set[str]] = {}
+        for mpn, found in rows.items():
+            for m in found or []:
+                if m.get("covered"):
+                    by_sha.setdefault(m["sha256"], set()).add(mpn)
+        typed = [d for d in docs if d.about == "type"]
+        matches_tr = None
+        if any(by_sha.get(d.meta["sha256"]) for d in typed):
+            matches_tr = self.translation("atlas", self.atlas, MATCHES, "matches",
+                                          [d.source for d in typed if by_sha.get(d.meta["sha256"])])
+        for d in typed:
+            address = f"type:{stem(d.doc_id)}"
+            mpns = sorted(by_sha.get(d.meta["sha256"]) or [])
+            doc_tr = self.doc_translation(d, DOC, "card")
+            deps = [d.source, doc_tr] + ([matches_tr] if mpns else [])
+            self.L.fact(address, {"name": d.meta.get("part") or d.doc_id, "mpn": mpns}, [{"src": d.source, "page": 1}], "deterministic",
+                        deps=deps, imported={"src": doc_tr, "key": "part"})
+            self.types[d.doc_id] = address
+            for mpn in mpns:
+                self.parts_by_mpn.setdefault(mpn, []).append(address)
+
+    def mcu_ref(self, label: str, components: Mapping[str, Any]) -> str | None:
+        mcu = self.config.get("mcu") or {}
+        ref = mcu.get("ref")
+        if ref:
+            board, _, name = str(ref).partition(":")
+            return name if board == label else None
+        part = str(mcu.get("part") or "").upper()
+        hits = [r for r, c in components.items() if part and str(c.get("mpn") or "").upper().startswith(part)]
+        return hits[0] if len(hits) == 1 else None
+
+    def import_board(self, label: str, schematic: str) -> None:
+        b = board_id(label)
+        folder = self.atlas / "boards" / label
+        tr = self.translation("atlas", self.atlas, f"boards/{label}/{NETLIST}", "netlist", [schematic])
+        netlist = read_json(folder / NETLIST)
+        deps = [schematic, tr]
+        self.L.fact(f"board:{b}", {"name": label, "revision": self.revision(label)}, [{"src": schematic, "page": 1}], "deterministic",
+                    deps=deps, imported={"src": tr, "key": "board"})
+        sheets = {name: s.get("page") for name, s in (netlist.get("sheets") or {}).items()}
+        for k in ("counts", "issues", "method"):
+            if netlist.get(k):
+                self.L.unhome("board", f"boards/*/{NETLIST}", k, netlist[k] if k != "counts" else None)
+        for name, net in sorted((netlist.get("nets") or {}).items()):
+            pages = sorted({sheets[s] for s in net.get("sheets") or [] if isinstance(sheets.get(s), int)})
+            cites = [{"src": schematic, "page": p} for p in pages] or [{"src": schematic, "key": name}]
+            self.L.fact(f"net:{b}:{st.esc(name)}", {"name": name, "named": not net.get("auto")}, cites, "deterministic", deps=deps,
+                        imported={"src": tr, "key": f"nets.{name}"})
+            for k in ("labels", "ports", "aliases"):
+                if net.get(k):
+                    self.L.unhome("board", f"boards/*/{NETLIST}", f"nets.*.{k}", net[k])
+            if net.get("crosscheck") not in (None, "agree"):
+                self.L.unhome("board", f"boards/*/{NETLIST}", f"nets.*.crosscheck={net['crosscheck']}", name)
+        components = netlist.get("components") or {}
+        mcu = self.mcu_ref(label, components)
+        names = self.pin_names(label, schematic)
+        bom = self.bom_rows(label, schematic)
+        for ref, comp in sorted(components.items()):
+            self.import_part(b, label, ref, comp, schematic, tr, ref == mcu, names, bom)
+        for kind in ("part", "pad", "net"):
+            self.L.cover(kind, f"board:{b}", deps)
+
+    def import_part(self, b: str, label: str, ref: str, comp: Mapping[str, Any], schematic: str, tr: str, is_mcu: bool,
+                    names: Mapping[tuple[str, str], tuple[str, dict]], bom: Mapping[str, tuple[str, dict]]) -> None:
+        part = f"part:{b}:{st.esc(ref)}"
+        cites = [{"src": schematic, "page": p} for p in comp.get("pages") or [] if isinstance(p, int)] or [{"src": schematic, "key": ref}]
+        deps = [schematic, tr]
+        text = comp.get("value")
+        line = bom.get(ref)
+        if line and not text and line[1].get("comment"):
+            text = line[1]["comment"]
+            deps.append(line[0])
+        elif line and line[1].get("comment") and line[1]["comment"] != text:
+            self.L.unhome("board", f"boards/*/{BOM}", "comment (the netlist's value is the part's text)", line[1]["comment"])
+        mpn = comp.get("mpn")
+        types = sorted(set(self.parts_by_mpn.get(mpn) or [])) if mpn else []
+        v = {"ref": ref, "value": component_value(ref, text), "text": text, "mpn": mpn, "fitted": not comp.get("dni"),
+             "type": types[0] if len(types) == 1 else None, "chip": self.chip if is_mcu else None}
+        if v["type"]:
+            deps += [self.L.facts[v["type"] + "|*"]["imported"]["src"]]
+        if text and v["value"] is None and UNIT_BY_CLASS.get((DESIGNATOR.match(ref) or [""])[0].upper()):
+            self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.value (not a plain quantity, kept as text)", text)
+        if len(types) > 1:
+            self.L.unhome("board", MATCHES, "matches (one MPN covered by several documents)", mpn)
+        self.L.fact(part, v, cites, "deterministic", deps=deps, imported={"src": tr, "key": f"components.{ref}"})
+        if is_mcu:
+            self.mcu_part = part
+        for k in ("parts", "sheets", "dni_evidence"):
+            if comp.get(k) and not (k == "parts" and comp[k] == [ref]):
+                self.L.unhome("board", f"boards/*/{NETLIST}", f"components.*.{k}", comp[k])
+        for number, pin in sorted((comp.get("pins") or {}).items()):
+            net = pin.get("net")
+            net_address = f"net:{b}:{st.esc(net)}" if net else None
+            if net_address and self.L.get(net_address) is None:
+                self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.pins.*.net (no such net in nets)", net)
+                net_address = None
+            name = pin.get("name")
+            prov = "proposed" if str(pin.get("name_source") or "").startswith(OVERLAY_LLM) else "deterministic"
+            deps, mark = [schematic, tr], {"src": tr, "key": f"components.{ref}.pins.{number}"}
+            overlay = names.get((ref, str(number)))
+            if overlay and not name and overlay[1].get("name"):
+                name, prov = overlay[1]["name"], st.weakest([PROV.get(overlay[1].get("prov"), "proposed"), "deterministic"])
+                deps.append(overlay[0])
+            elif overlay and overlay[1].get("name") != name:
+                self.L.unhome("board", f"boards/*/{PIN_NAMES}", "pins (a name other than the netlist's, the netlist's kept)",
+                              f"{ref}-{number}={overlay[1].get('name')}")
+            v = {"part": part, "number": str(number), "name": name, "net": net_address}
+            if is_mcu and name:
+                v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
+            self.L.fact(f"pad:{b}:{st.esc(ref)}:{st.esc(str(number))}", v, cites, prov, deps=deps, imported=mark)
+            if pin.get("crosscheck") not in (None, "agree"):
+                self.L.unhome("board", f"boards/*/{NETLIST}", f"components.*.pins.*.crosscheck={pin['crosscheck']}", f"{ref}-{number}")
+
+    def chip_pin(self, name: str, schematic: str, cites: list[dict], prov: str, tr: str, ref: str, number: str) -> str | None:
+        chip = self.chip.split(":", 1)[1]
+        m = GPIO.match(name)
+        token = m.group(1) if m else name
+        for candidate in (name, token):
+            address = f"pin:{chip}:{st.esc(candidate)}"
+            if self.L.get(address) is not None and self.L.get(address).get("imported", {}).get("src") != tr:
+                return address
+        if self.pin_table:
+            return None
+        address = f"pin:{chip}:{st.esc(token)}"
+        self.L.fact(address, {"chip": self.chip, "name": token}, cites, prov, deps=[schematic, tr],
+                    imported={"src": tr, "key": f"components.{ref}.pins.{number}.name"}, merge=True)
+        return address
+
+    pin_table = False
+
+    def bom_rows(self, label: str, schematic: str) -> dict[str, tuple[str, dict]]:
+        path = self.atlas / "boards" / label / BOM
+        if not path.is_file():
+            return {}
+        tr = self.translation("atlas", self.atlas, f"boards/{label}/{BOM}", "bom", [schematic])
+        rows = {}
+        for row in read_json(path):
+            rows[str(row.get("ref"))] = (tr, row)
+            for k, x in row.items():
+                if k not in ("ref", "mpn", "value", "dni", "pins", "comment") and x not in (None, "", False, True):
+                    self.L.unhome("board", f"boards/*/{BOM}", k, x)
+        return rows
+
+    def pin_names(self, label: str, schematic: str) -> dict[tuple[str, str], tuple[str, dict]]:
+        path = self.atlas / "boards" / label / PIN_NAMES
+        if not path.is_file():
+            return {}
+        tr = self.translation("atlas", self.atlas, f"boards/{label}/{PIN_NAMES}", "pin-names", [schematic])
+        rows = {(ref, str(number)): (tr, row) for ref, pins in (read_json(path).get("pins") or {}).items() for number, row in pins.items()}
+        for _, row in rows.values():
+            if row.get("note"):
+                self.L.unhome("board", f"boards/*/{PIN_NAMES}", "pins.*.*.note", row["note"])
+        return rows
+
+    def import_interfaces(self, boards: list[str], schematics: Mapping[str, str]) -> None:
+        path = self.atlas / "boards" / SYSTEM
+        if not path.is_file():
+            return
+        system = read_json(path)
+        tr = self.translation("atlas", self.atlas, f"boards/{SYSTEM}", "interfaces", schematics.values())
+        for k in ("power_feeds", "name_check", "proposed"):
+            for row in system.get(k) or []:
+                self.L.unhome("board", f"boards/{SYSTEM}", k, row.get("id") or row.get("net") if isinstance(row, dict) else row)
+        for i in system.get("interfaces") or []:
+            (la, ra), (lb, rb) = (str(i["a"]).split(":", 1), str(i["b"]).split(":", 1))
+            if la not in schematics or lb not in schematics or i.get("rule") != MIRROR:
+                self.L.unhome("board", f"boards/{SYSTEM}", f"interfaces (rule {i.get('rule')})", i.get("id"))
+                continue
+            pa = self.numbered(la, ra)
+            pb = self.numbered(lb, rb)
+            if not pa or len(pa) != len(pb):
+                self.L.unhome("board", f"boards/{SYSTEM}", "interfaces (pin counts differ)", i.get("id"))
+                continue
+            prov = PROV.get(i.get("prov"), "proposed")
+            top = max(pa)
+            for n in pa:
+                other = top + 1 - n
+                if other not in pb:
+                    continue
+                a_pad, b_pad = f"pad:{board_id(la)}:{st.esc(ra)}:{n}", f"pad:{board_id(lb)}:{st.esc(rb)}:{other}"
+                self.L.fact(f"mate:{board_id(la)}:{st.esc(ra)}:{n}", {"pad": a_pad, "to": b_pad}, [{"src": tr, "key": i["id"]}], prov,
+                            deps=[schematics[la], schematics[lb], tr], imported={"src": tr, "key": f"interfaces.{i['id']}"},
+                            basis=basis_of(i, prov))
+
+    def numbered(self, label: str, ref: str) -> list[int]:
+        b = board_id(label)
+        return sorted(int(p["v"]["number"]) for p in self.L.facts.values()
+                      if p["kind"] == "pad" and p["v"]["part"] == f"part:{b}:{st.esc(ref)}" and str(p["v"]["number"]).isdigit())
+
+    def twins(self, d: Doc) -> list[tuple[str, dict]]:
+        kept: dict[str, tuple[str, dict]] = {}
+        order = []
+        for f in sorted((d.folder / "records").glob("*.jsonl")):
+            for rec in read_records(f):
+                rid = str(rec.get("id"))
+                if rid not in kept:
+                    kept[rid] = (f.name, rec)
+                    order.append(rid)
+                    continue
+                held_file, held = kept[rid]
+                mine, theirs = st.rank(PROV.get(rec.get("prov"), "proposed")), st.rank(PROV.get(held.get("prov"), "proposed"))
+                loser, loser_file = (held, held_file) if mine > theirs else (rec, f.name)
+                if mine > theirs:
+                    kept[rid] = (f.name, rec)
+                self.L.unhome("knowledge" if d.about != "chip" else "silicon", f"docs/*/records/{loser_file}",
+                              f"{loser.get('kind')} (a twin of the same id with a weaker or equal provenance)", rid)
+        return [kept[r] for r in order]
+
+    def import_doc(self, d: Doc) -> None:
+        records = self.twins(d)
+        trs = {name: self.doc_translation(d, f"records/{name}", "records") for name in sorted({n for n, _ in records})}
+        if d.meta.get("kind") == "svd":
+            self.import_svd(d, records, trs)
+            return
+        fields: dict[str, list[tuple[str, dict]]] = {}
+        for name, rec in records:
+            if rec.get("kind") == "field":
+                fields.setdefault(str(rec.get("reg")), []).append((name, rec))
+        for name, rec in records:
+            self.import_record(d, name, rec, trs[name], fields)
+        for reg, rows in sorted(fields.items()):
+            if self.L.get(f"treg:{stem(d.doc_id)}:{st.esc(reg)}") is None:
+                for fname, f in rows:
+                    self.L.unhome("knowledge", f"docs/*/records/{fname}", "field (its register is not a held register record)", f.get("id"))
+        if d.about == "chip" and any(r.get("kind") == "pin" for _, r in records):
+            self.L.cover("pin", self.chip, [d.source] + [trs[n] for n, r in records if r.get("kind") == "pin"])
+
+    def plane_reader(self, name: str) -> str:
+        return "silicon" if name.startswith(("rule", "quirk")) else "knowledge"
+
+    def of(self, d: Doc) -> str | None:
+        return self.chip if d.about == "chip" else self.types.get(d.doc_id)
+
+    def import_record(self, d: Doc, name: str, rec: dict, tr: str, fields: Mapping[str, list[tuple[str, dict]]]) -> None:
+        kind = rec.get("kind")
+        prov = PROV.get(rec.get("prov"))
+        reader = self.plane_reader(name) if d.about == "chip" else ("product" if d.about == "product" else "knowledge")
+        where = f"docs/*/records/{name}"
+        if prov is None:
+            self.L.unhome(reader, where, f"prov={rec.get('prov')}", rec.get("id"))
+            return
+        rid = str(rec.get("id"))
+        deps = [d.source, tr]
+        mark = {"src": tr, "key": rid}
+        of = self.of(d)
+        about = [of] if of else []
+        sub = st.esc(rid)
+        base = stem(d.doc_id) if d.about != "chip" else self.chip.split(":", 1)[1]
+        basis = basis_of(rec, prov)
+        used = set(RECORD_COMMON)
+
+        def put(address: str, v: dict, label: str | None = None, keys: Iterable[str] = ()) -> None:
+            used.update(keys)
+            self.L.fact(address, v, cites_of(d.source, rec, label), prov, deps=deps, imported=mark, basis=basis)
+
+        if kind in ("limit", "timing") and of:
+            v = {"of": of, "param": rec.get("param") or rec.get("sym") or rid, "conditions": rec.get("cond")}
+            for k, target in LIMIT_KEYS.items():
+                if rec.get(k) is not None:
+                    q = quantity_of(rec[k], rec.get("unit"))
+                    if q is None:
+                        self.L.unhome(reader, where, f"{k} (no quantity in the contract's units)", f"{rec[k]} {rec.get('unit')}")
+                    elif v.get(target) is None:
+                        v[target] = q
+                    else:
+                        self.L.unhome(reader, where, f"{k} (typ already held)", f"{rec[k]} {rec.get('unit')}")
+                    used.add(k)
+            put(f"{kind}:{base}:{sub}", v, keys=("param", "cond", "unit") if rec.get("param") else ("sym", "cond", "unit"))
+        elif kind == "pin" and d.about == "chip":
+            numbers = rec.get("pin") if isinstance(rec.get("pin"), list) else [rec.get("pin")]
+            put(f"pin:{base}:{st.esc(str(rec.get('name')))}", {"chip": self.chip, "name": rec.get("name"),
+                                                              "position": {"numbers": [str(n) for n in numbers if n is not None]}},
+                keys=("name", "pin"))
+            self.pin_table = True
+        elif kind == "pin" and of:
+            numbers = rec.get("pin") if isinstance(rec.get("pin"), list) else [rec.get("pin")]
+            put(f"tpin:{base}:{sub}", {"of": of, "name": rec.get("name"), "numbers": [str(n) for n in numbers if n is not None],
+                                       "function": rec.get("desc") or rec.get("name"), "direction": rec.get("dir"), "active": rec.get("active")},
+                keys=("name", "pin", "desc", "dir", "active"))
+        elif kind == "register" and of and d.about != "chip":
+            self.put_treg(d, rec, fields.get(rid) or [], of, base, sub, tr, deps, reader, where, used)
+        elif kind == "field" and d.about != "chip":
+            return
+        elif kind == "strap" and of and d.about != "chip":
+            put(f"strap:{base}:{sub}", {"of": of, "pin": rec.get("pin") or "", "condition": rec.get("condition") or "",
+                                        "selects": {"value": rec.get("value")}}, keys=("pin", "condition", "value"))
+        elif kind == "quirk" and of:
+            put(f"quirk:{base}:{sub}", {"of": of, "text": rec.get("text")}, keys=("text",))
+        elif kind == "conflict" and of:
+            put(f"quirk:{base}:{sub}", {"of": of, "text": rec.get("text")}, keys=("text",))
+        elif kind == "rule" and d.about == "chip":
+            put(f"trait:{base}:{sub}", {"chip": self.chip, "text": rec.get("text")}, keys=("text",))
+        elif kind in ("rule", "quirk", "conflict"):
+            put(f"says:{base}:{sub}", {"text": rec.get("text"), "about": about}, keys=("text",))
+        elif kind == "figure" and not (rec.get("what") or rec.get("caption")):
+            self.L.unhome(reader, where, "figure (no text: the figure was not read)", rid)
+            return
+        elif kind == "figure":
+            put(f"says:{base}:{sub}", {"text": rec.get("what") or rec.get("caption"), "about": about}, label=rec.get("fig"),
+                keys=("what", "fig"))
+        elif kind == "requirement" and d.about == "product":
+            put(f"req:{st.esc(str(rec.get('rid') or rid))}", {"text": rec.get("text")}, keys=("text", "rid"))
+        elif kind == "requirement":
+            put(f"std:{base}:{sub}", {"standard": d.meta.get("title") or d.meta.get("part") or d.doc_id, "text": rec.get("text")},
+                keys=("text",))
+        else:
+            self.L.unhome(reader, where, f"{kind} (no kind of the contract holds it)", rid)
+            return
+        for k, x in rec.items():
+            if k not in used and x not in (None, "", [], {}):
+                self.L.unhome(reader, where, f"{kind}.{k}", x)
+
+    def put_treg(self, d: Doc, rec: dict, fields: list[tuple[str, dict]], of: str, base: str, sub: str, tr: str, deps: list[str],
+                 reader: str, where: str, used: set[str]) -> None:
+        address = hex_of(rec.get("addr"))
+        if address is None:
+            self.L.unhome(reader, where, "register (an address that is not one number)", f"{rec.get('id')} {rec.get('addr')}")
+            return
+        out: dict[str, dict] = {}
+        provs = [PROV.get(rec.get("prov"), "proposed")]
+        more_deps = set(deps)
+        for fname, f in fields:
+            bits = [b for b in f.get("bits") or [] if isinstance(b, int)]
+            if len(bits) != 2:
+                self.L.unhome(reader, f"docs/*/records/{fname}", "field (bits are not two numbers)", f.get("id"))
+                continue
+            row = {"lsb": min(bits), "width": abs(bits[0] - bits[1]) + 1}
+            for k, target in (("access", "access"), ("reset", "reset"), ("desc", "text")):
+                if isinstance(f.get(k), str) and f[k]:
+                    row[target] = f[k]
+            values = enum_values(f.get("enum"))
+            if values:
+                row["values"] = values
+            out[str(f.get("name"))] = row
+            provs.append(PROV.get(f.get("prov"), "proposed"))
+            more_deps.add(self.doc_translation(d, f"records/{fname}", "records"))
+            for k, x in f.items():
+                if k not in RECORD_COMMON | {"bits", "access", "reset", "desc", "enum", "reg", "name"} and x not in (None, "", [], {}):
+                    self.L.unhome(reader, f"docs/*/records/{fname}", f"field.{k}", x)
+        v = {"of": of, "name": rec.get("name"), "address": address, "reset": hex_of(rec.get("reset")), "fields": out or None}
+        if rec.get("reset") is not None and v["reset"] is None:
+            self.L.unhome(reader, where, "register.reset (not one number)", rec.get("reset"))
+        used.update(("name", "addr", "reset"))
+        prov = st.weakest(provs)
+        self.L.fact(f"treg:{base}:{sub}", v, cites_of(d.source, rec), prov, deps=sorted(more_deps), imported={"src": tr, "key": str(rec.get("id"))},
+                    basis=basis_of(rec, prov))
+
+    def import_svd(self, d: Doc, records: list[tuple[str, dict]], trs: Mapping[str, str]) -> None:
+        chip = self.chip.split(":", 1)[1]
+        prefix = f"{d.meta.get('part', '').lower()}.reg."
+        periphs = {p["v"]["name"]: p for p in self.L.facts.values() if p["kind"] == "periph"}
+        regs: dict[str, str] = {}
+        for name, rec in records:
+            if rec.get("kind") != "register":
+                continue
+            rid = str(rec.get("id"))
+            pname = rid[len(prefix):].split(".")[0] if rid.lower().startswith(prefix) else None
+            periph = periphs.get(pname)
+            addr, base = int_of(rec.get("addr")), int_of((periph or {"v": {}})["v"].get("base"))
+            if periph is None or addr is None or base is None:
+                self.L.unhome("silicon", f"docs/*/records/{name}", "register (no peripheral or address)", rid)
+                continue
+            address = f"reg:{chip}:{st.esc(pname)}:{st.esc(str(rec['name']))}"
+            self.L.fact(address, {"periph": periph["a"], "name": rec["name"], "offset": f"0x{addr - base:x}", "reset": hex_of(rec.get("reset")),
+                                  "width": rec.get("width") if isinstance(rec.get("width"), int) else None},
+                        [{"src": d.source, "key": f"{pname}.{rec['name']}"}], PROV.get(rec.get("prov"), "proposed"), deps=[d.source, trs[name]],
+                        imported={"src": trs[name], "key": rid})
+            regs[rid] = address
+            for k in ("desc", "access"):
+                if rec.get(k):
+                    self.L.unhome("silicon", f"docs/*/records/{name}", f"register.{k}", rec[k])
+        for name, rec in records:
+            if rec.get("kind") != "field":
+                if rec.get("kind") != "register":
+                    self.L.unhome("silicon", f"docs/*/records/{name}", f"{rec.get('kind')} (no kind of the contract holds it)", rec.get("id"))
+                continue
+            reg = regs.get(str(rec.get("reg")))
+            bits = [b for b in rec.get("bits") or [] if isinstance(b, int)]
+            if reg is None or len(bits) != 2:
+                self.L.unhome("silicon", f"docs/*/records/{name}", "field (no register or bits)", rec.get("id"))
+                continue
+            self.L.fact(f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}",
+                        {"reg": reg, "name": rec["name"], "lsb": min(bits), "width": abs(bits[0] - bits[1]) + 1,
+                         "values": enum_values(rec.get("enum")) or None},
+                        [{"src": d.source, "key": f"{reg.split(':', 2)[2].replace(':', '.')}.{rec['name']}"}], PROV.get(rec.get("prov"), "proposed"),
+                        deps=[d.source, trs[name]], imported={"src": trs[name], "key": str(rec.get("id"))})
+            for k in ("desc", "access", "reset"):
+                if rec.get(k):
+                    self.L.unhome("silicon", f"docs/*/records/{name}", f"field.{k}", rec[k])
+        self.L.cover("reg", self.chip, [d.source] + list(trs.values()))
+        self.L.cover("field", self.chip, [d.source] + list(trs.values()))
+
+    def register_readers(self) -> list[str]:
+        files: dict[str, set[str]] = {}
+        for f in self.L.facts.values():
+            for s in f.get("deps") or []:
+                if self.L.sources[s]["kind"] == "translation":
+                    files.setdefault(f["plane"], set()).add(s)
+        folders = {"atlas": str(self.atlas), **{s["name"]: str(s["atlas"]) for s in self.req.get("shared") or []}}
+        for plane, ids in sorted(files.items()):
+            rows = [self.L.sources[s] for s in sorted(ids)]
+            roots = sorted({r["root"] for r in rows})
+            tools = sorted({r["label"] for r in rows})
+            self.L.reader(plane, VERSION, self.code, [plane],
+                          {"from": " + ".join(folders[r] for r in roots), "version": st.digest(st.canon([[r["id"], r["version"]] for r in rows])),
+                           "tool": "; ".join(tools)})
+            self.L.charge(plane, "imported")
+        return sorted(files)
+
+
+def enum_values(enum: Any) -> dict[str, int]:
+    if not isinstance(enum, dict):
+        return {}
+    out = {}
+    for key, text in enum.items():
+        n = int_of(key)
+        if n is None:
+            continue
+        m = ENUM_NAME.match(str(text)) if isinstance(text, str) else None
+        out[m.group(1) if m else str(text)] = n
+    return out
+
+
+def import_hardware(ledger: Ledger, request: Mapping[str, Any]) -> Hardware:
+    return Importer(ledger, request).run()

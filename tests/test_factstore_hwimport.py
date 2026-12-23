@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+import factstore_translation as tl
+from embarch_atlas.factstore import hwimport, readers
+from embarch_atlas.factstore import store as st
+from embarch_atlas.factstore.ledger import Ledger
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas" / "factstore"
+CHIP = "chip:stm32l432"
+
+
+def validator(name: str) -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(json.loads((SCHEMAS / f"{name}.schema.json").read_text()))
+
+
+@pytest.fixture()
+def made(tmp_path):
+    t = tl.make(tmp_path)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    return t, store, json.loads((tmp_path / "store" / readers.IMPORT).read_text())
+
+
+def fact(store: st.Store, address: str) -> dict:
+    found = store.get(address)
+    assert found is not None, address
+    return found
+
+
+def unhomed(imported: dict, field: str) -> list[dict]:
+    return [r for r in imported["unhomed"] if r["field"] == field]
+
+
+def test_a_hardware_only_store_meets_the_contract_and_its_schemas(made):
+    t, store, _ = made
+    assert st.check(store) == []
+    errors = [e.message for f in store.facts for e in validator("fact").iter_errors(f)]
+    errors += [e.message for s in store.sources.values() for e in validator("source").iter_errors(s)]
+    errors += [e.message for e in validator("store").iter_errors(store.manifest)]
+    errors += [e.message for e in validator("cost").iter_errors(store.cost)]
+    assert errors == []
+    image = store.image("img:probe")
+    assert image["built"] is False and image["unbuilt"] == "hardware planes only" and image["part"] == "part:top:U1"
+    assert {r["name"]: (r.get("imported") or {}).get("from") for r in store.manifest["readers"]} == {
+        "board": str(t["atlas"]), "silicon": str(t["atlas"]), "knowledge": str(t["atlas"]), "product": str(t["atlas"]), "rules": None}
+    assert {k: v["how"] for k, v in store.cost["build"].items()} == {
+        "board": "imported", "silicon": "imported", "knowledge": "imported", "product": "imported", "rules": "measured"}
+
+
+def test_every_imported_fact_carries_its_document_its_translation_file_and_the_import_mark(made):
+    _, store, _ = made
+    imported = [f for f in store.facts if f.get("imported")]
+    assert len(imported) == len(store.facts)
+    for f in imported:
+        kinds = {store.sources[s]["kind"] for s in f["deps"]}
+        assert {"translation"} <= kinds and f["imported"]["src"] in f["deps"]
+        assert kinds & {"document", "translation"} == kinds
+    netlist = store.sources["src:tr:atlas:boards/Top/netlist.json"]
+    assert netlist["version"] == tl.sha((Path(netlist["root"] and made[0]["atlas"]) / netlist["path"]).read_bytes())
+    assert netlist["of"] == ["src:doc:top.schematic"]
+    top = store.sources["src:doc:top.schematic"]
+    assert top["path"] == "embarch/hardware/Kelp Top Rev2.pdf" and top["version"] == tl.sha(b"top schematic")
+    assert store.sources["src:tr:atlas:boards/Base/netlist.json"]["label"] == "embarch-atlas 0.1.0, schematic run from a branch"
+
+
+def test_provenance_is_the_translations_and_an_unverified_record_is_proposed(made):
+    _, store, _ = made
+    assert fact(store, "limit:qx7781:qx7781.abs.VDD")["prov"] == "llm-verified"
+    assert fact(store, "limit:qx7781:qx7781.ec.DRIFT")["prov"] == "proposed"
+    assert fact(store, "says:qx7781:qx7781.fig.f1")["prov"] == "proposed"
+    assert fact(store, "pad:top:U1:5")["prov"] == "proposed"
+    assert fact(store, "pad:top:U1:1")["prov"] == "deterministic"
+    mate = fact(store, "mate:top:J1:2")
+    assert mate["prov"] == "engineer-declared" and mate["basis"]["on"] == "2031-05-06"
+
+
+def test_the_chip_is_the_one_the_config_names_and_a_part_keeps_the_mpn_its_translation_holds(made):
+    _, store, _ = made
+    chip = fact(store, CHIP)
+    assert chip["v"] == {"part": tl.MCU, "family": "STM32L432", "core": "CM4"}
+    part = fact(store, "part:top:U1")
+    assert part["v"]["mpn"] == tl.MCU_MPN and part["v"]["chip"] == CHIP
+    assert fact(store, "pad:top:U1:2")["v"]["chip_pin"] == "pin:stm32l432:PB3"
+    assert fact(store, "pin:stm32l432:PB3")["cites"] == [{"page": 2, "src": "src:doc:top.schematic"}]
+    assert fact(store, "part:top:U2")["v"]["type"] == "type:qx7781"
+    assert fact(store, "type:qx7781")["v"] == {"name": "QX7781", "mpn": [tl.SENSOR_MPN]}
+
+
+def test_values_become_quantities_only_where_the_class_and_the_text_say_so():
+    q = st.quantity
+    assert hwimport.component_value("R1", "4K7") == q("4.7 kOhm")
+    assert hwimport.component_value("R9", "100kR") == q("100 kOhm")
+    assert hwimport.component_value("R9", "0mR") == q("0 Ohm")
+    assert hwimport.component_value("R9", "10kΩ") == q("10 kOhm")
+    assert hwimport.component_value("C1", "4.7µF") == q("4.7 uF")
+    assert hwimport.component_value("L2", "10uH") == q("10 uH")
+    assert hwimport.component_value("F1", "750mR") is None
+    assert hwimport.component_value("L3", "43mR") is None
+    assert hwimport.component_value("Y1", "KX-7 32.768KHz") is None
+    assert hwimport.quantity_of(-0.3, "V") == q("-0.3 V")
+    assert hwimport.quantity_of(12.5, "µA") == q("12.5 uA")
+    assert hwimport.quantity_of(8, "ppm/°C") == q("8 ppm/degC")
+    assert hwimport.quantity_of(40, "°C/W") is None
+
+
+def test_a_field_the_contract_has_no_home_for_is_listed_not_dropped(made):
+    _, store, imported = made
+    assert fact(store, "limit:qx7781:qx7781.abs.VDD")["v"] == {"of": "type:qx7781", "param": "Supply voltage", "min": st.quantity("-0.3 V"),
+                                                              "max": st.quantity("4.2 V")}
+    assert unhomed(imported, "limit.sym")[0]["count"] == 3
+    assert unhomed(imported, "typ (no quantity in the contract's units)")[0]["example"] == "40 °C/W"
+    assert unhomed(imported, "check (no kind of the contract holds it)")[0]["count"] == 1
+    assert unhomed(imported, "bus (no kind of the contract holds it)")[0]["count"] == 1
+    assert unhomed(imported, "figure (no text: the figure was not read)")[0]["count"] == 1
+    assert unhomed(imported, "description")[0]["where"] == "boards/*/bom.json"
+    assert unhomed(imported, "power_feeds")[0]["count"] == 1
+    assert unhomed(imported, "components.*.pins.*.crosscheck=disagree")[0]["example"] == "U2-3"
+
+
+def test_a_twin_record_keeps_the_stronger_provenance_and_lists_the_other(made):
+    _, store, imported = made
+    treg = fact(store, "treg:qx7781:qx7781.reg.CTRL")
+    assert treg["prov"] == "deterministic" and treg["v"]["address"] == "0x10" and treg["v"]["reset"] == "0x1"
+    assert treg["v"]["fields"] == {"MODE": {"lsb": 0, "width": 3, "access": "rw", "reset": "0b001", "text": "operating mode",
+                                            "values": {"off": 0, "single": 1, "continuous": 2}}}
+    twins = [r for r in imported["unhomed"] if "twin" in r["field"]]
+    assert {(r["where"], r["count"]) for r in twins} == {("docs/*/records/register.jsonl", 1), ("docs/*/records/field.jsonl", 1)}
+
+
+def test_svd_registers_take_their_offset_from_the_peripheral_base(made):
+    _, store, _ = made
+    assert fact(store, "reg:stm32l432:TIM2:PSC")["v"] == {"periph": "periph:stm32l432:TIM2", "name": "PSC", "offset": "0x28",
+                                                          "reset": "0x0", "width": 32}
+    assert fact(store, "field:stm32l432:RCC:APB1ENR1:TIM2EN")["v"]["values"] == {"B_0x0": 0, "B_0x1": 1}
+    assert fact(store, "field:stm32l432:TIM2:PSC:PSC")["v"]["width"] == 16
+    assert fact(store, "irq:stm32l432:TIM2")["v"]["number"] == 28
+    assert fact(store, "trait:stm32l432:rm0394.rule.tim.psc")["v"]["chip"] == CHIP
+
+
+def test_a_mirrored_connector_mates_pin_n_with_its_mirror(made):
+    _, store, _ = made
+    assert [fact(store, f"mate:top:J1:{n}")["v"]["to"] for n in (1, 2, 3, 4)] == [f"pad:base:J2:{n}" for n in (4, 3, 2, 1)]
+
+
+def test_a_part_with_no_value_takes_its_bom_comment_as_its_text(made):
+    _, store, imported = made
+    crystal = fact(store, "part:top:Y2")
+    assert crystal["v"]["text"] == "32.768kHz" and "src:tr:atlas:boards/Top/bom.json" in crystal["deps"]
+    assert fact(store, "part:top:C1")["v"]["text"] == "100nF"
+    assert unhomed(imported, "comment (the netlist's value is the part's text)")[0]["example"] == "100n X7R"
+
+
+def test_a_missing_pad_name_is_taken_from_pin_names_as_proposed(made):
+    _, store, imported = made
+    pad = fact(store, "pad:top:U1:4")
+    assert pad["v"]["name"] == "VSS" and pad["prov"] == "proposed" and "src:tr:atlas:boards/Top/pin_names.json" in pad["deps"]
+
+
+def test_the_product_plane_and_the_coverage_rows(made):
+    _, store, _ = made
+    assert fact(store, "req:prd.sample-rate")["v"]["text"] == "The probe samples once a minute"
+    rows = {(r["kind"], r["of"]) for r in store.manifest["coverage"]}
+    assert {("part", "board:top"), ("pad", "board:base"), ("reg", CHIP), ("periph", CHIP)} <= rows
+
+
+def test_documents_shared_with_another_translation_resolve_to_this_projects_copy(tmp_path):
+    t = tl.make(tmp_path, shared=True)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    rm = store.sources["src:doc:rm0394@1"]
+    assert rm["path"] == "embarch/hardware/datasheets/rm0394.pdf" and rm["root"] == "fw"
+    trait = fact(store, "trait:stm32l432:rm0394.rule.tim.psc")
+    assert trait["imported"]["src"] == "src:tr:atlas-other:docs/rm0394@1/records/rule.jsonl"
+    silicon = next(r for r in store.manifest["readers"] if r["name"] == "silicon")
+    assert silicon["imported"]["from"] == f"{t['atlas']} + {tmp_path / 'other-atlas'}"
+    checked = json.loads((tmp_path / "store" / readers.IMPORT).read_text())["documents"]
+    assert all(d["same"] for d in checked) and {d["source"] for d in checked} >= {"src:doc:rm0394@1"}
+
+
+def test_a_changed_translation_file_stales_only_what_came_from_it(made, tmp_path):
+    t, store, _ = made
+    path = t["atlas"] / "docs" / "qx7781@B" / "records" / "limit.jsonl"
+    path.write_text(path.read_text().replace("4.2", "4.3"))
+    seen = readers.versions(store, t["roots"])
+    assert seen["unseen"] == []
+    marks = st.marks(store, seen["versions"])
+    stale = {k for k, m in marks.items() if m["mark"] == "stale"}
+    assert stale == {f"limit:qx7781:{x}|*" for x in ("qx7781.abs.VDD", "qx7781.ec.IDD", "qx7781.ec.THETA", "qx7781.ec.DRIFT")}
+    assert marks["limit:qx7781:qx7781.abs.VDD|*"]["files"] == ["docs/qx7781@B/records/limit.jsonl"]
+    rebuilt = readers.update(store, t["roots"], tmp_path / "updated")
+    assert fact(rebuilt, "limit:qx7781:qx7781.abs.VDD")["v"]["max"] == st.quantity("4.3 V") and st.check(rebuilt) == []
+
+
+def test_an_unchanged_source_tree_updates_to_the_same_bytes_and_a_second_read_matches(made, tmp_path):
+    t, store, _ = made
+    same = readers.update(store, t["roots"], tmp_path / "same")
+    again = readers.build(t["roots"], t["request"], tmp_path / "again")
+    assert same.manifest["content"] == store.manifest["content"] == again.manifest["content"]
+    for name in st.contract()["fact_files"] + st.contract()["content_files"]:
+        assert (tmp_path / "again" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()
+
+
+def test_the_contract_refuses_an_import_mark_without_its_translation(made):
+    _, store, _ = made
+    facts = copy.deepcopy(store.facts)
+    victim = next(f for f in facts if f["a"] == "part:top:R1")
+    victim["deps"] = [d for d in victim["deps"] if not d.startswith("src:tr:")]
+    sources = copy.deepcopy(list(store.sources.values()))
+    next(s for s in sources if s["id"] == "src:tr:atlas:boards/Top/bom.json")["of"] = []
+    errors = st.check(st.Store(store.manifest, sources, facts, store.findings))
+    assert "part:top:R1|*: an imported fact depends on the translation it came from" in errors
+    assert "src:tr:atlas:boards/Top/bom.json: a translation names the documents it was made from" in errors
+
+
+def test_every_binding_module_exposes_the_reader_interface():
+    for binding, name in readers.BINDINGS.items():
+        mod = readers.module(binding)
+        assert all(hasattr(mod, k) for k in readers.MODULE_API) and mod.NAME == binding
+        assert set(mod.PLANES) == {"binding", "code"}
+    with pytest.raises(ValueError):
+        readers.module("arduino")
+
+
+def test_an_image_with_build_outputs_is_read_by_its_binding_and_its_cost_is_measured(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    request = copy.deepcopy(t["request"])
+    request["images"][0].update(outputs=str(tmp_path / "build"), unbuilt=None)
+    seen = {}
+
+    def read(ctx, image):
+        seen.update(image=ctx.image_id, folder=ctx.folder, chip=ctx.hardware.chip, configs=[c["id"] for c in ctx.configs])
+        return {"built": False, "outputs": [], "unbuilt": "the invented reader links nothing",
+                "identity": readers.identity_of(image, "cmsis") | {"project": "probe.ioc"}}
+
+    monkeypatch.setattr(readers.module("cmsis"), "read", read)
+    store = readers.build(t["roots"], request, tmp_path / "store")
+    assert seen == {"image": "img:probe", "folder": tmp_path / "build", "chip": CHIP, "configs": ["hwc:probe"]}
+    assert store.cost["build"]["binding.cmsis"]["how"] == "measured"
+    assert any(r["name"] == "binding.cmsis" for r in store.manifest["readers"])
+    assert store.image("img:probe")["identity"]["project"] == "probe.ioc" and st.check(store) == []
+
+
+def test_a_firmware_root_lists_its_dirty_files_and_leaves_the_atlas_folder_out(made, tmp_path):
+    t, _, _ = made
+    (t["fw"] / "main.c").write_text("int main;")
+    root = readers.state_root("fw", t["fw"], "firmware")
+    assert root["commit"] and [u["path"] for u in root["untracked"]] == ["main.c"]
+    shutil.rmtree(t["fw"] / ".git")
+    tree = readers.state_root("fw", t["fw"], "firmware")
+    assert tree["commit"] is None and len(tree["tree"]) == 64
+
+
+def test_the_ledger_refuses_a_fact_written_twice():
+    L = Ledger()
+    L.source({"id": "src:doc:x", "kind": "document", "role": "datasheet", "path": "x.pdf", "version": "0" * 64})
+    L.fact(CHIP, {"part": "X", "family": "X"}, [{"src": "src:doc:x", "page": 1}])
+    with pytest.raises(ValueError):
+        L.fact(CHIP, {"part": "Y", "family": "X"}, [{"src": "src:doc:x", "page": 1}])
+    with pytest.raises(ValueError):
+        L.source({"id": "src:doc:x", "kind": "document", "role": "datasheet", "path": "y.pdf", "version": "0" * 64})

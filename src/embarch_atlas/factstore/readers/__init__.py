@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Mapping
+
+from .. import rules
+from .. import store as st
+from ..hwimport import Hardware, import_hardware
+from ..ledger import Ledger, code_hash, file_hash
+from ..reader import Versions
+
+BINDINGS = {"zephyr": "zephyr", "nrf5-sdk": "nrf5_sdk", "stm32cube": "stm32cube", "cmsis": "cmsis"}
+MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_version")
+REQUEST = "request.json"
+IMPORT = "import.json"
+EXCLUDE = ("embarch/",)
+DEFAULT_VARIANT = "default"
+UNBUILT = "no build output was given for this image"
+PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
+
+
+@dataclass
+class Context:
+    ledger: Ledger
+    roots: Mapping[str, Path]
+    request: Mapping[str, Any]
+    image: Mapping[str, Any]
+    image_id: str
+    slug: str
+    hardware: Hardware | None
+    configs: list[dict]
+    folder: Path | None
+
+
+def module(binding: str) -> ModuleType:
+    if binding not in BINDINGS:
+        raise ValueError(f"binding {binding!r} is not one of {', '.join(BINDINGS)}")
+    return importlib.import_module(f"{__name__}.{BINDINGS[binding]}")
+
+
+def git(path: Path, *args: str) -> str | None:
+    try:
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(path), *args], capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout.decode(st.UTF8, "replace")
+
+
+def tree_hash(path: Path, exclude: tuple[str, ...]) -> str:
+    rows = sorted([str(p.relative_to(path)).replace("\\", "/"), file_hash(p)] for p in path.rglob("*") if p.is_file()
+                  and not str(p.relative_to(path)).replace("\\", "/").startswith(exclude))
+    return st.digest(st.canon(rows))
+
+
+def state_root(name: str, path: Path, role: str, exclude: tuple[str, ...] = EXCLUDE) -> dict:
+    commit = (git(path, "rev-parse", "HEAD") or "").strip()
+    if not commit:
+        return {"name": name, "role": role, "commit": None, "tree": tree_hash(path, exclude), "dirty": [], "untracked": []}
+    dirty, untracked = [], []
+    for entry in (git(path, "status", "--porcelain=v1", "-z", "--untracked-files=normal") or "").split("\0"):
+        if len(entry) < 4:
+            continue
+        code, rel = entry[:2], entry[3:]
+        if rel.startswith(exclude):
+            continue
+        version = file_hash(path / rel) or st.digest(f"{code} {rel}")
+        (untracked if code == "??" else dirty).append({"path": rel, "version": version})
+    return {"name": name, "role": role, "commit": commit, "dirty": dirty, "untracked": untracked}
+
+
+def hardware_configs(request: Mapping[str, Any], hw: Hardware | None) -> list[dict]:
+    if hw is None:
+        return []
+    target = str((request.get("hardware") or {}).get("target") or request.get("target") or DEFAULT_VARIANT)
+    boards = [{"board": b, "revision": row["revision"], "reworks": []} for b, row in sorted(hw.boards.items())]
+    return [{"id": f"hwc:{st.esc(target.lower())}", "boards": boards, "variant": DEFAULT_VARIANT,
+             "key": st.hardware_key(boards, DEFAULT_VARIANT)}]
+
+
+def identity_of(image: Mapping[str, Any], binding: str) -> dict:
+    keys = st.contract()["identity"]["common"] + st.contract()["identity"][binding]
+    given = dict(image.get("identity") or {})
+    base = {"image": image["name"], "binding": binding, "platform": image.get("platform"), "toolchain": image.get("toolchain"),
+            "recipe": image.get("recipe") or {"by": "project", "steps": []}}
+    return {k: given.get(k, base.get(k)) for k in keys}
+
+
+def pairing(hw: Hardware | None, configs: list[dict]) -> dict:
+    ids = [c["id"] for c in configs]
+    return {"configs": ids, "default": ids[0] if ids else None, "documents": list(hw.documents) if hw else [], "prov": "deterministic",
+            "basis": {"by": "importer", "text": PAIRING_TEXT, "src": hw.config_source if hw else None}}
+
+
+def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any], image: Mapping[str, Any], hw: Hardware | None,
+               configs: list[dict]) -> dict:
+    binding, slug = image["binding"], image["name"]
+    entry = {"id": f"img:{slug}", "name": slug, "role": image.get("role") or "application", "binding": binding,
+             "platform": image.get("platform"), "chip": hw.chip if hw else image.get("chip"), "part": hw.part if hw else image.get("part"),
+             "target": image.get("target") or request.get("target"), "pairing": pairing(hw, configs)}
+    folder = image.get("outputs")
+    if folder is None:
+        entry.update(identity=identity_of(image, binding), built=False, outputs=[], unbuilt=image.get("unbuilt") or UNBUILT)
+    else:
+        mod = module(binding)
+        ctx = Context(L, roots, request, image, entry["id"], slug, hw, configs, Path(folder))
+        with L.timed(f"binding.{binding}"):
+            got = mod.read(ctx, image)
+        entry.update(got)
+        entry.setdefault("identity", identity_of(image, binding))
+        L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__)), mod.PLANES)
+    entry["ic"] = st.image_config_id(entry["identity"])
+    return entry
+
+
+def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -> tuple[dict, list[dict], list[dict]]:
+    hw_request = request.get("hardware")
+    hw = None
+    if hw_request:
+        fw = str(hw_request.get("fw_root", "fw"))
+        hw = import_hardware(L, {**hw_request, "fw_path": str(roots[fw]) if fw in roots else hw_request.get("fw_path")})
+    configs = hardware_configs(request, hw)
+    images = [make_image(L, roots, request, i, hw, configs) for i in request.get("images") or []]
+    exclude = tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
+    state_roots = [state_root(name, Path(roots[name]), role, exclude) for name, role in sorted((request.get("roots") or {}).items())]
+    manifest = {"project": request.get("project"), "target": request.get("target"),
+                "state": {"id": st.state_id(state_roots, [i["ic"] for i in images]), "label": request.get("label"), "roots": state_roots},
+                "images": images, "hardware": configs, "readers": L.reader_rows() + [rules.reader()], "coverage": L.coverage_rows()}
+    return manifest, list(L.sources.values()), L.fact_rows()
+
+
+def build(roots: Mapping[str, Path], request: Mapping[str, Any], out: Path, ledger: Ledger | None = None) -> st.Store:
+    L = ledger or Ledger()
+    manifest, sources, facts = assemble(L, roots, request)
+    with L.timed("rules"):
+        found = rules.run(st.Store(manifest, sources, facts))
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    st.write(out, manifest, sources, facts, found, L.cost, L.build_record())
+    st.write_text(out / REQUEST, json.dumps(request, sort_keys=True, indent=1, ensure_ascii=False, default=str) + "\n")
+    if L.unhomed or L.hashes:
+        st.write_text(out / IMPORT, json.dumps({"unhomed": L.unhomed_rows(), "documents": L.hashes}, sort_keys=True, indent=1,
+                                               ensure_ascii=False) + "\n")
+    return st.Store.load(out)
+
+
+def resolve(source: Mapping[str, Any], roots: Mapping[str, Path]) -> Path | None:
+    path = Path(str(source.get("path", "")))
+    if path.is_absolute():
+        return path
+    root = source.get("root")
+    return Path(roots[root]) / path if root in roots else None
+
+
+def versions(store: st.Store, roots: Mapping[str, Path]) -> Versions:
+    found: dict[str, str | None] = {}
+    unseen: list[str] = []
+    bindings = {i["binding"] for i in store.manifest.get("images") or [] if i.get("built")}
+    for s in sorted(store.sources.values(), key=lambda s: s["id"]):
+        if s["kind"] in ("file", "document", "translation", "declaration"):
+            path = resolve(s, roots)
+            found[s["id"]] = file_hash(path) if path is not None else None
+        elif s["kind"] in ("slice", "tool"):
+            found[s["id"]] = next((v for v in (module(b).source_version(s, roots) for b in sorted(bindings)) if v), None)
+        if s["kind"] not in ("set", "output") and found.get(s["id"]) is None:
+            unseen.append(s["id"])
+    for s in sorted(store.sources.values(), key=lambda s: s["id"]):
+        if s["kind"] == "set":
+            members = {m: {"version": found.get(m) or store.sources[m]["version"]} for m in s.get("members") or [] if m in store.sources}
+            found[s["id"]] = st.set_version(members, s)
+    for s in store.sources.values():
+        if s["kind"] == "output":
+            found[s["id"]] = st.output_version(s["role"], s["path"], found.get(s["from"]) or store.sources[s["from"]]["version"])
+    return {"versions": {k: v for k, v in sorted(found.items()) if v is not None}, "new": [], "unseen": sorted(unseen)}
+
+
+def moved(store: st.Store, seen: Versions) -> bool:
+    return bool(seen["new"] or seen["unseen"]) or any(store.sources[k]["version"] != v for k, v in seen["versions"].items())
+
+
+def update(store: st.Store, roots: Mapping[str, Path], out: Path) -> st.Store:
+    seen = versions(store, roots)
+    out = Path(out)
+    if not moved(store, seen):
+        if out.resolve() != Path(store.root).resolve():
+            shutil.copytree(store.root, out, dirs_exist_ok=True)
+        return st.Store.load(out)
+    request = json.loads(st.read_text(Path(store.root) / REQUEST))
+    return build(roots, request, out)
+
+
+def parse_roots(items: list[str]) -> dict[str, Path]:
+    return {name: Path(path) for name, _, path in (x.partition("=") for x in items)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m embarch_atlas.factstore.readers")
+    ap.add_argument("verb", choices=("build", "versions", "update"))
+    ap.add_argument("--root", action="append", default=[], help="name=path, one per root and per translation folder")
+    ap.add_argument("--request", type=Path)
+    ap.add_argument("--store", type=Path)
+    ap.add_argument("--out", type=Path)
+    a = ap.parse_args(argv)
+    roots = parse_roots(a.root)
+    if a.verb == "build":
+        made = build(roots, json.loads(st.read_text(a.request)), a.out)
+    elif a.verb == "versions":
+        sys.stdout.write(json.dumps(versions(st.Store.load(a.store), roots), indent=1, sort_keys=True) + "\n")
+        return 0
+    else:
+        made = update(st.Store.load(a.store), roots, a.out)
+    errors = st.check(made)
+    sys.stderr.write(f"{len(made.facts)} facts, {len(made.sources)} sources, {len(errors)} contract errors\n")
+    for e in errors[:20]:
+        sys.stderr.write(f"  {e}\n")
+    return 1 if errors else 0
