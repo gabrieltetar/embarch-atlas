@@ -299,3 +299,13 @@ def test_a_board_metadata_edit_stales_the_symbols_its_environment_sets(made, tmp
     assert marks["sym:kelp:CONFIG_KELP_NAME|*"]["mark"] == "fresh"
     rebuilt = readers.build(roots, t["request"], tmp_path / "rebuilt")
     assert fact(rebuilt, "sym:kelp:CONFIG_BOARD_REVISION")["v"]["value"] == "A"
+
+
+def test_a_pin_control_property_added_by_an_overlay_stales_the_setting_it_decides_only(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text(board.read_text() + "\n&i2c1_sda_pb3 {\n\tbias-pull-down;\n};\n")
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "use:kelp:pin:PB3#pull" in marked
+    assert "use:kelp:pin:PB3#signal" not in marked and "use:kelp:pin:PB3#function" not in marked

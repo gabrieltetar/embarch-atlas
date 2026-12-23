@@ -83,6 +83,8 @@ BOARD_META = "board.yml"
 ENV_REF = re.compile(r"\$\(\w+\)")
 STRUCTURE_PROPS = ("compatible", "status", "reg")
 STRUCTURE_NODES = ("/chosen", "/aliases")
+PINCTRL_SETTING_PROPS = {"pull": ("bias-pull-up", "bias-pull-down", "bias-disable"), "drive": ("drive-open-drain", "drive-push-pull"),
+                         "speed": ("slew-rate",), "initial-level": ("output-high", "output-low")}
 LEAVE_OUT_PATH_MOVED = True
 MEMORY = re.compile(r"^(\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+\S+)?\s*$")
 
@@ -1775,7 +1777,8 @@ class Reader:
                         self.gpio_entry(path, name, ctrl, cells)
 
     def pinctrl_group(self, owner: str, group: str) -> None:
-        deps = [self.dt_slice(owner, "pinctrl-0")] + [self.dt_slice(group, p) for p in sorted(self.nodes[group].props) if p != "phandle"]
+        base = [self.dt_slice(owner, "pinctrl-0"), self.dt_slice(group, "pinmux")]
+        deps = {setting: base + [self.dt_slice(group, p) for p in props] for setting, props in PINCTRL_SETTING_PROPS.items()}
         cite = {"src": self.dts_out, "key": group}
         gname = group.rsplit("/", 1)[-1]
         for mux in self.ints(group, "pinmux"):
@@ -1789,17 +1792,17 @@ class Reader:
             function = "analog" if mode == PINMUX_ANALOG else "gpio" if mode == PINMUX_GPIO else "alternate"
             signal = re.sub(rf"_p{port.lower()}{line_}$", "", gname).upper()
             props = self.nodes[group].props
-            args = dict(cites=[cite], deps=deps, label=gname)
-            self.line("pin", pin, "function", function, **args)
-            self.line("pin", pin, "signal", signal, **args)
+            args = lambda setting: dict(cites=[cite], deps=deps.get(setting, base), label=gname)
+            self.line("pin", pin, "function", function, **args("function"))
+            self.line("pin", pin, "signal", signal, **args("signal"))
             pull = "up" if "bias-pull-up" in props else "down" if "bias-pull-down" in props else "none"
-            self.line("pin", pin, "pull", pull, **args)
+            self.line("pin", pin, "pull", pull, **args("pull"))
             drive = "none" if function == "analog" else "open-drain" if "drive-open-drain" in props else "push-pull"
-            self.line("pin", pin, "drive", drive, **args)
+            self.line("pin", pin, "drive", drive, **args("drive"))
             if "slew-rate" in props:
-                self.line("pin", pin, "speed", (self.strings(group, "slew-rate") or [None])[0], **args)
+                self.line("pin", pin, "speed", (self.strings(group, "slew-rate") or [None])[0], **args("speed"))
             if "output-high" in props or "output-low" in props:
-                self.line("pin", pin, "initial-level", "high" if "output-high" in props else "low", **args)
+                self.line("pin", pin, "initial-level", "high" if "output-high" in props else "low", **args("initial-level"))
             direction = None
             if function == "analog":
                 direction = "out" if signal.startswith("DAC") else "in"
@@ -1808,7 +1811,7 @@ class Reader:
                 if direction is None and re.search(r"_CH\d+N?$", signal):
                     direction = "out"
             if direction:
-                self.line("pin", pin, "direction", direction, basis="inferred", **args)
+                self.line("pin", pin, "direction", direction, basis="inferred", **args("direction"))
 
     def gpio_entry(self, path: str, name: str, ctrl: str | None, cells: list[int]) -> None:
         if not cells:
