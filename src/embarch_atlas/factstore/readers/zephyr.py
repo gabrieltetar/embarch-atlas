@@ -79,6 +79,7 @@ DT_GEN = re.compile(r"^#define (DT_N(?:_S_\w+?)?)_(PATH|ORD) (.+)$")
 STT_FUNC, STT_OBJECT = 2, 1
 SHT_SYMTAB = 2
 SHF_ALLOC = 0x2
+LEAVE_OUT_PATH_MOVED = True
 MEMORY = re.compile(r"^(\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+\S+)?\s*$")
 
 
@@ -1655,7 +1656,7 @@ class Reader:
                 self.path_bounds.append(s["addr"] + min(hits))
 
     def path_moved(self, addr: int) -> bool:
-        return any(addr > b and addr >> 24 == b >> 24 for b in self.path_bounds)
+        return LEAVE_OUT_PATH_MOVED and any(addr > b and addr >> 24 == b >> 24 for b in self.path_bounds)
 
     def okay(self, path: str | None) -> bool:
         while path:
@@ -2058,7 +2059,7 @@ class Reader:
                 address = f"link:{self.slug}:{st.esc(s['name'])}"
                 if self.L.get(address):
                     continue
-                moved, grows = self.path_moved(s["addr"]), s["index"] in self.path_sections
+                moved, grows = self.path_moved(s["addr"]), LEAVE_OUT_PATH_MOVED and s["index"] in self.path_sections
                 if moved or grows:
                     self.note("a section's address or size left out: it moves with the build folder's path")
                 self.L.fact(address, {"name": s["name"], "what": "section", "state": "kept", "addr": None if moved else f"0x{s['addr']:08x}",

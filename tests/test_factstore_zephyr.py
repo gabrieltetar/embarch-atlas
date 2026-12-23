@@ -248,3 +248,14 @@ def test_the_parsers_on_small_inputs():
     assert k.reverse == [("A", "B")] and set(k.blocks) == {"A", "B"}
     assert zr.prop_quantity("output-voltage-max-microvolt", 5000000) == st.quantity("5 V")
     assert zr.name_quantity("CHARGE_LIMIT_MA", 1500) == st.quantity("1.5 A")
+
+
+def test_with_the_switch_off_the_moved_addresses_are_kept_as_read_and_a_second_build_differs(tmp_path, monkeypatch):
+    monkeypatch.setattr(zr, "LEAVE_OUT_PATH_MOVED", False)
+    t = zf.make(tmp_path)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    other = zf.build(tmp_path / "build-b", each="kelp-fw-second")
+    again = readers.build({**t["roots"], "build": other}, t["request"], tmp_path / "again")
+    assert st.check(store) == [] and fact(store, "symb:kelp:kelp_limits")["v"]["addr"] == "0x08001040"
+    assert fact(store, "link:kelp:.rodata")["v"]["size"] > 0
+    assert again.manifest["content"] != store.manifest["content"]
