@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A reader's versions answer",
+  "description": "What the versions entry point returns for a store and a tree: the staleness check runs on it with no build.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "versions",
+    "new",
+    "unseen"
+  ],
+  "properties": {
+    "versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "new": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "root",
+          "path"
+        ],
+        "properties": {
+          "root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "unseen": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^src:"
+      }
+    }
+  }
+}

@@ -1,0 +1,574 @@
+{
+ "content": "8db6af1629e43ec55f358108d38d9c3ab69d217b1acb7bd9dd214222bcdeaae8",
+ "contract": "2.0.0",
+ "coverage": [
+  {
+   "kind": "part",
+   "of": "board:hull",
+   "sources": [
+    "src:doc:hull-schematic-a"
+   ]
+  },
+  {
+   "kind": "pad",
+   "of": "board:hull",
+   "sources": [
+    "src:doc:hull-schematic-a"
+   ]
+  },
+  {
+   "kind": "bom",
+   "of": "board:hull",
+   "sources": [
+    "src:doc:hull-bom-a"
+   ]
+  },
+  {
+   "kind": "call",
+   "of": "img:app",
+   "sources": [
+    "src:out:app:zephyr/zephyr.elf"
+   ]
+  }
+ ],
+ "files": {
+  "facts/binding.jsonl": "ae9c5d58d0a2efef76ec5aff32ec49c87775c876a90bd5ddeb1760b7eb526a35",
+  "facts/board.jsonl": "c7793c9bc4963c5a3aeae291148679a65176996ffbdadac87711cbcf607069c6",
+  "facts/code.jsonl": "91a8ba101ef81e29ef715b3b27ffd9e03af8f61b4063b6ce0fd8dc81a457fe42",
+  "facts/knowledge.jsonl": "ffb9741ef855a8888d6b9623bc383f2e0ccb852c8436331c0797abd90d1338a5",
+  "facts/product.jsonl": "aa63221208d67d11d8e9dee3a9d150586e4ed6f14aa25f7d87ca7170c8b48afe",
+  "facts/silicon.jsonl": "17232096b5b2a1cb158e1e3cf1e0a13be86080bbbf418bd6ff6fa7c586ec9228",
+  "findings.jsonl": "8ac7f51f449bdb03c59e74a2e4bf424921ab944978d84121ef97cd0b7c57df71",
+  "sources.jsonl": "056b5f938b50621b2e86756ff88b4f021f1553d51f7017323be830a883caf0e0"
+ },
+ "hardware": [
+  {
+   "boards": [
+    {
+     "board": "hull",
+     "revision": "A",
+     "reworks": []
+    },
+    {
+     "board": "mast",
+     "revision": "A",
+     "reworks": []
+    }
+   ],
+   "id": "hwc:hull-a",
+   "key": "2ebfffc00dce",
+   "variant": "default"
+  },
+  {
+   "base": "hwc:hull-a",
+   "boards": [
+    {
+     "board": "hull",
+     "revision": "A",
+     "reworks": [
+      "rw:hull:lamp-swap"
+     ]
+    },
+    {
+     "board": "mast",
+     "revision": "A",
+     "reworks": []
+    }
+   ],
+   "id": "hwc:hull-a-lampfix",
+   "key": "1fa84971270a",
+   "variant": "default"
+  }
+ ],
+ "images": [
+  {
+   "binding": "zephyr",
+   "built": true,
+   "chip": "chip:stm32g071",
+   "ic": "ic-ef7e3068c9fa",
+   "id": "img:app",
+   "identity": {
+    "binding": "zephyr",
+    "board": "brinewatch_hull",
+    "conf": [
+     "app/prj.conf"
+    ],
+    "defines": [],
+    "image": "app",
+    "overlays": [],
+    "platform": {
+     "name": "zephyr",
+     "root": "zephyr",
+     "version": "4.1.0"
+    },
+    "recipe": {
+     "by": "project",
+     "steps": [
+      "west build -b brinewatch_hull app"
+     ]
+    },
+    "revision": "A",
+    "snippets": [],
+    "sysbuild": false,
+    "toolchain": {
+     "name": "arm-none-eabi-gcc",
+     "version": "12.2.1"
+    }
+   },
+   "name": "app",
+   "outputs": [
+    "src:out:app:zephyr/zephyr.dts",
+    "src:out:app:zephyr/.config",
+    "src:out:app:zephyr/zephyr.elf"
+   ],
+   "pairing": {
+    "basis": {
+     "by": "engineer",
+     "on": "2031-03-04",
+     "src": "src:decl:pairing",
+     "text": "every image runs on hull A and mast A, today's documents"
+    },
+    "configs": [
+     "hwc:hull-a",
+     "hwc:hull-a-lampfix"
+    ],
+    "default": "hwc:hull-a",
+    "documents": [
+     "src:doc:hull-schematic-a",
+     "src:doc:hull-bom-a",
+     "src:doc:mast-schematic-a",
+     "src:doc:lps22hb-datasheet",
+     "src:doc:stm32g071-svd",
+     "src:doc:stm32g071-datasheet",
+     "src:doc:stm32g0-family",
+     "src:doc:nrf52832-svd",
+     "src:doc:brinewatch-prd",
+     "src:doc:iec-60529"
+    ],
+    "prov": "engineer-declared"
+   },
+   "part": "part:hull:U1",
+   "platform": {
+    "name": "zephyr",
+    "root": "zephyr",
+    "version": "4.1.0"
+   },
+   "role": "application",
+   "target": "app"
+  },
+  {
+   "binding": "cmsis",
+   "built": true,
+   "chip": "chip:stm32g071",
+   "ic": "ic-5184ee6f6533",
+   "id": "img:loader",
+   "identity": {
+    "binding": "cmsis",
+    "configuration": "release",
+    "defines": [],
+    "image": "loader",
+    "platform": {
+     "name": "cmsis-device-g0",
+     "root": "fw",
+     "version": "1.4.3"
+    },
+    "project": "loader/Makefile",
+    "recipe": {
+     "by": "atlas",
+     "reproduces": "0e993c1464f6531e5db1b205cc572b001746a0bd0493e323915861ae547803d4",
+     "steps": [
+      "make -C loader"
+     ]
+    },
+    "toolchain": {
+     "name": "arm-none-eabi-gcc",
+     "version": "12.2.1"
+    }
+   },
+   "name": "loader",
+   "outputs": [
+    "src:out:loader:loader.elf"
+   ],
+   "pairing": {
+    "basis": {
+     "by": "engineer",
+     "on": "2031-03-04",
+     "src": "src:decl:pairing",
+     "text": "every image runs on hull A and mast A, today's documents"
+    },
+    "configs": [
+     "hwc:hull-a",
+     "hwc:hull-a-lampfix"
+    ],
+    "default": "hwc:hull-a",
+    "documents": [
+     "src:doc:hull-schematic-a",
+     "src:doc:hull-bom-a",
+     "src:doc:mast-schematic-a",
+     "src:doc:lps22hb-datasheet",
+     "src:doc:stm32g071-svd",
+     "src:doc:stm32g071-datasheet",
+     "src:doc:stm32g0-family",
+     "src:doc:nrf52832-svd",
+     "src:doc:brinewatch-prd",
+     "src:doc:iec-60529"
+    ],
+    "prov": "engineer-declared"
+   },
+   "part": "part:hull:U1",
+   "platform": {
+    "name": "cmsis-device-g0",
+    "root": "fw",
+    "version": "1.4.3"
+   },
+   "role": "bootloader",
+   "target": "loader/Makefile"
+  },
+  {
+   "binding": "stm32cube",
+   "built": true,
+   "chip": "chip:stm32g071",
+   "ic": "ic-f64825113c46",
+   "id": "img:probe",
+   "identity": {
+    "binding": "stm32cube",
+    "configuration": "Debug",
+    "defines": [
+     "USE_HAL_DRIVER"
+    ],
+    "image": "probe",
+    "platform": {
+     "name": "STM32CubeG0",
+     "root": "cubeg0",
+     "version": "1.6.1"
+    },
+    "project": "probe/probe.ioc",
+    "recipe": {
+     "by": "project",
+     "steps": [
+      "headless IDE build of probe, configuration Debug"
+     ]
+    },
+    "toolchain": {
+     "name": "arm-none-eabi-gcc",
+     "version": "12.2.1"
+    }
+   },
+   "name": "probe",
+   "outputs": [
+    "src:out:probe:probe.elf",
+    "src:out:probe:main.i"
+   ],
+   "pairing": {
+    "basis": {
+     "by": "engineer",
+     "on": "2031-03-04",
+     "src": "src:decl:pairing",
+     "text": "every image runs on hull A and mast A, today's documents"
+    },
+    "configs": [
+     "hwc:hull-a",
+     "hwc:hull-a-lampfix"
+    ],
+    "default": "hwc:hull-a",
+    "documents": [
+     "src:doc:hull-schematic-a",
+     "src:doc:hull-bom-a",
+     "src:doc:mast-schematic-a",
+     "src:doc:lps22hb-datasheet",
+     "src:doc:stm32g071-svd",
+     "src:doc:stm32g071-datasheet",
+     "src:doc:stm32g0-family",
+     "src:doc:nrf52832-svd",
+     "src:doc:brinewatch-prd",
+     "src:doc:iec-60529"
+    ],
+    "prov": "engineer-declared"
+   },
+   "part": "part:hull:U1",
+   "platform": {
+    "name": "STM32CubeG0",
+    "root": "cubeg0",
+    "version": "1.6.1"
+   },
+   "role": "factory-test",
+   "target": "probe/probe.ioc"
+  },
+  {
+   "binding": "nrf5-sdk",
+   "built": true,
+   "chip": "chip:nrf52832",
+   "ic": "ic-9eb76985470c",
+   "id": "img:radio",
+   "identity": {
+    "binding": "nrf5-sdk",
+    "defines": [
+     "BOARD_MAST"
+    ],
+    "image": "radio",
+    "makefile": "radio/Makefile",
+    "platform": {
+     "name": "nRF5 SDK",
+     "root": "nrf5-sdk",
+     "version": "17.1.0"
+    },
+    "recipe": {
+     "by": "project",
+     "steps": [
+      "make -C radio nrf52832_xxaa"
+     ]
+    },
+    "target": "nrf52832_xxaa",
+    "toolchain": {
+     "name": "arm-none-eabi-gcc",
+     "version": "12.2.1"
+    }
+   },
+   "name": "radio",
+   "outputs": [
+    "src:out:radio:radio.out",
+    "src:out:radio:pins.i"
+   ],
+   "pairing": {
+    "basis": {
+     "by": "engineer",
+     "on": "2031-03-04",
+     "src": "src:decl:pairing",
+     "text": "every image runs on hull A and mast A, today's documents"
+    },
+    "configs": [
+     "hwc:hull-a",
+     "hwc:hull-a-lampfix"
+    ],
+    "default": "hwc:hull-a",
+    "documents": [
+     "src:doc:hull-schematic-a",
+     "src:doc:hull-bom-a",
+     "src:doc:mast-schematic-a",
+     "src:doc:lps22hb-datasheet",
+     "src:doc:stm32g071-svd",
+     "src:doc:stm32g071-datasheet",
+     "src:doc:stm32g0-family",
+     "src:doc:nrf52832-svd",
+     "src:doc:brinewatch-prd",
+     "src:doc:iec-60529"
+    ],
+    "prov": "engineer-declared"
+   },
+   "part": "part:mast:U1",
+   "platform": {
+    "name": "nRF5 SDK",
+    "root": "nrf5-sdk",
+    "version": "17.1.0"
+   },
+   "role": "application",
+   "target": "radio/Makefile"
+  },
+  {
+   "binding": "zephyr",
+   "built": false,
+   "chip": "chip:stm32g071",
+   "ic": "ic-bc2a66aa9f66",
+   "id": "img:demo",
+   "identity": {
+    "binding": "zephyr",
+    "board": "brinewatch_hull",
+    "conf": [
+     "demo/prj.conf"
+    ],
+    "defines": [],
+    "image": "demo",
+    "overlays": [],
+    "platform": {
+     "name": "zephyr",
+     "root": "zephyr",
+     "version": "4.1.0"
+    },
+    "recipe": {
+     "by": "project",
+     "steps": [
+      "west build -b brinewatch_hull demo"
+     ]
+    },
+    "revision": "A",
+    "snippets": [],
+    "sysbuild": false,
+    "toolchain": {
+     "name": "arm-none-eabi-gcc",
+     "version": "12.2.1"
+    }
+   },
+   "name": "demo",
+   "outputs": [],
+   "pairing": {
+    "basis": {
+     "by": "engineer",
+     "on": "2031-03-04",
+     "src": "src:decl:pairing",
+     "text": "every image runs on hull A and mast A, today's documents"
+    },
+    "configs": [
+     "hwc:hull-a",
+     "hwc:hull-a-lampfix"
+    ],
+    "default": "hwc:hull-a",
+    "documents": [
+     "src:doc:hull-schematic-a",
+     "src:doc:hull-bom-a",
+     "src:doc:mast-schematic-a",
+     "src:doc:lps22hb-datasheet",
+     "src:doc:stm32g071-svd",
+     "src:doc:stm32g071-datasheet",
+     "src:doc:stm32g0-family",
+     "src:doc:nrf52832-svd",
+     "src:doc:brinewatch-prd",
+     "src:doc:iec-60529"
+    ],
+    "prov": "engineer-declared"
+   },
+   "part": "part:hull:U1",
+   "platform": {
+    "name": "zephyr",
+    "root": "zephyr",
+    "version": "4.1.0"
+   },
+   "role": "demo",
+   "target": "demo",
+   "unbuilt": "the link fails at this commit: undefined reference to demo_main"
+  }
+ ],
+ "project": "brinewatch",
+ "readers": [
+  {
+   "code": "3be5b7399129618805b92fed7c65baf877207ecc6b2ef4071ff259828dfdf9a6",
+   "name": "binding.zephyr",
+   "planes": [
+    "binding",
+    "code"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "372923210d1de6e17062b04af5003509cf0cb5289ceec1acff45e666fccb5e67",
+   "name": "binding.nrf5-sdk",
+   "planes": [
+    "binding",
+    "code"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "4f4c529d501f7bac2e90135ad468665a6a0eb652d943c9666539dd4339f13e57",
+   "name": "binding.stm32cube",
+   "planes": [
+    "binding",
+    "code"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "d8cd9b0570c68e9e0abb6f68d51092bf5b9b40f70d304831e13a33306da7ed85",
+   "name": "binding.cmsis",
+   "planes": [
+    "binding",
+    "code"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "8758cc8cc4fa00d23ca46a511d163803333482d6ae71c3439dd909353ffba57b",
+   "imported": {
+    "from": "embarch/atlas/board",
+    "tool": "embarch-atlas 0.1.0",
+    "version": "ee05b05fb1f475d25a5938ac92de946674f4d693a46e57e0fd5838ff46764e99"
+   },
+   "name": "board",
+   "planes": [
+    "board"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "f6f09bb3fc934809f17009a4879c4d5a4ed404c409585c2f1ea9bae51097126d",
+   "imported": {
+    "from": "embarch/atlas/silicon",
+    "tool": "embarch-atlas 0.1.0",
+    "version": "ee05b05fb1f475d25a5938ac92de946674f4d693a46e57e0fd5838ff46764e99"
+   },
+   "name": "silicon",
+   "planes": [
+    "silicon"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "5a5c3768dc0cddbce9df4ef768b3c5d4d03200d2eaeab68d7c24c7a7e946fed8",
+   "imported": {
+    "from": "embarch/atlas/knowledge",
+    "tool": "embarch-atlas 0.1.0",
+    "version": "ee05b05fb1f475d25a5938ac92de946674f4d693a46e57e0fd5838ff46764e99"
+   },
+   "name": "knowledge",
+   "planes": [
+    "knowledge"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "1b39b2f7edb05583c1b468a1f7507c4b9ba731aafda440c8e21815b702c2df0f",
+   "name": "product",
+   "planes": [
+    "product"
+   ],
+   "version": "0.1.0"
+  },
+  {
+   "code": "002100047f99cd145349e62bce74c244bf874813e2298cc4d8db67cb7ff84cdb",
+   "name": "rules",
+   "planes": [],
+   "version": "0.2.0"
+  }
+ ],
+ "state": {
+  "id": "fs-b07cef20c43c",
+  "label": "head",
+  "roots": [
+   {
+    "commit": "c3f96615105a7890cb5b5c10eb402896f331358d",
+    "dirty": [
+     {
+      "path": "app/boards/brinewatch_hull.dts",
+      "version": "074afd9f51d4741b5552b6d240376ba59741e40cbf890e06e197ea289b694cc5"
+     }
+    ],
+    "name": "fw",
+    "role": "firmware",
+    "untracked": []
+   },
+   {
+    "commit": "cd28462a71c3d0b0b830edc86dec006180165a15",
+    "dirty": [],
+    "name": "zephyr",
+    "role": "platform",
+    "untracked": []
+   },
+   {
+    "commit": "c93e7978ccebcca68cb82c0e090d606c1c65f25c",
+    "dirty": [],
+    "name": "cubeg0",
+    "role": "sdk",
+    "untracked": []
+   },
+   {
+    "commit": null,
+    "dirty": [],
+    "name": "nrf5-sdk",
+    "role": "sdk",
+    "tree": "466dac13ba88f4bec6bf69fdd0e836443c2afb5dc13702e111de17662dd927df",
+    "untracked": []
+   }
+  ]
+ },
+ "target": "product",
+ "version": "fm-2.0.0-2451adbe"
+}

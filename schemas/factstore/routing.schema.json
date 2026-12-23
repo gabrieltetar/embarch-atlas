@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Where one question or case is scored (a line of routing.jsonl)",
+  "description": "Made by python -m embarch_atlas.factstore.routing from the tune files and a folder of stores, with no hand mapping: an item goes to the store built at its state whose target its text names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "item",
+    "kind",
+    "state",
+    "store",
+    "image"
+  ],
+  "properties": {
+    "item": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "question",
+        "case"
+      ]
+    },
+    "state": {
+      "type": "string",
+      "description": "The item's state, or the head state for a question."
+    },
+    "store": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The store's folder name, or null when unrouted."
+    },
+    "image": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The store's one built image; null when it has several, and a probe then names the image in its addresses."
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}

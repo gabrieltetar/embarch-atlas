@@ -1,49 +1,484 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "One store's score (the scorer's --json output)",
-  "description": "What the owner's table is printed from, one per family.",
+  "title": "One family's score (the scorer's --json output)",
+  "description": "What one row of the owner's table is printed from: every store of the family, each item scored in the store and image the routing names.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "family", "store", "contract_errors", "facts", "needs", "chip_use", "determinism", "cases", "staleness", "cost"],
+  "required": [
+    "schema",
+    "family",
+    "contract",
+    "versions",
+    "stores",
+    "unrouted",
+    "contract_errors",
+    "facts",
+    "needs",
+    "chip_use",
+    "determinism",
+    "cases",
+    "staleness",
+    "cost"
+  ],
   "properties": {
-    "schema": {"const": 1},
-    "family": {"type": "string"},
-    "store": {"type": "object", "additionalProperties": false, "required": ["project", "state", "version", "contract", "content"], "properties": {"project": {"type": "string"}, "state": {"type": "string"}, "version": {"type": "string"}, "contract": {"type": "string"}, "content": {"type": "string"}}},
-    "contract_errors": {"type": "array", "items": {"type": "string"}},
-    "facts": {"type": "object", "additionalProperties": {"type": "object", "required": ["held", "gap"]}},
+    "schema": {
+      "const": 2
+    },
+    "family": {
+      "type": "string"
+    },
+    "contract": {
+      "type": "string"
+    },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "built",
+        "rows"
+      ],
+      "properties": {
+        "built": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "store",
+              "state",
+              "version",
+              "content",
+              "unbuilt",
+              "errors"
+            ],
+            "properties": {
+              "store": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "contract": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "images": {
+                "type": "integer"
+              },
+              "unbuilt": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "unrouted": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "contract_errors": {
+      "type": "integer"
+    },
+    "facts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "held",
+          "gap",
+          "absent",
+          "na"
+        ],
+        "properties": {
+          "held": {
+            "type": "integer"
+          },
+          "gap": {
+            "type": "integer"
+          },
+          "absent": {
+            "type": "integer"
+          },
+          "na": {
+            "type": "integer"
+          }
+        }
+      }
+    },
     "needs": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["questions", "answerable", "answerable_share", "needs", "counts", "held_share", "by_plane", "rows"],
+      "required": [
+        "questions",
+        "answerable",
+        "answerable_share",
+        "outside_questions",
+        "no_inside",
+        "needs",
+        "inside",
+        "counts",
+        "held_share",
+        "by_plane",
+        "outside_reasons",
+        "probe_errors",
+        "rows"
+      ],
       "properties": {
-        "questions": {"type": "integer"},
-        "answerable": {"type": "integer", "description": "Questions whose every need is held above proposed, or outside."},
-        "answerable_share": {"type": ["string", "null"]},
-        "needs": {"type": "integer"},
-        "counts": {"$ref": "#/$defs/need_counts"},
-        "held_share": {"type": ["string", "null"], "description": "Held above proposed, over the needs not outside."},
-        "by_plane": {"type": "object", "additionalProperties": {"$ref": "#/$defs/need_counts"}},
-        "rows": {"type": "array"}
+        "questions": {
+          "type": "integer"
+        },
+        "answerable": {
+          "type": "integer",
+          "description": "Questions whose every need is held above proposed."
+        },
+        "answerable_share": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outside_questions": {
+          "type": "integer",
+          "description": "Questions with at least one need outside."
+        },
+        "no_inside": {
+          "type": "integer",
+          "description": "Questions with no need inside the boundary."
+        },
+        "needs": {
+          "type": "integer"
+        },
+        "inside": {
+          "type": "integer",
+          "description": "Needs neither outside nor unrouted: the denominator of held_share."
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "held",
+            "held-proposed",
+            "gap",
+            "missing",
+            "outside",
+            "no-probe",
+            "unrouted"
+          ],
+          "properties": {
+            "held": {
+              "type": "integer"
+            },
+            "held-proposed": {
+              "type": "integer"
+            },
+            "gap": {
+              "type": "integer"
+            },
+            "missing": {
+              "type": "integer"
+            },
+            "outside": {
+              "type": "integer"
+            },
+            "no-probe": {
+              "type": "integer"
+            },
+            "unrouted": {
+              "type": "integer"
+            }
+          }
+        },
+        "held_share": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by_plane": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "held",
+              "held-proposed",
+              "gap",
+              "missing",
+              "outside",
+              "no-probe",
+              "unrouted"
+            ],
+            "properties": {
+              "held": {
+                "type": "integer"
+              },
+              "held-proposed": {
+                "type": "integer"
+              },
+              "gap": {
+                "type": "integer"
+              },
+              "missing": {
+                "type": "integer"
+              },
+              "outside": {
+                "type": "integer"
+              },
+              "no-probe": {
+                "type": "integer"
+              },
+              "unrouted": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "outside_reasons": {
+          "type": "object"
+        },
+        "probe_errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array"
+        }
       }
     },
-    "chip_use": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["binding", "built", "read", "inferred", "confirmed", "gap"], "properties": {"binding": {"type": "string"}, "built": {"type": "boolean"}, "read": {"type": "integer"}, "inferred": {"type": "integer"}, "confirmed": {"type": "integer"}, "gap": {"type": "integer"}}}},
-    "determinism": {"type": "object", "additionalProperties": false, "required": ["checked", "same", "differing"], "properties": {"checked": {"type": "boolean"}, "same": {"type": ["boolean", "null"]}, "differing": {"type": "array", "items": {"type": "string"}}}},
+    "chip_use": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "images",
+        "slots",
+        "read",
+        "inferred",
+        "confirmed",
+        "gap",
+        "absent",
+        "na",
+        "rows"
+      ],
+      "properties": {
+        "images": {
+          "type": "integer"
+        },
+        "slots": {
+          "type": "integer"
+        },
+        "read": {
+          "type": "integer"
+        },
+        "inferred": {
+          "type": "integer"
+        },
+        "confirmed": {
+          "type": "integer"
+        },
+        "gap": {
+          "type": "integer"
+        },
+        "absent": {
+          "type": "integer"
+        },
+        "na": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "array"
+        }
+      }
+    },
+    "determinism": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checked",
+        "same",
+        "rows"
+      ],
+      "properties": {
+        "checked": {
+          "type": "integer"
+        },
+        "same": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rows": {
+          "type": "array"
+        }
+      }
+    },
     "cases": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["cases", "counts", "raised_share", "findings", "rows"],
+      "required": [
+        "cases",
+        "routed",
+        "unscored",
+        "counts",
+        "raised_share",
+        "bridges",
+        "findings",
+        "probe_errors",
+        "rows"
+      ],
       "properties": {
-        "cases": {"type": "integer"},
-        "counts": {"type": "object", "additionalProperties": false, "required": ["raised", "comparable", "one-side", "no-side", "no-probe"], "properties": {"raised": {"type": "integer"}, "comparable": {"type": "integer"}, "one-side": {"type": "integer"}, "no-side": {"type": "integer"}, "no-probe": {"type": "integer"}}},
-        "raised_share": {"type": ["string", "null"]},
-        "findings": {"type": "object"},
-        "rows": {"type": "array"}
+        "cases": {
+          "type": "integer",
+          "description": "Scored cases."
+        },
+        "routed": {
+          "type": "integer"
+        },
+        "unscored": {
+          "type": "integer"
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raised-rule",
+            "raised-bridge",
+            "comparable",
+            "one-side",
+            "no-side",
+            "no-probe",
+            "unrouted"
+          ],
+          "properties": {
+            "raised-rule": {
+              "type": "integer"
+            },
+            "raised-bridge": {
+              "type": "integer"
+            },
+            "comparable": {
+              "type": "integer"
+            },
+            "one-side": {
+              "type": "integer"
+            },
+            "no-side": {
+              "type": "integer"
+            },
+            "no-probe": {
+              "type": "integer"
+            },
+            "unrouted": {
+              "type": "integer"
+            }
+          }
+        },
+        "raised_share": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Raised by a rule or a bridge, over the routed scored cases."
+        },
+        "bridges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "case",
+              "bridge",
+              "prov",
+              "by"
+            ],
+            "properties": {
+              "case": {
+                "type": "string"
+              },
+              "bridge": {
+                "type": "string"
+              },
+              "prov": {
+                "type": "string"
+              },
+              "by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "findings": {
+          "type": "object"
+        },
+        "probe_errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array"
+        }
       }
     },
-    "staleness": {"type": "object", "required": ["edits", "stale", "stale_named", "fresh", "kept_fresh", "refreshed", "refresh_ok", "rows"]},
-    "cost": {"type": "object", "required": ["build", "update"]}
-  },
-  "$defs": {
-    "need_counts": {"type": "object", "additionalProperties": false, "required": ["held", "held-proposed", "gap", "missing", "outside", "no-probe"], "properties": {"held": {"type": "integer"}, "held-proposed": {"type": "integer"}, "gap": {"type": "integer"}, "missing": {"type": "integer"}, "outside": {"type": "integer"}, "no-probe": {"type": "integer"}}}
+    "staleness": {
+      "type": "object",
+      "required": [
+        "edits",
+        "changed",
+        "stale_named",
+        "unchanged",
+        "kept_fresh",
+        "marked_stale",
+        "refreshed",
+        "refresh_ok",
+        "rows"
+      ]
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "build",
+        "update"
+      ]
+    }
   }
 }

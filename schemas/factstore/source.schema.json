@@ -4,20 +4,158 @@
   "description": "Everything a fact cites, with the version it was read at, so freshness is computed per fact.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "kind", "role", "path", "version"],
+  "required": [
+    "id",
+    "kind",
+    "role",
+    "path",
+    "version"
+  ],
   "properties": {
-    "id": {"type": "string", "pattern": "^src:(fw|doc|out|set|decl):\\S+$"},
-    "kind": {"enum": ["file", "document", "output", "set", "declaration"]},
-    "role": {"type": "string"},
-    "path": {"type": "string", "description": "What a stale mark names."},
-    "version": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$", "description": "A content hash. A set's hashes its members and their versions."},
-    "label": {"type": "string", "description": "A document's own edition, as printed on it."},
-    "members": {"type": "array", "items": {"type": "string", "pattern": "^src:"}},
-    "from": {"type": "string", "pattern": "^src:set:", "description": "The set of inputs a build output was made from."},
-    "slice_of": {"type": "string", "pattern": "^src:fw:", "description": "A part of a file with its own version (a devicetree property, a configuration symbol), so an edit elsewhere in the file leaves its facts fresh."}
+    "id": {
+      "type": "string",
+      "pattern": "^src:(fw|doc|out|set|slice|tool|decl):\\S+$"
+    },
+    "kind": {
+      "enum": [
+        "file",
+        "document",
+        "output",
+        "set",
+        "slice",
+        "tool",
+        "declaration"
+      ]
+    },
+    "role": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "What a stale mark names. A file's is relative to its root, an output's to its build folder."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "description": "A content hash. A set's hashes its members and their versions. An output's hashes its role, its path and its set's version, never its bytes: a linked image embeds its build folder, and the raw hash is in build.json."
+    },
+    "root": {
+      "type": "string",
+      "description": "file: the state root the path is under."
+    },
+    "label": {
+      "type": "string",
+      "description": "A document's own edition, or a tool's version text."
+    },
+    "board": {
+      "type": "string",
+      "description": "schematic, bom: the board it draws."
+    },
+    "revision": {
+      "type": "string",
+      "description": "schematic, bom: that board's revision."
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^src:"
+      }
+    },
+    "roots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "set: globs over <root>:<path>. A new file matching one widens the set, and the facts that rest on it read unknown."
+    },
+    "from": {
+      "type": "string",
+      "description": "output: the set of inputs it was made from.",
+      "pattern": "^src:set:"
+    },
+    "made_by": {
+      "enum": [
+        "build",
+        "reader"
+      ],
+      "description": "output: reader when the reader made it (a preprocessed unit). Its set then holds the tool and the file its flags came from."
+    },
+    "of": {
+      "type": "string",
+      "description": "slice: the set of inputs it is cut from.",
+      "pattern": "^src:set:"
+    },
+    "key": {
+      "type": "string",
+      "description": "slice: the node and property, symbol, macro or initializer it is."
+    },
+    "in": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^src:fw:"
+      },
+      "description": "slice: the files that hold an assignment to it at this state."
+    }
   },
   "allOf": [
-    {"if": {"properties": {"kind": {"const": "set"}}}, "then": {"required": ["members"]}},
-    {"if": {"properties": {"kind": {"const": "output"}}}, "then": {"required": ["from"]}}
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "file"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "root"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "set"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "members"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "output"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "from"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "slice"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "of",
+          "key"
+        ]
+      }
+    }
   ]
 }

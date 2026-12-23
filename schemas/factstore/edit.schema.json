@@ -1,16 +1,77 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "One edit case (a line of edits.jsonl)",
-  "description": "An uncommitted edit, the facts it must stale and leave fresh before the next build, and the values the refreshed store must hold after it.",
+  "description": "Made by script: two states of one tree (a before-fix commit and its fix, or a scripted one-line edit), the reader's versions entry point run on the edited tree against the before store, and the two stores the edited tree gives. No address is written by hand: a fact that differs between the before store and the rebuilt one must have been marked stale, and one that does not must have stayed fresh.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "path", "versions", "stale", "fresh", "refreshed"],
+  "required": [
+    "id",
+    "store",
+    "paths",
+    "versions",
+    "rebuilt"
+  ],
   "properties": {
-    "id": {"type": "string"},
-    "path": {"type": "string"},
-    "versions": {"type": "object", "description": "The new version of each source the edit moved; a slice named with its old version stays fresh.", "additionalProperties": {"type": ["string", "null"]}},
-    "stale": {"type": "array", "items": {"type": "string"}},
-    "fresh": {"type": "array", "items": {"type": "string"}},
-    "refreshed": {"type": "object", "additionalProperties": {"type": "object", "required": ["field", "equals"], "properties": {"field": {"type": "string"}, "equals": {}}}}
+    "id": {
+      "type": "string"
+    },
+    "store": {
+      "type": "string",
+      "description": "The before store's folder name."
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "The edited files' paths, as a stale mark names them."
+    },
+    "versions": {
+      "type": "object",
+      "description": "The reader's answer: the version now of each source of the before store it could recompute, slices included; null for a deleted one.",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "new": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "root",
+          "path"
+        ],
+        "properties": {
+          "root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Input files the before store has no source for."
+    },
+    "unseen": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^src:"
+      },
+      "description": "Sources the reader could not read."
+    },
+    "updated": {
+      "type": "string",
+      "description": "The reader's update of the before store, as a folder relative to this file."
+    },
+    "rebuilt": {
+      "type": "string",
+      "description": "A from-scratch build of the edited tree, as a folder relative to this file."
+    }
   }
 }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fnmatch
 import functools
 import hashlib
 import json
@@ -14,14 +15,22 @@ MANIFEST = "store.json"
 SOURCES = "sources.jsonl"
 FINDINGS = "findings.jsonl"
 COST = "cost.json"
+BUILD = "build.json"
 HEX = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|ppm|[VAsFHWB%]?)\s*$")
-PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "µ": -6, "m": -3, "k": 3, "M": 6, "G": 9}
+QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµμmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|ppm|[VAsFHWB%]?)\s*$")
+PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "µ": -6, "μ": -6, "m": -3, "k": 3, "M": 6, "G": 9}
 RATIO = {"%": -2, "ppm": -6, "": 0}
 FIELD_TYPE = re.compile(r"^(s|i|b|q|x|a)(?::([a-z|]+))?(\[\])?(\?)?$")
+UNRESERVED = re.compile(r"[A-Za-z0-9_.+/$,@-]")
+ESCAPED = re.compile(r"%([0-9A-F]{2})")
+ORDINAL = re.compile(r"![0-9]+$")
+COVER_OF = re.compile(r"^(img:[a-z0-9_-]+|board:[a-z0-9_]+|chip:\S+|\*)$")
 BASIS = ("read", "inferred")
 INFERRED_PROV = ("proposed", "engineer-confirmed", "engineer-declared")
 FINDING_STATES = ("raised", "fixed", "not-run")
+MALFORMED = (KeyError, IndexError, TypeError, AttributeError, ValueError, StopIteration)
+UTF8 = "utf-8"
+EMPTY = "%00"
 
 
 @functools.lru_cache(maxsize=1)
@@ -38,7 +47,46 @@ def canon(obj: Any) -> str:
 
 
 def digest(text: str | bytes) -> str:
-    return hashlib.sha256(text.encode() if isinstance(text, str) else text).hexdigest()
+    return hashlib.sha256(text.encode(UTF8) if isinstance(text, str) else text).hexdigest()
+
+
+@functools.lru_cache(maxsize=1)
+def contract_digest() -> str:
+    return digest(DATA.read_bytes())
+
+
+def esc(name: str) -> str:
+    if not name:
+        return EMPTY
+    return "".join(c if UNRESERVED.fullmatch(c) else "".join(f"%{b:02X}" for b in c.encode(UTF8)) for c in name)
+
+
+def unesc(text: str) -> str:
+    if text == EMPTY:
+        return ""
+    out, i = bytearray(), 0
+    while i < len(text):
+        m = ESCAPED.match(text, i)
+        if m:
+            out.append(int(m.group(1), 16))
+            i = m.end()
+        else:
+            out += text[i].encode(UTF8)
+            i += 1
+    return out.decode(UTF8)
+
+
+def text_hash(text: str) -> str:
+    return digest(" ".join(text.split()))[:8]
+
+
+@functools.lru_cache(maxsize=None)
+def address_form(kind: str) -> re.Pattern:
+    tokens = contract()["address"]
+    name = tokens["name"]
+    form = contract()["kinds"][kind]["address"].replace("{s}", tokens["symbol"])
+    form = form.replace("{n}", name).replace("{i}", tokens["image"]).replace("{b}", tokens["board"])
+    return re.compile(f"^{form}$")
 
 
 def decimal_text(d: Decimal) -> str:
@@ -51,7 +99,7 @@ def decimal_text(d: Decimal) -> str:
 def quantity(text: str) -> dict[str, str]:
     m = QUANTITY.match(text)
     if not m:
-        raise ValueError(f"{text!r} is not a quantity: a number, an SI prefix and one of {', '.join(contract()['units'])}")
+        raise ValueError(f"{text!r} is not a quantity: a number, a decimal SI prefix and one of {', '.join(contract()['units'])}")
     number, prefix, unit = m.groups()
     if unit in RATIO:
         if prefix:
@@ -87,9 +135,14 @@ def image_config_id(identity: Mapping[str, Any]) -> str:
     return "ic-" + digest(canon(identity))[:12]
 
 
-def state_id(commit: str, dirty: Iterable[Mapping[str, str]], image_configs: Iterable[str]) -> str:
-    body = {"commit": commit, "dirty": sorted(({"path": d["path"], "version": d["version"]} for d in dirty), key=lambda d: d["path"]),
-            "images": sorted(image_configs)}
+def root_body(root: Mapping[str, Any]) -> dict:
+    listed = lambda rows: sorted(({"path": d["path"], "version": d["version"]} for d in rows or []), key=lambda d: d["path"])
+    return {"name": root["name"], "role": root["role"], "commit": root.get("commit"), "tree": root.get("tree"),
+            "dirty": listed(root.get("dirty")), "untracked": listed(root.get("untracked"))}
+
+
+def state_id(roots: Iterable[Mapping[str, Any]], image_configs: Iterable[str]) -> str:
+    body = {"roots": sorted((root_body(r) for r in roots), key=lambda r: r["name"]), "images": sorted(image_configs)}
     return "fs-" + digest(canon(body))[:12]
 
 
@@ -99,18 +152,24 @@ def hardware_key(boards: Iterable[Mapping[str, Any]], variant: str) -> str:
     return digest(canon(body))[:12]
 
 
-def store_version(readers: Iterable[Mapping[str, str]]) -> str:
-    body = sorted(({"name": r["name"], "version": r["version"]} for r in readers), key=lambda r: r["name"])
+def store_version(readers: Iterable[Mapping[str, Any]]) -> str:
+    body = {"contract": contract_digest(),
+            "readers": sorted(({"name": r["name"], "version": r["version"], "code": r.get("code")} for r in readers),
+                              key=lambda r: r["name"])}
     return f"fm-{VERSION}-{digest(canon(body))[:8]}"
+
+
+def output_version(role: str, path: str, made_from: str) -> str:
+    return digest(canon(["output", role, path, made_from]))
 
 
 def fact_key(fact: Mapping[str, Any]) -> str:
     configs = (fact.get("scope") or {}).get("configs")
-    return fact["a"] + "|" + (",".join(sorted(configs)) if configs else "*")
+    return str(fact.get("a")) + "|" + (",".join(sorted(configs)) if configs else "*")
 
 
-def finding_key(rule: str, config: str, subject: Iterable[str]) -> str:
-    return f"{rule}|{config}|{','.join(sorted(set(subject)))}"
+def finding_key(rule: str, config: str, image: str | None, field: str | None, subject: Iterable[str]) -> str:
+    return f"{rule}|{config}|{image or '*'}|{field or '*'}|{','.join(sorted(set(subject)))}"
 
 
 def kind_of(address: str) -> str:
@@ -121,38 +180,62 @@ def lines(rows: Iterable[Mapping[str, Any]]) -> str:
     return "".join(canon(r) + "\n" for r in rows)
 
 
+def read_text(path: Path) -> str:
+    return path.read_bytes().decode(UTF8)
+
+
+def write_text(path: Path, text: str) -> None:
+    path.write_bytes(text.encode(UTF8))
+
+
 def read_jsonl(path: Path) -> list[dict]:
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in read_text(path).splitlines() if line.strip()]
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(read_text(path)) if path.is_file() else {}
 
 
 class Store:
     def __init__(self, manifest: dict, sources: list[dict], facts: list[dict], findings: list[dict] | None = None,
-                 cost: dict | None = None, root: Path | None = None):
+                 cost: dict | None = None, root: Path | None = None, build: dict | None = None):
         self.manifest = manifest
         self.sources = {s["id"]: s for s in sources}
         self.facts = sorted(facts, key=fact_key)
         self.findings = sorted(findings or [], key=lambda f: f["key"])
         self.cost = cost or {}
+        self.build = build or {}
         self.root = root
         self.by_address: dict[str, list[dict]] = {}
+        self.by_kind: dict[str, list[dict]] = {}
         for f in self.facts:
-            self.by_address.setdefault(f["a"], []).append(f)
+            self.by_address.setdefault(f.get("a"), []).append(f)
+            self.by_kind.setdefault(f.get("kind"), []).append(f)
 
     @classmethod
     def load(cls, root: Path | str) -> "Store":
         root = Path(root)
-        manifest = json.loads((root / MANIFEST).read_text())
+        manifest = json.loads(read_text(root / MANIFEST))
         facts = [f for name in contract()["fact_files"] for f in read_jsonl(root / name)]
-        cost = json.loads((root / COST).read_text()) if (root / COST).is_file() else {}
-        return cls(manifest, read_jsonl(root / SOURCES), facts, read_jsonl(root / FINDINGS), cost, root)
+        return cls(manifest, read_jsonl(root / SOURCES), facts, read_jsonl(root / FINDINGS), read_json(root / COST), root,
+                   read_json(root / BUILD))
 
-    def image(self, image_id: str) -> dict | None:
-        return next((i for i in self.manifest["images"] if i["id"] == image_id), None)
+    def image(self, image_id: str | None) -> dict | None:
+        return next((i for i in self.manifest.get("images") or [] if i.get("id") == image_id), None)
 
     def config(self, config_id: str) -> dict | None:
-        return next((c for c in self.manifest["hardware"] if c["id"] == config_id), None)
+        return next((c for c in self.manifest.get("hardware") or [] if c.get("id") == config_id), None)
+
+    def default_config(self, image_id: str | None = None) -> str:
+        images = sorted(self.manifest["images"], key=lambda i: i["id"])
+        chosen = self.image(image_id) or images[0]
+        return chosen["pairing"]["default"]
+
+    def covered(self, kind: str, of: str | None) -> dict | None:
+        return next((c for c in self.manifest.get("coverage") or [] if c["kind"] == kind and of is not None and c["of"] in (of, "*")),
+                    None)
 
     def visible(self, fact: Mapping[str, Any], image: str | None = None, config: str | None = None) -> bool:
         scope = fact.get("scope") or {}
@@ -162,9 +245,9 @@ class Store:
 
     def select(self, kind: str | None = None, plane: str | None = None, image: str | None = None, config: str | None = None,
                held: bool = False) -> list[dict]:
-        return [f for f in self.facts
-                if (kind is None or f["kind"] == kind) and (plane is None or f["plane"] == plane)
-                and self.visible(f, image, config) and (not held or f["status"] == "held")]
+        pool = self.facts if kind is None else self.by_kind.get(kind, [])
+        return [f for f in pool
+                if (plane is None or f["plane"] == plane) and self.visible(f, image, config) and (not held or f["status"] == "held")]
 
     def get(self, address: str, config: str | None = None) -> dict | None:
         return next((f for f in self.by_address.get(address, []) if self.visible(f, None, config)), None)
@@ -180,8 +263,12 @@ class Store:
             return [source_id] + self.source_closure(s["from"], seen)
         return [source_id]
 
+    def fact_direct(self, fact: Mapping[str, Any]) -> list[str]:
+        direct = list(fact.get("deps") or []) or [c["src"] for c in fact.get("cites") or []]
+        return direct + list((fact.get("gap") or {}).get("searched") or []) + list((fact.get("absent") or {}).get("searched") or [])
+
     def fact_sources(self, fact: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> list[str]:
-        out = list(fact.get("deps") or []) or [c["src"] for c in fact.get("cites") or []]
+        out = self.fact_direct(fact)
         key = fact_key(fact)
         if key not in seen:
             for address in fact.get("premises") or []:
@@ -189,14 +276,36 @@ class Store:
                     out += self.fact_sources(premise, seen | {key})
         return sorted({x for s in out for x in self.source_closure(s)})
 
+    def premise_closure(self, fact: Mapping[str, Any], config: str | None = None, seen: frozenset[str] = frozenset()) -> list[dict]:
+        out = []
+        for address in fact.get("premises") or []:
+            for premise in self.by_address.get(address, []):
+                if self.visible(premise, None, config) and fact_key(premise) not in seen:
+                    seen = seen | {fact_key(premise)}
+                    out.append(premise)
+                    out += self.premise_closure(premise, config, seen)
+        return out
 
 
-def content_of(files: Mapping[str, str]) -> str:
-    return digest(canon(dict(files)))
+def manifest_body(manifest: Mapping[str, Any]) -> dict:
+    return {k: v for k, v in manifest.items() if k not in ("files", "content")}
+
+
+def content_of(files: Mapping[str, str], manifest: Mapping[str, Any]) -> str:
+    return digest(canon({"files": dict(files), "manifest": digest(canon(manifest_body(manifest)))}))
+
+
+def disk_files(root: Path) -> dict[str, str | None]:
+    out = {}
+    for name in contract()["fact_files"] + contract()["content_files"]:
+        p = root / name
+        out[name] = digest(p.read_bytes()) if p.is_file() else None
+    return out
 
 
 def write(root: Path | str, manifest: Mapping[str, Any], sources: Iterable[Mapping[str, Any]], facts: Iterable[Mapping[str, Any]],
-          findings: Iterable[Mapping[str, Any]] = (), cost: Mapping[str, Any] | None = None) -> dict:
+          findings: Iterable[Mapping[str, Any]] = (), cost: Mapping[str, Any] | None = None,
+          build: Mapping[str, Any] | None = None) -> dict:
     root = Path(root)
     c = contract()
     facts = sorted(facts, key=fact_key)
@@ -208,13 +317,15 @@ def write(root: Path | str, manifest: Mapping[str, Any], sources: Iterable[Mappi
     out["contract"] = VERSION
     out["version"] = store_version(out["readers"])
     out["files"] = files
-    out["content"] = content_of(files)
+    out["content"] = content_of(files, out)
     (root / "facts").mkdir(parents=True, exist_ok=True)
     for name, body in bodies.items():
-        (root / name).write_text(body)
-    (root / MANIFEST).write_text(json.dumps(out, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
+        write_text(root / name, body)
+    write_text(root / MANIFEST, json.dumps(out, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
     if cost is not None:
-        (root / COST).write_text(json.dumps(cost, sort_keys=True, indent=1) + "\n")
+        write_text(root / COST, json.dumps(cost, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
+    if build is not None:
+        write_text(root / BUILD, json.dumps(build, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
     return out
 
 
@@ -244,7 +355,7 @@ def _type_errors(name: str, spec: str, value: Any, store: Store) -> list[str]:
     return out
 
 
-def _fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
+def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> list[str]:
     c = contract()
     kind = c["kinds"].get(fact.get("kind"))
     if kind is None:
@@ -252,7 +363,7 @@ def _fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
     out = []
     if fact.get("plane") != kind["plane"]:
         out.append(f"plane {fact.get('plane')!r} is not the kind's ({kind['plane']})")
-    if not re.match(kind["address"], fact["a"]):
+    if not address_form(fact["kind"]).match(fact["a"]):
         out.append("address does not match its kind's form")
     status = fact.get("status")
     v = fact.get("v") or {}
@@ -280,6 +391,7 @@ def _fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
         if kind["plane"] != "board":
             out.append(f"a {kind['plane']} fact is not scoped by hardware configuration")
         out += [f"configuration {x} is not in the store" for x in configs if store.config(x) is None]
+    premises = [p for a in fact.get("premises") or [] for p in store.by_address.get(a, [])]
     if status == "held":
         if fact.get("prov") not in c["provenance"]:
             out.append(f"provenance {fact.get('prov')!r} is not in the contract")
@@ -287,35 +399,83 @@ def _fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
             out.append("engineer provenance carries no basis")
         if not fact.get("cites") and not fact.get("premises"):
             out.append("a held fact has no cite and no premise")
+        if any(p["status"] == "gap" for p in premises):
+            out.append("a held fact rests on a gap: it is a gap")
     elif status == "gap":
         if not (fact.get("gap") or {}).get("reason"):
             out.append("a gap gives no reason")
         if "prov" in fact:
             out.append("a gap carries a provenance")
+    elif status == "absent":
+        searched = (fact.get("absent") or {}).get("searched") or []
+        if not searched:
+            out.append("an absence names no source it searched in full")
+        out += [f"an absence searched {s}, which is not a source of the store" for s in searched if s not in store.sources]
+        if fact.get("prov") not in c["provenance"]:
+            out.append("an absence carries the provenance of its search")
+    elif status == "na":
+        if fact.get("kind") != "use":
+            out.append("only a chip-use slot can be not applicable")
+        if not (fact.get("na") or {}).get("reason"):
+            out.append("a slot that is not applicable gives no reason")
+        if not premises or any(p["plane"] != "silicon" or p["status"] != "held" for p in premises):
+            out.append("a slot is not applicable only by a held silicon fact")
     else:
-        out.append(f"status {status!r} is neither held nor gap")
+        out.append(f"status {status!r} is not one of {', '.join(c['statuses'])}")
     for cite in fact.get("cites") or []:
-        if cite.get("src") not in store.sources:
+        source = store.sources.get(cite.get("src"))
+        if source is None:
             out.append(f"cite names {cite.get('src')}, which is not a source of the store")
+            continue
         if not any(k in cite for k in ("line", "page", "key")):
             out.append("a cite gives no line, page or key")
+        if source["kind"] == "slice" and ("line" in cite or "key" not in cite):
+            out.append("a cite on a slice names its key, never a line")
+        if source["kind"] == "document" and source["id"] not in paired:
+            out.append(f"cites {source['id']}, a document no image is paired with")
     out += [f"dependency {d} is not a source of the store" for d in fact.get("deps") or [] if d not in store.sources]
-    premises = [p for a in fact.get("premises") or [] for p in store.by_address.get(a, [])]
     out += [f"premise {a} is not in the store" for a in fact.get("premises") or [] if a not in store.by_address]
     low = weakest(p["prov"] for p in premises if p.get("prov"))
     if status == "held" and low and fact.get("prov") in c["provenance"] and rank(fact["prov"]) > rank(low):
         out.append(f"provenance {fact['prov']} is above its weakest premise ({low})")
     if fact.get("kind") == "use":
-        out += _use_errors(fact, store)
+        out += _use_errors(fact, store, premises)
     if fact.get("kind") == "bridge" and status == "held":
-        if v.get("pair") not in c["pairs"]:
-            out.append(f"pair {v.get('pair')!r} is not in the contract")
-        if v.get("cmp") not in c["comparators"]:
-            out.append(f"comparator {v.get('cmp')!r} is not in the contract")
+        out += _bridge_errors(v)
     return out
 
 
-def _use_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
+def _bridge_errors(v: Mapping[str, Any]) -> list[str]:
+    from . import probe
+    out = []
+    if v.get("cmp") not in contract()["comparators"]:
+        out.append(f"comparator {v.get('cmp')!r} is not in the contract")
+    patterns = [v.get("a"), *(v.get("via") or []), v.get("b")]
+    if not all(isinstance(p, dict) and p.get("kind") in contract()["kinds"] for p in patterns):
+        return out + ["a bridge side names no kind of the contract"]
+    bound: set[str] = set()
+    for n, p in enumerate(patterns):
+        address = p.get("a")
+        if isinstance(address, str) and ORDINAL.search(address):
+            out.append("a bridge side names an ordinal address, which moves when the code above it does")
+        literal = isinstance(address, str) and not probe.is_glob(address)
+        if n and not literal and not (probe.variables_used(p) & bound):
+            out.append("a bridge side is a pattern with no join to the side before it")
+        if not n and not literal and len(patterns) == 2 and not probe.variables_used(patterns[1]):
+            out.append("a bridge side is a pattern with no join to the other side")
+        bound |= set(p.get("bind") or {})
+    return out
+
+
+def _slot_errors(spec: Any, v: Mapping[str, Any], store: Store) -> list[str]:
+    if isinstance(spec, list):
+        return [] if v.get("value") in spec else [f"value {v.get('value')!r} is not one of {', '.join(spec)}"]
+    if spec == "q":
+        return [] if is_quantity(v.get("quantity")) else ["the setting takes a quantity"]
+    return _type_errors("value", spec, v.get("value"), store)
+
+
+def _use_errors(fact: Mapping[str, Any], store: Store, premises: list[dict]) -> list[str]:
     c = contract()
     v = fact.get("v") or {}
     image = store.image((fact.get("scope") or {}).get("image") or "") or {}
@@ -326,36 +486,91 @@ def _use_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
     setting = str(v.get("setting"))
     if setting.partition(".")[0] not in frame["required"] + frame["optional"]:
         out.append(f"setting {setting} is not in the {v['aspect']} frame")
-    if fact["a"].split(":", 2)[2] != f"{v['aspect']}.{str(v.get('subject')).partition('.')[2]}#{setting}":
-        out.append("the address is not <aspect>.<subject>#<setting>")
+    if fact["a"].split(":", 2)[2] != f"{v['aspect']}:{str(v.get('subject')).split(':', 2)[-1]}#{setting}":
+        out.append("the address is not <aspect>:<subject>#<setting>")
+    if str(v.get("subject")).split(":")[1:2] != str(image.get("chip")).split(":")[1:2]:
+        out.append("the subject is not on the image's chip")
     if v.get("basis") not in BASIS:
         out.append(f"basis {v.get('basis')!r} is neither read nor inferred")
-    if v.get("how") not in c["how"].get(image.get("binding"), []) + c["how"]["any"]:
-        out.append(f"how {v.get('how')!r} is not a source of the {image.get('binding')} binding")
+    how = v.get("how")
+    if how not in c["how"].get(image.get("binding"), []) + c["how"]["any"]:
+        out.append(f"how {how!r} is not a source of the {image.get('binding')} binding")
+    for row in v.get("stated") or []:
+        if not isinstance(row, dict) or row.get("by") not in store.by_address or "value" not in row:
+            out.append("a stated value names a fact of the store and its value")
     if fact.get("status") == "held":
         prov = fact.get("prov")
-        if "value" not in v and "quantity" not in v:
+        if v.get("value") is None and v.get("quantity") is None:
             out.append("a held chip-use line has no value")
-        if v.get("basis") == "read" and prov in c["provenance"] and rank(prov) < rank("deterministic"):
-            out.append("a read chip-use line is below deterministic")
+        elif setting in frame.get("values", {}):
+            out += _slot_errors(frame["values"][setting], v, store)
+        if v.get("basis") == "read":
+            if prov in c["provenance"] and rank(prov) < rank("deterministic"):
+                out.append("a read chip-use line is below deterministic")
+            if how in c["how"]["inferred_only"]:
+                out.append(f"a line from {how} is inferred, never read")
+            cited = any((store.sources.get(x.get("src")) or {}).get("kind") == "output" for x in fact.get("cites") or [])
+            derived = not fact.get("cites") and premises and all(
+                p["status"] == "held" and (p["v"].get("basis") == "read" if p["kind"] == "use" else rank(p["prov"]) >= rank("deterministic"))
+                for p in premises)
+            if not cited and not derived:
+                out.append("a read chip-use line cites a build output")
         if v.get("basis") == "inferred" and prov not in INFERRED_PROV:
             out.append("an inferred chip-use line is proposed until an engineer confirms it")
+        if how == "idiom":
+            idioms = [p for p in premises if p["kind"] == "idiom"]
+            if len(idioms) != 1:
+                out.append("a line from an idiom names that one idiom as a premise")
+            elif (prov == "engineer-confirmed") != str(idioms[0].get("prov")).startswith("engineer-"):
+                out.append("a line from an idiom is engineer-confirmed exactly when its idiom is")
     if image.get("built") is False and fact.get("status") == "held":
         out.append("chip use is held for an image the atlas saw no build of")
     return out
 
 
-def _frame_errors(store: Store) -> list[str]:
+def universe(store: Store, image: Mapping[str, Any]) -> dict[str, list[str]]:
+    if not image.get("built"):
+        return {"pin": [], "periph": []}
+    config = image["pairing"]["default"]
+    pins = {p["v"]["chip_pin"] for p in store.select(kind="pad", config=config, held=True)
+            if p["v"].get("part") == image.get("part") and p["v"].get("chip_pin") and p["v"].get("net")}
+    periphs = {g["v"]["periph"] for g in store.select(kind="gate", held=True)
+               if (store.get(g["v"]["periph"]) or {"v": {}})["v"].get("chip") == image.get("chip")}
+    periphs |= {f["v"]["bus"] for f in store.select(kind="dev", image=image["id"], held=True) if f["v"].get("bus")}
+    return {"pin": sorted(pins), "periph": sorted(periphs)}
+
+
+def slots(store: Store, image: Mapping[str, Any]) -> dict[tuple[str, str], set[str]]:
     frames = contract()["frame"]
-    seen: dict[tuple[str, str, str], set[str]] = {}
-    for f in store.select(kind="use"):
+    seen: dict[tuple[str, str], set[str]] = {}
+    for aspect, subjects in universe(store, image).items():
+        for subject in subjects:
+            seen[(aspect, subject)] = set()
+    for f in store.select(kind="use", image=image["id"]):
         v = f.get("v") or {}
-        seen.setdefault((f["scope"]["image"], str(v.get("aspect")), str(v.get("subject"))), set()).add(str(v.get("setting")))
+        seen.setdefault((str(v.get("aspect")), str(v.get("subject"))), set()).add(str(v.get("setting")))
+    return {k: v | set(frames.get(k[0], {}).get("required", [])) for k, v in seen.items()}
+
+
+def _frame_errors(store: Store) -> list[str]:
     out = []
-    for (image, aspect, subject), settings in sorted(seen.items()):
-        for need in frames.get(aspect, {}).get("required", []):
-            if need not in settings:
-                out.append(f"{image} {aspect} {subject}: the frame's {need} is neither a line nor a gap")
+    for image in store.manifest.get("images") or []:
+        said: dict[tuple[str, str], set[str]] = {}
+        for f in store.select(kind="use", image=image["id"]):
+            v = f.get("v") or {}
+            said.setdefault((str(v.get("aspect")), str(v.get("subject"))), set()).add(str(v.get("setting")))
+        for (aspect, subject), settings in sorted(slots(store, image).items()):
+            for need in sorted(settings - said.get((aspect, subject), set())):
+                out.append(f"{image['id']} {aspect} {subject}: the frame's {need} is neither a line, a gap, an absence nor not applicable")
+    return out
+
+
+def _repeats(values: Iterable[Any], what: str) -> list[str]:
+    seen, out = set(), []
+    for v in values:
+        if v in seen:
+            out.append(f"{what} {v} is used twice")
+        seen.add(v)
     return out
 
 
@@ -365,27 +580,62 @@ def _manifest_errors(store: Store) -> list[str]:
     out = []
     if str(m.get("contract", "")).split(".")[0] != VERSION.split(".")[0]:
         out.append(f"contract {m.get('contract')} is not this contract's major version ({VERSION})")
-    if m.get("version") != store_version(m.get("readers") or []):
+    readers = m.get("readers") or []
+    if m.get("version") != store_version(readers):
         out.append("the store version does not match the contract and reader versions")
+    out += _repeats((r.get("name") for r in readers), "reader")
+    for r in readers:
+        if not r.get("version") or not HEX.match(str(r.get("code", ""))):
+            out.append(f"reader {r.get('name')}: a version and a hash of its code")
+        if not set(r.get("planes") or []) <= set(c["planes"]):
+            out.append(f"reader {r.get('name')}: a plane outside the contract")
+        if "imported" in r and not all((r["imported"] or {}).get(k) for k in ("from", "version", "tool")):
+            out.append(f"reader {r.get('name')}: an import says from where, at what version and by which tool")
+    claimed = {p for r in readers for p in r.get("planes") or []}
+    out += [f"plane {p} holds facts and no reader is listed for it" for p in c["planes"] if store.select(plane=p) and p not in claimed]
+    if not any(r.get("name") == "rules" for r in readers):
+        out.append("the rules are a listed reader")
     state = m.get("state") or {}
+    roots = state.get("roots") or []
     images = m.get("images") or []
-    if state.get("id") != state_id(state.get("commit", ""), state.get("dirty") or [], [i["ic"] for i in images]):
-        out.append("the firmware state id does not hash its commit, dirty part and image configurations")
-    config_ids = {h["id"] for h in m.get("hardware") or []}
-    for h in m.get("hardware") or []:
+    if state.get("id") != state_id(roots, [i["ic"] for i in images]):
+        out.append("the firmware state id does not hash its roots and image configurations")
+    out += _repeats((r["name"] for r in roots), "root")
+    for r in roots:
+        if r.get("role") not in c["root_roles"]:
+            out.append(f"root {r['name']}: role {r.get('role')!r} is not in the contract")
+        if not r.get("commit") and not r.get("tree"):
+            out.append(f"root {r['name']}: neither a commit nor a hash of its tree")
+    if sum(1 for r in roots if r.get("role") == "firmware") != 1:
+        out.append("exactly one root is the firmware repository")
+    hardware = m.get("hardware") or []
+    config_ids = {h["id"] for h in hardware}
+    out += _repeats((h["id"] for h in hardware), "hardware configuration") + _repeats((h.get("key") for h in hardware), "hardware key")
+    for h in hardware:
         if h.get("key") != hardware_key(h["boards"], h["variant"]):
             out.append(f"{h['id']}: the key does not hash its boards, reworks and variant")
         if h.get("base") and h["base"] not in config_ids:
             out.append(f"{h['id']}: base {h['base']} is not in the store")
-    if sum(1 for h in m.get("hardware") or [] if h.get("primary")) != 1:
-        out.append("exactly one hardware configuration is the primary")
+    out += _repeats((i["id"] for i in images), "image")
+    root_names = {r["name"] for r in roots}
     for i in images:
-        if i.get("ic") != image_config_id(i["identity"]):
+        identity = i.get("identity") or {}
+        if i.get("ic") != image_config_id(identity):
             out.append(f"{i['id']}: the image configuration id does not hash its identity")
         if i.get("binding") not in c["bindings"]:
             out.append(f"{i['id']}: binding {i.get('binding')!r} is not in the contract")
+        elif set(identity) != set(c["identity"]["common"]) | set(c["identity"][i["binding"]]):
+            out.append(f"{i['id']}: the identity is not the {i['binding']} binding's keys")
+        elif (identity["platform"] or {}).get("root") not in root_names:
+            out.append(f"{i['id']}: the platform names no root of the state")
+        recipe = identity.get("recipe") or {}
+        if recipe.get("by") not in c["recipe_by"] or not isinstance(recipe.get("steps"), list):
+            out.append(f"{i['id']}: the recipe says who builds and in which steps")
         if store.get(i.get("chip", "")) is None:
             out.append(f"{i['id']}: chip {i.get('chip')} is not a silicon fact")
+        part = store.by_address.get(i.get("part") or "")
+        if not part or any(p["v"].get("chip") != i.get("chip") for p in part):
+            out.append(f"{i['id']}: part {i.get('part')} is not a board part carrying its chip")
         pairing = i.get("pairing") or {}
         out += [f"{i['id']}: paired configuration {x} is not in the store" for x in pairing.get("configs") or [] if x not in config_ids]
         if pairing.get("default") not in (pairing.get("configs") or []):
@@ -393,31 +643,22 @@ def _manifest_errors(store: Store) -> list[str]:
         if pairing.get("prov") not in c["provenance"] or not pairing.get("basis"):
             out.append(f"{i['id']}: the pairing has no provenance or no basis")
         out += [f"{i['id']}: output {x} is not a source" for x in i.get("outputs") or [] if x not in store.sources]
-        out += [f"{i['id']}: document {x} is not a source" for x in pairing.get("documents") or [] if x not in store.sources]
-        if i.get("built") and not i.get("outputs"):
-            out.append(f"{i['id']}: built, with no build output")
-    return out
-
-
-def _source_errors(store: Store) -> list[str]:
-    c = contract()
-    out = []
-    for s in store.sources.values():
-        roles = c["source_kinds"].get(s.get("kind"))
-        if roles is None:
-            out.append(f"{s['id']}: kind {s.get('kind')!r} is not in the contract")
-        elif s.get("role") not in roles:
-            out.append(f"{s['id']}: role {s.get('role')!r} is not a {s['kind']} role")
-        if not HEX.match(str(s.get("version", ""))):
-            out.append(f"{s['id']}: the version is not a SHA-1 or SHA-256 in hex")
-        if s.get("kind") == "set":
-            out += [f"{s['id']}: member {x} is not a source" for x in s.get("members") or [] if x not in store.sources]
-            if s.get("version") != set_version(store, s):
-                out.append(f"{s['id']}: the version does not hash its members")
-        if s.get("kind") == "output" and (store.sources.get(s.get("from")) or {}).get("kind") != "set":
-            out.append(f"{s['id']}: an output names the set of inputs it was built from")
-        if s.get("slice_of") and s["slice_of"] not in store.sources:
-            out.append(f"{s['id']}: slice of {s['slice_of']}, which is not a source")
+        documents = [store.sources.get(x) for x in pairing.get("documents") or []]
+        out += [f"{i['id']}: document {x} is not a document source" for x, d in zip(pairing.get("documents") or [], documents)
+                if d is None or d["kind"] != "document"]
+        drawn = {(d.get("board"), d.get("revision")) for d in documents if d and d.get("role") == "schematic"}
+        for x in pairing.get("configs") or []:
+            for b in (store.config(x) or {}).get("boards") or []:
+                if (b["board"], b["revision"]) not in drawn:
+                    out.append(f"{i['id']}: no paired schematic of board {b['board']} revision {b['revision']} ({x})")
+        if i.get("built") and (not i.get("outputs") or not recipe.get("steps")):
+            out.append(f"{i['id']}: built, with no build output or no recipe step")
+        if not i.get("built") and not i.get("unbuilt"):
+            out.append(f"{i['id']}: not built, with no reason")
+    for row in m.get("coverage") or []:
+        if row.get("kind") not in c["kinds"] or not COVER_OF.match(str(row.get("of"))) or not row.get("sources"):
+            out.append(f"coverage {row.get('kind')} of {row.get('of')}: a kind, what it covers and the sources read in full")
+        out += [f"coverage {row.get('kind')} of {row.get('of')}: {s} is not a source" for s in row.get("sources") or [] if s not in store.sources]
     return out
 
 
@@ -426,19 +667,51 @@ def set_version(store_or_sources: Any, s: Mapping[str, Any]) -> str:
     return digest(canon(sorted([m, sources[m]["version"]] for m in s.get("members") or [] if m in sources)))
 
 
-def _finding_errors(store: Store) -> list[str]:
+def _source_errors(store: Store) -> list[str]:
     c = contract()
+    out = []
+    roots = {r["name"] for r in (store.manifest.get("state") or {}).get("roots") or []}
+    for s in store.sources.values():
+        roles = c["source_kinds"].get(s.get("kind"))
+        if roles is None:
+            out.append(f"{s['id']}: kind {s.get('kind')!r} is not in the contract")
+        elif s.get("role") not in roles:
+            out.append(f"{s['id']}: role {s.get('role')!r} is not a {s['kind']} role")
+        if not HEX.match(str(s.get("version", ""))):
+            out.append(f"{s['id']}: the version is not a SHA-1 or SHA-256 in hex")
+        kind = s.get("kind")
+        if kind == "file" and s.get("root") not in roots:
+            out.append(f"{s['id']}: a file names the root of the state it was read in")
+        if kind == "document" and s.get("role") in c["board_documents"]["roles"] and not (s.get("board") and s.get("revision")):
+            out.append(f"{s['id']}: a board document names its board and revision")
+        if kind == "set":
+            out += [f"{s['id']}: member {x} is not a source" for x in s.get("members") or [] if x not in store.sources]
+            if s.get("version") != set_version(store, s):
+                out.append(f"{s['id']}: the version does not hash its members")
+        if kind == "output":
+            made_from = store.sources.get(s.get("from")) or {}
+            if made_from.get("kind") != "set":
+                out.append(f"{s['id']}: an output names the set of inputs it was built from")
+            elif s.get("version") != output_version(s["role"], s["path"], made_from["version"]):
+                out.append(f"{s['id']}: an output's version hashes its role, its path and its inputs, never its bytes")
+            if s.get("made_by") == "reader" and not any((store.sources.get(x) or {}).get("kind") == "tool" for x in made_from.get("members") or []):
+                out.append(f"{s['id']}: an output a reader made names the tool that made it among its inputs")
+        if kind == "slice" and ((store.sources.get(s.get("of")) or {}).get("kind") != "set" or not s.get("key")):
+            out.append(f"{s['id']}: a slice names its key and the set of inputs it is cut from")
+    return out
+
+
+def _finding_errors(store: Store) -> list[str]:
+    from . import rules
     out = []
     for f in store.findings:
         if f.get("state") not in FINDING_STATES:
             out.append(f"{f.get('key')}: state {f.get('state')!r} is not in the contract")
-        if f.get("pair") not in c["pairs"]:
-            out.append(f"{f.get('key')}: pair {f.get('pair')!r} is not in the contract")
-        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("subject") or []):
-            out.append(f"{f.get('key')}: the key is not rule|configuration|sorted subject")
-        if f.get("config") != "*" and store.config(f.get("config", "")) is None:
+        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("image"), f.get("field"), f.get("subject") or []):
+            out.append(f"{f.get('key')}: the key is not rule|configuration|image|field|sorted subject")
+        if store.config(f.get("config", "")) is None:
             out.append(f"{f.get('key')}: configuration {f.get('config')} is not in the store")
-        facts = [s.get("fact") for s in f.get("sides") or []] + list(f.get("premises") or [])
+        facts = [s.get("fact") for s in f.get("sides") or [] if s.get("fact")] + list(f.get("premises") or [])
         out += [f"{f.get('key')}: {a} is not in the store" for a in facts if a not in store.by_address]
         if f.get("state") == "raised":
             if len(f.get("sides") or []) != 2:
@@ -447,74 +720,144 @@ def _finding_errors(store: Store) -> list[str]:
                 out.append(f"{f.get('key')}: raised from a proposed fact")
         if f.get("state") == "not-run" and not f.get("reason"):
             out.append(f"{f.get('key')}: not run, with no reason")
+    out += _repeats((f.get("key") for f in store.findings), "finding key")
+    if not out and store.findings != sorted(rules.run(store), key=lambda f: f["key"]):
+        out.append("the findings are not what the listed rules give from this store")
+    listed = next((r for r in store.manifest.get("readers") or [] if r.get("name") == "rules"), None)
+    if listed and (listed.get("version"), listed.get("code")) != (rules.reader()["version"], rules.reader()["code"]):
+        out.append("the rules reader listed is not the rules that ship with this contract")
     return out
 
 
-def check(store: Store) -> list[str]:
+def _file_errors(store: Store) -> list[str]:
+    out = []
+    files = disk_files(store.root)
+    for name in files:
+        p = store.root / name
+        if p.is_file() and read_text(p) != lines(read_jsonl(p)):
+            out.append(f"{name}: not in canonical JSON, one record a line")
+    if files != store.manifest.get("files"):
+        out.append("the manifest's file hashes do not match the files")
+    if store.manifest.get("content") != content_of(store.manifest.get("files") or {}, store.manifest):
+        out.append("the content hash does not hash the manifest and the file hashes")
+    for name in contract()["fact_files"]:
+        rows = read_jsonl(store.root / name)
+        if [fact_key(r) for r in rows] != sorted(fact_key(r) for r in rows):
+            out.append(f"{name}: facts are not sorted by key")
+    folders = {str(o.get("folder")) for o in (store.build.get("outputs") or {}).values() if o.get("folder")}
+    hashed = [read_text(store.root / n) for n in files if (store.root / n).is_file()] + [canon(manifest_body(store.manifest))]
+    out += [f"the build folder {folder} is in the hashed content" for folder in sorted(folders) if any(folder in text for text in hashed)]
+    return out
+
+
+def _checked(store: Store) -> list[str]:
     out = _manifest_errors(store) + _source_errors(store)
+    paired = {d for i in store.manifest.get("images") or [] for d in (i.get("pairing") or {}).get("documents") or []}
     keys: dict[str, int] = {}
     for f in store.facts:
         keys[fact_key(f)] = keys.get(fact_key(f), 0) + 1
-        out += [f"{fact_key(f)}: {e}" for e in _fact_errors(f, store)]
+        out += [f"{fact_key(f)}: {e}" for e in _fact_errors(f, store, paired)]
     out += [f"{k}: {n} facts share the key" for k, n in sorted(keys.items()) if n > 1]
     for address, facts in sorted(store.by_address.items()):
         scopes = [set((f.get("scope") or {}).get("configs") or ["*"]) for f in facts]
         if len(facts) > 1 and (any("*" in s for s in scopes) or sum(len(s) for s in scopes) != len(set().union(*scopes))):
             out.append(f"{address}: its facts overlap in hardware configuration")
-    out += _frame_errors(store) + _finding_errors(store)
+    out += _frame_errors(store)
     built = {i["id"] for i in store.manifest.get("images") or [] if i.get("built")}
     for f in store.select(plane="binding", held=True) + store.select(plane="code", held=True):
         if f["scope"].get("image") not in built:
             out.append(f"{fact_key(f)}: a firmware fact is held for an image the atlas saw no build of")
+    if not out:
+        out = _finding_errors(store)
     if store.root is not None:
-        files = {}
-        for name in contract()["fact_files"] + contract()["content_files"]:
-            p = store.root / name
-            files[name] = digest(p.read_bytes()) if p.is_file() else None
-            if p.is_file() and p.read_text() != lines(read_jsonl(p)):
-                out.append(f"{name}: not in canonical JSON, one record a line")
-        if files != store.manifest.get("files"):
-            out.append("the manifest's file hashes do not match the files")
-        if store.manifest.get("content") != content_of(store.manifest.get("files") or {}):
-            out.append("the content hash does not hash the file hashes")
-        for name in contract()["fact_files"]:
-            rows = read_jsonl(store.root / name)
-            if [fact_key(r) for r in rows] != sorted(fact_key(r) for r in rows):
-                out.append(f"{name}: facts are not sorted by key")
+        out += _file_errors(store)
     return out
 
 
-def marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = ()) -> dict[str, dict]:
-    unseen = set(unseen)
+def check(store: Store) -> list[str]:
+    try:
+        return _checked(store)
+    except MALFORMED as e:
+        return [f"the store is malformed: {type(e).__name__}: {e}"]
+
+
+def _moved(store: Store, changed: Mapping[str, str | None]) -> set[str]:
     moved = {i for i, v in changed.items() if i in store.sources and store.sources[i]["version"] != v}
-    for s in store.sources.values():
-        if s.get("slice_of") in moved and s["id"] not in changed:
-            moved.add(s["id"])
+    grew = True
+    while grew:
+        grew = False
+        for s in store.sources.values():
+            if s["id"] in moved:
+                continue
+            if s["kind"] == "set" and any(m in moved for m in s.get("members") or []):
+                moved.add(s["id"])
+                grew = True
+            elif s["kind"] == "output" and s.get("from") in moved:
+                moved.add(s["id"])
+                grew = True
+            elif s["kind"] == "slice" and s["id"] not in changed and s.get("of") in moved:
+                moved.add(s["id"])
+                grew = True
+    return moved
+
+
+def _widened(store: Store, new: Iterable[Mapping[str, str]]) -> set[str]:
+    paths = [f"{n['root']}:{n['path']}" for n in new]
+    return {s["id"] for s in store.sources.values() if s["kind"] == "set"
+            and any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in s.get("roots") or [])}
+
+
+def _mark(store: Store, sources: list[str], direct: list[str], moved: set[str], widened: set[str], unseen: set[str],
+          changed: Mapping[str, str | None], held: bool) -> dict:
+    named = set(sources)
+    for s in direct:
+        row = store.sources.get(s) or {}
+        if row.get("kind") == "slice" and s in moved:
+            named |= set(store.source_closure(row["of"]))
+    stale = sorted({store.sources[s].get("path") or s for s in named
+                    if s in moved and store.sources[s]["kind"] not in ("set", "output", "slice")})
+    if stale or any(s in moved for s in sources):
+        return {"mark": "stale", "files": stale}
+    slices = [store.sources[s] for s in sources if store.sources[s]["kind"] == "slice"]
+    wide = sorted({store.sources[s]["path"] for s in sources if s in widened}
+                  | {store.sources[x["of"]]["path"] for x in slices if x["of"] in widened and x["id"] not in changed})
+    if wide or any(s in unseen for s in sources) or (held and not sources):
+        return {"mark": "unknown", "files": sorted(set(wide) | {store.sources[s].get("path") or s for s in sources if s in unseen})}
+    return {"mark": "fresh", "files": []}
+
+
+def marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = (),
+          new: Iterable[Mapping[str, str]] = ()) -> dict[str, dict]:
+    unseen = set(unseen)
+    moved, widened = _moved(store, changed), _widened(store, new)
     out = {}
     for f in store.facts:
-        sources = store.fact_sources(f)
-        stale = sorted({store.sources[s].get("path") or s for s in sources if s in moved and store.sources[s]["kind"] != "set"}
-                       | {store.sources[s].get("path") or s for s in sources if s in moved and store.sources[s]["kind"] == "set"
-                          and not any(m in moved for m in store.sources[s].get("members") or [])})
-        if stale:
-            out[fact_key(f)] = {"mark": "stale", "files": stale}
-        elif any(s in unseen for s in sources) or (f["status"] == "held" and not sources):
-            out[fact_key(f)] = {"mark": "unknown", "files": sorted(store.sources[s].get("path") or s for s in sources if s in unseen)}
-        else:
-            out[fact_key(f)] = {"mark": "fresh", "files": []}
+        direct = [x for a in [f, *store.premise_closure(f)] for x in store.fact_direct(a)]
+        out[fact_key(f)] = _mark(store, store.fact_sources(f), direct, moved, widened, unseen, changed, f["status"] == "held")
     return out
 
 
-def finding_marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = ()) -> dict[str, dict]:
-    facts = marks(store, changed, unseen)
+def coverage_marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = (),
+                   new: Iterable[Mapping[str, str]] = ()) -> dict[str, dict]:
+    moved, widened = _moved(store, changed), _widened(store, new)
+    out = {}
+    for row in store.manifest.get("coverage") or []:
+        sources = sorted({x for s in row["sources"] for x in store.source_closure(s)})
+        out[f"{row['kind']}|{row['of']}"] = _mark(store, sources, row["sources"], moved, widened, set(unseen), changed, True)
+    return out
+
+
+def finding_marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = (),
+                  new: Iterable[Mapping[str, str]] = ()) -> dict[str, dict]:
+    facts = marks(store, changed, unseen, new)
     out = {}
     for f in store.findings:
-        addresses = [s["fact"] for s in f.get("sides") or []] + list(f.get("premises") or []) + \
+        addresses = [s["fact"] for s in f.get("sides") or [] if s.get("fact")] + list(f.get("premises") or []) + \
             [a for a in f["subject"] if a in store.by_address]
         rows = [facts[fact_key(x)] for a in sorted(set(addresses)) for x in store.by_address.get(a, [])
                 if store.visible(x, None, f["config"])]
         files = sorted({p for r in rows if r["mark"] == "stale" for p in r["files"]})
-        if files:
+        if any(r["mark"] == "stale" for r in rows):
             out[f["key"]] = {"mark": "stale", "files": files}
         elif any(r["mark"] == "unknown" for r in rows):
             out[f["key"]] = {"mark": "unknown", "files": sorted({p for r in rows for p in r["files"]})}

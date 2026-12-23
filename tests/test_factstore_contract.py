@@ -14,9 +14,12 @@ from embarch_atlas.factstore import store as st
 
 REPO = Path(__file__).resolve().parents[1]
 SCHEMAS = REPO / "schemas" / "factstore"
-STORE = fx.ROOT / "store"
-REFRESHED = fx.ROOT / "store-refreshed"
-INPUTS = fx.ROOT / "score-inputs"
+STORE = fx.STORES / fx.STORE_NAME
+REFRESHED = fx.REFRESHED / fx.STORE_NAME
+INPUTS = fx.INPUTS
+G0 = fx.G0
+LAMP_PROP = f"prop:app:{fx.LAMP_NODE}#gpios"
+I2C_PROP = f"prop:app:{fx.I2C_NODE}#clock-frequency"
 
 
 def validator(name: str) -> jsonschema.Draft202012Validator:
@@ -58,19 +61,22 @@ def test_the_contract_data_is_well_formed():
     assert [Path(n).stem for n in c["fact_files"]] == c["planes"]
     for name, kind in c["kinds"].items():
         assert kind["plane"] in c["planes"], name
-        assert re.compile(kind["address"]).pattern.startswith(f"^{name}:"), name
+        assert kind["address"].startswith(f"{name}:") and st.address_form(name), name
         assert set(kind["required"]) <= set(kind["fields"]), name
         for spec in kind["fields"].values():
             assert st.FIELD_TYPE.match(spec), (name, spec)
-    assert set(c["how"]) == set(c["bindings"]) | {"any"}
+    assert set(c["how"]) == set(c["bindings"]) | {"any", "inferred_only", "unused_at_step3"}
+    assert set(c["identity"]) == set(c["bindings"]) | {"common"}
     for frame in c["frame"].values():
         assert frame["required"] and not set(frame["required"]) & set(frame["optional"])
+        assert set(frame.get("values", {})) <= set(frame["required"]) | set(frame["optional"])
 
 
 def test_every_file_of_the_fixture_validates_against_its_schema():
     for root in (STORE, REFRESHED):
         assert schema_errors("store", json.loads((root / "store.json").read_text())) == []
         assert schema_errors("cost", json.loads((root / "cost.json").read_text())) == []
+        assert schema_errors("build", json.loads((root / "build.json").read_text())) == []
         for name in st.contract()["fact_files"]:
             for row in st.read_jsonl(root / name):
                 assert schema_errors("fact", row) == [], row["a"]
@@ -83,6 +89,9 @@ def test_every_file_of_the_fixture_validates_against_its_schema():
             assert schema_errors("probe", row) == [], row["id"]
     for row in st.read_jsonl(INPUTS / "edits.jsonl"):
         assert schema_errors("edit", row) == []
+        assert schema_errors("versions", {k: row[k] for k in ("versions", "new", "unseen")}) == []
+    for row in st.read_jsonl(INPUTS / "routing.jsonl"):
+        assert schema_errors("routing", row) == [], row["item"]
 
 
 def test_the_fixture_meets_the_contract(store, refreshed):
@@ -98,34 +107,35 @@ def test_a_second_read_gives_the_same_bytes(tmp_path):
     assert again.manifest["content"] == st.Store.load(STORE).manifest["content"]
 
 
-def test_the_fixture_shows_every_kind_plane_provenance_and_binding(store):
+def test_the_fixture_shows_every_kind_plane_provenance_status_and_binding(store):
     c = st.contract()
     assert {f["kind"] for f in store.facts} == set(c["kinds"])
     assert {f["plane"] for f in store.select(held=True)} == set(c["planes"])
     assert {f["prov"] for f in store.select(held=True)} == set(c["provenance"])
+    assert {f["status"] for f in store.facts} == set(c["statuses"])
     assert {i["binding"] for i in store.manifest["images"] if i["built"]} == set(c["bindings"])
-    assert any(f["status"] == "gap" for f in store.facts)
+    assert {s["kind"] for s in store.sources.values()} == set(c["source_kinds"])
 
 
-def test_a_firmware_state_hashes_its_commit_its_dirty_part_and_its_image_configurations(store, refreshed):
+def test_a_firmware_state_hashes_its_roots_and_its_image_configurations(store, refreshed):
     state, images = store.manifest["state"], [i["ic"] for i in store.manifest["images"]]
-    assert state["id"] == st.state_id(state["commit"], [], images)
-    assert refreshed.manifest["state"]["id"] != state["id"] and refreshed.manifest["state"]["commit"] == state["commit"]
-    dirty = refreshed.manifest["state"]["dirty"]
-    assert [d["path"] for d in dirty] == ["app/boards/brinewatch_hull.dts"]
-    assert st.state_id(state["commit"], dirty, images) == refreshed.manifest["state"]["id"]
-    assert st.state_id(state["commit"], dirty, images[:-1]) != refreshed.manifest["state"]["id"]
-    assert st.state_id(state["commit"], list(reversed(dirty)), list(reversed(images))) == refreshed.manifest["state"]["id"]
+    assert state["id"] == st.state_id(state["roots"], images)
+    assert refreshed.manifest["state"]["id"] != state["id"]
+    after = refreshed.manifest["state"]["roots"]
+    assert [r["commit"] for r in after] == [r["commit"] for r in state["roots"]]
+    assert [d["path"] for d in after[0]["dirty"]] == ["app/boards/brinewatch_hull.dts"]
+    assert st.state_id(after, images[:-1]) != refreshed.manifest["state"]["id"]
+    assert st.state_id(list(reversed(after)), list(reversed(images))) == refreshed.manifest["state"]["id"]
 
 
 def test_an_image_is_paired_with_hardware_configurations_and_document_versions(store):
     for image in store.manifest["images"]:
         pairing = image["pairing"]
-        assert pairing["default"] in pairing["configs"] and pairing["prov"] == "engineer-declared" and pairing["basis"]["text"]
+        assert pairing["default"] in pairing["configs"] and pairing["prov"] == "engineer-declared" and "today's documents" in pairing["basis"]["text"]
         assert all(store.sources[d]["kind"] == "document" and store.sources[d]["version"] for d in pairing["documents"])
         assert image["ic"] == st.image_config_id(image["identity"])
-    assert [h["id"] for h in store.manifest["hardware"] if h["primary"]] == [fx.BASE]
     assert store.config(fx.LAMPFIX)["base"] == fx.BASE and store.config(fx.LAMPFIX)["key"] != store.config(fx.BASE)["key"]
+    assert store.default_config("img:app") == fx.BASE and store.default_config() == fx.BASE
 
 
 def test_the_store_version_names_the_contract_and_the_readers(store):
@@ -136,10 +146,10 @@ def test_the_store_version_names_the_contract_and_the_readers(store):
 
 
 def test_a_board_fact_can_differ_between_hardware_configurations(store):
-    assert store.get("pad:hull:U1.56", fx.BASE)["v"]["net"] == "net:hull:LAMP_EN"
-    assert store.get("pad:hull:U1.56", fx.LAMPFIX)["v"]["net"] == "net:hull:SENSE_INT"
-    assert store.get("pad:hull:U1.56", fx.LAMPFIX)["premises"] == ["rw:hull:lamp-swap"]
-    assert len(store.by_address["pad:hull:U1.61"]) == 1
+    assert store.get("pad:hull:U1:56", fx.BASE)["v"]["net"] == "net:hull:LAMP_EN"
+    assert store.get("pad:hull:U1:56", fx.LAMPFIX)["v"]["net"] == "net:hull:SENSE_INT"
+    assert store.get("pad:hull:U1:56", fx.LAMPFIX)["premises"] == ["rw:hull:lamp-swap"]
+    assert len(store.by_address["pad:hull:U1:61"]) == 1
 
 
 def test_every_held_fact_is_cited_or_derived_and_knows_its_sources_versions(store):
@@ -147,23 +157,25 @@ def test_every_held_fact_is_cited_or_derived_and_knows_its_sources_versions(stor
         sources = store.fact_sources(f)
         assert sources, f["a"]
         assert all(st.HEX.match(store.sources[s]["version"]) for s in sources)
-    derived = store.get("use:app:periph.TIM3#frequency")
+    derived = store.get("use:app:periph:TIM3#frequency")
     assert derived["cites"] == [] and len(derived["premises"]) == 3
     assert "src:fw:app/src/beacon.c" in store.fact_sources(derived)
 
 
-def test_chip_use_is_read_inferred_or_a_gap_on_every_binding(store):
+def test_chip_use_is_read_inferred_a_gap_an_absence_or_not_applicable_on_every_binding(store):
     lines = store.select(kind="use")
     by_image = {i["id"]: [f for f in lines if f["scope"]["image"] == i["id"]] for i in store.manifest["images"]}
     assert by_image["img:demo"] == []
-    assert {f["v"]["how"] for f in by_image["img:app"]} == {"devicetree-property", "build-output"}
+    assert {f["v"]["how"] for f in by_image["img:app"]} == {"devicetree-property", "build-output", "init-code"}
     assert {f["v"]["how"] for f in by_image["img:probe"]} == {"ioc", "init-code"}
     assert {f["v"]["how"] for f in by_image["img:radio"]} == {"macro", "init-code"}
-    loader = {f["v"]["setting"]: f for f in by_image["img:loader"]}
-    assert loader["function"]["prov"] == "proposed" and loader["function"]["v"]["basis"] == "inferred"
-    assert loader["direction"]["prov"] == "engineer-confirmed" and loader["direction"]["basis"]["by"] == "engineer"
-    assert loader["drive"]["v"]["how"] == "emulated-init"
-    assert loader["pull"]["status"] == "gap" and loader["pull"]["gap"]["searched"]
+    loader = {f["a"].split(":", 2)[2]: f for f in by_image["img:loader"]}
+    assert loader["pin:PA5#function"]["prov"] == "engineer-confirmed" and loader["pin:PA5#function"]["v"]["basis"] == "inferred"
+    assert loader["pin:PB8#function"]["prov"] == "proposed" and loader["pin:PB8#function"]["premises"] == ["idiom:loader:PIN_ALT"]
+    assert loader["pin:PA5#drive"]["v"]["how"] == "emulated-init"
+    assert loader["pin:PA5#pull"]["status"] == "gap" and loader["pin:PA5#pull"]["gap"]["searched"]
+    assert loader["pin:PB3#function"]["status"] == "absent" and loader["pin:PB3#function"]["absent"]["searched"]
+    assert store.get("use:radio:periph:UARTE0#clock")["status"] == "na"
     for f in lines:
         if f["status"] == "held" and f["v"]["basis"] == "read":
             assert st.rank(f["prov"]) >= st.rank("deterministic"), f["a"]
@@ -172,31 +184,31 @@ def test_chip_use_is_read_inferred_or_a_gap_on_every_binding(store):
 def test_an_edit_stales_the_facts_it_touches_and_names_the_file(store):
     edit = fx.EDIT
     marks = st.marks(store, edit["versions"])
-    for address in edit["stale"]:
-        assert marks[address + "|*"] == {"mark": "stale", "files": [edit["path"]]}, address
-    for address in edit["fresh"]:
+    for address in (LAMP_PROP, "use:app:pin:PB3#function", "use:app:pin:PB3#active-level", "use:app:pin:PB3#direction"):
+        assert marks[address + "|*"] == {"mark": "stale", "files": edit["paths"]}, address
+    for address in (I2C_PROP, "use:app:periph:I2C1#speed", "sym:app:CONFIG_BEACON_PERIOD_MS", "part:hull:R7", "use:radio:pin:P0.14#function"):
         assert marks[address + "|*"]["mark"] == "fresh", address
-    assert marks["use:app:clock.SYSCLK#frequency|*"]["mark"] == "stale"
-    assert marks["use:app:periph.TIM3#frequency|*"] == {"mark": "stale", "files": [edit["path"]]}
+    assert marks["use:app:clock:SYSCLK#frequency|*"]["mark"] == "stale"
+    assert marks["use:app:periph:TIM3#frequency|*"] == {"mark": "stale", "files": edit["paths"]}
     assert all(m["mark"] == "fresh" for k, m in marks.items() if k.split(":")[0] in ("pad", "part", "limit", "req", "pin"))
     assert all(m["mark"] == "fresh" for m in st.marks(store, {}).values())
 
 
 def test_a_slice_with_no_new_version_goes_stale_with_its_file(store):
     marks = st.marks(store, {fx.DTS: fx.version("another edit")})
-    assert marks["prop:app:i2c1#clock-frequency|*"]["mark"] == "stale"
-    assert marks["prop:app:lamp_en#gpios|*"]["mark"] == "stale"
+    assert marks[I2C_PROP + "|*"]["mark"] == "stale"
+    assert marks[LAMP_PROP + "|*"]["mark"] == "stale"
 
 
 def test_a_source_nobody_could_read_gives_unknown(store):
     marks = st.marks(store, {}, unseen=["src:fw:app/prj.conf"])
     assert marks["sym:app:CONFIG_BEACON_PERIOD_MS|*"] == {"mark": "unknown", "files": ["app/prj.conf"]}
-    assert marks["prop:app:lamp_en#gpios|*"]["mark"] == "fresh"
+    assert marks[LAMP_PROP + "|*"]["mark"] == "fresh"
 
 
 def test_the_refreshed_store_holds_the_edit_and_leaves_the_hardware_side_untouched(store, refreshed):
-    assert refreshed.get("prop:app:lamp_en#gpios")["v"]["refs"] == ["pin:stm32g071.PB4"]
-    assert refreshed.get("use:app:pin.PB3#function") is None and refreshed.get("use:app:pin.PB4#function")["v"]["label"] == "lamp_en"
+    assert refreshed.get(LAMP_PROP)["v"]["refs"] == [f"pin:{G0}:PB4"]
+    assert refreshed.get("use:app:pin:PB3#function")["status"] == "absent" and refreshed.get("use:app:pin:PB4#function")["v"]["label"] == "lamp_en"
     same = {n for n, h in store.manifest["files"].items() if refreshed.manifest["files"][n] == h}
     assert same == {"facts/silicon.jsonl", "facts/board.jsonl", "facts/code.jsonl", "facts/product.jsonl", "facts/knowledge.jsonl"}
     assert refreshed.sources[fx.DTS]["version"] == fx.EDIT["versions"][fx.DTS]
@@ -270,8 +282,8 @@ REFUSED = [
     ("a field outside the contract", set_field("part:hull:R7", "v.colour", "red"), "field colour is not in the contract"),
     ("a missing required field", set_field("bom:hull:R7", "v.fitted", KeyError), "field fitted is required"),
     ("a value that is not a quantity", set_field("part:hull:R7", "v.value", "330R"), "not a canonical quantity"),
-    ("an address of the wrong kind", set_field("pad:hull:R7.1", "v.net", "part:hull:D2"), "not an address of net"),
-    ("an address the store does not hold", set_field("pad:hull:R7.1", "v.net", "net:hull:NOWHERE"), "which the store does not hold"),
+    ("an address of the wrong kind", set_field("pad:hull:R7:1", "v.net", "part:hull:D2"), "not an address of net"),
+    ("an address the store does not hold", set_field("pad:hull:R7:1", "v.net", "net:hull:NOWHERE"), "which the store does not hold"),
     ("a wrong plane", set_field("part:hull:R7", "plane", "silicon"), "is not the kind's"),
     ("a binding fact with no image", set_field("sym:app:CONFIG_BEACON_PERIOD_MS", "scope.image", None), "names no image"),
     ("a binding fact under another image", set_field("sym:app:CONFIG_BEACON_PERIOD_MS", "scope.image", "img:radio"), "does not carry its image"),
@@ -279,31 +291,30 @@ REFUSED = [
     ("a knowledge fact scoped by configuration", set_field("type:lps22hb", "scope.configs", [fx.BASE]), "not scoped by hardware configuration"),
     ("engineer provenance with no basis", set_field("rw:hull:lamp-swap", "basis", None), "carries no basis"),
     ("a provenance outside the contract", set_field("part:hull:R7", "prov", "measured"), "is not in the contract"),
-    ("a gap with no reason", set_field("use:loader:pin.PA5#pull", "gap", {}), "gives no reason"),
-    ("a derived fact above its premise", set_field("dev:app:baro", "premises", ["grp:hull:lamp-drive"]), "above its weakest premise"),
-    ("a read line below deterministic", set_field("use:app:pin.PB8#pull", "prov", "proposed"), "below deterministic"),
-    ("an inferred line called deterministic", set_field("use:loader:pin.PA5#function", "prov", "deterministic"), "proposed until an engineer confirms"),
-    ("a source the binding does not have", set_field("use:radio:pin.P0.14#pull", "v.how", "devicetree-property"), "not a source of the nrf5-sdk binding"),
-    ("a setting outside the frame", set_field("use:app:pin.PB8#pull", "v.setting", "colour"), "not in the pin frame"),
-    ("a frame slot left unsaid", drop("use:loader:pin.PA5#pull"), "the frame's pull is neither a line nor a gap"),
-    ("a held line with no value", set_field("use:app:pin.PB8#pull", "v.value", KeyError), "has no value"),
+    ("a gap with no reason", set_field("use:loader:pin:PA5#pull", "gap", {}), "gives no reason"),
+    ("a derived fact above its premise", set_field(f"dev:app:{fx.BARO_NODE}", "premises", ["grp:hull:lamp-drive"]), "above its weakest premise"),
+    ("a read line below deterministic", set_field("use:app:pin:PB8#pull", "prov", "proposed"), "below deterministic"),
+    ("an inferred line called deterministic", set_field("use:app:pin:PB3#drive", "prov", "deterministic"), "proposed until an engineer confirms"),
+    ("a source the binding does not have", set_field("use:radio:pin:P0.14#pull", "v.how", "devicetree-property"), "not a source of the nrf5-sdk binding"),
+    ("a setting outside the frame", set_field("use:app:pin:PB8#pull", "v.setting", "colour"), "not in the pin frame"),
+    ("a frame slot left unsaid", drop("use:loader:pin:PA5#pull"), "the frame's pull is neither a line, a gap, an absence nor not applicable"),
+    ("a held line with no value", set_field("use:app:pin:PB8#pull", "v.value", KeyError), "has no value"),
     ("a firmware fact for an image nobody built",
-     manifest_field(lambda m: m["images"][3].update(built=False)), "saw no build of"),
+     manifest_field(lambda m: m["images"][3].update(built=False, unbuilt="it does not link")), "saw no build of"),
     ("two facts in one configuration", add({**fx.fact("part:hull:R7", {"ref": "R7"}, [fx.page("hull-schematic-a", 3)]), "scope": {"image": None, "configs": [fx.BASE]}}),
      "overlap in hardware configuration"),
-    ("a state id that hashes nothing", manifest_field(lambda m: m["state"].update(id="fs-000000000000")), "does not hash its commit"),
+    ("a state id that hashes nothing", manifest_field(lambda m: m["state"].update(id="fs-000000000000")), "does not hash its roots"),
     ("a store version from other readers", manifest_field(lambda m: m["readers"][0].update(version="9.9.9")), "does not match the contract and reader versions"),
-    ("another contract", manifest_field(lambda m: m.update(contract="2.0.0")), "not this contract's major version"),
-    ("two primaries", manifest_field(lambda m: m["hardware"][1].update(primary=True)), "exactly one hardware configuration"),
+    ("another contract", manifest_field(lambda m: m.update(contract="1.0.0")), "not this contract's major version"),
     ("a pairing with no basis", manifest_field(lambda m: m["images"][0]["pairing"].update(basis=None)), "no provenance or no basis"),
     ("a default outside the pairing", manifest_field(lambda m: m["images"][0]["pairing"].update(default="hwc:other")), "default configuration is not one"),
     ("a version that is no hash", source_field("src:fw:app/prj.conf", "version", "v2"), "not a SHA-1 or SHA-256"),
     ("an output with no inputs", source_field("src:out:app:zephyr/.config", "from", "src:fw:app/prj.conf"), "names the set of inputs"),
     ("a set whose version ignores a member", source_field("src:fw:app/prj.conf", "version", fx.version("moved")), "does not hash its members"),
     ("a role outside the contract", source_field("src:fw:app/prj.conf", "role", "poem"), "is not a file role"),
-    ("a finding raised from a proposed fact", finding_field(1, "prov", "proposed"), "raised from a proposed fact"),
-    ("a finding whose key moved", finding_field(1, "subject", ["part:hull:D2"]), "the key is not rule|configuration|sorted subject"),
-    ("a rule not run with no reason", finding_field(5, "reason", ""), "not run, with no reason"),
+    ("a finding raised from a proposed fact", finding_field(0, "prov", "proposed"), "raised from a proposed fact"),
+    ("a finding whose key moved", finding_field(0, "subject", ["part:hull:D2"]), "the key is not rule|configuration|image|field|sorted subject"),
+    ("a rule not run with no reason", finding_field(8, "reason", ""), "not run, with no reason"),
 ]
 
 
@@ -325,8 +336,9 @@ def test_check_reads_the_files_themselves(tmp_path, store):
     assert "facts/board.jsonl: not in canonical JSON, one record a line" in st.check(st.Store.load(tmp_path / "s"))
 
 
-def test_cost_is_outside_the_content_hash(tmp_path, store):
+def test_cost_and_the_build_record_are_outside_the_content_hash(tmp_path, store):
     shutil.copytree(STORE, tmp_path / "s")
-    (tmp_path / "s" / "cost.json").write_text(json.dumps({"build": {"seconds": 99.0, "tokens": 0, "llm_calls": 0}}))
+    (tmp_path / "s" / "cost.json").write_text(json.dumps({"by": "another harness", "build": {"rules": {"how": "measured", "seconds": 99.0}}}))
+    (tmp_path / "s" / "build.json").write_text(json.dumps({"outputs": {}}))
     again = st.Store.load(tmp_path / "s")
     assert st.check(again) == [] and again.manifest["content"] == store.manifest["content"]

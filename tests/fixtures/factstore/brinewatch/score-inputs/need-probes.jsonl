@@ -1,7 +1,10 @@
-{"all":[{"a":"pad:hull:U1.*","cite":{"page":2,"path":"hardware/hull-schematic-A.pdf"},"kind":"pad","where":{"v.name":"PB4","v.net":"net:hull:LAMP_EN"}}],"id":"bw-01#0"}
-{"all":[{"a":"prop:app:lamp_en#gpios","cite":{"line":41,"path":"app/boards/brinewatch_hull.dts"},"where":{"v.refs":{"has":"pin:stm32g071.PB3"}}},{"a":"use:app:pin.PB3#active-level","where":{"v.value":"high"}}],"id":"bw-01#1"}
-{"all":[{"a":"limit:lps22hb:scl-frequency","cite":{"page":14},"where":{"v.max":{"q":"400 kHz"}}}],"id":"bw-02#0"}
-{"all":[{"a":"use:loader:pin.PA5#pull"}],"id":"bw-02#1"}
-{"all":[{"a":"feat:beacon","where":{"v.groups":{"has":"grp:hull:lamp-drive"}}}],"id":"bw-02#2"}
-{"id":"bw-03#0","outside":"general architecture knowledge, in no document the engineer supplied"}
-{"all":[{"a":"const:app:WDT_RELOAD*","kind":"const"}],"id":"bw-03#1"}
+{"all":[{"a":"pad:hull:U1:*","cite":{"page":2,"path":"hardware/hull-schematic-A.pdf"},"kind":"pad","where":{"v.name":"PB4","v.net":"net:hull:LAMP_EN"}}],"id":"bw-01#0"}
+{"all":[{"bind":{"$node":"a"},"kind":"node","where":{"v.labels":{"has":"lamp_en"}}},{"bind":{"$pin":"v.refs.0"},"cite":{"key":"/leds/lamp_en:gpios","path":"app/boards/brinewatch_hull.dts"},"kind":"prop","where":{"v.name":"gpios","v.node":{"var":"$node"}}},{"kind":"pin","where":{"a":{"var":"$pin"},"v.name":"PB3"}},{"kind":"use","where":{"v.setting":"active-level","v.subject":{"var":"$pin"},"v.value":"high"}}],"id":"bw-01#1"}
+{"all":[{"bind":{"$type":"a"},"kind":"type","where":{"v.mpn":{"has":{"re":"^LPS22HB"}}}},{"cite":{"page":14},"kind":"limit","where":{"v.max":{"q":"400 kHz"},"v.of":{"var":"$type"},"v.param":{"re":"(?i)scl"}}}],"id":"bw-02#0"}
+{"all":[{"a":"use:loader:pin:PA5#pull","kind":"use"}],"id":"bw-02#1"}
+{"all":[{"bind":{"$grp":"a"},"kind":"grp","where":{"v.name":{"ci":"lamp drive"}}},{"kind":"feat","where":{"v.groups":{"has":{"var":"$grp"}}}}],"id":"bw-02#2"}
+{"id":"bw-03#0","outside":{"reason":"general-knowledge","text":"architecture knowledge, in no document the engineer supplied"}}
+{"all":[{"kind":"const","where":{"v.name":{"re":"^WDT_RELOAD"}}}],"id":"bw-03#1"}
+{"all":[{"a":"pad:hull:U4:6","kind":"pad","where":{"v.net":null}}],"id":"bw-04#0"}
+{"all":[{"a":"part:hull:U4","kind":"part"}],"id":"bw-04#1","none":[{"a":"pad:hull:U4:*","kind":"pad","where":{"v.net":"net:hull:LAMP_EN"}}]}
+{"id":"bw-04#2","none":[{"kind":"call","of":"img:app","where":{"v.callee":{"re":"^k_msleep"}}}]}

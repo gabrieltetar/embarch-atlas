@@ -1,0 +1,36 @@
+{
+ "outputs": {
+  "src:out:app:zephyr/.config": {
+   "folder": "/work/brinewatch/build",
+   "raw": "d6af0005a54038744652816b7d00aa307a379a9a3f303e8e5d4ff6e74a08d3d2"
+  },
+  "src:out:app:zephyr/zephyr.dts": {
+   "folder": "/work/brinewatch/build",
+   "raw": "8a654e12dd7f559e2d67f0287e0faada17d266fdb1f1e2f9d5fd97fc1556ed41"
+  },
+  "src:out:app:zephyr/zephyr.elf": {
+   "folder": "/work/brinewatch/build",
+   "raw": "27c55e102112d52d0aa0cdfddc347f66d92a25a9df49ed752bba6311e972d644"
+  },
+  "src:out:loader:loader.elf": {
+   "folder": "/work/brinewatch/build",
+   "raw": "c976f2d27ad8feee89e64df63fd96e509c28378b72a5bd2ef75dbdcc9e398639"
+  },
+  "src:out:probe:main.i": {
+   "folder": "/work/brinewatch/build",
+   "raw": "0a7abf9023e6989533c24c2f26b995664778e7ba4bb940e89c2a0d0b606c6e9f"
+  },
+  "src:out:probe:probe.elf": {
+   "folder": "/work/brinewatch/build",
+   "raw": "e116a9d568b8648ca64b7f8a9518ac030230365031caadd27f9be1de6d744d4b"
+  },
+  "src:out:radio:pins.i": {
+   "folder": "/work/brinewatch/build",
+   "raw": "f1459c3c7cc5bd6bd4f3ad4644ba9227c6fb2fa28c233bc79bddf367ce096b5a"
+  },
+  "src:out:radio:radio.out": {
+   "folder": "/work/brinewatch/build",
+   "raw": "f9e4ee9842eec63affdd16ff5885f7c9b220cc925179349ab58d046a70258387"
+  }
+ }
+}

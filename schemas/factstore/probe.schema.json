@@ -1,34 +1,209 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A probe: what a need or one side of a case looks like in a store",
-  "description": "Written once per need of a need list (id <question id>#<n>) and once per mismatch case (id <case id>, two sides), by hand or by an LLM agent before the readers run, and read by the scorer with no LLM.",
+  "description": "Written once per need of a need list (id <question id>#<n>) and once per mismatch case (id <case id>, two sides), before the readers run, and read by the scorer with no LLM. The scorer routes each probe to the store and image of its item.",
   "type": "object",
-  "required": ["id"],
-  "oneOf": [
-    {"required": ["all"]},
-    {"required": ["any"]},
-    {"required": ["outside"]},
-    {"required": ["sides"]}
+  "required": [
+    "id"
+  ],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "all"
+      ]
+    },
+    {
+      "required": [
+        "any"
+      ]
+    },
+    {
+      "required": [
+        "none"
+      ]
+    },
+    {
+      "required": [
+        "outside"
+      ]
+    },
+    {
+      "required": [
+        "sides"
+      ]
+    }
   ],
   "properties": {
-    "id": {"type": "string"},
-    "all": {"$ref": "#/$defs/patterns"},
-    "any": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/patterns"}},
-    "outside": {"type": "string", "description": "Why no store could hold this need."},
-    "none": {"$ref": "#/$defs/patterns", "description": "Patterns no held fact may match, for a need that states an absence (a pin on no net, a rail that does not reach a part). Read beside all or any, which name the facts that show the search was possible."},
-    "sides": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "oneOf": [{"required": ["all"]}, {"required": ["any"]}], "properties": {"all": {"$ref": "#/$defs/patterns"}, "any": {"type": "array", "items": {"$ref": "#/$defs/patterns"}}}}}
+    "id": {
+      "type": "string"
+    },
+    "all": {
+      "$ref": "#/$defs/patterns"
+    },
+    "any": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/patterns"
+      },
+      "minItems": 1
+    },
+    "none": {
+      "$ref": "#/$defs/patterns",
+      "description": "Patterns no held fact may match. Held only where an absent record matches or a coverage row covers the kind for that image, board or chip; otherwise the result is gap. May stand alone."
+    },
+    "outside": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "text"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "behaviour",
+            "general-knowledge",
+            "no-supplied-document",
+            "bench-measurement"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "description": "Why no store could hold this need. Counted apart, by reason; a question with such a need is not answerable."
+    },
+    "sides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "all": {
+            "$ref": "#/$defs/patterns"
+          },
+          "any": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/patterns"
+            },
+            "minItems": 1
+          },
+          "none": {
+            "$ref": "#/$defs/patterns",
+            "description": "Patterns no held fact may match. Held only where an absent record matches or a coverage row covers the kind for that image, board or chip; otherwise the result is gap. May stand alone."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "all"
+            ]
+          },
+          {
+            "required": [
+              "any"
+            ]
+          },
+          {
+            "required": [
+              "none"
+            ]
+          }
+        ]
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "rule": {
+      "enum": [
+        "pin-label-vs-net",
+        "bom-vs-schematic",
+        "use-vs-stated",
+        "bridge"
+      ],
+      "description": "A case probe: the only rule family whose finding may be credited to the case."
+    },
+    "field": {
+      "type": "string",
+      "description": "A case probe: the compared field the finding must carry."
+    }
   },
   "$defs": {
-    "patterns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/pattern"}},
+    "patterns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pattern"
+      },
+      "minItems": 1
+    },
     "pattern": {
       "type": "object",
       "additionalProperties": false,
-      "anyOf": [{"required": ["a"]}, {"required": ["kind"]}],
+      "required": [
+        "kind"
+      ],
       "properties": {
-        "a": {"type": "string", "description": "An address, or a glob over addresses."},
-        "kind": {"type": "string"},
-        "where": {"type": "object", "description": "A dotted path into the fact, and the value it must hold: a literal, {q, tol} for a quantity, {re}, {ci}, {in} or {has}."},
-        "cite": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "string"}, "page": {"type": "integer"}, "line": {"type": "integer"}}}
+        "kind": {
+          "type": "string",
+          "description": "Required. A kind of the contract."
+        },
+        "a": {
+          "type": "string",
+          "description": "An address or a glob over addresses. Refused on a kind whose ids its reader mints (contract.toml minted = true: every knowledge and product kind, trait, grp, note, rw) and on an ordinal address (!n): match those by their fields."
+        },
+        "of": {
+          "type": "string",
+          "description": "In none: what the absence is asked of (img:<image>, board:<board>, chip:<chip>), when the address does not say."
+        },
+        "where": {
+          "type": "object",
+          "description": "A dotted path into the fact (a, v.<field>, v.<list>.<n>) and the value it must hold: a literal, {q, tol} a quantity, {re}, {ci}, {in: [...]}, {has: x} a list holding x, {has: {re}}, {var: \"$x\"} a variable bound by an earlier pattern, {has: {var}}."
+        },
+        "cite": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "A glob over the cited source's path; for a slice, over the files it is cut from."
+            },
+            "page": {
+              "type": "integer"
+            },
+            "line": {
+              "type": "integer"
+            },
+            "key": {
+              "type": "string",
+              "description": "A glob over the cite's key."
+            }
+          }
+        },
+        "bind": {
+          "type": "object",
+          "description": "Variables this pattern binds: {\"$net\": \"v.net\"}. The patterns of one list are joined in order.",
+          "propertyNames": {
+            "pattern": "^\\$[a-z][a-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "enum": [
+            "held",
+            "absent"
+          ],
+          "description": "absent: match an absent record instead of a held fact."
+        },
+        "field": {
+          "type": "string",
+          "description": "In a bridge side only: the field compared."
+        }
       }
     }
   }

@@ -1,14 +1,90 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "What a store cost (cost.json)",
-  "description": "Measured by whatever ran the readers. Outside the content hash.",
+  "description": "Written by the harness that launched the readers, never by a reader about itself. Outside the content hash. One row a reader: measured, imported (the plane came from an existing translation, its cost not measured) or not-measured.",
   "type": "object",
   "additionalProperties": false,
+  "required": [
+    "by",
+    "build"
+  ],
   "properties": {
-    "build": {"$ref": "#/$defs/cost"},
-    "update": {"$ref": "#/$defs/cost"}
-  },
-  "$defs": {
-    "cost": {"type": "object", "additionalProperties": false, "required": ["seconds", "tokens", "llm_calls"], "properties": {"seconds": {"type": ["number", "null"]}, "tokens": {"type": ["integer", "null"]}, "llm_calls": {"type": ["integer", "null"]}}}
+    "by": {
+      "type": "string"
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "how"
+        ],
+        "properties": {
+          "how": {
+            "enum": [
+              "measured",
+              "imported",
+              "not-measured"
+            ]
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tokens": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "llm_calls": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "how"
+        ],
+        "properties": {
+          "how": {
+            "enum": [
+              "measured",
+              "imported",
+              "not-measured"
+            ]
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tokens": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "llm_calls": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    }
   }
 }

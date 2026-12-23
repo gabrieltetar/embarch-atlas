@@ -1,5 +1,5 @@
 from __future__ import annotations
 
-from .store import VERSION, Store, check, finding_marks, marks, quantity, write
+from .store import VERSION, Store, check, coverage_marks, esc, finding_marks, marks, quantity, unesc, write
 
-__all__ = ["VERSION", "Store", "check", "finding_marks", "marks", "quantity", "write"]
+__all__ = ["VERSION", "Store", "check", "coverage_marks", "esc", "finding_marks", "marks", "quantity", "unesc", "write"]

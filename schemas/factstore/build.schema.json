@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What the build left behind (build.json)",
+  "description": "Outside the content hash: the raw hash of each build output and the folder it was built in. check refuses a store whose hashed content holds that folder's path.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outputs"
+  ],
+  "properties": {
+    "outputs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "raw",
+          "folder"
+        ],
+        "properties": {
+          "raw": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+          },
+          "folder": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

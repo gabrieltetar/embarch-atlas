@@ -4,199 +4,299 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
-from . import probe
+from . import probe, routing, rules
 from . import store as st
 
-SCHEMA = 1
-NEED_RESULTS = ("held", "held-proposed", "gap", "missing", "outside", "no-probe")
-CASE_RESULTS = ("raised", "comparable", "one-side", "no-side", "no-probe")
+SCHEMA = 2
+NEED_RESULTS = ("held", "held-proposed", "gap", "missing", "outside", "no-probe", "unrouted")
+CASE_RESULTS = ("raised-rule", "raised-bridge", "comparable", "one-side", "no-side", "no-probe", "unrouted")
+USE_COUNTS = ("slots", "read", "inferred", "confirmed", "gap", "absent", "na")
+COST_FIELDS = ("seconds", "tokens", "llm_calls")
+Loader = Callable[[str], st.Store]
 
 
 def share(part: int, whole: int) -> str | None:
     return None if not whole else st.decimal_text((st.Decimal(part) / st.Decimal(whole)).quantize(st.Decimal("0.001")))
 
 
-def primary(store: st.Store) -> str:
-    return next(h["id"] for h in store.manifest["hardware"] if h.get("primary"))
+def routes(rows: list[dict], kind: str) -> dict[str, dict]:
+    return {r["item"]: r for r in rows if r["kind"] == kind}
 
 
-def needs(store: st.Store, questions: list[dict], probes: list[dict]) -> dict:
+def usable(p: Mapping[str, Any] | None, errors: list[str]) -> bool:
+    if p is None:
+        return False
+    found = probe.lint(p)
+    errors += [f"{p['id']}: {e}" for e in found]
+    return not found
+
+
+def needs(stores: Mapping[str, st.Store], routed: list[dict], questions: list[dict], probes: list[dict]) -> dict:
     by_id = {p["id"]: p for p in probes}
+    route = routes(routed, "question")
     counts = {r: 0 for r in NEED_RESULTS}
     planes: dict[str, dict[str, int]] = {}
-    rows, answerable, with_needs = [], 0, 0
+    reasons: dict[str, int] = {}
+    rows, errors = [], []
+    with_needs = answerable = with_outside = no_inside = 0
     for q in questions:
+        r = route.get(q["id"]) or {}
+        store = stores.get(r.get("store"))
         results = []
         for n, need in enumerate(q.get("needs") or []):
             need_id = f"{q['id']}#{n}"
             p = by_id.get(need_id)
-            r = probe.evaluate(store, p, config=primary(store)) if p else {"result": "no-probe", "facts": [], "prov": None}
-            counts[r["result"]] += 1
+            row = {"result": "no-probe", "facts": [], "prov": None}
+            if usable(p, errors):
+                if p.get("outside"):
+                    row = probe.evaluate(None, p)
+                    reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
+                elif store is None:
+                    row = {"result": "unrouted", "facts": [], "prov": None}
+                else:
+                    row = probe.evaluate(store, p, r.get("image"), store.default_config(r.get("image")))
+            counts[row["result"]] += 1
             plane = planes.setdefault(str(need.get("plane")), {x: 0 for x in NEED_RESULTS})
-            plane[r["result"]] += 1
-            results.append(r["result"])
-            rows.append({"need": need_id, "plane": need.get("plane"), "result": r["result"], "prov": r["prov"], "facts": r["facts"]})
+            plane[row["result"]] += 1
+            results.append(row["result"])
+            rows.append({"need": need_id, "plane": need.get("plane"), "store": r.get("store"), "result": row["result"],
+                         "prov": row["prov"], "facts": row["facts"]})
         if results:
             with_needs += 1
-            answerable += all(r in ("held", "outside") for r in results)
-    inside = sum(counts.values()) - counts["outside"]
+            answerable += all(x == "held" for x in results)
+            with_outside += any(x == "outside" for x in results)
+            no_inside += all(x == "outside" for x in results)
+    inside = sum(counts.values()) - counts["outside"] - counts["unrouted"]
     return {"questions": with_needs, "answerable": answerable, "answerable_share": share(answerable, with_needs),
-            "needs": sum(counts.values()), "counts": counts, "held_share": share(counts["held"], inside), "by_plane": planes,
-            "rows": rows}
+            "outside_questions": with_outside, "no_inside": no_inside, "needs": sum(counts.values()), "inside": inside,
+            "counts": counts, "held_share": share(counts["held"], inside), "by_plane": planes, "outside_reasons": reasons,
+            "probe_errors": errors, "rows": rows}
 
 
-def chip_use(store: st.Store) -> dict:
-    out = {}
-    for image in store.manifest["images"]:
-        c = {"binding": image["binding"], "built": image["built"], "read": 0, "inferred": 0, "confirmed": 0, "gap": 0}
-        for f in store.select(kind="use", image=image["id"]):
-            if f["status"] == "gap":
-                c["gap"] += 1
-            elif f["v"]["basis"] == "read":
-                c["read"] += 1
-            elif f["prov"] == "proposed":
-                c["inferred"] += 1
-            else:
-                c["confirmed"] += 1
-        out[image["id"]] = c
-    return out
-
-
-def determinism(store: st.Store, second: st.Store | None) -> dict:
-    if second is None:
-        return {"checked": False, "same": None, "differing": []}
-    a, b = store.manifest["files"], second.manifest["files"]
-    differing = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
-    return {"checked": True, "same": not differing and store.manifest["content"] == second.manifest["content"],
-            "differing": differing}
-
-
-def cases(store: st.Store, tasks: list[dict], probes: list[dict]) -> dict:
-    by_id = {p["id"]: p for p in probes}
-    counts = {r: 0 for r in CASE_RESULTS}
+def chip_use(stores: Mapping[str, st.Store]) -> dict:
     rows = []
-    for task in tasks:
+    for name, store in sorted(stores.items()):
+        for image in store.manifest["images"]:
+            c = {"store": name, "image": image["id"], "binding": image["binding"], "built": image["built"], **{k: 0 for k in USE_COUNTS}}
+            c["slots"] = sum(len(v) for v in st.slots(store, image).values())
+            for f in store.select(kind="use", image=image["id"]):
+                if f["status"] != "held":
+                    c[f["status"]] += 1
+                elif f["v"]["basis"] == "read":
+                    c["read"] += 1
+                elif f["prov"] == "proposed":
+                    c["inferred"] += 1
+                else:
+                    c["confirmed"] += 1
+            rows.append(c)
+    return {"images": sum(1 for r in rows if r["built"]), **{k: sum(r[k] for r in rows) for k in USE_COUNTS}, "rows": rows}
+
+
+def on_disk(store: st.Store) -> tuple[dict, str]:
+    files = st.disk_files(store.root)
+    return files, st.content_of(files, store.manifest)
+
+
+def determinism(stores: Mapping[str, st.Store], second: Mapping[str, st.Store] | None) -> dict:
+    if second is None:
+        return {"checked": 0, "same": None, "rows": []}
+    rows = []
+    for name, store in sorted(stores.items()):
+        other = second.get(name)
+        if other is None:
+            rows.append({"store": name, "same": False, "differing": ["no second build"], "errors": []})
+            continue
+        (a, ca), (b, cb) = on_disk(store), on_disk(other)
+        differing = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+        if st.manifest_body(store.manifest) != st.manifest_body(other.manifest):
+            differing.append(st.MANIFEST)
+        errors = st.check(store) + st.check(other)
+        rows.append({"store": name, "same": not differing and ca == cb and not errors, "differing": differing, "errors": errors})
+    return {"checked": len(rows), "same": sum(1 for r in rows if r["same"]), "rows": rows}
+
+
+def side_matches(found: Mapping[str, Any], wanted: Mapping[str, Any]) -> bool:
+    if found.get("absent"):
+        return any(a.get("kind", (a.get("fact") or {}).get("kind")) == found["absent"]["kind"]
+                   and (a.get("fact") is None or found.get("fact") in (None, a["fact"]["a"])) for a in wanted["absent"])
+    return found.get("fact") in {k.partition("|")[0] for k in wanted["facts"]}
+
+
+def finding_for(store: st.Store, p: Mapping[str, Any], sides: list[dict], image: str | None, config: str) -> dict | None:
+    for f in store.findings:
+        if f["state"] != "raised" or f["config"] != config or (image and f.get("image") not in (None, image)):
+            continue
+        if p.get("rule") and rules.family(f["rule"]) != p["rule"]:
+            continue
+        if p.get("field") and f.get("field") != p["field"]:
+            continue
+        a, b = f["sides"]
+        if a.get("fact") is not None and a.get("fact") == b.get("fact"):
+            continue
+        if (side_matches(a, sides[0]) and side_matches(b, sides[1])) or (side_matches(a, sides[1]) and side_matches(b, sides[0])):
+            return f
+    return None
+
+
+def cases(stores: Mapping[str, st.Store], routed: list[dict], tasks: list[dict], probes: list[dict]) -> dict:
+    by_id = {p["id"]: p for p in probes}
+    route = routes(routed, "case")
+    counts = {r: 0 for r in CASE_RESULTS}
+    rows, errors, bridges = [], [], []
+    scored = [t for t in tasks if t.get("scored", True)]
+    for task in scored:
         p = by_id.get(task["id"])
-        row = {"case": task["id"], "pair": task.get("pair"), "scored": task.get("scored", True), "finding": None}
-        if p is None:
-            row["result"] = "no-probe"
-        else:
-            sides = [probe.evaluate(store, s, config=primary(store)) for s in p["sides"]]
+        r = route.get(task["id"]) or {}
+        store = stores.get(r.get("store"))
+        row = {"case": task["id"], "pair": task.get("pair"), "store": r.get("store"), "finding": None, "result": "no-probe"}
+        if usable(p, errors) and store is None:
+            row["result"] = "unrouted"
+        elif usable(p, []):
+            config = store.default_config(r.get("image"))
+            sides = [probe.evaluate(store, s, r.get("image"), config) for s in p["sides"]]
             held = [s for s in sides if s["result"] in ("held", "held-proposed")]
-            addresses = [{k.partition("|")[0] for k in s["facts"]} for s in sides]
-            hit = next((f for f in store.findings if f["state"] == "raised" and f["config"] == primary(store) and held and len(held) == len(sides)
-                        and all(a & (set(f["subject"]) | {x["fact"] for x in f["sides"]}) for a in addresses)), None)
-            if hit:
-                row.update(result="raised", finding=hit["key"])
-            elif len(held) == len(sides):
+            hit = finding_for(store, p, sides, r.get("image"), config) if len(held) == 2 else None
+            if hit and rules.family(hit["rule"]) in rules.GENERIC:
+                row.update(result="raised-rule", finding=hit["key"])
+            elif hit:
+                bridge = store.get("bridge:" + hit["rule"].partition(":")[2])
+                row.update(result="raised-bridge", finding=hit["key"])
+                bridges.append({"case": task["id"], "bridge": bridge["a"], "prov": bridge["prov"], "by": bridge["v"].get("by")})
+            elif len(held) == 2:
                 row["result"] = "comparable"
             else:
                 row["result"] = "one-side" if held else "no-side"
         counts[row["result"]] += 1
         rows.append(row)
-    states = {s: sum(1 for f in store.findings if f["state"] == s) for s in st.FINDING_STATES}
-    return {"cases": len(tasks), "counts": counts, "raised_share": share(counts["raised"], len(tasks)), "findings": states,
+    states = {s: sum(1 for store in stores.values() for f in store.findings if f["state"] == s) for s in st.FINDING_STATES}
+    raised = counts["raised-rule"] + counts["raised-bridge"]
+    routed = len(scored) - counts["unrouted"]
+    return {"cases": len(scored), "routed": routed, "unscored": len(tasks) - len(scored), "counts": counts,
+            "raised_share": share(raised, routed),
+            "bridges": bridges, "findings": states, "probe_errors": errors, "rows": rows}
+
+
+def staleness(stores: Mapping[str, st.Store], edits: list[dict], load: Loader | None = None) -> dict:
+    rows = []
+    for edit in edits:
+        store = stores.get(edit["store"]) or load(edit["store"])
+        rebuilt = load(edit["rebuilt"])
+        updated = load(edit["updated"]) if edit.get("updated") else None
+        marks = st.marks(store, edit["versions"], edit.get("unseen") or (), edit.get("new") or ())
+        before = {st.fact_key(f): st.canon(f) for f in store.facts}
+        after = {st.fact_key(f): st.canon(f) for f in rebuilt.facts}
+        changed = sorted(k for k in before if after.get(k) != before[k])
+        unchanged = sorted(k for k in before if after.get(k) == before[k])
+        paths = set(edit["paths"])
+        named = [k for k in changed if marks[k]["mark"] == "stale" and set(marks[k]["files"]) & paths]
+        kept = [k for k in unchanged if marks[k]["mark"] == "fresh"]
+        row = {"edit": edit["id"], "store": edit["store"], "changed": len(changed), "stale_named": len(named), "unchanged": len(unchanged),
+               "kept_fresh": len(kept), "marked_stale": sum(1 for m in marks.values() if m["mark"] == "stale"),
+               "marked_unknown": sum(1 for m in marks.values() if m["mark"] == "unknown"),
+               "missed": [k for k in changed if k not in named][:20], "new_facts": len(set(after) - set(before)),
+               "state_moved": store.manifest["state"]["id"] != rebuilt.manifest["state"]["id"],
+               "refresh_same": None, "refresh_differing": [], "errors": st.check(rebuilt)}
+        if updated is not None:
+            (a, ca), (b, cb) = on_disk(updated), on_disk(rebuilt)
+            row["refresh_differing"] = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+            row["errors"] += st.check(updated)
+            row["refresh_same"] = ca == cb and not row["errors"]
+        rows.append(row)
+    total = lambda k: sum(r[k] for r in rows)
+    return {"edits": len(edits), "changed": total("changed"), "stale_named": total("stale_named"), "unchanged": total("unchanged"),
+            "kept_fresh": total("kept_fresh"), "marked_stale": total("marked_stale"),
+            "refreshed": sum(1 for r in rows if r["refresh_same"] is not None), "refresh_ok": sum(1 for r in rows if r["refresh_same"]),
             "rows": rows}
 
 
-def staleness(store: st.Store, edits: list[dict], refreshed: st.Store | None) -> dict:
-    rows = []
-    for edit in edits:
-        marks = st.marks(store, edit["versions"])
-        by_address: dict[str, list[dict]] = {}
-        for key, mark in marks.items():
-            by_address.setdefault(key.partition("|")[0], []).append(mark)
-        paths = {store.sources[s].get("path") for s in edit["versions"] if s in store.sources}
-        named = [a for a in edit.get("stale") or []
-                 if by_address.get(a) and all(m["mark"] == "stale" and set(m["files"]) & paths for m in by_address[a])]
-        kept = [a for a in edit.get("fresh") or [] if by_address.get(a) and all(m["mark"] == "fresh" for m in by_address[a])]
-        row = {"edit": edit["id"], "stale": len(edit.get("stale") or []), "stale_named": len(named),
-               "fresh": len(edit.get("fresh") or []), "kept_fresh": len(kept), "marked_stale": sum(1 for m in marks.values() if m["mark"] == "stale"),
-               "refreshed": None, "refresh_ok": None, "state_moved": None, "files_untouched": []}
-        if refreshed is not None:
-            after = st.marks(refreshed, {})
-            ok = 0
-            for address, want in (edit.get("refreshed") or {}).items():
-                fact = refreshed.get(address)
-                ok += bool(fact and fact["status"] == "held" and probe.same(probe.dig(fact, want["field"]), want["equals"])
-                           and after[st.fact_key(fact)]["mark"] == "fresh"
-                           and all(refreshed.sources[s]["version"] == v for s, v in edit["versions"].items() if s in refreshed.sources and v))
-            a, b = store.manifest["files"], refreshed.manifest["files"]
-            row.update(refreshed=len(edit.get("refreshed") or {}), refresh_ok=ok,
-                       state_moved=store.manifest["state"]["id"] != refreshed.manifest["state"]["id"],
-                       files_untouched=sorted(n for n in a if a[n] == b.get(n)))
-        rows.append(row)
-    return {"edits": len(edits), "stale": sum(r["stale"] for r in rows), "stale_named": sum(r["stale_named"] for r in rows),
-            "fresh": sum(r["fresh"] for r in rows), "kept_fresh": sum(r["kept_fresh"] for r in rows),
-            "refreshed": sum(r["refreshed"] or 0 for r in rows), "refresh_ok": sum(r["refresh_ok"] or 0 for r in rows), "rows": rows}
+def cost_of(found: list[st.Store], phase: str) -> dict:
+    out: dict[str, Any] = {k: None for k in COST_FIELDS}
+    how: dict[str, set[str]] = {h: set() for h in st.contract()["cost_how"]}
+    for store in found:
+        for reader, row in sorted((store.cost.get(phase) or {}).items()):
+            how.setdefault(row.get("how"), set()).add(reader)
+            if row.get("how") == "measured":
+                for k in COST_FIELDS:
+                    if row.get(k) is not None:
+                        out[k] = (out[k] or 0) + row[k]
+    if out["seconds"] is not None:
+        out["seconds"] = round(out["seconds"], 3)
+    return {**out, **{h.replace("-", "_"): sorted(names) for h, names in how.items() if h in st.contract()["cost_how"]}}
 
 
-def cost(store: st.Store, refreshed: st.Store | None) -> dict:
-    blank = {"seconds": None, "tokens": None, "llm_calls": None}
-    return {"build": {**blank, **(store.cost.get("build") or {})},
-            "update": {**blank, **((refreshed.cost if refreshed else store.cost).get("update") or {})}}
+def score(stores: Mapping[str, st.Store], family: str, routed: list[dict] = (), questions: list[dict] = (),
+          need_probes: list[dict] = (), tasks: list[dict] = (), case_probes: list[dict] = (),
+          second: Mapping[str, st.Store] | None = None, edits: list[dict] = (), load: Loader | None = None) -> dict:
+    routed, edits = list(routed), list(edits)
+    built = []
+    for name, store in sorted(stores.items()):
+        m = store.manifest
+        built.append({"store": name, "project": m["project"], "target": m["target"], "state": m["state"]["id"], "version": m["version"],
+                      "contract": m["contract"], "content": m["content"], "images": len(m["images"]),
+                      "unbuilt": sorted(i["id"] for i in m["images"] if not i["built"]), "errors": st.check(store)})
+    facts = {p: {s: sum(1 for store in stores.values() for f in store.select(plane=p) if f["status"] == s)
+                 for s in st.contract()["statuses"]} for p in st.contract()["planes"]}
+    updated = [load(e["updated"]) for e in edits if e.get("updated")]
+    return {"schema": SCHEMA, "family": family, "contract": st.VERSION, "versions": sorted({b["version"] for b in built}),
+            "stores": {"built": len(built), "rows": built},
+            "unrouted": [{k: r.get(k) for k in ("item", "kind", "state", "reason")} for r in routed if r.get("store") not in stores],
+            "contract_errors": sum(len(b["errors"]) for b in built), "facts": facts,
+            "needs": needs(stores, routed, list(questions), list(need_probes)), "chip_use": chip_use(stores),
+            "determinism": determinism(stores, second), "cases": cases(stores, routed, list(tasks), list(case_probes)),
+            "staleness": staleness(stores, edits, load),
+            "cost": {"build": cost_of(list(stores.values()), "build"), "update": cost_of(updated, "update")}}
 
 
-def score(store: st.Store, family: str, questions: list[dict] = (), need_probes: list[dict] = (), tasks: list[dict] = (),
-          case_probes: list[dict] = (), second: st.Store | None = None, edits: list[dict] = (),
-          refreshed: st.Store | None = None) -> dict:
-    m = store.manifest
-    facts = {p: {"held": len(store.select(plane=p, held=True)), "gap": len(store.select(plane=p)) - len(store.select(plane=p, held=True))}
-             for p in st.contract()["planes"]}
-    return {"schema": SCHEMA, "family": family,
-            "store": {"project": m["project"], "state": m["state"]["id"], "version": m["version"], "contract": m["contract"],
-                      "content": m["content"]},
-            "contract_errors": st.check(store), "facts": facts,
-            "needs": needs(store, list(questions), list(need_probes)), "chip_use": chip_use(store),
-            "determinism": determinism(store, second), "cases": cases(store, list(tasks), list(case_probes)),
-            "staleness": staleness(store, list(edits), refreshed), "cost": cost(store, refreshed)}
-
-
-def cell(value: Any) -> str:
-    return "not measured" if value is None else str(value)
+def cost_cell(c: Mapping[str, Any]) -> str:
+    said = "not measured" if c["seconds"] is None else f"{c['seconds']} s, {c['tokens']} tokens"
+    return said + (f"; imported, not measured: {', '.join(c['imported'])}" if c["imported"] else "")
 
 
 def table(scores: list[Mapping[str, Any]]) -> str:
-    head = ["Family", "Store version", "Need lists held", "Questions answerable", "Chip use: read, inferred, confirmed, gap",
-            "Same bytes on a second read", "Cases raised (comparable)", "Stale named, kept fresh, refreshed",
-            "Build: seconds, tokens", "Update: seconds, tokens"]
+    head = ["Family", "Contract, store versions", "Stores built, items unrouted", "Need lists held (outside)", "Questions answerable",
+            "Chip use: slots; read, inferred, confirmed, gap, absent, n/a", "Same bytes on a second build",
+            "Cases raised by a rule, by a bridge (comparable)", "Edits: stale named, kept fresh, marked; refreshed", "Build cost",
+            "Update cost"]
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for s in scores:
-        n, c, t, d = s["needs"], s["cases"], s["staleness"], s["determinism"]
-        inside = n["needs"] - n["counts"]["outside"]
-        use = "; ".join(f"{i.partition(':')[2]} ({u['binding']}) {u['read']}, {u['inferred']}, {u['confirmed']}, {u['gap']}"
-                        for i, u in sorted(s["chip_use"].items()))
+        n, c, t, d, u = s["needs"], s["cases"], s["staleness"], s["determinism"], s["chip_use"]
+        unbuilt = sum(len(b["unbuilt"]) for b in s["stores"]["rows"])
         out.append("| " + " | ".join([
-            s["family"], s["store"]["version"], f"{n['counts']['held']} of {inside}", f"{n['answerable']} of {n['questions']}", use,
-            "not checked" if not d["checked"] else ("yes" if d["same"] else "no: " + ", ".join(d["differing"])),
-            f"{c['counts']['raised']} of {c['cases']} ({c['counts']['comparable']})",
-            f"{t['stale_named']} of {t['stale']}, {t['kept_fresh']} of {t['fresh']}, {t['refresh_ok']} of {t['refreshed']}",
-            f"{cell(s['cost']['build']['seconds'])}, {cell(s['cost']['build']['tokens'])}",
-            f"{cell(s['cost']['update']['seconds'])}, {cell(s['cost']['update']['tokens'])}"]) + " |")
+            s["family"], f"{s['contract']}; {', '.join(s['versions']) or 'no store'}",
+            f"{s['stores']['built']}, {len(s['unrouted'])}" + (f" ({unbuilt} images unbuilt)" if unbuilt else ""),
+            f"{n['counts']['held']} of {n['inside']} ({n['counts']['outside']})",
+            f"{n['answerable']} of {n['questions']} ({n['outside_questions']} with a need outside)",
+            f"{u['slots']}; " + ", ".join(str(u[k]) for k in USE_COUNTS[1:]) + f" over {u['images']} images",
+            "not checked" if not d["checked"] else f"{d['same']} of {d['checked']}",
+            f"{c['counts']['raised-rule']}, {c['counts']['raised-bridge']} ({c['counts']['comparable']}) of {c['routed']}"
+            + (f"; {c['unscored']} unscored" if c["unscored"] else ""),
+            f"{t['stale_named']} of {t['changed']}, {t['kept_fresh']} of {t['unchanged']}, {t['marked_stale']}; {t['refresh_ok']} of {t['refreshed']}",
+            cost_cell(s["cost"]["build"]), cost_cell(s["cost"]["update"])]) + " |")
     return "\n".join(out) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m embarch_atlas.factstore.score")
-    ap.add_argument("store", type=Path)
+    ap.add_argument("stores", type=Path)
     ap.add_argument("--family", required=True)
+    ap.add_argument("--routing", type=Path)
     ap.add_argument("--needs", type=Path)
     ap.add_argument("--need-probes", type=Path)
     ap.add_argument("--cases", type=Path)
     ap.add_argument("--case-probes", type=Path)
     ap.add_argument("--second", type=Path)
     ap.add_argument("--edits", type=Path)
-    ap.add_argument("--refreshed", type=Path)
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
-    rows = {k: st.read_jsonl(p) if p else [] for k, p in (("q", a.needs), ("np", a.need_probes), ("c", a.cases),
+    rows = {k: st.read_jsonl(p) if p else [] for k, p in (("r", a.routing), ("q", a.needs), ("np", a.need_probes), ("c", a.cases),
                                                            ("cp", a.case_probes), ("e", a.edits))}
-    s = score(st.Store.load(a.store), a.family, rows["q"], rows["np"], rows["c"], rows["cp"],
-              st.Store.load(a.second) if a.second else None, rows["e"], st.Store.load(a.refreshed) if a.refreshed else None)
+    load = (lambda name: st.Store.load(a.edits.parent / name)) if a.edits else None
+    s = score(routing.load_stores(a.stores), a.family, rows["r"], rows["q"], rows["np"], rows["c"], rows["cp"],
+              routing.load_stores(a.second) if a.second else None, rows["e"], load)
     if a.json:
-        a.json.write_text(json.dumps(s, sort_keys=True, indent=1) + "\n")
+        st.write_text(a.json, json.dumps(s, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
     sys.stdout.write(table([s]))
     return 1 if s["contract_errors"] else 0
 

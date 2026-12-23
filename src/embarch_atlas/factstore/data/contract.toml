@@ -1,16 +1,26 @@
-version = "1.0.0"
+version = "2.0.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
+statuses = ["held", "gap", "absent", "na"]
 units = ["V", "A", "Ohm", "Hz", "s", "F", "H", "W", "degC", "B", "bit", "Ah", "Wh", "1"]
 bindings = ["zephyr", "nrf5-sdk", "stm32cube", "cmsis"]
-pairs = ["design-schematic", "schematic-firmware", "design-firmware", "design-reference", "schematic-reference",
-         "firmware-reference", "design-design", "schematic-schematic", "firmware-firmware"]
-comparators = ["equals", "at-most", "at-least", "within", "multiple-of", "same-text"]
+side_order = ["design", "schematic", "firmware", "reference"]
+comparators = ["equals", "at-most", "at-least", "within", "multiple-of", "same-text", "exists"]
 fact_files = ["facts/silicon.jsonl", "facts/board.jsonl", "facts/binding.jsonl", "facts/code.jsonl", "facts/product.jsonl",
               "facts/knowledge.jsonl"]
 content_files = ["sources.jsonl", "findings.jsonl"]
-unhashed_files = ["cost.json"]
+unhashed_files = ["cost.json", "build.json"]
+outside = ["behaviour", "general-knowledge", "no-supplied-document", "bench-measurement"]
+cost_how = ["measured", "imported", "not-measured"]
+root_roles = ["firmware", "platform", "module", "sdk"]
+recipe_by = ["project", "atlas", "engineer"]
+
+[address]
+name = '(?:[A-Za-z0-9_.+/$,@-]|%[0-9A-F]{2})+'
+image = '[a-z0-9_-]+'
+board = '[a-z0-9_]+'
+symbol = '{n}(?:#{n})?(?:![0-9]+)?'
 
 [sides]
 silicon = "reference"
@@ -30,313 +40,382 @@ deterministic = 2
 [source_kinds]
 file = ["dts", "binding-yaml", "kconfig", "conf", "tu", "header", "makefile", "linker", "ioc", "project", "other"]
 document = ["schematic", "bom", "datasheet", "reference-manual", "svd", "prd", "standard", "manual", "note", "family-table"]
-output = ["compiled-devicetree", "resolved-config", "elf", "map", "preprocessed", "compile-commands", "build-info",
+output = ["compiled-devicetree", "resolved-config", "elf", "map", "preprocessed", "compile-commands", "build-info", "listing",
           "emulator-log"]
 set = ["devicetree", "config", "sources", "all"]
+slice = ["devicetree-property", "config-symbol", "macro", "initializer"]
+tool = ["compiler", "build-system", "ide"]
 declaration = ["answer", "rework", "pairing", "confirmation"]
+
+[board_documents]
+roles = ["schematic", "bom"]
+
+[identity]
+common = ["image", "binding", "platform", "toolchain", "recipe"]
+zephyr = ["board", "revision", "sysbuild", "conf", "overlays", "snippets", "defines"]
+"nrf5-sdk" = ["makefile", "target", "defines"]
+stm32cube = ["project", "configuration", "defines"]
+cmsis = ["project", "configuration", "defines"]
 
 [how]
 zephyr = ["devicetree-property", "config", "build-output", "init-code", "macro"]
 "nrf5-sdk" = ["macro", "config", "init-code", "build-output"]
 stm32cube = ["ioc", "init-code", "macro", "config", "build-output"]
 cmsis = ["init-code", "macro", "build-output"]
-any = ["emulated-init"]
+any = ["idiom", "emulated-init"]
+inferred_only = ["ioc", "idiom", "emulated-init"]
+unused_at_step3 = ["emulated-init"]
 
 [frame.pin]
 required = ["function", "direction", "drive", "pull"]
-optional = ["signal", "active-level", "initial-level", "speed", "label", "interrupt-edge"]
+optional = ["signal", "active-level", "initial-level", "speed", "interrupt-edge"]
+
+[frame.pin.values]
+function = ["gpio", "alternate", "analog", "system"]
+direction = ["in", "out", "bidirectional", "none"]
+drive = ["push-pull", "open-drain", "open-source", "none"]
+pull = ["none", "up", "down"]
+"active-level" = ["high", "low"]
+"initial-level" = ["high", "low"]
 
 [frame.clock]
 required = ["source", "frequency"]
 optional = ["divider", "multiplier", "enabled"]
+
+[frame.clock.values]
+source = "a:clk"
+frequency = "q"
+enabled = "b"
 
 [frame.periph]
 required = ["enabled", "clock"]
 optional = ["role", "speed", "address", "mode", "prescaler", "period", "frequency", "resolution", "sampling-time",
             "timeout", "dma", "parameter"]
 
+[frame.periph.values]
+enabled = "b"
+clock = "a:clk"
+
 [frame.irq]
 required = ["enabled", "priority"]
 optional = ["handler"]
 
+[frame.irq.values]
+enabled = "b"
+priority = "i"
+
 [kinds.chip]
 plane = "silicon"
-address = '^chip:[a-z0-9]+$'
+address = "chip:{n}"
 fields = { part = "s", family = "s", vendor = "s", core = "s", package = "s?" }
 required = ["part", "family"]
 
 [kinds.periph]
 plane = "silicon"
-address = '^periph:[a-z0-9]+\.[A-Z0-9_]+$'
+address = "periph:{n}:{n}"
 fields = { chip = "a:chip", name = "s", type = "s?", base = "s?" }
 required = ["chip", "name"]
 
 [kinds.reg]
 plane = "silicon"
-address = '^reg:[a-z0-9]+\.[A-Z0-9_]+\.[A-Z0-9_\[\]]+$'
+address = "reg:{n}:{n}:{n}"
 fields = { periph = "a:periph", name = "s", offset = "s", reset = "s?", width = "i?" }
 required = ["periph", "name", "offset"]
 
 [kinds.field]
 plane = "silicon"
-address = '^field:[a-z0-9]+\.[A-Z0-9_]+\.[A-Z0-9_\[\]]+\.[A-Z0-9_]+$'
+address = "field:{n}:{n}:{n}:{n}"
 fields = { reg = "a:reg", name = "s", lsb = "i", width = "i", values = "x?" }
 required = ["reg", "name", "lsb", "width"]
 
 [kinds.pin]
 plane = "silicon"
-address = '^pin:[a-z0-9]+\.[A-Z0-9_.]+$'
+address = "pin:{n}:{n}"
 fields = { chip = "a:chip", name = "s", position = "x?" }
 required = ["chip", "name"]
 
 [kinds.pinfn]
 plane = "silicon"
-address = '^pinfn:[a-z0-9]+\.[A-Z0-9_.]+\.[A-Z0-9_]+$'
+address = "pinfn:{n}:{n}:{n}"
 fields = { pin = "a:pin", signal = "s", periph = "a:periph?", select = "x" }
 required = ["pin", "signal", "select"]
 
 [kinds.gate]
 plane = "silicon"
-address = '^gate:[a-z0-9]+\.[A-Z0-9_]+$'
+address = "gate:{n}:{n}"
 fields = { periph = "a:periph", field = "a:field" }
 required = ["periph", "field"]
 
 [kinds.irq]
 plane = "silicon"
-address = '^irq:[a-z0-9]+\.[A-Za-z0-9_]+$'
+address = "irq:{n}:{n}"
 fields = { chip = "a:chip", name = "s", number = "i", periphs = "a:periph[]" }
 required = ["chip", "name", "number"]
 
 [kinds.clk]
 plane = "silicon"
-address = '^clk:[a-z0-9]+\.[A-Z0-9_]+$'
+address = "clk:{n}:{n}"
 fields = { chip = "a:chip", name = "s", role = "s", frequency = "q?", sources = "a:clk[]" }
 required = ["chip", "name", "role"]
 
 [kinds.trait]
 plane = "silicon"
-address = '^trait:[a-z0-9]+\.[a-z0-9-]+$'
+address = "trait:{n}:{n}"
+minted = true
 fields = { chip = "a:chip", text = "s", table = "x?", quantities = "q[]" }
 required = ["chip", "text"]
 
 [kinds.board]
 plane = "board"
-address = '^board:[a-z0-9_]+$'
+address = "board:{b}"
 fields = { name = "s", revision = "s" }
 required = ["name", "revision"]
 
 [kinds.part]
 plane = "board"
-address = '^part:[a-z0-9_]+:[A-Za-z0-9_]+$'
+address = "part:{b}:{n}"
 fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", chip = "a:chip?" }
 required = ["ref"]
 
 [kinds.bom]
 plane = "board"
-address = '^bom:[a-z0-9_]+:[A-Za-z0-9_]+$'
+address = "bom:{b}:{n}"
 fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b", type = "a:type?" }
 required = ["ref", "fitted"]
 
 [kinds.pad]
 plane = "board"
-address = '^pad:[a-z0-9_]+:[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
+address = "pad:{b}:{n}:{n}"
 fields = { part = "a:part", number = "s", name = "s?", net = "a:net?", chip_pin = "a:pin?" }
 required = ["part", "number", "net"]
 
 [kinds.net]
 plane = "board"
-address = '^net:[a-z0-9_]+:\S+$'
+address = "net:{b}:{n}"
 fields = { name = "s", named = "b", role = "s?", voltage = "q?" }
 required = ["name", "named"]
 
 [kinds.mate]
 plane = "board"
-address = '^mate:[a-z0-9_]+:[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
+address = "mate:{b}:{n}:{n}"
 fields = { pad = "a:pad", to = "a:pad" }
 required = ["pad", "to"]
 
 [kinds.grp]
 plane = "board"
-address = '^grp:[a-z0-9_]+:[a-z0-9-]+$'
+address = "grp:{b}:{n}"
+minted = true
+step3 = false
 fields = { name = "s", members = "a:part[]", purpose = "s?" }
 required = ["name", "members"]
 
 [kinds.note]
 plane = "board"
-address = '^note:[a-z0-9_]+:[a-z0-9-]+$'
+address = "note:{b}:{n}"
+minted = true
 fields = { text = "s", quantities = "q[]", about = "a[]" }
 required = ["text"]
 
 [kinds.rw]
 plane = "board"
-address = '^rw:[a-z0-9_]+:[a-z0-9-]+$'
+address = "rw:{b}:{n}"
+minted = true
 fields = { revision = "s", ops = "x", confirmed = "b" }
 required = ["revision", "ops", "confirmed"]
 
 [kinds.node]
 plane = "binding"
-address = '^node:[a-z0-9_-]+:\S+$'
+address = "node:{i}:{n}"
 fields = { path = "s", labels = "s[]", compatible = "s[]", status = "s", parent = "a:node?" }
 required = ["path", "status"]
 
 [kinds.prop]
 plane = "binding"
-address = '^prop:[a-z0-9_-]+:[^\s#]+#[\w,#.+-]+$'
+address = "prop:{i}:{n}#{n}"
 fields = { node = "a:node", name = "s", value = "x", quantity = "q?", refs = "a[]" }
 required = ["node", "name", "value"]
 
 [kinds.sym]
 plane = "binding"
-address = '^sym:[a-z0-9_-]+:[A-Za-z0-9_.]+$'
-fields = { name = "s", value = "x", origin = "s", quantity = "q?", default = "b?", refs = "a[]" }
+address = "sym:{i}:{n}(?:#{n})?"
+fields = { name = "s", value = "x", origin = "s", unit = "s?", quantity = "q?", default = "b?", refs = "a[]" }
 required = ["name", "value", "origin"]
 
 [kinds.dev]
 plane = "binding"
-address = '^dev:[a-z0-9_-]+:[A-Za-z0-9_.-]+$'
+address = "dev:{i}:{n}"
 fields = { name = "s", driver = "s?", bus = "a:periph?", address = "s?", select = "a:pin?", interrupts = "a:pin[]", represents = "a:part?" }
 required = ["name"]
 
+[kinds.idiom]
+plane = "binding"
+address = "idiom:{i}:{n}"
+fields = { name = "s", form = "s", args = "x", sets = "x?" }
+required = ["name", "form", "args"]
+
 [kinds.use]
 plane = "binding"
-address = '^use:[a-z0-9_-]+:(pin|clock|periph|irq)\.[A-Za-z0-9_.]+#[a-z-]+(\.[a-z0-9-]+)?$'
-fields = { aspect = "s", subject = "a:pin|clk|periph|irq", setting = "s", value = "x?", quantity = "q?", basis = "s", how = "s", label = "s?" }
+address = "use:{i}:(?:pin|clock|periph|irq):{n}#{n}"
+fields = { aspect = "s", subject = "a:pin|clk|periph|irq", setting = "s", value = "x?", quantity = "q?", basis = "s", how = "s", label = "s?", stated = "x?" }
 required = ["aspect", "subject", "setting", "basis", "how"]
 
 [kinds.unit]
 plane = "code"
-address = '^unit:[a-z0-9_-]+:\S+$'
+address = "unit:{i}:{n}"
 fields = { path = "s", linked = "b" }
 required = ["path", "linked"]
 
 [kinds.symb]
 plane = "code"
-address = '^symb:[a-z0-9_-]+:[A-Za-z0-9_.$:]+$'
-fields = { name = "s", type = "s", addr = "s?", size = "i?", section = "s?", unit = "a:unit?" }
+address = "symb:{i}:{s}"
+fields = { name = "s", type = "s", demangled = "s?", addr = "s?", size = "i?", section = "s?", unit = "a:unit?" }
 required = ["name", "type"]
 
 [kinds.const]
 plane = "code"
-address = '^const:[a-z0-9_-]+:[A-Za-z0-9_.$:]+$'
+address = "const:{i}:{s}"
 fields = { name = "s", value = "x", from = "s", quantity = "q?", expr = "s?", refs = "a[]" }
 required = ["name", "value", "from"]
 
 [kinds.assign]
 plane = "code"
-address = '^assign:[a-z0-9_-]+:[A-Za-z0-9_.$:]+#[A-Za-z0-9_.\[\]>-]+(@[0-9]+)?$'
+address = "assign:{i}:{s}>{n}(?:![0-9]+)?"
+ordinal = true
 fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "a[]" }
 required = ["in", "target", "value"]
 
 [kinds.regop]
 plane = "code"
-address = '^regop:[a-z0-9_-]+:[A-Za-z0-9_.$:]+#[A-Z0-9_.\[\]]+(@[0-9]+)?$'
-fields = { in = "a:symb", reg = "a:reg", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]" }
-required = ["in", "reg", "op"]
+address = "regop:{i}:{s}>{n}(?:![0-9]+)?"
+ordinal = true
+fields = { in = "a:symb", on = "s", type = "s?", via = "s?", periph = "a:periph?", reg = "a:reg?", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]" }
+required = ["in", "on", "op"]
 
 [kinds.call]
 plane = "code"
-address = '^call:[a-z0-9_-]+:[A-Za-z0-9_.$:]+>[A-Za-z0-9_.$:]+(@[0-9]+)?$'
+address = "call:{i}:{s}>{n}(?:![0-9]+)?"
+ordinal = true
 fields = { caller = "a:symb", callee = "s", args = "x?" }
 required = ["caller", "callee"]
 
 [kinds.remark]
 plane = "code"
-address = '^remark:[a-z0-9_-]+:[^\s#]+#L[0-9]+$'
-fields = { text = "s", quantities = "q[]", about = "a[]" }
+address = "remark:{i}:{n}#{n}~[0-9a-f]{8}(?:![0-9]+)?"
+fields = { text = "s", in = "a:symb?", quantities = "q[]", about = "a[]" }
 required = ["text"]
 
 [kinds.link]
 plane = "code"
-address = '^link:[a-z0-9_-]+:\S+$'
+address = "link:{i}:{n}"
 fields = { name = "s", what = "s", state = "s", addr = "s?", size = "i?" }
 required = ["name", "what", "state"]
 
 [kinds.req]
 plane = "product"
-address = '^req:[A-Za-z0-9][A-Za-z0-9_.-]*$'
+address = "req:{n}"
+minted = true
 fields = { text = "s", param = "s?", op = "s?", quantity = "q?", about = "a[]" }
 required = ["text"]
 
 [kinds.feat]
 plane = "product"
-address = '^feat:[a-z0-9][a-z0-9-]*$'
+address = "feat:{n}"
+minted = true
+step3 = false
 fields = { name = "s", requirements = "a:req[]", groups = "a:grp[]", code = "a:unit|symb[]" }
 required = ["name"]
 
 [kinds.ifc]
 plane = "product"
-address = '^ifc:[a-z0-9][a-z0-9-]*$'
+address = "ifc:{n}"
+minted = true
+step3 = false
 fields = { name = "s", text = "s", about = "a[]" }
 required = ["name"]
 
 [kinds.mode]
 plane = "product"
-address = '^mode:[a-z0-9][a-z0-9-]*$'
+address = "mode:{n}"
+minted = true
+step3 = false
 fields = { name = "s", text = "s", requirements = "a:req[]" }
 required = ["name"]
 
 [kinds.type]
 plane = "knowledge"
-address = '^type:[a-z0-9][a-z0-9-]*$'
+address = "type:{n}"
+minted = true
 fields = { name = "s", mpn = "s[]", role = "s?" }
 required = ["name", "mpn"]
 
 [kinds.limit]
 plane = "knowledge"
-address = '^limit:[a-z0-9-]+:[a-z0-9-]+$'
+address = "limit:{n}:{n}"
+minted = true
 fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?" }
 required = ["of", "param"]
 
 [kinds.timing]
 plane = "knowledge"
-address = '^timing:[a-z0-9-]+:[a-z0-9-]+$'
+address = "timing:{n}:{n}"
+minted = true
 fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?" }
 required = ["of", "param"]
 
 [kinds.tpin]
 plane = "knowledge"
-address = '^tpin:[a-z0-9-]+:[A-Za-z0-9_/+-]+$'
+address = "tpin:{n}:{n}"
+minted = true
 fields = { of = "a:type", name = "s", numbers = "s[]", function = "s", direction = "s?", active = "s?" }
 required = ["of", "name", "function"]
 
 [kinds.treg]
 plane = "knowledge"
-address = '^treg:[a-z0-9-]+:[A-Za-z0-9_]+$'
+address = "treg:{n}:{n}"
+minted = true
 fields = { of = "a:type", name = "s", address = "s", reset = "s?", fields = "x?" }
 required = ["of", "name", "address"]
 
 [kinds.strap]
 plane = "knowledge"
-address = '^strap:[a-z0-9-]+:[a-z0-9-]+$'
+address = "strap:{n}:{n}"
+minted = true
+step3 = false
 fields = { of = "a:type", pin = "s", condition = "s", selects = "x" }
 required = ["of", "pin", "condition", "selects"]
 
 [kinds.quirk]
 plane = "knowledge"
-address = '^quirk:[a-z0-9-]+:[a-z0-9-]+$'
+address = "quirk:{n}:{n}"
+minted = true
 fields = { of = "a:type|chip", text = "s" }
 required = ["of", "text"]
 
 [kinds.formula]
 plane = "knowledge"
-address = '^formula:[a-z0-9-]+:[a-z0-9-]+$'
+address = "formula:{n}:{n}"
+minted = true
+step3 = false
 fields = { of = "a:type|chip", expr = "s", result = "x", vars = "x" }
 required = ["of", "expr", "result", "vars"]
 
 [kinds.std]
 plane = "knowledge"
-address = '^std:[a-z0-9-]+:[a-z0-9-]+$'
+address = "std:{n}:{n}"
+minted = true
 fields = { standard = "s", text = "s", param = "s?", min = "q?", max = "q?" }
 required = ["standard", "text"]
 
 [kinds.says]
 plane = "knowledge"
-address = '^says:[a-z0-9-]+:[a-z0-9-]+$'
+address = "says:{n}:{n}"
+minted = true
 fields = { text = "s", quantities = "q[]", about = "a[]" }
 required = ["text"]
 
 [kinds.bridge]
 plane = "knowledge"
-address = '^bridge:[a-z0-9-]+$'
-fields = { pair = "s", a = "x", b = "x", cmp = "s", tol = "s?", needs_fitted = "a:type?" }
-required = ["pair", "a", "b", "cmp"]
+address = "bridge:{n}"
+minted = true
+fields = { a = "x", b = "x", via = "x?", cmp = "s", tol = "s?", needs_fitted = "a:type?", by = "s?" }
+required = ["a", "b", "cmp"]

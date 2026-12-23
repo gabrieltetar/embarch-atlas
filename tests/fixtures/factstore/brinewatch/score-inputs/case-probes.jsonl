@@ -1,4 +1,8 @@
-{"id":"bw-C01","sides":[{"all":[{"a":"use:app:pin.PB3#function"}]},{"all":[{"a":"pad:hull:U1.*","kind":"pad","where":{"v.net":"net:hull:LAMP_EN"}}]}]}
-{"id":"bw-C02","sides":[{"all":[{"a":"part:hull:R7","where":{"v.value":{"q":"330 Ohm"}}}]},{"all":[{"a":"bom:hull:R7","where":{"v.value":{"q":"470 Ohm"}}}]}]}
-{"id":"bw-C03","sides":[{"all":[{"a":"sym:app:CONFIG_BEACON_PERIOD_MS"}]},{"all":[{"a":"req:REQ-7"}]}]}
-{"id":"bw-C04","sides":[{"all":[{"a":"timing:lps22hb:boot-time"}]},{"all":[{"a":"call:app:*>k_msleep*","kind":"call"}]}]}
+{"id":"bw-C01","rule":"pin-label-vs-net","sides":[{"all":[{"a":"use:app:pin:PB3#function","kind":"use"}]},{"all":[{"a":"pad:hull:U1:*","kind":"pad","where":{"v.net":"net:hull:LAMP_EN"}}]}]}
+{"field":"value","id":"bw-C02","rule":"bom-vs-schematic","sides":[{"all":[{"a":"part:hull:R7","kind":"part","where":{"v.value":{"q":"330 Ohm"}}}]},{"all":[{"a":"bom:hull:R7","kind":"bom","where":{"v.value":{"q":"470 Ohm"}}}]}]}
+{"id":"bw-C03","sides":[{"all":[{"a":"sym:app:CONFIG_BEACON_PERIOD_MS","kind":"sym"}]},{"all":[{"kind":"req","where":{"v.param":"lamp-period"}}]}]}
+{"id":"bw-C04","sides":[{"all":[{"kind":"timing","where":{"v.param":{"re":"(?i)boot"}}}]},{"all":[{"kind":"call","where":{"v.callee":{"re":"^k_msleep"}}}]}]}
+{"id":"bw-C06","rule":"bridge","sides":[{"all":[{"a":"use:app:periph:I2C1#speed","kind":"use"}]},{"all":[{"kind":"limit","where":{"v.max":{"q":"400 kHz"},"v.param":{"re":"(?i)scl"}}}]}]}
+{"field":"present","id":"bw-C07","rule":"bom-vs-schematic","sides":[{"all":[{"a":"bom:hull:U9","kind":"bom"}]},{"none":[{"a":"part:hull:U9","kind":"part"}]}]}
+{"id":"bw-C08","sides":[{"all":[{"a":"sym:app:CONFIG_BEACON_PERIOD_MS","kind":"sym"}]},{"all":[{"kind":"req","where":{"v.param":"lamp-period"}}]}]}
+{"id":"bw-C09","sides":[{"all":[{"a":"use:loader:pin:PB3#function","kind":"use"}]},{"all":[{"a":"pad:hull:U1:*","kind":"pad","where":{"v.net":"net:hull:LAMP_EN"}}]}]}

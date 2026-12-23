@@ -1,59 +1,352 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "One fact (a line of facts/<plane>.jsonl)",
-  "description": "A record of one of the six planes. The kinds, their address forms and their fields are data: src/embarch_atlas/factstore/data/contract.toml.",
+  "description": "A record of one of the six planes. The kinds, their address forms and their fields are data: src/embarch_atlas/factstore/data/contract.toml. Every name in an address is escaped by one rule (store.esc): a character outside A-Z a-z 0-9 _ . + / $ , @ - is %XX of its UTF-8 bytes; levels are joined by ':'.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["a", "kind", "plane", "v", "scope", "status"],
+  "required": [
+    "a",
+    "kind",
+    "plane",
+    "v",
+    "scope",
+    "status"
+  ],
   "properties": {
-    "a": {"type": "string", "pattern": "^[a-z]+:\\S+$", "description": "The address, kind:id. With scope.configs it is the fact's key."},
-    "kind": {"type": "string"},
-    "plane": {"enum": ["silicon", "board", "binding", "code", "product", "knowledge"]},
-    "v": {"type": "object", "description": "The kind's fields."},
+    "a": {
+      "type": "string",
+      "description": "The address, kind:id. With scope.configs it is the fact's key.",
+      "pattern": "^[a-z]+:\\S+$"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "plane": {
+      "enum": [
+        "silicon",
+        "board",
+        "binding",
+        "code",
+        "product",
+        "knowledge"
+      ]
+    },
+    "v": {
+      "type": "object",
+      "description": "The kind's fields. The raw name is always a field; the address holds its escaped form."
+    },
     "scope": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["image", "configs"],
+      "required": [
+        "image",
+        "configs"
+      ],
       "properties": {
-        "image": {"type": ["string", "null"], "pattern": "^img:", "description": "Set on every binding and code fact, null elsewhere."},
-        "configs": {"type": ["array", "null"], "minItems": 1, "items": {"type": "string", "pattern": "^hwc:"}, "description": "The hardware configurations a board fact holds in; null for all."}
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^img:"
+        },
+        "configs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^hwc:"
+          }
+        }
       }
     },
-    "status": {"enum": ["held", "gap"]},
-    "prov": {"enum": ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]},
-    "basis": {"type": "object", "description": "Who confirmed or declared it, when and in which words."},
-    "cites": {"type": "array", "items": {"$ref": "#/$defs/cite"}},
-    "deps": {"type": "array", "items": {"type": "string", "pattern": "^src:"}, "description": "When given, the whole set of sources whose change stales the fact; otherwise its cites are."},
-    "premises": {"type": "array", "items": {"type": "string"}, "description": "The addresses a derived fact rests on."},
-    "gap": {"type": "object", "required": ["reason"], "properties": {"reason": {"type": "string"}, "searched": {"type": "array", "items": {"type": "string"}}}}
+    "status": {
+      "enum": [
+        "held",
+        "gap",
+        "absent",
+        "na"
+      ],
+      "description": "held: known and cited. gap: not known, with the reason and what was searched. absent: searched in full and not there. na: a chip-use slot this chip does not have."
+    },
+    "prov": {
+      "enum": [
+        "proposed",
+        "llm-verified",
+        "deterministic",
+        "engineer-confirmed",
+        "engineer-declared"
+      ]
+    },
+    "basis": {
+      "type": "object",
+      "description": "Who confirmed or declared it, when and in which words."
+    },
+    "cites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "src"
+        ],
+        "properties": {
+          "src": {
+            "type": "string",
+            "pattern": "^src:"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "label": {
+            "type": "string",
+            "description": "A table, figure or block name on the page."
+          },
+          "key": {
+            "type": "string",
+            "description": "A name inside a build output, a structured file or a slice: a symbol, a node and property, a configuration key. A cite on a slice gives its key and never a line; the line is resolved when served."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "line"
+            ]
+          },
+          {
+            "required": [
+              "page"
+            ]
+          },
+          {
+            "required": [
+              "key"
+            ]
+          }
+        ]
+      }
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^src:"
+      },
+      "description": "When given, the whole set of sources whose change stales the fact; otherwise its cites are."
+    },
+    "premises": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The addresses a derived fact rests on."
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "searched": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^src:"
+          }
+        }
+      }
+    },
+    "absent": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "searched"
+      ],
+      "properties": {
+        "searched": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^src:"
+          },
+          "minItems": 1
+        }
+      },
+      "description": "The sources read in full that do not hold it. The fact goes stale with them."
+    },
+    "na": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
   },
   "allOf": [
-    {"if": {"properties": {"status": {"const": "held"}}}, "then": {"required": ["prov"], "anyOf": [{"required": ["cites"], "properties": {"cites": {"minItems": 1}}}, {"required": ["premises"], "properties": {"premises": {"minItems": 1}}}]}},
-    {"if": {"properties": {"status": {"const": "gap"}}}, "then": {"required": ["gap"], "not": {"required": ["prov"]}}},
-    {"if": {"properties": {"prov": {"enum": ["engineer-confirmed", "engineer-declared"]}}, "required": ["prov"]}, "then": {"required": ["basis"]}}
-  ],
-  "$defs": {
-    "cite": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["src"],
-      "anyOf": [{"required": ["line"]}, {"required": ["page"]}, {"required": ["key"]}],
-      "properties": {
-        "src": {"type": "string", "pattern": "^src:"},
-        "line": {"type": "integer", "minimum": 1},
-        "end": {"type": "integer", "minimum": 1},
-        "page": {"type": "integer", "minimum": 1},
-        "label": {"type": "string", "description": "A table, figure or block name on the page."},
-        "key": {"type": "string", "description": "A name inside a build output or a structured file: a symbol, a node and property, a configuration key."}
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "held"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "prov"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "cites"
+            ],
+            "properties": {
+              "cites": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "premises"
+            ],
+            "properties": {
+              "premises": {
+                "minItems": 1
+              }
+            }
+          }
+        ]
       }
     },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "gap"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "gap"
+        ],
+        "not": {
+          "required": [
+            "prov"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "absent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "absent",
+          "prov"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "na"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "na",
+          "premises"
+        ],
+        "properties": {
+          "kind": {
+            "const": "use"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "prov": {
+            "enum": [
+              "engineer-confirmed",
+              "engineer-declared"
+            ]
+          }
+        },
+        "required": [
+          "prov"
+        ]
+      },
+      "then": {
+        "required": [
+          "basis"
+        ]
+      }
+    }
+  ],
+  "$defs": {
     "quantity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["n", "u"],
+      "required": [
+        "n",
+        "u"
+      ],
       "properties": {
-        "n": {"type": "string", "pattern": "^-?[0-9]+(\\.[0-9]*[1-9])?$", "description": "A decimal in the base unit, with no exponent and no trailing zero."},
-        "u": {"enum": ["V", "A", "Ohm", "Hz", "s", "F", "H", "W", "degC", "B", "bit", "Ah", "Wh", "1"]}
+        "n": {
+          "type": "string",
+          "description": "A decimal in the base unit, with no exponent and no trailing zero. A prefix is decimal: 512 kB is 512000 B, and a reader converts a binary size itself.",
+          "pattern": "^-?[0-9]+(\\.[0-9]*[1-9])?$"
+        },
+        "u": {
+          "enum": [
+            "V",
+            "A",
+            "Ohm",
+            "Hz",
+            "s",
+            "F",
+            "H",
+            "W",
+            "degC",
+            "B",
+            "bit",
+            "Ah",
+            "Wh",
+            "1"
+          ]
+        }
       }
     }
   }
