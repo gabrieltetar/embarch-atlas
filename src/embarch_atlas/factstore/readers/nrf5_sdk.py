@@ -20,6 +20,7 @@ VERSION = "0.1.0"
 PLANES = ("binding", "code")
 
 FW = "fw"
+BUILD_ROOT = "build."
 MAKEFILE = "Makefile"
 TEMPLATE = "components/toolchain/gcc/Makefile.common"
 POSIX = "components/toolchain/gcc/Makefile.posix"
@@ -222,6 +223,11 @@ class Image:
     bin: Path | None
     make: Make
     preset: dict[str, str]
+    build: Path | None = None
+
+    @property
+    def out_dir(self) -> Path:
+        return self.build if self.build is not None else self.path / self.outputs
 
     @property
     def path(self) -> Path:
@@ -248,7 +254,8 @@ def load_image(root: Path, name: str, spec: Mapping[str, Any], roots: Mapping[st
     target = str(spec.get("target_name") or (make.get("TARGETS").split() or [DEFAULT_TARGET])[0])
     outputs = str(spec.get("output_dir") or preset.get("OUTPUT_DIRECTORY") or make.get("OUTPUT_DIRECTORY") or DEFAULT_OUTPUT)
     hint = preset.get("GNU_INSTALL_ROOT")
-    return Image(name, Path(root), folder, target, outputs, toolchain_bin(roots, hint), make, preset)
+    build = roots.get(f"{BUILD_ROOT}{name}")
+    return Image(name, Path(root), folder, target, outputs, toolchain_bin(roots, hint), make, preset, Path(build) if build else None)
 
 
 def units_of(img: Image) -> list[str]:
@@ -1005,11 +1012,11 @@ def run_tool(img: Image, tool: str, *args: str) -> str:
 
 
 def elf_path(img: Image) -> Path:
-    return img.path / img.outputs / f"{img.target}.out"
+    return img.out_dir / f"{img.target}.out"
 
 
 def map_path(img: Image) -> Path:
-    return img.path / img.outputs / f"{img.target}.map"
+    return img.out_dir / f"{img.target}.map"
 
 
 SECTION_ROW = re.compile(r"^\s*\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+([0-9a-f]{8,16})\s+([0-9a-f]{6,16})\s+([0-9a-f]{6,16})\s+\S+\s*(\S*)")
@@ -1302,11 +1309,11 @@ def project_file(img: Image, path: str) -> bool:
 
 
 def dep_inputs(img: Image) -> list[str]:
-    folder = img.path / img.outputs / img.target
+    folder = img.out_dir / img.target
     out: set[str] = set()
     for d in sorted(folder.glob("*.d")):
         for f in read_dep_file(d):
-            rel = img.rel(f)
+            rel = img.rel(f) or relocated(img, f)
             if rel and not rel.endswith((".o", ".d")):
                 out.add(rel)
     out.add(f"{img.dir}/{MAKEFILE}")
@@ -1571,7 +1578,7 @@ def fingerprint(img: Image, files: Iterable[str]) -> list[tuple[str, int, int]]:
 
 
 def cached_analysis(img: Image) -> Analysis:
-    key = (str(img.root), img.dir, img.outputs)
+    key = (str(img.root), img.dir, img.outputs, str(img.build))
     held = _CACHE.get(key)
     if held is not None and fingerprint(img, held[1].inputs) == held[0]:
         return held[1]
@@ -1619,7 +1626,7 @@ class Emitter:
         self.image_id = ctx.image_id
         self.chip = ctx.hardware.chip if ctx.hardware else None
         self.chip_name = self.chip.split(":", 1)[1] if self.chip else None
-        self.folder = str(img.path / img.outputs)
+        self.folder = str(img.out_dir)
         self.files: set[str] = set()
 
     def file(self, path: str) -> str | None:
@@ -2099,3 +2106,14 @@ def data_objects(img: Image, ex: Extract, symbols: list[Symbol], sections: list[
         out[s.name] = {**init, "section": s.section, "addr": s.addr, "size": s.size, "element": elem,
                        "value": values if text.startswith("{") else values[0]}
     return out
+
+
+def relocated(img: Image, path: str) -> str | None:
+    if not os.path.isabs(path) or img.build is None:
+        return None
+    marker = f"/{img.dir}/"
+    for at in sorted({path.find(marker), path.rfind(marker)} - {-1}):
+        rest = path[at + len(marker):]
+        if (img.path / rest).is_file():
+            return f"{img.dir}/{rest}"
+    return None

@@ -293,3 +293,16 @@ def test_a_gpiote_channel_is_the_pins_signal(made):
     _, store = made
     assert held(store, "use:kelp:pin:P0.03#signal")["v"]["value"] == "GPIOTE.IN2"
     assert held(store, "use:kelp:pin:P0.03#interrupt-edge")["v"]["value"] == "rising"
+
+
+@needs_host
+def test_a_build_folder_borrowed_from_another_tree_is_read_through_a_build_root(made, tmp_path):
+    p, store = made
+    fw = tmp_path / "borrow" / "fw"
+    shutil.copytree(p["fw"], fw, symlinks=True)
+    shutil.rmtree(fw / "kelp" / "_out")
+    roots = {**p["roots"], "fw": fw, f"{nrf.BUILD_ROOT}kelp": p["image"] / "_out"}
+    nrf._CACHE.clear()
+    again = readers.build(roots, p["request"], tmp_path / "borrow" / "store")
+    assert st.check(again) == [] and "src:fw:kelp/main.c" in again.sources
+    assert again.manifest["files"] == store.manifest["files"]
