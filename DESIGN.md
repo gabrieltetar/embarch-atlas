@@ -1068,6 +1068,11 @@ First match wins; each rung cross-checks the one above.
    state and does not feed `schematic` or `join`; it is not yet an ingest source.
 2. **Embedded PDF netlist**: Altium Smart PDF bookmarks (`Sheet > Nets > NET >
    Pins > REF-PIN`) and component-parameter JavaScript popups (MPN, value, DNI).
+   A bus entry's member nets (`Nets > D[0..7] > D0 > Pins > U3-12`) are nets of
+   the sheet like any other; the bus entry itself stays a net with no pins. A net
+   whose children are pin bookmarks with no `Pins` group (`Nets > 3V3 > R5-2`, a
+   PCB assembly page: the layout's view of the net) is not read into the netlist,
+   and `issues` says so per sheet (kind `net-pins-unread`).
    Invisible anchor words (`PI<ref>0<pin>`, `CO<ref>`, `NL<net>`, `PO<net>`, `_`
    written as `0`) give positions. A PDF without net bookmarks makes `schematic`
    exit with a request to re-export with "net information" and "component

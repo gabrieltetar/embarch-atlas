@@ -162,6 +162,31 @@ def outline_tree(toc: list) -> list[dict[str, Any]]:
     return root
 
 
+def outline_pin_titles(nodes: list[dict[str, Any]]) -> set[str]:
+    out: set[str] = set()
+    for node in nodes:
+        if node["title"] == "Components":
+            out |= {p["title"] for comp in node["children"] for p in comp["children"]}
+        out |= outline_pin_titles(node["children"])
+    return out
+
+
+def read_net(S: dict[str, Any], node: dict[str, Any], pin_titles: set[str]) -> None:
+    N = S["nets"].setdefault(node["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})
+    for kind in node["children"]:
+        key = NET_KINDS.get(kind["title"])
+        if key == "pins":
+            N["pins"] += [c["title"] for c in kind["children"]]
+        elif key:
+            N[key] += len(kind["children"])
+            if key == "ports":
+                N["port_names"] += [c["title"] for c in kind["children"]]
+        elif not kind["children"] and kind["title"] in pin_titles:
+            S["unread_pins"].setdefault(node["title"], []).append(kind["title"])
+        else:
+            read_net(S, kind, pin_titles)
+
+
 def read_outline(toc: list) -> dict[str, dict[str, Any]]:
     """Sheets -> {page, parent, components {sheet_ref: [(phys_ref, pin)]}, nets {net: {pins, labels, ports, port_names}}, ports}.
 
@@ -169,6 +194,8 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
     its parent is the nearest ancestor sheet.
     """
     sheets: dict[str, dict[str, Any]] = {}
+    tree = outline_tree(toc)
+    pin_titles = outline_pin_titles(tree)
 
     def visit(nodes, parent_sheet):
         for node in nodes:
@@ -179,25 +206,18 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
                 base, n = name, 2
                 while name in sheets:
                     name, n = f"{base}#{n}", n + 1
-                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": []}
+                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": [],
+                     "unread_pins": {}}
                 sheets[name] = S
                 for comp in (secs.get("Components") or {"children": []})["children"]:
                     S["components"][comp["title"]] = [physical_ref(comp["title"], p["title"]) for p in comp["children"]]
                 for net in (secs.get("Nets") or {"children": []})["children"]:
-                    N = S["nets"].setdefault(net["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})
-                    for kind in net["children"]:
-                        key = NET_KINDS.get(kind["title"])
-                        if key == "pins":
-                            N["pins"] += [c["title"] for c in kind["children"]]
-                        elif key:
-                            N[key] += len(kind["children"])
-                            if key == "ports":
-                                N["port_names"] += [c["title"] for c in kind["children"]]
+                    read_net(S, net, pin_titles)
                 S["ports"] = sorted(p["title"] for p in (secs.get("Ports") or {"children": []})["children"])
                 this = name
             visit([c for c in node["children"] if c["title"] not in SECTIONS or not secs], this)
 
-    visit(outline_tree(toc), None)
+    visit(tree, None)
     return sheets
 
 
@@ -774,6 +794,12 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
     # board nets: one per name, then nets that meet through the same off-sheet port are one net
     refs = set(phys)
     nets, label_only = join_board_nets(sheets, issues)
+    for sname in sorted(sheets, key=natural_key):
+        unread = sheets[sname]["unread_pins"]
+        if unread:
+            issues.append(f"{sname}: {sum(map(len, unread.values()))} pin(s) listed flat under {len(unread)} net(s), "
+                          "with no Pins group, are not read into the netlist (the layout's view of each net, as on a "
+                          "PCB assembly page; the sheets' Pins groups are the netlist)")
     for net, shs in sorted(label_only.items()):
         if len(nets[net]["sheets"]) > 1 and shs:
             issues.append(f"net {net} reaches sheet(s) {', '.join(sorted(shs, key=natural_key))} only through a net label "
@@ -1039,6 +1065,7 @@ _ISSUE_PATTERNS = (   # (kind, regex with optional net / sheets / page groups), 
     ("pin-without-part", re.compile(r"^net (?P<net>.+?) lists pin ")),
     ("pad-name-unpaired", re.compile(r"^(?P<sheets>.+?): pad \S+ has no name: ")),
     ("pin-bookmark-designators", re.compile(r"^.+? on (?P<sheets>.+?): pin bookmarks name several designators")),
+    ("net-pins-unread", re.compile(r"^(?P<sheets>.+?): \d+ pin\(s\) listed flat under \d+ net\(s\)")),
 )
 
 

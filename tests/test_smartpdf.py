@@ -412,3 +412,73 @@ def test_cli_writes_issues_md_and_prints_path(pdf, tmp_path, capsys):
     assert text.startswith("# Extraction issues, board T")
     assert all(f"| {i}" in text for i in nl["issues"])
     assert str(out / "issues.md") in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- nets under a bus entry, and a flat pin list
+
+BUS_TOC = [
+    [1, "Prints", 1],
+    [2, "Shell.SchDoc(Shell)", 1],
+    [3, "Logic.SchDoc(Logic)", 1],
+    [4, "Components", 1],
+    [5, "U4", 1], [6, "U4-1", 1], [6, "U4-2", 1], [6, "U4-3", 1],
+    [5, "J2", 1], [6, "J2-1", 1], [6, "J2-2", 1],
+    [4, "Nets", 1],
+    [5, "QX[0..1]", 1],
+    [6, "QX0", 1],
+    [7, "Pins", 1], [8, "U4-1", 1], [8, "J2-1", 1],
+    [7, "NetLabels", 1], [8, "QX", 1], [8, "QX", 1],
+    [7, "Ports", 1], [8, "QX0", 1],
+    [6, "QX1", 1],
+    [7, "Pins", 1], [8, "U4-2", 1], [8, "J2-2", 1],
+    [6, "NetLabels", 1], [7, "QX", 1],
+    [6, "Ports", 1], [7, "QX[0..1]", 1],
+    [5, "GND", 1], [6, "Pins", 1], [7, "U4-3", 1],
+    [3, "Nets", 1],
+    [4, "QX[0..1]", 1], [5, "QX0", 1], [5, "QX1", 1],
+    [1, "Assembly Drawings", 2],
+    [2, "Board View", 2],
+    [3, "Components", 2],
+    [4, "U4", 2], [5, "U4-1", 2], [5, "U4-2", 2], [5, "U4-3", 2],
+    [4, "J2", 2], [5, "J2-1", 2], [5, "J2-2", 2],
+    [3, "Nets", 2],
+    [4, "QX0", 2], [5, "J2-1", 2], [5, "U4-1", 2], [5, "U4-2", 2],
+    [4, "GND", 2], [5, "U4-3", 2],
+]
+
+
+def build_bus_pdf(path: Path) -> Path:
+    doc = pymupdf.open()
+    doc.new_page(width=600, height=400)
+    doc.new_page(width=600, height=400)
+    doc.set_toc(BUS_TOC)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_bus_members_are_nets_of_the_sheet():
+    sheets = sp.read_outline(BUS_TOC)
+    nets = sheets["Logic"]["nets"]
+    assert nets["QX0"] == {"pins": ["U4-1", "J2-1"], "labels": 2, "ports": 1, "port_names": ["QX0"]}
+    assert nets["QX1"] == {"pins": ["U4-2", "J2-2"], "labels": 0, "ports": 0, "port_names": []}
+    assert nets["QX[0..1]"] == {"pins": [], "labels": 1, "ports": 1, "port_names": ["QX[0..1]"]}
+    assert set(sheets["Shell"]["nets"]) == {"QX[0..1]", "QX0", "QX1"}
+    assert not sheets["Shell"]["nets"]["QX0"]["pins"] and not sheets["Shell"]["unread_pins"]
+    assert not sheets["Logic"]["unread_pins"]
+
+
+def test_a_flat_pin_list_is_reported_and_never_changes_the_netlist(tmp_path):
+    sheets = sp.read_outline(BUS_TOC)
+    assert sheets["Board View"]["unread_pins"] == {"QX0": ["J2-1", "U4-1", "U4-2"], "GND": ["U4-3"]}
+    assert not sheets["Board View"]["nets"]["QX0"]["pins"]
+    nl, _ = sp.parse(build_bus_pdf(tmp_path / "bus.pdf"), "T", "bus.pdf", geometry=False)
+    C, N = nl["components"], nl["nets"]
+    assert N["QX0"]["pins"] == ["J2-1", "U4-1"] and N["QX1"]["pins"] == ["J2-2", "U4-2"]
+    assert C["U4"]["pins"]["2"]["net"] == "QX1" and C["J2"]["pins"]["1"]["net"] == "QX0"
+    assert nl["counts"]["pins_on_net"] == nl["counts"]["pins"] == 5
+    unread = [i for i in nl["issues"] if "listed flat" in i]
+    assert unread == ["Board View: 4 pin(s) listed flat under 2 net(s), with no Pins group, are not read into the "
+                      "netlist (the layout's view of each net, as on a PCB assembly page; the sheets' Pins groups "
+                      "are the netlist)"]
+    assert "T: net-pins-unread net=- sheet=Board View page=2 | Board View: 4 pin(s)" in sp.render_issues_md(nl)
