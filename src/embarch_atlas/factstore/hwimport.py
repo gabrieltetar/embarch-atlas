@@ -449,20 +449,30 @@ class Importer:
 
     def chip_pin(self, name: str, schematic: str, cites: list[dict], prov: str, tr: str, ref: str, number: str) -> str | None:
         chip = self.chip.split(":", 1)[1]
-        m = GPIO.match(name)
-        token = m.group(1) if m else name
-        for candidate in (name, token):
-            address = f"pin:{chip}:{st.esc(candidate)}"
-            if self.L.get(address) is not None and self.L.get(address).get("imported", {}).get("src") != tr:
-                return address
+        token = gpio_token(name)
         if self.pin_table:
-            return None
+            index = self.pin_index()
+            found = index.get(name.upper()) or index.get(token.upper())
+            if found is None:
+                self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.pins.*.name (no pin of that name in the chip's pin table)",
+                              f"{ref}-{number}={name}")
+            return found
         address = f"pin:{chip}:{st.esc(token)}"
         self.L.fact(address, {"chip": self.chip, "name": token}, cites, prov, deps=[schematic, tr],
                     imported={"src": tr, "key": f"components.{ref}.pins.{number}.name"}, merge=True)
         return address
 
     pin_table = False
+
+    def pin_index(self) -> dict[str, str]:
+        if not hasattr(self, "_pins"):
+            pins = [f for f in self.L.facts.values() if f["kind"] == "pin" and f["v"]["chip"] == self.chip]
+            self._pins = {}
+            for f in sorted(pins, key=lambda f: f["a"]):
+                self._pins.setdefault(str(f["v"]["name"]).upper(), f["a"])
+            for f in sorted(pins, key=lambda f: f["a"]):
+                self._pins.setdefault(gpio_token(str(f["v"]["name"])).upper(), f["a"])
+        return self._pins
 
     def bom_rows(self, label: str, schematic: str) -> dict[str, tuple[str, dict]]:
         path = self.atlas / "boards" / label / BOM
@@ -742,6 +752,11 @@ class Importer:
                            "tool": "; ".join(tools)})
             self.L.charge(plane, "imported")
         return sorted(files)
+
+
+def gpio_token(name: str) -> str:
+    m = GPIO.match(name)
+    return m.group(1) if m else name
 
 
 def enum_values(enum: Any) -> dict[str, int]:

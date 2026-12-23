@@ -265,3 +265,22 @@ def test_the_ledger_refuses_a_fact_written_twice():
         L.fact(CHIP, {"part": "Y", "family": "X"}, [{"src": "src:doc:x", "page": 1}])
     with pytest.raises(ValueError):
         L.source({"id": "src:doc:x", "kind": "document", "role": "datasheet", "path": "y.pdf", "version": "0" * 64})
+
+
+def test_mcu_pads_join_a_pin_table_by_name_or_port_pin_and_the_rest_are_listed(tmp_path):
+    t = tl.make(tmp_path)
+    ds = t["atlas"] / "docs" / "stm32l432kb@3"
+    digest = tl.document(t["hardware"], "datasheets/stm32l432kb.pdf", "mcu datasheet")
+    tl.put(ds / "doc.json", {"doc_id": "stm32l432kb@3", "file": "stm32l432kb.pdf", "kind": "datasheet", "part": "STM32L432xB", "rev": "3",
+                             "sha256": digest, "title": "mcu datasheet", "tool": tl.TOOL})
+    tl.lines(ds / "records" / "pin.jsonl", [tl.record("stm32l432kb@3", "pin", f"stm32l432kb.pin.{n}", name=n, pin=[k], dir="io")
+                                            for k, n in enumerate(["PA0", "PB3", "PC14 [PC15]"], 1)])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    assert fact(store, "pad:top:U1:2")["v"]["chip_pin"] == "pin:stm32l432:PB3"
+    assert fact(store, "pad:top:U1:5")["v"]["chip_pin"] == f"pin:stm32l432:{st.esc('PC14 [PC15]')}"
+    assert "chip_pin" not in fact(store, "pad:top:U1:3")["v"]
+    assert fact(store, "pin:stm32l432:PB3")["cites"] == [{"page": 4, "src": "src:doc:stm32l432kb@3"}]
+    listed = unhomed(json.loads((tmp_path / "store" / readers.IMPORT).read_text()),
+                     "components.*.pins.*.name (no pin of that name in the chip's pin table)")
+    assert listed[0]["count"] == 2 and listed[0]["example"] == "U1-3=VDD"
