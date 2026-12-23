@@ -1074,7 +1074,18 @@ First match wins; each rung cross-checks the one above.
    PCB assembly page: the layout's view of the net) is not read into the netlist,
    and `issues` says so per sheet (kind `net-pins-unread`).
    Invisible anchor words (`PI<ref>0<pin>`, `CO<ref>`, `NL<net>`, `PO<net>`, `_`
-   written as `0`) give positions. A PDF without net bookmarks makes `schematic`
+   written as `0`) give positions. A popup goes to the part whose pin anchors
+   its rectangle (the part's body) holds, else whose designator anchor it holds.
+   A part with no anchor word of its own takes a popup by its printed
+   designator: designators and free popups are paired one to one so that the
+   summed distance from each designator's centre to its rectangle is least,
+   within `DESIGNATOR_REACH` (40 pt), because the nearest-first pick swaps
+   neighbours whose designator sits closer to the next part's body. A pair whose
+   designator sits as near another popup's rectangle is an `issues` line (kind
+   `popup-ambiguous`), and a page with popups left over names them and the parts
+   left with no popup (kind `popup-unmatched`). A not-fitted mark printed as a
+   word (`DNF`, `DNP`, `DNI`) inside the smallest popup rectangle holding it is
+   DNI evidence (`printed DNF`). A PDF without net bookmarks makes `schematic`
    exit with a request to re-export with "net information" and "component
    parameters" on.
 3. **Geometric tracing on the vector PDF** (`geom.py`: union-find over wires, T-junctions
