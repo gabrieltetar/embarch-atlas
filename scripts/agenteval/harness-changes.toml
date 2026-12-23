@@ -10,3 +10,11 @@ why = "the lookup rule: a run whose every path outside the view is a listing or 
 "agenteval/report.py" = "502024e929f1173d19651dd965756ce4a8e208c54c3f3a61b85a6f5137937a75"
 "agenteval/runner.py" = "3edb22f86970a452e48fe92f5985620271ae0b210c3594a48bfe4a05ff3511ee"
 "agenteval/sandbox.py" = "203b90ebeac06fd9458d89569748df208b0319f0b9c73baf516b6b5b9ad070d3"
+
+[[change]]
+from = "239188bd45123bc1b1db4af697dac916cd8873a0"
+why = "D11 judged per family: the case report pools a family's cross-side cases for the bar and prints the per-pair comparisons as reported; what a case run executes (its view, arguments, system prompt and sandbox) and how a review is judged are unchanged"
+
+[change.files]
+"agenteval/README.md" = "6087d83ea92c7658ca829cae2f4485e61222d65dc419d4cfec16118165c5b0da"
+"agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"

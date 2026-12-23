@@ -32,6 +32,7 @@ FINDING_FIELDS = ("what", "sources", "confidence")
 SOURCE_FIELDS = ("source", "cite", "says")
 NO_FROZEN = "no frozen design at this state"
 SECOND_LOOK = "second look"
+POOLED = "cross-side, pooled"
 
 
 class TaskError(ValueError):
@@ -463,18 +464,27 @@ class Comparison:
     def beats(self) -> bool:
         return self.raised > self.raised_against
 
+    def result(self, gated: bool) -> str:
+        if not self.paired:
+            return "reported, no paired run"
+        if not gated:
+            return "reported, " + ("beats" if self.beats else "does not beat")
+        if not self.counted:
+            return f"reported (under {CASE_MIN} paired cases)"
+        return "beats" if self.beats else "does not beat"
+
 
 def graded(runs: list[dict]) -> list[dict]:
     return [r for r in runs if r.get("verdict") in GRADED]
 
 
-def compare(runs: list[dict], arm: str, against: str, pair: str, model: str) -> Comparison:
+def compare(runs: list[dict], arm: str, against: str, pairs: set[str], model: str, label: str) -> Comparison:
     def keyed(a: str) -> dict[tuple, dict]:
         return {(r["case"], r["repeat"]): r for r in graded(runs)
-                if r["arm"] == a and r["pair"] == pair and family_of(r["model_alias"]) == model}
+                if r["arm"] == a and r["pair"] in pairs and family_of(r["model_alias"]) == model}
     x, y = keyed(arm), keyed(against)
     both = sorted(set(x) & set(y))
-    return Comparison(arm, against, pair, model, len(both), len({k[0] for k in both}),
+    return Comparison(arm, against, label, model, len(both), len({k[0] for k in both}),
                       sum(1 for k in both if x[k]["verdict"] == RAISED), sum(1 for k in both if y[k]["verdict"] == RAISED))
 
 
@@ -502,8 +512,11 @@ class Family:
         c = Counter(t["pair"] for t in self.scored())
         return sorted(c.items(), key=lambda kv: (not cross_side(kv[0]), -kv[1], kv[0]))
 
-    def gated_pairs(self) -> list[str]:
-        return [p for p, n in self.pairs() if cross_side(p) and n >= CASE_MIN]
+    def cross_pairs(self) -> list[str]:
+        return [p for p, _ in self.pairs() if cross_side(p)]
+
+    def cross_cases(self) -> int:
+        return sum(n for p, n in self.pairs() if cross_side(p))
 
     def against(self, arm: str) -> list[str]:
         out = [self.baseline]
@@ -512,30 +525,34 @@ class Family:
         return out
 
     def comparisons(self, arm: str) -> list[Comparison]:
-        return [compare(self.runs, arm, a, p, m) for p in self.gated_pairs() for a in self.against(arm) for m in self.models]
+        pooled = set(self.cross_pairs())
+        return [compare(self.runs, arm, a, pooled, m, POOLED) for a in self.against(arm) for m in self.models]
+
+    def per_pair(self, arm: str) -> list[Comparison]:
+        return [compare(self.runs, arm, a, {p}, m, p) for p in self.cross_pairs() for a in self.against(arm) for m in self.models]
 
     def status(self, arm: str) -> tuple[str, str]:
-        if not self.gated_pairs():
-            return REPORTED, f"no cross-side pair holds {CASE_MIN} or more scored cases"
+        if not self.cross_pairs():
+            return REPORTED, "no cross-side scored case"
         cs = self.comparisons(arm)
         lost = [c for c in cs if c.counted and not c.beats]
         if lost:
-            return FAILED, "; ".join(f"{c.pair}, {c.model}: {c.raised} against {c.against}'s {c.raised_against} "
-                                     f"on {c.cases} cases" for c in lost)
+            return FAILED, "; ".join(f"{c.model}: {c.raised} against {c.against}'s {c.raised_against} on {c.cases} paired "
+                                     f"cases" for c in lost)
         thin = [c for c in cs if not c.counted]
         if self.frozen is None or self.frozen not in self.arms:
             return REPORTED, "no frozen design in this run, so the bar's second baseline cannot be checked"
         if thin:
-            return REPORTED, "; ".join(f"{c.pair}, {c.model} against {c.against}: {c.cases} paired cases" for c in thin)
-        return PASSED, "beats " + " and ".join(self.against(arm)) + " on every pair, each model"
+            return REPORTED, "; ".join(f"{c.model} against {c.against}: {c.cases} paired cases" for c in thin)
+        return PASSED, "beats " + " and ".join(self.against(arm)) + " on the cross-side cases pooled, each model"
 
 
 def arm_name(arm: str, labels: dict[str, str]) -> str:
     return f"{arm} ({labels[arm]})" if arm in labels else arm
 
 
-def cell(f: Family, arm: str, pair: str, model: str) -> list[dict]:
-    return [r for r in f.runs if r["arm"] == arm and r["pair"] == pair and family_of(r["model_alias"]) == model]
+def cell(f: Family, arm: str, pairs: set[str], model: str) -> list[dict]:
+    return [r for r in f.runs if r["arm"] == arm and r["pair"] in pairs and family_of(r["model_alias"]) == model]
 
 
 def share(rs: list[dict]) -> tuple[int, int]:
@@ -545,19 +562,21 @@ def share(rs: list[dict]) -> tuple[int, int]:
 
 def share_rows(f: Family, bare: Family) -> list[str]:
     cases_bare = dict(bare.pairs())
+    rows = [(POOLED, set(f.cross_pairs()), f.cross_cases(), bare.cross_cases())]
+    rows += [(pair, {pair}, n, cases_bare.get(pair, 0)) for pair, n in f.pairs()]
     out = [f"| Pair | Scored cases | Arm | Model | Raised | Graded | Share | Cases without {KNOWLEDGE} | Raised | Graded | Share "
            "| Capped | Invalid | Other findings, mean |",
            "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for pair, n in f.pairs():
+    for pair, pairs, n, n_bare in rows:
         for arm in f.arms:
             for m in f.models:
-                rs = cell(f, arm, pair, m)
+                rs = cell(f, arm, pairs, m)
                 if not rs:
                     continue
                 raised, g = share(rs)
-                raised_b, g_b = share(cell(bare, arm, pair, m))
+                raised_b, g_b = share(cell(bare, arm, pairs, m))
                 others = [r["others"] for r in graded(rs) if isinstance(r.get("others"), int)]
-                out.append(f"| {pair} | {n} | {arm} | {m} | {raised} | {g} | {_pct(raised, g)} | {cases_bare.get(pair, 0)} | "
+                out.append(f"| {pair} | {n} | {arm} | {m} | {raised} | {g} | {_pct(raised, g)} | {n_bare} | "
                            f"{raised_b} | {g_b} | {_pct(raised_b, g_b)} | {sum(1 for r in rs if capped(r))} | "
                            f"{sum(1 for r in rs if r.get('verdict') == INVALID)} | "
                            f"{(sum(others) / len(others)) if others else 0:.1f} |")
@@ -565,15 +584,14 @@ def share_rows(f: Family, bare: Family) -> list[str]:
 
 
 def bar_rows(f: Family) -> list[str]:
-    out = ["| Arm | Against | Pair | Model | Paired runs | Paired cases | Raised | Raised, against | Result |",
+    out = ["| Arm | Against | Cases | Model | Paired runs | Paired cases | Raised | Raised, against | Result |",
            "|---|---|---|---|---:|---:|---:|---:|---|"]
     for arm in f.arms:
         if arm == f.baseline:
             continue
-        for c in f.comparisons(arm):
-            res = ("beats" if c.beats else "does not beat") if c.counted else f"reported (under {CASE_MIN} cases)"
+        for c, gated in [(c, True) for c in f.comparisons(arm)] + [(c, False) for c in f.per_pair(arm)]:
             out.append(f"| {arm} | {c.against} | {c.pair} | {c.model} | {c.paired} | {c.cases} | {c.raised} | "
-                       f"{c.raised_against} | {res} |")
+                       f"{c.raised_against} | {c.result(gated)} |")
     return out
 
 
@@ -624,10 +642,11 @@ def render(sets: list[CaseSet], local: bool = True, head: list[str] | None = Non
     out += head or []
     out.append(f"A case is **raised** when one listed disagreement meets every must point of its rubric and no must-not "
                f"point; where the second look and the first judge disagree, the second look's reading is the verdict. "
-               f"A pair holding fewer than {CASE_MIN} scored cases, and every same-side pair, is reported only. The bar: a "
-               f"component beats both baselines (no component and the frozen design, in the same run) on each cross-side "
-               f"pair holding {CASE_MIN} or more scored cases, each model, on the paired runs (one case, model and repeat "
-               f"graded in both arms).")
+               f"The bar, per family and model: a component raises more cases than both baselines (no component and the "
+               f"frozen design, in the same run) on the family's cross-side scored cases pooled (every pair but the "
+               f"same-side ones), on the paired runs (one case, model and repeat graded in both arms), so the frozen design "
+               f"is compared on the cases where it ran. A pooled comparison holding fewer than {CASE_MIN} paired cases is "
+               f"reported, not passed or failed. The rows per pair, and every same-side pair, are reported only.")
     for s in sets:
         out.append("")
         out.append(f"- {s.name}: tasks {s.tasks_path or '-'} sha256 {s.tasks_sha256[:16] or '-'}, splits "
@@ -641,7 +660,7 @@ def render(sets: list[CaseSet], local: bool = True, head: list[str] | None = Non
                 f"and without them.", ""]
         out += share_rows(f, bare)
         for fam, title in ((f, "every scored case"), (bare, f"without the {KNOWLEDGE}-tagged cases")):
-            out += ["", f"### The bar, per cross-side pair: {title}", ""]
+            out += ["", f"### The bar, cross-side cases pooled: {title}", ""]
             if any(a != fam.baseline for a in fam.arms):
                 out += bar_rows(fam)
                 out.append("")

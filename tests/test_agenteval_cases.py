@@ -209,20 +209,65 @@ def family_set(raised: dict[str, int], n=12, tagged=3, frozen="D", arms=("A", "D
 
 def test_the_d11_report_compares_per_cross_side_pair_with_and_without_knowledge_cases():
     good = cs.render([family_set({"A": 4, "D": 6, "lean": 8})])
-    assert "- **D11, lean (lean profile), every scored case**: passed: beats A and D on every pair, each model" in good
-    assert "- **D11, D, every scored case**: passed: beats A on every pair, each model" in good
+    assert "- **D11, lean (lean profile), every scored case**: passed: beats A and D on the cross-side cases pooled, each model" in good
+    assert "- **D11, D, every scored case**: passed: beats A on the cross-side cases pooled, each model" in good
     assert "| design-firmware | 12 | lean | sonnet | 16 | 24 | 66.7 % | 9 | 10 | 18 | 55.6 % | 0 | 0 | 1.0 |" in good
-    assert "| lean | D | design-firmware | opus | 24 | 12 | 16 | 12 | beats |" in good
-    assert "**D11, lean (lean profile), without the knowledge-tagged cases**: reported: no cross-side pair holds 10" in good
+    assert "| lean | D | cross-side, pooled | opus | 24 | 12 | 16 | 12 | beats |" in good
+    assert "| lean | D | design-firmware | opus | 24 | 12 | 16 | 12 | reported, beats |" in good
+    assert ("**D11, lean (lean profile), without the knowledge-tagged cases**: reported: sonnet against A: 9 paired cases; "
+            "opus against A: 9 paired cases; sonnet against D: 9 paired cases; opus against D: 9 paired cases") in good
     assert "schematic-schematic | 3 |" in good and "| lean | A | schematic-schematic" not in good
     assert "the sealed area text" not in good and "- area: area 12" in good and "- finding: finding 12" in good
     assert "area 12" not in cs.render([family_set({"A": 4, "D": 6, "lean": 8})], local=False)
     lost = cs.render([family_set({"A": 4, "D": 8, "lean": 8})])
-    assert "- **D11, lean (lean profile), every scored case**: failed: design-firmware, sonnet: 16 against D's 16 on 12 cases" in lost
+    assert ("- **D11, lean (lean profile), every scored case**: failed: sonnet: 16 against D's 16 on 12 paired cases; "
+            "opus: 16 against D's 16 on 12 paired cases") in lost
     alone = cs.render([family_set({"A": 4, "lean": 8}, frozen=None, arms=("A", "lean"))])
     assert "every scored case**: reported: no frozen design in this run" in alone
     full = cs.render([family_set({"A": 4, "D": 6, "lean": 8}, tagged=0)])
     assert "lean (lean profile), without the knowledge-tagged cases**: passed" in full
+
+
+FROZEN_AT = frozenset({0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11})
+
+
+def pooled_set(raised: dict[str, set[int]], frozen_at=FROZEN_AT) -> cs.CaseSet:
+    pairs = ["design-firmware"] * 6 + ["schematic-firmware"] * 6 + ["design-schematic"] * 2 + ["firmware-firmware"] * 3
+    tasks = [task(f"pl1-C{i:02d}", "confirm", "document" if i in frozen_at else "history", p, "abc1234", "pinned",
+                  f"sealed area {i}", f"sealed finding {i}", tags=["knowledge"] if i == 0 else [])
+             for i, p in enumerate(pairs)]
+    runs = [rec(tk["id"], arm, model, rep, cs.RAISED if i in raised[arm] else cs.MISSED, pair=tk["pair"],
+                tags=tk.get("tags") or [])
+            for arm in ("A", "D", "lean") for model in ("sonnet", "opus") for rep in (1, 2)
+            for i, tk in enumerate(tasks) if arm != "D" or i in frozen_at]
+    return cs.CaseSet("pl1", "zephyr", runs, tasks, frozen="D", labels={"lean": "lean profile"})
+
+
+def test_d11_pools_a_familys_cross_side_cases_and_compares_the_frozen_design_where_it_ran():
+    raised = {"A": {0, 1, 2, 14, 15, 16}, "D": {0, 1, 2, 3, 6, 14, 15, 16}, "lean": set(range(10))}
+    good = cs.render([pooled_set(raised)])
+    assert "- **D11, lean (lean profile), every scored case**: passed: beats A and D on the cross-side cases pooled, each model" in good
+    assert "- **D11, D, every scored case**: passed: beats A on the cross-side cases pooled, each model" in good
+    assert "- **D11, lean (lean profile), without the knowledge-tagged cases**: passed" in good
+    assert "| lean | A | cross-side, pooled | sonnet | 28 | 14 | 20 | 6 | beats |" in good
+    assert "| lean | D | cross-side, pooled | opus | 22 | 11 | 18 | 10 | beats |" in good
+    assert "| D | A | cross-side, pooled | sonnet | 22 | 11 | 10 | 6 | beats |" in good
+    assert "| lean | D | design-firmware | sonnet | 10 | 5 | 10 | 8 | reported, beats |" in good
+    assert "| lean | D | design-schematic | sonnet | 0 | 0 | 0 | 0 | reported, no paired run |" in good
+    assert "| lean | A | design-schematic | opus | 4 | 2 | 0 | 0 | reported, does not beat |" in good
+    assert "firmware-firmware | sonnet" not in good.split("### The bar")[1]
+    assert "| cross-side, pooled | 14 | A | sonnet | 6 | 28 | 21.4 % | 13 | 4 | 26 | 15.4 % | 0 | 0 | 1.0 |" in good
+    assert "| cross-side, pooled | 14 | D | opus | 10 | 22 | 45.5 % | 13 | 8 | 20 | 40.0 % | 0 | 0 | 1.0 |" in good
+    assert "| cross-side, pooled | 14 | lean | sonnet | 20 | 28 | 71.4 % | 13 | 18 | 26 | 69.2 % | 0 | 0 | 1.0 |" in good
+    assert "| lean | D | cross-side, pooled | sonnet | 20 | 10 | 16 | 8 | beats |" in good.split("### The bar, cross-side cases pooled: without the knowledge")[1]
+    thin = cs.render([pooled_set(raised, frozen_at=frozenset({0, 1, 2, 3, 6, 7, 8, 9, 10}))])
+    assert ("- **D11, lean (lean profile), every scored case**: reported: sonnet against D: 9 paired cases; opus against D: "
+            "9 paired cases") in thin
+    assert "| lean | D | cross-side, pooled | sonnet | 18 | 9 | 16 | 10 | reported (under 10 paired cases) |" in thin
+    lost = cs.render([pooled_set(dict(raised, lean={0, 1, 2, 3, 12, 13}))])
+    assert ("- **D11, lean (lean profile), every scored case**: failed: sonnet: 8 against D's 10 on 11 paired cases; "
+            "opus: 8 against D's 10 on 11 paired cases") in lost
+    assert "sealed area" not in good and "sealed finding" not in good
 
 
 def test_the_second_looks_reading_is_the_verdict(tmp_path):
