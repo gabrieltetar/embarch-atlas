@@ -72,13 +72,13 @@ AF_NAME = re.compile(r"^GPIO_AF(\d+)_(\w+)$")
 PIN_LABEL = re.compile(r"^(\w+?)_(?:PIN|Pin|pin)$")
 INIT_SETTINGS = {"Prescaler": "prescaler", "Period": "period", "Mode": "mode", "Resolution": "resolution", "OwnAddress1": "address"}
 IOC_SIGNAL = {"GPIO_Output": ("gpio", "out"), "GPIO_Input": ("gpio", "in"), "GPIO_Analog": ("analog", "none")}
-IOC_MODE_KEYS = {"GPIO_ModeDefaultEXTI": "interrupt-edge", "GPIO_ModeDefaultOutputPP": "drive"}
 IOC_EDGE = {"GPIO_MODE_IT_RISING": "rising", "GPIO_MODE_IT_FALLING": "falling", "GPIO_MODE_IT_RISING_FALLING": "both"}
 IOC_DRIVE = {"GPIO_MODE_OUTPUT_PP": "push-pull", "GPIO_MODE_OUTPUT_OD": "open-drain", "GPIO_MODE_AF_PP": "push-pull",
              "GPIO_MODE_AF_OD": "open-drain"}
 IOC_LEVEL = {"GPIO_PIN_SET": "high", "GPIO_PIN_RESET": "low"}
 NO_CLOCK = "the silicon plane holds no clock (clk) fact for this chip, so the clock that feeds a peripheral cannot be named"
 SOURCE_MACRO = "!source-macro"
+SETTING_MEMBERS = {"pull": ("Pull",), "speed": ("Mode", "Speed"), "signal": ("Mode", "Alternate")}
 AF_DIRECTION = "an alternate-function pin's direction is set by the peripheral signal it carries; the init code does not state it"
 
 
@@ -142,7 +142,7 @@ class Site:
     bind: dict[str, str]
     deps: set[str]
     unit: Unit
-    callers: list[str] = field(default_factory=list)
+    member_deps: dict[str, str] = field(default_factory=dict)
 
 
 def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
@@ -159,14 +159,19 @@ def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str 
     path = Path(roots[root]) / st.unesc(rel)
     if not path.is_file():
         return None
-    return slice_version(source["role"], str(source["key"]).rpartition("#")[2] if source["role"] == "initializer" else source["key"],
+    return slice_version(source["role"], str(source["key"]).partition("#")[2] if source["role"] == "initializer" else source["key"],
                          read_source(path))
 
 
 def slice_version(role: str, name: str, text: str) -> str | None:
     if role == "initializer":
-        body = function_text(text, name)
-        return None if body is None else st.digest("fn\n" + " ".join(body.split()))
+        fn, _, target = name.partition("#")
+        body = function_text(text, fn)
+        if body is None:
+            return None
+        if not target:
+            return st.digest("fn\n" + " ".join(body.split()))
+        return st.digest("stmt\n" + "\n".join(statement_texts(body, target)))
     if role == "macro":
         found = [" ".join(m.group(0).split()) for m in (DEFINE.match(x) for x in logical_lines(text)) if m and m.group(1) == name]
         return st.digest("macro\n" + "\n".join(found)) if found else None
@@ -174,6 +179,25 @@ def slice_version(role: str, name: str, text: str) -> str | None:
         values = ioc_pairs(text)
         return st.digest("ioc\n" + values[name][0]) if name in values else None
     return None
+
+
+def statement_texts(body: str, target: str) -> list[str]:
+    masked = mask(body)[0]
+    open_at = masked.find("{")
+    close = match_close(masked, open_at, "{", "}") if open_at >= 0 else -1
+    if close < 0:
+        return []
+    out = []
+    callee = target[len("call:"):] if target.startswith("call:") else None
+    for e in statements(body, masked, open_at + 1, close):
+        if callee is not None:
+            if any(c[0] == callee for c in calls_in(e.text, mask(e.text)[0])):
+                out.append(e.text)
+            continue
+        found = find_assign(e.text) if e.kind == "stmt" else None
+        if found and " ".join(found[0].split()) == target:
+            out.append(e.text)
+    return out
 
 
 def read_source(path: Path) -> str:
@@ -906,7 +930,6 @@ class Image:
 
     def read_inputs(self) -> None:
         self.dep_lists: dict[str, list[str]] = {}
-        comp_dir = None
         for p in self.deps_files:
             text = read_source(p).replace("\\\n", " ")
             first = text.split("\n", 1)[0]
@@ -914,7 +937,6 @@ class Image:
             if not rest:
                 continue
             self.dep_lists[str(p.relative_to(self.folder)).replace("\\", "/")] = rest.split()
-        self.comp_dir = comp_dir
 
     def read_dwarf(self) -> None:
         info = self.readelf("--debug-dump=info")
@@ -1168,6 +1190,8 @@ class Image:
             if self.locate(rel):
                 members.add(self.file_source(rel, "project"))
         self.ioc_rel = self.cfg.get("ioc") or self.find_ioc(project_dir)
+        if self.ioc_rel and not self.locate(self.ioc_rel):
+            self.ioc_rel = None
         self.ioc_src = self.file_source(self.ioc_rel, "ioc") if self.ioc_rel else None
         globs = sorted({f"{d}/*" if not d.endswith(":") else f"{d}*" for d in self.read_dirs})
         self.set_all = L.set_source(f"src:set:{self.slug}:all", "all", members | ({self.ioc_src} if self.ioc_src else set()), globs,
@@ -1214,9 +1238,6 @@ class Image:
             return False
         self.loc[tree] = found
         return True
-
-    def tree_path(self, unit: Unit) -> str | None:
-        return unit.path
 
     def project(self, rel: str | None) -> bool:
         if not rel:
@@ -1394,19 +1415,29 @@ class Image:
         return self.symb_of.get(f"{f.name}|{f.unit.offset}") or self.symb_of.get(f.name) or f"symb:{self.slug}:{st.esc(f.name)}"
 
     def code_plane(self) -> None:
-        self.symbols()
         self.unit_facts()
+        self.symbols()
         self.link_facts()
         self.consts()
         self.functions_scan()
 
+    def compiled(self) -> dict[str, str]:
+        out = {}
+        for p in self.sources:
+            tree = self.place(p, self.comp_dir)
+            if tree:
+                out.setdefault(posixpath.splitext(posixpath.basename(tree))[0], tree)
+        return out
+
     def unit_facts(self) -> None:
-        for u in self.units:
-            if not u.path:
-                continue
-            self.L.fact(f"unit:{self.slug}:{st.esc(u.path)}", {"path": u.path, "linked": True}, [{"src": self.out_elf, "key": u.path}],
-                        image=self.img, merge=True)
-        self.L.cover("unit", self.img, [self.out_elf])
+        linked = {u.path for u in self.units if u.path}
+        project = [self.files[t] for t in sorted(self.files) if posixpath.basename(t) in PROJECT_FILES]
+        for path in sorted(linked | set(self.compiled().values())):
+            deps = ([self.files[path]] if path in self.files else []) + project
+            self.L.fact(f"unit:{self.slug}:{st.esc(path)}", {"path": path, "linked": path in linked},
+                        [{"src": self.out_elf if path in linked else (self.out_map or self.out_elf), "key": path}], image=self.img,
+                        deps=deps or None)
+        self.L.cover("unit", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []))
 
     def symbols(self) -> None:
         sections = self.elf.sections
@@ -1483,7 +1514,7 @@ class Image:
             start = lines.index("Discarded input sections")
         except ValueError:
             return []
-        objects = {}
+        objects = {stem: Unit(-1, path, "", "", None, path=path) for stem, path in self.compiled().items()}
         for u in self.units:
             if u.path:
                 objects[posixpath.splitext(posixpath.basename(u.path))[0]] = u
@@ -1498,14 +1529,13 @@ class Image:
                     if t:
                         size, obj = t.group(1), t.group(2)
                         i += 1
-                if obj and obj.startswith("./"):
-                    unit = objects.get(posixpath.splitext(posixpath.basename(obj))[0])
+                unit = objects.get(posixpath.splitext(posixpath.basename(obj.replace("\\", "/")))[0]) if obj else None
+                if unit is not None:
                     out.append((name, section, int(size, 16) if size else None, unit))
             i += 1
         return out
 
     def link_facts(self) -> None:
-        cites_map = []
         if self.map_path.is_file():
             lines = read_source(self.map_path).split("\n")
             if "Memory Configuration" in lines:
@@ -1516,7 +1546,6 @@ class Image:
                         self.L.fact(f"link:{self.slug}:{st.esc(m.group(1))}", {"name": m.group(1), "what": "region", "state": "defined",
                                                                                "addr": f"0x{int(m.group(2), 16):x}", "size": int(m.group(3), 16)},
                                     [{"src": self.out_map, "key": f"Memory Configuration:{m.group(1)}"}], image=self.img)
-                        cites_map.append(m.group(1))
                     i += 1
         for s in self.elf.sections:
             if s.get("name") and s["flags"] & SHF_ALLOC:
@@ -1633,66 +1662,85 @@ class Image:
         fcite = [{"src": fslice, "key": f"{rel}#{f.name}"}, {"src": self.out_elf, "key": f.name}]
         params = {m.group(3): m.group(1) for m in TYPEDEF_PTR.finditer(text[start:open_at])}
         params.update({m.group(3): m.group(1) for m in TYPEDEF_PTR.finditer(text[open_at:close])})
-        param_names = self.param_names(text[start:open_at], f.name)
         events = statements(text, masked, open_at + 1, close)
-        struct: dict[str, dict[str, tuple[str, int]]] = {}
+        struct: dict[str, dict[str, tuple[str, int, str]]] = {}
+
+        def part(target: str) -> tuple[str, list[dict]]:
+            sid = self.part_slice(rel, f.name, target) or fslice
+            return sid, [{"src": sid, "key": self.L.sources[sid]["key"]}, {"src": self.out_elf, "key": f.name}]
+
+        def calls(found: list[tuple[str, list[str], int]]) -> None:
+            for name, args, _ in found:
+                sid, cites = part("call:" + name)
+                self.call_fact(f, fn, name, args, cites, sid, project)
+
         for e in events:
             a, b = self.line_of(rel, e.start), self.line_of(rel, max(e.start, e.end - 1))
             if not self.linked(rel, a, b):
                 continue
             emasked = mask(e.text)[0]
             if e.kind == "cond":
-                for name, args, _ in calls_in(e.text, emasked):
-                    self.call_fact(f, fn, name, args, fcite, fslice, project)
+                calls(calls_in(e.text, emasked))
                 if e.guard and project:
                     then, body = e.guard
-                    value = body if then in JUMPS else body
-                    self.ordered(fn, "guard", then, {"in": fn, "cond": e.cond, "then": then, "value": value or None}, fcite, [fslice])
+                    self.ordered(fn, "guard", then, {"in": fn, "cond": e.cond, "then": then, "value": body or None}, fcite, [fslice])
                 continue
             if e.kind == "jump":
-                for name, args, _ in calls_in(e.text, emasked):
-                    self.call_fact(f, fn, name, args, fcite, fslice, project)
+                calls(calls_in(e.text, emasked))
                 continue
             if re.match(r"^(?:static\s+|const\s+|volatile\s+|__IO\s+)*[A-Za-z_]\w*(?:\s*\*)*\s+\**[A-Za-z_]\w*\s*(?:\[[^\]]*\])?\s*(?:=|$)", e.text) \
                     and not re.match(r"^[A-Za-z_]\w*\s*=", e.text):
                 found = find_assign(e.text)
                 if found:
-                    for name, args, _ in calls_in(found[2], mask(found[2])[0]):
-                        self.call_fact(f, fn, name, args, fcite, fslice, project)
+                    calls(calls_in(found[2], mask(found[2])[0]))
                 continue
             found = find_assign(e.text)
             if found:
                 lhs, op, rhs = found
-                for name, args, _ in calls_in(rhs, mask(rhs)[0]):
-                    self.call_fact(f, fn, name, args, fcite, fslice, project)
-                if not self.regop(f, fn, lhs, op, rhs, e.text, params, fcite, fslice) and project:
-                    self.assign_fact(f, fn, lhs, op, rhs, fcite, fslice)
+                calls(calls_in(rhs, mask(rhs)[0]))
+                sid, cites = part(" ".join(lhs.split()))
+                if not self.regop(f, fn, lhs, op, rhs, e.text, params, cites, sid) and project:
+                    self.assign_fact(f, fn, lhs, op, rhs, cites, sid)
                     member = re.match(r"^([A-Za-z_]\w*)\s*(?:\.|->)\s*(\w+)$", lhs)
                     if member and member.group(2) in GPIO_MEMBERS:
-                        struct.setdefault(member.group(1), {})[member.group(2)] = (rhs, a)
-                    self.handle_assign(f, lhs, rhs, fslice)
+                        struct.setdefault(member.group(1), {})[member.group(2)] = (rhs, a, sid)
+                    self.handle_assign(f, lhs, rhs, sid)
                 continue
-            calls = calls_in(e.text, emasked)
-            for name, args, pos in calls:
+            for name, args, pos in calls_in(e.text, emasked):
+                sid, cites = part("call:" + name)
                 if pos == 0 or not e.text[:pos].strip():
                     macro = f.unit.macros.get(name)
                     if macro is not None and macro.params is not None:
-                        self.macro_statement(f, fn, name, e.text, params, fcite, fslice, project)
+                        self.macro_statement(f, fn, name, e.text, params, cites, sid, project)
                         continue
-                self.call_fact(f, fn, name, args, fcite, fslice, project)
+                self.call_fact(f, fn, name, args, cites, sid, project)
                 if name == GPIO_INIT and len(args) == 2:
                     var = strip_parens(args[1]).lstrip("&").strip()
-                    members = {k: v[0] for k, v in struct.get(var, {}).items()}
-                    self.sites.append(Site(f, args[0], members, {}, {fslice}, f.unit))
+                    held = struct.get(var, {})
+                    self.sites.append(Site(f, args[0], {k: v[0] for k, v in held.items()}, {}, {sid}, f.unit,
+                                           member_deps={k: v[2] for k, v in held.items()}))
                 if name in (NVIC_PRIORITY, NVIC_ENABLE) and project:
-                    self.nvic_call(f, name, args, fcite, fslice)
+                    self.nvic_call(f, name, args, cites, sid)
         if project:
             for a, b, body in comments:
                 if open_at < a < close:
-                    line = self.line_of(rel, a)
                     t = clean_comment(body)
                     if t:
                         self.remark(t, rel, f.name, fn, None, [fcite[0]], [fslice])
+
+    def part_slice(self, rel: str, fn: str, target: str) -> str | None:
+        file_id = self.files.get(rel)
+        if file_id is None:
+            return None
+        sid = f"src:slice:{self.slug}:fn:{st.esc(rel)}#{st.esc(fn)}#{st.esc(target)}"
+        if sid not in self.slices:
+            version = slice_version("initializer", f"{fn}#{target}", self.text(rel))
+            if version is None:
+                return None
+            self.L.source({"id": sid, "kind": "slice", "role": "initializer", "of": self.set_all, "key": f"{rel}#{fn}#{target}", "in": [file_id],
+                           "path": f"{rel}#{fn}#{target}", "version": version})
+            self.slices[sid] = version
+        return sid
 
     def param_names(self, head: str, name: str) -> list[str]:
         k = head.find(name)
@@ -1817,10 +1865,9 @@ class Image:
                 v["reg"] = reg
                 if kind in ("set", "clear") and value is not None and value > 0 and value & (value - 1) == 0:
                     bit = value.bit_length() - 1
-                    for x in self.L.facts.values():
-                        if x["kind"] == "field" and x["v"].get("reg") == reg and x["v"]["lsb"] == bit and x["v"]["width"] == 1:
-                            v["field"] = x["a"]
-                            break
+                    hits = [a for a, lsb, width in self.fields_of(reg) if lsb == bit and width == 1]
+                    if hits:
+                        v["field"] = hits[0]
         if value is not None:
             v["value"] = value
             v["expr"] = expr if expr != str(value) else None
@@ -1873,21 +1920,31 @@ class Image:
     def irq_by_number(self, number: int | None) -> str | None:
         if number is None or number < 0:
             return None
-        hits = sorted(x["a"] for x in self.L.facts.values() if x["kind"] == "irq" and x["v"]["chip"] == self.chip and x["v"]["number"] == number)
-        return hits[0] if hits else None
+        if not hasattr(self, "_irqs"):
+            self._irqs: dict[int, str] = {}
+            for x in sorted(self.L.facts.values(), key=lambda x: x["a"]):
+                if x["kind"] == "irq" and x["v"]["chip"] == self.chip:
+                    self._irqs.setdefault(x["v"]["number"], x["a"])
+        return self._irqs.get(number)
+
+    def fields_of(self, reg: str) -> list[tuple[str, int, int]]:
+        if not hasattr(self, "_fields"):
+            self._fields: dict[str, list[tuple[str, int, int]]] = {}
+            for x in sorted(self.L.facts.values(), key=lambda x: x["a"]):
+                if x["kind"] == "field" and x["status"] == "held":
+                    self._fields.setdefault(x["v"]["reg"], []).append((x["a"], x["v"]["lsb"], x["v"]["width"]))
+        return self._fields.get(reg, [])
 
     def resolve_sites(self) -> None:
         resolved: list[tuple[Site, str, dict[str, str], set[str], list[dict]]] = []
         for site in self.sites:
             uses = set(tokens(site.port + " " + " ".join(site.members.values())))
-            params = set(self.param_names(self.text(site.fn.unit.path)[self.functions(site.fn.unit.path)[site.fn.name][0]:
-                                                                         self.functions(site.fn.unit.path)[site.fn.name][1]], site.fn.name))
-            bound = uses & params
+            span = self.functions(site.fn.unit.path)[site.fn.name]
+            names = self.param_names(self.text(site.fn.unit.path)[span[0]:span[1]], site.fn.name)
+            bound = uses & set(names)
             bindings: list[tuple[dict[str, str], set[str], Unit | None]] = [({}, set(), None)]
             if bound:
                 bindings = []
-                head = self.text(site.fn.unit.path)[self.functions(site.fn.unit.path)[site.fn.name][0]:self.functions(site.fn.unit.path)[site.fn.name][1]]
-                names = self.param_names(head, site.fn.name)
                 for caller, args, deps, cunit in self.calls.get(site.fn.name, []):
                     bind = {}
                     for n, p in enumerate(names):
@@ -1901,15 +1958,18 @@ class Image:
             for bind, extra, _ in bindings:
                 port = self.instance(site.port, site.unit, bind)
                 pins = self.evaluate(site.members.get("Pin", ""), site.unit, bind) if site.members.get("Pin") else None
-                deps = set(site.deps) | extra | self.used_macros(site.port + " " + " ".join(site.members.values()), site.unit, bind)
+                deps = set(site.deps) | extra | self.used_macros(site.port + " " + site.members.get("Pin", ""), site.unit, bind)
+                if "Pin" in site.member_deps:
+                    deps.add(site.member_deps["Pin"])
                 self.gpio_deps |= deps
                 if port is None or pins is None or not re.match(r"^GPIO[A-Z]$", port):
                     self.unresolved.append(f"{site.fn.name}: {GPIO_INIT}({site.port}, ...) with pin {site.members.get('Pin')!r}")
                     continue
                 for bit in range(16):
                     if pins >> bit & 1:
+                        call = sorted(site.deps)[0]
                         resolved.append((site, f"P{port[-1]}{bit}", bind, deps, [{"src": self.out_elf, "key": site.fn.name},
-                                                                             {"src": next(iter(sorted(site.deps))), "key": f"{site.fn.unit.path}#{site.fn.name}"}]))
+                                                                             {"src": call, "key": self.L.sources[call]["key"]}]))
         self.resolved = resolved
 
     def pin_address(self, name: str) -> str | None:
@@ -2001,7 +2061,10 @@ class Image:
             if lab and unit.macros.get(pin_text) and self.project(self.place(unit.macros[pin_text].file, unit.comp_dir)):
                 labels.setdefault(pin, lab.group(1))
             for setting, value in values.items():
-                per_pin.setdefault(pin, {}).setdefault(setting, []).append((value, deps, cites, where))
+                members = SETTING_MEMBERS.get(setting, ("Mode",))
+                extra = {site.member_deps[m] for m in members if m in site.member_deps}
+                extra |= self.used_macros(" ".join(site.members.get(m, "") for m in members), unit, bind)
+                per_pin.setdefault(pin, {}).setdefault(setting, []).append((value, set(deps) | extra, cites, where))
         searched = sorted(self.gpio_deps) or [self.out_elf]
         if self.unresolved:
             searched = sorted(set(searched) | {self.out_elf})
@@ -2292,22 +2355,6 @@ class Image:
                 handler = strong[0] if len(strong) == 1 else (strong[0] if strong else f"0x{addr:x}")
             out[irq] = (handler, {"src": self.out_elf, "key": f".isr_vector[{n}]"})
         return out
-
-
-def split_top(text: str, sep: str) -> list[str]:
-    out, depth, cur = [], 0, []
-    for c in text:
-        if c in "([{":
-            depth += 1
-        elif c in ")]}":
-            depth -= 1
-        if c == sep and depth == 0:
-            out.append("".join(cur))
-            cur = []
-            continue
-        cur.append(c)
-    out.append("".join(cur))
-    return out
 
 
 def clean_comment(body: str) -> str:
