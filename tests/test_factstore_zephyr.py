@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+import factstore_zephyr_fixture as zf
+from embarch_atlas.factstore import readers, reader
+from embarch_atlas.factstore import store as st
+from embarch_atlas.factstore.readers import zephyr as zr
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas" / "factstore"
+CHIP = "stm32l432"
+I2C = "/soc/i2c@40005400"
+GAUGE = f"{I2C}/gauge@36"
+
+
+@pytest.fixture()
+def made(tmp_path):
+    t = zf.make(tmp_path)
+    return t, readers.build(t["roots"], t["request"], tmp_path / "store")
+
+
+def fact(store: st.Store, address: str) -> dict:
+    found = store.get(address)
+    assert found is not None, address
+    return found
+
+
+def stale(store: st.Store, roots: dict) -> set[str]:
+    seen = readers.versions(store, roots)
+    return {k.partition("|")[0] for k, m in reader.stale_marks(store, seen).items() if m["mark"] != "fresh"}
+
+
+def test_a_zephyr_image_meets_the_contract_and_its_schemas(made):
+    _, store = made
+    assert st.check(store) == []
+    validators = {n: jsonschema.Draft202012Validator(json.loads((SCHEMAS / f"{n}.schema.json").read_text())) for n in ("fact", "source", "store")}
+    errors = [e.message for f in store.facts for e in validators["fact"].iter_errors(f)]
+    errors += [e.message for s in store.sources.values() for e in validators["source"].iter_errors(s)]
+    errors += [e.message for e in validators["store"].iter_errors(store.manifest)]
+    assert errors == []
+    image = store.image("img:kelp")
+    assert image["built"] is True and image["chip"] == f"chip:{CHIP}" and image["part"] == "part:top:U1"
+    identity = image["identity"]
+    assert identity["board"] == "kelpboard" and identity["revision"] == "B" and identity["platform"] == {"name": "zephyr", "version": "4.9.9", "root": "zephyr"}
+    assert identity["recipe"]["steps"] == ["west build -b kelpboard -s apps/kelp -- -DEXTRA_ZEPHYR_MODULES=fw:"]
+    assert identity["conf"] == ["fw:apps/kelp/prj.conf"] and identity["toolchain"]["compiler"].startswith("GCC: (Invented SDK 0.1) 13.2.0")
+    assert {r["name"] for r in store.manifest["readers"]} >= {"binding.zephyr", "rules"}
+
+
+def test_nodes_and_properties_follow_the_contract_shapes(made):
+    _, store = made
+    node = fact(store, f"node:kelp:{I2C}")
+    assert node["v"] == {"path": I2C, "labels": ["i2c1"], "compatible": ["st,stm32-i2c-v2"], "status": "okay", "parent": "node:kelp:/soc"}
+    freq = fact(store, f"prop:kelp:{I2C}#clock-frequency")
+    assert freq["v"]["value"] == 400000 and freq["v"]["quantity"] == st.quantity("400 kHz")
+    assert freq["deps"] == [f"src:slice:kelp:{I2C}#clock-frequency"]
+    assert {"line": 16, "src": "src:fw:boards/acme/kelpboard/kelpboard.dts"} in freq["cites"]
+    lamp = fact(store, "prop:kelp:/leds/lamp#gpios")
+    assert lamp["v"]["value"] == [["node:kelp:/soc/pin-controller@48000000/gpio@48000000", 0, 1]]
+    assert lamp["v"]["refs"] == [f"pin:{CHIP}:PA0"]
+    pinctrl = fact(store, f"prop:kelp:{I2C}#pinctrl-0")
+    assert pinctrl["v"]["refs"] == ["node:kelp:/soc/pin-controller@48000000/i2c1_sda_pb3"]
+    assert fact(store, f"prop:kelp:{GAUGE}#full-scale-microamp")["v"]["quantity"] == st.quantity("250 mA")
+    assert fact(store, "prop:kelp:/soc/pin-controller@48000000/i2c1_sda_pb3#bias-pull-up")["v"]["value"] is True
+    assert store.get("prop:kelp:/soc/interrupt-controller@e000e100#phandle") is None
+
+
+def test_symbols_take_their_value_from_the_resolved_configuration(made):
+    _, store = made
+    sample = fact(store, "sym:kelp:CONFIG_KELP_SAMPLE_MS")
+    assert sample["v"] == {"name": "CONFIG_KELP_SAMPLE_MS", "value": 500, "origin": "kconfig", "default": False, "quantity": st.quantity("0.5 s")}
+    assert {"line": 1, "src": "src:fw:apps/kelp/prj.conf"} in sample["cites"]
+    assert fact(store, "sym:kelp:CONFIG_KELP_DEBUG")["v"]["value"] is False
+    assert fact(store, "sym:kelp:CONFIG_KELP_NAME")["v"]["value"] == "kelp"
+    assert fact(store, "sym:kelp:CONFIG_NUM_IRQS")["v"]["default"] is True
+    assert store.covered("sym", "img:kelp")
+
+
+def test_devices_name_their_bus_address_and_interrupt_pin(made):
+    _, store = made
+    gauge = fact(store, f"dev:kelp:{GAUGE}")
+    assert gauge["v"] == {"name": "gauge@36", "driver": "acme,brine-gauge", "bus": f"periph:{CHIP}:I2C1", "address": "0x36",
+                          "interrupts": [f"pin:{CHIP}:PC14"]}
+    assert {"key": "__device_dts_ord_6", "src": "src:out:kelp:zephyr/zephyr.elf"} in gauge["cites"]
+
+
+def test_chip_use_lines_are_read_from_the_devicetree_and_inferred_only_where_it_is_silent(made):
+    _, store = made
+    use = lambda s: fact(store, f"use:kelp:{s}")
+    assert use("pin:PB3#function")["v"]["value"] == "alternate" and use("pin:PB3#signal")["v"]["value"] == "I2C1_SDA"
+    assert use("pin:PB3#pull")["v"]["value"] == "up" and use("pin:PB3#drive")["v"]["value"] == "open-drain"
+    direction = use("pin:PB3#direction")
+    assert direction["v"]["basis"] == "inferred" and direction["prov"] == "proposed" and direction["v"]["value"] == "bidirectional"
+    lamp = use("pin:PA0#active-level")
+    assert lamp["v"]["value"] == "low" and lamp["prov"] == "deterministic" and lamp["v"]["label"] == "lamp"
+    assert use("pin:PA0#direction")["v"]["value"] == "out"
+    assert use("pin:PC14#pull")["v"]["value"] == "up" and use("pin:PC14#direction")["v"]["value"] == "in"
+    assert use("pin:VDD#function")["status"] == "na"
+    assert use("periph:I2C1#enabled")["v"]["value"] is True
+    assert use("periph:I2C1#speed")["v"]["quantity"] == st.quantity("400 kHz")
+    assert use("periph:I2C1#clock")["status"] == "gap"
+    assert use("irq:I2C1_EV#priority")["v"]["value"] == 0
+    handler = use("irq:I2C1_EV#handler")
+    assert handler["v"]["value"] == "i2c_isr" and handler["cites"] == [{"key": "_sw_isr_table[31]", "src": "src:out:kelp:zephyr/zephyr.elf"}]
+
+
+def test_the_code_plane_holds_units_symbols_links_constants_calls_guards_and_remarks(made):
+    _, store = made
+    assert fact(store, "unit:kelp:apps/kelp/src/main.c")["v"] == {"path": "apps/kelp/src/main.c", "linked": True}
+    assert fact(store, "unit:kelp:zephyr/kernel/init.c")["v"]["linked"] is True
+    main = fact(store, "symb:kelp:gauge_read")
+    assert main["v"]["addr"] == "0x08000120" and main["v"]["unit"] == "unit:kelp:apps/kelp/src/main.c" and main["v"]["section"] == ".text"
+    dropped = fact(store, "symb:kelp:unused_helper")
+    assert dropped["v"]["linked"] is False and "addr" not in dropped["v"]
+    assert fact(store, "link:kelp:FLASH")["v"] == {"name": "FLASH", "what": "region", "state": "defined", "addr": "0x08000000", "size": 262144}
+    ticks = fact(store, "const:kelp:KELP_TICKS")
+    assert ticks["v"] == {"name": "KELP_TICKS", "value": 1000, "from": "macro", "expr": "(KELP_PERIOD_MS * 4)"}
+    assert fact(store, "const:kelp:KELP_PERIOD_MS")["v"]["quantity"] == st.quantity("250 ms")
+    assert fact(store, "const:kelp:KELP_AUTO")["v"]["value"] == 6
+    assert fact(store, "const:kelp:kelp_limits")["v"]["value"] == [1, 2, 3]
+    guard = fact(store, "guard:kelp:gauge_read>return")
+    assert guard["v"] == {"in": "symb:kelp:gauge_read", "cond": "out == NULL", "then": "return", "value": "-EINVAL", "seq": 0}
+    call = fact(store, "call:kelp:gauge_read>k_msleep")
+    assert call["v"]["args"] == ["KELP_PERIOD_MS"] and call["v"]["seq"] == 2
+    assign = fact(store, "assign:kelp:gauge_read>%2Aout")
+    assert assign["v"]["value"] == 1000 and assign["v"]["expr"] == "KELP_TICKS"
+    assert fact(store, "assign:kelp:main>v")["v"]["value"] == 0
+    remark = next(f for f in store.select(kind="remark") if f["v"]["text"] == "read the gauge every 250 ms")
+    assert remark["v"]["quantities"] == [st.quantity("250 ms")]
+    binding = next(f for f in store.select(kind="remark") if f["v"].get("on") == "full-scale-microamp")
+    assert binding["a"].startswith("remark:kelp:dts/bindings/acme,brine-gauge.yaml#full-scale-microamp~")
+
+
+def test_a_second_build_in_another_folder_gives_the_same_content(made, tmp_path):
+    t, store = made
+    other = zf.build(tmp_path / "build-b", each="kelp-fw-second")
+    again = readers.build({**t["roots"], "build": other}, t["request"], tmp_path / "again")
+    assert again.manifest["content"] == store.manifest["content"]
+    limits = fact(store, "symb:kelp:kelp_limits")
+    assert "addr" not in limits["v"] and limits["v"]["size"] == 12 and "size" not in fact(store, "link:kelp:.rodata")["v"]
+    assert fact(store, "symb:kelp:__device_dts_ord_3")["v"]["addr"] == "0x08001000"
+    for name in st.contract()["fact_files"] + st.contract()["content_files"]:
+        assert (tmp_path / "again" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()
+    assert st.check(again) == []
+
+
+def test_an_unchanged_tree_moves_nothing(made):
+    t, store = made
+    seen = readers.versions(store, t["roots"])
+    assert seen["unseen"] == [] and not readers.moved(store, seen)
+
+
+def test_a_devicetree_edit_stales_that_property_and_what_rests_on_it_only(made, tmp_path):
+    t, store = made
+    fw = tmp_path / "edited"
+    shutil.copytree(t["fw"], fw, ignore=shutil.ignore_patterns(".git"))
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text(board.read_text().replace("<400000>", "<100000>"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert f"prop:kelp:{I2C}#clock-frequency" in marked and "use:kelp:periph:I2C1#speed" in marked
+    assert f"prop:kelp:{I2C}#pinctrl-0" not in marked and f"prop:kelp:{GAUGE}#reg" not in marked
+    assert "sym:kelp:CONFIG_KELP_SAMPLE_MS" not in marked and "const:kelp:KELP_TICKS" not in marked
+    assert "use:kelp:pin:PB3#pull" not in marked
+
+
+def test_a_macro_used_in_the_devicetree_stales_the_properties_that_use_it(made, tmp_path):
+    t, store = made
+    fw = tmp_path / "edited"
+    shutil.copytree(t["fw"], fw, ignore=shutil.ignore_patterns(".git"))
+    header = fw / "include" / "dt-bindings" / "kelp-gpio.h"
+    header.write_text(header.read_text().replace(" 1", " 4"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "prop:kelp:/leds/lamp#gpios" in marked and "use:kelp:pin:PA0#active-level" in marked
+    assert f"prop:kelp:{I2C}#clock-frequency" not in marked
+
+
+def test_a_configuration_edit_stales_that_symbol_and_those_that_depend_on_it(made, tmp_path):
+    t, store = made
+    fw = tmp_path / "edited"
+    shutil.copytree(t["fw"], fw, ignore=shutil.ignore_patterns(".git"))
+    conf = fw / zf.APP / "prj.conf"
+    conf.write_text(conf.read_text().replace("=500", "=750"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "sym:kelp:CONFIG_KELP_SAMPLE_MS" in marked
+    assert "sym:kelp:CONFIG_KELP_NAME" not in marked and "sym:kelp:CONFIG_GPIO" not in marked
+    conf.write_text(conf.read_text().replace("CONFIG_I2C=y", "CONFIG_I2C=n"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert {"sym:kelp:CONFIG_I2C", "sym:kelp:CONFIG_KELP_SAMPLE_MS"} <= marked
+    kconfig = fw / "Kconfig"
+    conf.write_text(zf.PRJ_CONF)
+    kconfig.write_text(kconfig.read_text().replace("select GPIO", "select I2C"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert {"sym:kelp:CONFIG_GPIO", "sym:kelp:CONFIG_I2C"} <= marked and "sym:kelp:CONFIG_KELP_NAME" not in marked
+
+
+def test_a_macro_edit_stales_the_constant_and_the_code_of_its_file_but_not_other_constants(made, tmp_path):
+    t, store = made
+    fw = tmp_path / "edited"
+    shutil.copytree(t["fw"], fw, ignore=shutil.ignore_patterns(".git"))
+    src = fw / zf.APP / "src" / "main.c"
+    src.write_text(src.read_text().replace("#define KELP_PERIOD_MS 250", "#define KELP_PERIOD_MS 300"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert {"const:kelp:KELP_PERIOD_MS", "const:kelp:KELP_TICKS", "call:kelp:gauge_read>k_msleep"} <= marked
+    assert "const:kelp:KELP_GAIN" not in marked and "const:kelp:KELP_AUTO" not in marked
+    assert "sym:kelp:CONFIG_KELP_SAMPLE_MS" not in marked and f"prop:kelp:{I2C}#clock-frequency" not in marked
+
+
+def test_update_reads_the_new_build_and_equals_a_fresh_build(made, tmp_path):
+    t, store = made
+    newer = zf.build(tmp_path / "build-new", sample_ms=750)
+    conf = t["fw"] / zf.APP / "prj.conf"
+    conf.write_text(conf.read_text().replace("=500", "=750"))
+    roots = {**t["roots"], "build": newer}
+    marked = stale(store, roots)
+    updated = readers.update(store, roots, tmp_path / "updated")
+    fresh = readers.build(roots, t["request"], tmp_path / "fresh")
+    assert st.check(updated) == [] and updated.manifest["content"] == fresh.manifest["content"]
+    assert fact(updated, "sym:kelp:CONFIG_KELP_SAMPLE_MS")["v"]["value"] == 750
+    before = {st.fact_key(f): st.canon(f) for f in store.facts if f["plane"] in ("binding", "code") and f["kind"] in ("sym", "prop", "const")}
+    after = {st.fact_key(f): st.canon(f) for f in fresh.facts if f["plane"] in ("binding", "code") and f["kind"] in ("sym", "prop", "const")}
+    differ = {k.partition("|")[0] for k in set(before) | set(after) if before.get(k) != after.get(k)}
+    assert differ and differ <= marked
+
+
+def test_the_reader_needs_the_build_root_to_answer_its_slices(made):
+    t, store = made
+    roots = {k: v for k, v in t["roots"].items() if k != "build"}
+    seen = readers.versions(store, roots)
+    assert any(s.startswith("src:slice:kelp:CONFIG_") for s in seen["unseen"])
+
+
+def test_the_parsers_on_small_inputs():
+    nodes, labels = zr.parse_compiled(zf.compiled_dts("x"))
+    assert labels["gauge"] == GAUGE and nodes[GAUGE].props["reg"].where.endswith("kelpboard.dts:21")
+    assert zr.parse_value("< &gpioa 0x3 0x1 >, < &{/a/b} 2 >") == [("cells", [("ref", "gpioa", False), 3, 1]), ("cells", [("ref", "/a/b", True), 2])]
+    assert zr.parse_value('"a", "b"') == [("str", "a"), ("str", "b")]
+    assert zr.eval_int("(A * 4) | BIT(2)", {"A": "0x10U"}) == 68
+    assert zr.eval_int("foo(1)", {}) is None
+    cf = zr.scan_c("int f(int *p)\n{\n\tif (!p)\n\t\treturn -1;\n\tREG->CR1 |= 4;\n\tg(p, 2);\n\treturn 0;\n}\n")
+    kinds = [(s.kind, s.v.get("callee") or s.v.get("target") or s.v.get("then")) for s in cf.functions[0].statements]
+    assert kinds == [("guard", "return"), ("assign", "REG->CR1"), ("call", "g")]
+    k = zr.parse_kconfig("config A\n\tbool\n\tselect B if C\n\nconfig B\n\tbool\n")
+    assert k.reverse == [("A", "B")] and set(k.blocks) == {"A", "B"}
+    assert zr.prop_quantity("output-voltage-max-microvolt", 5000000) == st.quantity("5 V")
+    assert zr.name_quantity("CHARGE_LIMIT_MA", 1500) == st.quantity("1.5 A")
+
+
+def test_with_the_switch_off_the_moved_addresses_are_kept_as_read_and_a_second_build_differs(tmp_path, monkeypatch):
+    monkeypatch.setattr(zr, "LEAVE_OUT_PATH_MOVED", False)
+    t = zf.make(tmp_path)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    other = zf.build(tmp_path / "build-b", each="kelp-fw-second")
+    again = readers.build({**t["roots"], "build": other}, t["request"], tmp_path / "again")
+    assert st.check(store) == [] and fact(store, "symb:kelp:kelp_limits")["v"]["addr"] == "0x08001040"
+    assert fact(store, "link:kelp:.rodata")["v"]["size"] > 0
+    assert again.manifest["content"] != store.manifest["content"]
