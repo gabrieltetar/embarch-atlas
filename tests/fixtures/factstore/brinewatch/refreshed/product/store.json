@@ -1,6 +1,6 @@
 {
- "content": "c5f7983515a7523c5d160d22102b7d21a761948a88a717a14af0616979699dd2",
- "contract": "2.1.0",
+ "content": "ebc029b682fea8e703064013168c2e1c79f75aec75b27f4e1d1d3cffeab7afa6",
+ "contract": "2.2.0",
  "coverage": [
   {
    "kind": "part",
@@ -33,13 +33,13 @@
  ],
  "files": {
   "facts/binding.jsonl": "48687d8d193496691c06de594ebb1ed7462e9a5d149098f80799f9a66b18372f",
-  "facts/board.jsonl": "c7793c9bc4963c5a3aeae291148679a65176996ffbdadac87711cbcf607069c6",
+  "facts/board.jsonl": "0315b977a88c8bc8d191b72e92160e243ead5ef2e1745922966330c37731f0d7",
   "facts/code.jsonl": "a4be6b8ea2307b1c16b8172e851a383bd26649f557243d8c9b214747f8589010",
   "facts/knowledge.jsonl": "361e63da7364c4f8b736f9d36e62fddca9bdfacdec2e2b99b7d29a988e3dbc1e",
   "facts/product.jsonl": "aa63221208d67d11d8e9dee3a9d150586e4ed6f14aa25f7d87ca7170c8b48afe",
   "facts/silicon.jsonl": "17232096b5b2a1cb158e1e3cf1e0a13be86080bbbf418bd6ff6fa7c586ec9228",
   "findings.jsonl": "8ac7f51f449bdb03c59e74a2e4bf424921ab944978d84121ef97cd0b7c57df71",
-  "sources.jsonl": "056b5f938b50621b2e86756ff88b4f021f1553d51f7017323be830a883caf0e0"
+  "sources.jsonl": "8d6a1c753389ed7379880903f9962bf243de7ae821d47543163b53be015b16a3"
  },
  "hardware": [
   {
@@ -570,5 +570,5 @@
   ]
  },
  "target": "product",
- "version": "fm-2.1.0-11b02ef0"
+ "version": "fm-2.2.0-05edb1d1"
 }

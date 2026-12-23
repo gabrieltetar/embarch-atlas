@@ -436,6 +436,8 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
         if source["kind"] == "document" and source["id"] not in paired:
             out.append(f"cites {source['id']}, a document no image is paired with")
     out += [f"dependency {d} is not a source of the store" for d in fact.get("deps") or [] if d not in store.sources]
+    if "imported" in fact:
+        out += _imported_errors(fact, store)
     out += [f"premise {a} is not in the store" for a in fact.get("premises") or [] if a not in store.by_address]
     low = weakest(p["prov"] for p in premises if p.get("prov"))
     if status == "held" and low and fact.get("prov") in c["provenance"] and rank(fact["prov"]) > rank(low):
@@ -447,6 +449,15 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
     if status == "held":
         out += _shape_errors(fact)
     return out
+
+
+def _imported_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
+    mark = fact.get("imported")
+    if not isinstance(mark, dict) or not mark.get("key") or (store.sources.get(mark.get("src")) or {}).get("kind") != "translation":
+        return ["an imported fact names the translation source it came from and its key there"]
+    if mark["src"] not in (fact.get("deps") or []):
+        return ["an imported fact depends on the translation it came from"]
+    return []
 
 
 def _plain_errors(value: Any, name: str = "value") -> list[str]:
@@ -791,6 +802,9 @@ def _source_errors(store: Store) -> list[str]:
                 out.append(f"{s['id']}: an output a reader made names the tool that made it among its inputs")
         if kind == "slice" and ((store.sources.get(s.get("of")) or {}).get("kind") != "set" or not s.get("key")):
             out.append(f"{s['id']}: a slice names its key and the set of inputs it is cut from")
+        if kind == "translation" and (not isinstance(s.get("of"), list) or not s["of"]
+                                      or any((store.sources.get(x) or {}).get("kind") != "document" for x in s["of"])):
+            out.append(f"{s['id']}: a translation names the documents it was made from")
     return out
 
 

@@ -1,4 +1,4 @@
-version = "2.1.0"
+version = "2.2.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -66,6 +66,7 @@ set = ["devicetree", "config", "sources", "all"]
 slice = ["devicetree-property", "config-symbol", "macro", "initializer"]
 tool = ["compiler", "build-system", "ide"]
 declaration = ["answer", "rework", "pairing", "confirmation"]
+translation = ["netlist", "pin-names", "bom", "records", "card", "svd-peripherals", "matches", "interfaces", "config"]
 
 [board_documents]
 roles = ["schematic", "bom"]

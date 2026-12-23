@@ -153,6 +153,25 @@
       },
       "description": "The addresses a derived fact rests on."
     },
+    "imported": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "src",
+        "key"
+      ],
+      "properties": {
+        "src": {
+          "type": "string",
+          "pattern": "^src:tr:"
+        },
+        "key": {
+          "type": "string",
+          "description": "The record's id, or its place, in that translation file."
+        }
+      },
+      "description": "The importer's mark: the fact was imported read-only from a translation file, which is also among its deps. Its provenance is the one the translation recorded."
+    },
     "gap": {
       "type": "object",
       "additionalProperties": true,

@@ -14,7 +14,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^src:(fw|doc|out|set|slice|tool|decl):\\S+$"
+      "pattern": "^src:(fw|doc|out|set|slice|tool|decl|tr):\\S+$"
     },
     "kind": {
       "enum": [
@@ -24,7 +24,8 @@
         "set",
         "slice",
         "tool",
-        "declaration"
+        "declaration",
+        "translation"
       ]
     },
     "role": {
@@ -41,7 +42,7 @@
     },
     "root": {
       "type": "string",
-      "description": "file: the state root the path is under."
+      "description": "file: the state root the path is under. document, translation: the folder the path is under, when it is not absolute."
     },
     "label": {
       "type": "string",
@@ -82,9 +83,21 @@
       "description": "output: reader when the reader made it (a preprocessed unit). Its set then holds the tool and the file its flags came from."
     },
     "of": {
-      "type": "string",
-      "description": "slice: the set of inputs it is cut from.",
-      "pattern": "^src:set:"
+      "description": "slice: the set of inputs it is cut from. translation: the documents the translation was made from.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^src:set:"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^src:doc:"
+          },
+          "minItems": 1
+        }
+      ]
     },
     "key": {
       "type": "string",
@@ -155,6 +168,25 @@
           "of",
           "key"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "translation"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "type": "array"
+          }
+        }
       }
     }
   ]

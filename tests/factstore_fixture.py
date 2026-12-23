@@ -31,6 +31,7 @@ Q = st.quantity
 REMARK_TEXT = "blink the lamp at 2 Hz"
 REMARK = f"remark:app:app/src/beacon.c#beacon_start~{st.text_hash(REMARK_TEXT)}"
 IOC_KEY = "ADC1.Channel-0\\#ChannelRegularConversion"
+NETLIST_TR = "src:tr:atlas:boards/hull/netlist.json"
 
 
 def version(text: str) -> str:
@@ -78,6 +79,8 @@ def sources(edited: bool) -> list[dict]:
         source("src:decl:rework-lamp-swap", "declaration", "rework", "atlas/answers/rework-lamp-swap.toml"),
         source("src:decl:loader-pin-setup", "declaration", "confirmation", "atlas/answers/loader-pin-setup.toml"),
         source("src:decl:bridges", "declaration", "answer", "atlas/answers/bridges.toml"),
+        source(NETLIST_TR, "translation", "netlist", "boards/hull/netlist.json", root="atlas", of=["src:doc:hull-schematic-a"],
+               label="embarch-atlas 0.1.0"),
     ]
     by_id = {r["id"]: r for r in rows}
     sets = {DT_SET: ("devicetree", [DTS, DTSI], ["fw:app/boards/*", "zephyr:dts/*"]),
@@ -199,7 +202,8 @@ def board() -> list[dict]:
         fact("board:mast", {"name": "Mast board", "revision": "A"}, [page(mast, 1)]),
         fact("part:hull:U1", {"ref": "U1", "mpn": "STM32G071RBT6", "fitted": True, "chip": f"chip:{G0}"}, [page(sch, 2)]),
         fact("part:hull:U4", {"ref": "U4", "mpn": "LPS22HBTR", "fitted": True, "type": "type:lps22hb"}, [page(sch, 3)]),
-        fact("part:hull:R7", {"ref": "R7", "value": Q("330 Ohm"), "text": "330R 1%", "fitted": True}, [page(sch, 3)]),
+        fact("part:hull:R7", {"ref": "R7", "value": Q("330 Ohm"), "text": "330R 1%", "fitted": True}, [page(sch, 3)],
+             deps=["src:doc:" + sch, NETLIST_TR], imported={"src": NETLIST_TR, "key": "components.R7"}),
         fact("part:hull:D2", {"ref": "D2", "text": "amber LED", "mpn": "LTST-C190KFKT", "fitted": True}, [page(sch, 3)]),
         fact("part:hull:J3", {"ref": "J3", "text": "6-way mast header", "fitted": True}, [page(sch, 4)]),
         fact("part:hull:C12.1", {"ref": "C12.1", "value": Q("100 nF"), "text": "100n, channel 1", "fitted": True}, [page(sch, 5)]),
