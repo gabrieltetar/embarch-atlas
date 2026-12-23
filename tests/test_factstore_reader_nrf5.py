@@ -49,6 +49,7 @@ PINS = """#include "fake_sdk.h"
 #define SWO_Pin 2
 """
 MAIN = """#include "pins.h"
+#include "board.h"
 #define KELP_GAIN 0x30
 uint8_t kelp_cfg[] = { 0x10, KELP_GAIN + 0x02, 0x4A };
 void clock_setup(void)
@@ -91,6 +92,7 @@ SRC_FILES += \\
 INC_FOLDERS += \\
   $(CURDIR) \\
   $(SDK_ROOT) \\
+  $(CURDIR)/HDR \\
 
 CFLAGS += -DBOARD_KELP
 CFLAGS += -O1
@@ -110,7 +112,7 @@ def build_outputs(fw: Path, bin_dir: Path) -> None:
     image = fw / "kelp"
     out = image / "_out" / "kelp_target"
     out.mkdir(parents=True, exist_ok=True)
-    flags = ["-std=c99", "-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512", f"-I{image}", "-Isdk"]
+    flags = ["-std=c99", "-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512", f"-I{image}", "-Isdk", f"-I{image}/HDR"]
     subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), "-MP", "-MD", "-c", "-o", str(out / "main.c.o"), str(image / "main.c"), *flags],
                    cwd=image, check=True)
     subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), str(out / "main.c.o"), f"-Wl,-Map={image / '_out' / 'kelp_target.map'}",
@@ -132,6 +134,9 @@ def project(root: Path) -> dict:
     (image / "main.c").write_text(MAIN)
     (image / "sdk_config.h").write_text(CONFIG)
     (image / "Makefile").write_text(MAKEFILE)
+    (image / "hdr").mkdir()
+    (image / "hdr" / "board.h").write_text("#define KELP_LED_Pin 7\n")
+    (image / "HDR").symlink_to("hdr")
     bin_dir = toolchain(root)
     build_outputs(t["fw"], bin_dir)
     request = json.loads(json.dumps(t["request"]))
@@ -227,7 +232,7 @@ def test_config_macros_are_symbols_and_project_macros_are_constants(made):
     _, store = made
     assert held(store, "sym:kelp:SAMPLE_RATE_HZ")["v"] == {"name": "SAMPLE_RATE_HZ", "value": 40, "origin": "kelp/sdk_config.h"}
     board = held(store, "sym:kelp:BOARD_KELP")
-    assert board["v"]["origin"] == "kelp/Makefile" and board["cites"][0]["line"] == 11
+    assert board["v"]["origin"] == "kelp/Makefile" and board["cites"][0]["line"] == 12
     assert held(store, "const:kelp:SENSE_Pin")["v"]["value"] == 3
     regop = held(store, "regop:kelp:spi_setup>SPIM0.PSEL_SCK")
     assert regop["v"]["value"] == 34 and regop["v"]["in"] == "symb:kelp:spi_setup"
@@ -306,3 +311,21 @@ def test_a_build_folder_borrowed_from_another_tree_is_read_through_a_build_root(
     again = readers.build(roots, p["request"], tmp_path / "borrow" / "store")
     assert st.check(again) == [] and "src:fw:kelp/main.c" in again.sources
     assert again.manifest["files"] == store.manifest["files"]
+
+
+@needs_host
+def test_a_header_reached_through_a_linked_folder_is_named_by_its_own_path(made):
+    _, store = made
+    assert "src:fw:kelp/hdr/board.h" in store.sources and "src:fw:kelp/HDR/board.h" not in store.sources
+    assert held(store, "const:kelp:KELP_LED_Pin")["cites"][0]["src"] == "src:fw:kelp/hdr/board.h"
+
+
+@needs_host
+def test_a_config_edit_stales_its_symbol_and_names_the_config_file(made):
+    p, store = made
+    config = p["image"] / "sdk_config.h"
+    config.write_text(config.read_text().replace("SAMPLE_RATE_HZ 40", "SAMPLE_RATE_HZ 41"))
+    seen = readers.versions(store, p["roots"])
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["sym:kelp:SAMPLE_RATE_HZ|*"]["mark"] == "stale" and "kelp/sdk_config.h" in marks["sym:kelp:SAMPLE_RATE_HZ|*"]["files"]
+    assert marks["sym:kelp:KELP_LOG_ENABLED|*"]["mark"] == "fresh"

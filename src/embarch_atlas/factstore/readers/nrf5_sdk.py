@@ -238,6 +238,9 @@ class Image:
         root = os.path.normpath(str(self.root))
         if p == root or not p.startswith(root + os.sep):
             return None
+        real, real_root = os.path.realpath(p), os.path.realpath(root)
+        if real.startswith(real_root + os.sep) and os.path.exists(real):
+            p, root = real, real_root
         return p[len(root) + 1:].replace(os.sep, "/")
 
     def sdk(self) -> str:
@@ -1645,12 +1648,13 @@ class Emitter:
                               "label": self.an.tool, "version": st.digest(f"{path}\n{self.an.tool}")})
 
     def sources(self) -> None:
-        members = [x for x in (self.file(p) for p in self.an.inputs) if x]
+        pairs = [(p, x) for p, x in ((p, self.file(p)) for p in self.an.inputs) if x]
+        members = [x for _, x in pairs]
         tool = self.tool()
         inc = [self.img.rel(d) for d in self.img.make.get("INC_FOLDERS").split()]
         roots = sorted({f"{self.fw}:{d}/*" for d in inc if d} | {f"{self.fw}:{self.img.dir}/{MAKEFILE}"})
         self.sources_set = self.L.set_source(f"src:set:{self.slug}:sources", "sources", members + [tool], roots, f"{self.img.dir}:sources")
-        config = [m for m, p in zip(members, self.an.inputs) if CONFIG_FILE.search(p) or p.endswith(f"/{MAKEFILE}")]
+        config = [m for p, m in pairs if CONFIG_FILE.search(p) or p.endswith(f"/{MAKEFILE}")]
         self.config_set = self.L.set_source(f"src:set:{self.slug}:config", "config", config + [tool], roots, f"{self.img.dir}:config")
         out = self.img.outputs
         self.elf = self.output("elf", f"{self.img.dir}/{out}/{self.img.target}.out", elf_path(self.img))
@@ -2115,5 +2119,5 @@ def relocated(img: Image, path: str) -> str | None:
     for at in sorted({path.find(marker), path.rfind(marker)} - {-1}):
         rest = path[at + len(marker):]
         if (img.path / rest).is_file():
-            return f"{img.dir}/{rest}"
+            return img.rel(str(img.path / rest))
     return None
