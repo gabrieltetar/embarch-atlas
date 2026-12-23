@@ -129,9 +129,10 @@ def ro_line(roots: list) -> str:
             + ", ".join(f"`{r}`" for r in roots) + ".")
 
 
-def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE, ro: list | None = None) -> str:
+def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE, ro: list | None = None,
+                  template: str = "system.md") -> str:
     have = build_line + ("\n" + ro_line(ro) if ro else "")
-    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", have)
+    text = (PROMPTS / template).read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", have)
     if atlas:
         extra = (PROMPTS / "atlas.md").read_text()
         for key in ("atlas_rel", "map", "skill"):

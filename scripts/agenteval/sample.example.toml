@@ -54,3 +54,18 @@ miss_log = "misses.jsonl"
 [subsets]
 multi_hop = ["pl1-cube-29", "pl1-cube-30", "pl1-cube-31", "pl1-cube-32", "pl1-cube-33", "pl1-cube-34", "pl1-cube-35", "pl1-cube-36"]
 outside = ["pl1-cube-39", "pl1-cube-40"]
+
+[cases]
+tasks = "/home/eng/work/.sealed/2026-01-10-tests/case-tasks/pl1-cube.jsonl"
+splits = ["tune", "confirm"]
+results = "/home/eng/work/.passes/2026-01-10-tests/floor/pl1-cube/cases"
+hide = ["embarch/hardware/NEXT_REVISION.md"]
+wall_s = 900
+
+[[cases.repo]]
+path = "/home/eng/work/old-ws/.build-each/pl1-cube/firmware"
+build = "build"
+
+[[cases.workspace]]
+root = "/home/eng/work/old-ws"
+ro = ["STM32CubeWB"]

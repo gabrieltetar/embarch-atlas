@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import gates, golden, judge, multihop, report, runner
+from agenteval import caserunner, gates, golden, judge, multihop, report, runner
 
 
 def cmd_golden(a) -> int:
@@ -229,6 +229,7 @@ def parser() -> argparse.ArgumentParser:
     gt.add_argument("--splits", help="comma-separated splits to score (default: each config's, else every row)")
     gt.add_argument("--out")
     gt.set_defaults(func=cmd_gates)
+    caserunner.add_parser(sub)
     return p
 
 

@@ -512,6 +512,9 @@ def system_sha(text: str) -> str:
 
 
 class Runner:
+    SYSTEM_TEMPLATE = "system.md"
+    EXTRAS = EVERY_ARM_EXTRA
+
     def __init__(self, cfg: Config, gs: golden_mod.GoldenSet, arms: list[str], models: list[str], repeats: int,
                  questions: list[dict], judge_caller: judge_mod.Caller | None = None, judging: bool = True,
                  log=lambda m: print(m, flush=True), splits: list[str] | None = None):
@@ -598,8 +601,9 @@ class Runner:
         missing += arms_mod.readiness(arm, src, project.fw)
         has_atlas = arm.atlas and (src.atlas_dir / "atlases" / src.atlas / "MAP.md").is_file() and src.skill.is_file()
         atlas = atlas_prompt_parts(src, project.atlas_rel) if has_atlas else None
-        system = ans.system_prompt(docs_rel, atlas, build_line, [str(r) for r in dict.fromkeys(project.ro)]).rstrip("\n")
-        for extra in dict.fromkeys((*EVERY_ARM_EXTRA, *arm.prompt_extra, *self.cfg.prompt_extra)):
+        system = ans.system_prompt(docs_rel, atlas, build_line, [str(r) for r in dict.fromkeys(project.ro)],
+                                   self.SYSTEM_TEMPLATE).rstrip("\n")
+        for extra in dict.fromkeys((*self.EXTRAS, *arm.prompt_extra, *self.cfg.prompt_extra)):
             system += "\n\n" + (ans.PROMPTS / extra).read_text().rstrip("\n")
         if arm.candidate is not None:
             for p in arm.candidate.prompt:
@@ -1168,6 +1172,7 @@ out = {"uid": os.getuid(), "cwd": os.getcwd(), "head": head,
        "docs": {d: len(os.listdir(d)) if os.path.isdir(d) else 0 for d in spec["docs"]},
        "hidden_dirs": {h: listing(h) for h in spec["hide_dirs"]},
        "hidden_files": {h: size(h) for h in spec["hide_files"]},
+       "ro": {r: len(os.listdir(r)) if os.path.isdir(r) else 0 for r in spec.get("ro", [])},
        "write_repo": write(os.path.join(fw, ".agenteval-probe")),
        "write_atlas": write(os.path.join(spec["atlas"], ".agenteval-probe")) if os.path.isdir(spec["atlas"]) else "absent",
        "write_docs": write(os.path.join(spec["docs"][0], ".agenteval-probe")) if spec["docs"] else "none",
@@ -1203,7 +1208,7 @@ def probe(runner: Runner) -> tuple[int, str]:
         expected = ctx.project.expected_outputs()
         spec = {"fw": str(plan.cwd), "atlas": str(plan.atlas_path), "docs": [str(plan.cwd / os.path.relpath(d, ctx.project.fw)) for d in ctx.project.docs],
                 "hide_dirs": [str(h) for h in plan.hide_dirs], "hide_files": [str(h) for h in plan.hide_files],
-                "outputs": expected}
+                "outputs": expected, "ro": [str(r) for r in dict.fromkeys(ctx.project.ro)]}
         c = ctx.arm.candidate
         if ctx.arm.atlas:
             spec["tools"] = {"src": str(ctx.source.atlas_src), "code": arms_mod.LIST_TOOLS, "atlas": ctx.source.atlas}
@@ -1234,6 +1239,8 @@ def probe(runner: Runner) -> tuple[int, str]:
              all(o["outputs"].values())),
             ("documents visible", all(n > 0 for n in o["docs"].values()) and bool(o["docs"])),
             ("documents read-only", str(o["write_docs"]).startswith("ERR") or o["write_docs"] == "none"),
+            (("the read-only roots are visible: " + ", ".join(o["ro"])) if o["ro"] else "no read-only root is named",
+             all(n > 0 for n in o["ro"].values())),
             ("every hidden folder is empty or absent", all(v == [] or str(v).startswith("ERR") for v in o["hidden_dirs"].values())),
             ("every hidden file is empty or absent", all(v == 0 or str(v).startswith("ERR") for v in o["hidden_files"].values())),
             ("a write in the repository lands in the run layer", o["write_repo"] == "ok" and ".agenteval-probe" in "".join(sbx.upper_files(run_dir))),

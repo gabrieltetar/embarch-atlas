@@ -51,6 +51,12 @@ class Project:
     ro: list[Path] = field(default_factory=list)
     hide: list[Path] = field(default_factory=list)
     outputs: list[tuple[Path, str]] | None = None
+    source: Path | None = None
+    aliases: list[tuple[Path, str]] = field(default_factory=list)
+
+    @property
+    def clone(self) -> Path:
+        return self.source or self.fw
 
     def expected_outputs(self) -> list[str]:
         if self.outputs is not None:
@@ -183,17 +189,17 @@ def lacking_text(fw: Path, commit: str, lacking: list[str]) -> str:
 
 
 def template_problem(project: Project) -> str | None:
-    if not is_partial_clone(project.fw):
+    if not is_partial_clone(project.clone):
         return None
     try:
-        _, _, _, lacking = partial_clone_objects(project.fw, project.commit)
+        _, _, _, lacking = partial_clone_objects(project.clone, project.commit)
     except SandboxError as e:
         return str(e)
-    return lacking_text(project.fw, project.commit, lacking) if lacking else None
+    return lacking_text(project.clone, project.commit, lacking) if lacking else None
 
 
 def local_checkout(project: Project, repo: Path) -> dict:
-    fw, commit = project.fw, project.commit
+    fw, commit = project.clone, project.commit
     cone, trees, blobs, lacking = partial_clone_objects(fw, commit)
     if lacking:
         raise SandboxError(lacking_text(fw, commit, lacking))
@@ -255,6 +261,24 @@ def project_from_sample(fw: Path, commit: str, docs: list[Path], outputs: list[t
     return p
 
 
+def carve(hide: list[Path], keep: list[Path]) -> list[Path]:
+    out: list[Path] = []
+    for h in hide:
+        h = Path(h)
+        inside = [Path(k) for k in keep if is_under(k, h)]
+        if not inside:
+            out.append(h)
+            continue
+        if any(os.path.normpath(str(k)) == os.path.normpath(str(h)) for k in inside):
+            continue
+        try:
+            children = sorted(h.iterdir())
+        except OSError:
+            continue
+        out += carve(children, inside)
+    return out
+
+
 def real_files(root: Path) -> list[Path]:
     root = Path(root)
     if root.is_symlink():
@@ -313,7 +337,7 @@ def place_outputs(outputs: list[tuple[Path, str]], repo: Path) -> dict[str, str]
 def rewrite_rules(project: Project) -> list[tuple[bytes, re.Pattern, str]]:
     fw = os.path.normpath(str(project.fw))
     rules = []
-    for src, dest in sorted(project.outputs or [], key=lambda o: -len(str(o[0]))):
+    for src, dest in sorted([*(project.outputs or []), *project.aliases], key=lambda o: -len(str(o[0]))):
         s, d = os.path.normpath(str(src)), os.path.normpath(os.path.join(fw, dest))
         if s != d:
             rules.append((s.encode(), re.compile(re.escape(s) + PATH_END), d))
@@ -374,12 +398,15 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     want_bench = dirty_key(bench) if bench else None
     want_outputs = outputs_key(project.outputs)
     want_rewrite = PATH_REWRITE if project.outputs is not None else None
-    partial = is_partial_clone(project.fw)
+    want_source = str(project.source) if project.source else None
+    want_aliases = [[str(a), d] for a, d in project.aliases] or None
+    partial = is_partial_clone(project.clone)
     if stamp.exists():
         got = json.loads(stamp.read_text())
         if (got.get("commit") == project.commit and got.get("dirty") == want and got.get("bench") == want_bench
                 and got.get("outputs") == want_outputs and got.get("rewrite") == want_rewrite
-                and bool(got.get("local")) == partial):
+                and bool(got.get("local")) == partial and got.get("source") == want_source
+                and got.get("aliases") == want_aliases):
             return dest
     if dest.exists():
         shutil.rmtree(dest)
@@ -390,7 +417,7 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
         local = local_checkout(project, repo)
     else:
         git("init", "-q", str(repo))
-        git("-C", str(repo), "fetch", "-q", "--depth=1", str(project.fw), project.commit)
+        git("-C", str(repo), "fetch", "-q", "--depth=1", str(project.clone), project.commit)
         git("-C", str(repo), "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD")
         (repo / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
     head = git("-C", str(repo), "rev-parse", "HEAD").strip()
@@ -423,7 +450,9 @@ def build_template(project: Project, dest: Path, dirty: Path | None = None, benc
     stamp.write_text(json.dumps({"commit": project.commit, "fw": str(project.fw), "build_pinned": copied,
                                  "dirty": want, "edited": edited, "bench": want_bench,
                                  "bench_placed_at": placed, "outputs": want_outputs, "rewrite": want_rewrite,
-                                 "rewritten": rewritten, "local": local}, indent=1))
+                                 "rewritten": rewritten, "local": local,
+                                 **({"source": want_source} if want_source else {}),
+                                 **({"aliases": want_aliases} if want_aliases else {})}, indent=1))
     return dest
 
 
