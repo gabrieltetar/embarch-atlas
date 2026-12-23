@@ -1625,6 +1625,7 @@ class Reader:
             m = DEVICE_ORD.match(s["name"])
             if m and int(m.group(1)) in ords:
                 self.instantiated[ords[int(m.group(1))]] = s["name"]
+        self.path_layout()
         self.isr: dict[int, str] = {}
         table = next((s for s in self.elf.symbols if s["name"] == ISR_TABLE), None)
         count = table["size"] // 8 if table and table["size"] else self.num_irqs
@@ -1633,6 +1634,28 @@ class Reader:
                 isr = self.elf.word(table["value"] + 8 * i + 4)
                 if isr is not None:
                     self.isr[i] = plain_name(self.by_addr.get(isr & ~1, f"0x{isr:08x}"))
+
+    def note(self, what: str) -> None:
+        self.unhomed[what] = self.unhomed.get(what, 0) + 1
+
+    def path_layout(self) -> None:
+        paths = [p for p in (self.meta.fw_dir, self.meta.binary_dir) if p]
+        top = os.path.normpath(self.meta.topdir) if self.meta.topdir else None
+        paths += [os.path.relpath(p, top) for p in paths if top and p.startswith(top + os.sep)]
+        markers = sorted({m.encode(st.UTF8) for m in paths})
+        self.path_sections: set[int] = set()
+        self.path_bounds: list[int] = []
+        for s in self.elf.sections:
+            if not (s["flags"] & SHF_ALLOC) or s["type"] == 8 or not s["size"]:
+                continue
+            data = self.elf.data[s["off"]:s["off"] + s["size"]]
+            hits = [i for i in (data.find(m) for m in markers) if i >= 0]
+            if hits:
+                self.path_sections.add(s["index"])
+                self.path_bounds.append(s["addr"] + min(hits))
+
+    def path_moved(self, addr: int) -> bool:
+        return any(addr > b and addr >> 24 == b >> 24 for b in self.path_bounds)
 
     def okay(self, path: str | None) -> bool:
         while path:
@@ -2014,7 +2037,10 @@ class Reader:
         section = self.elf.section_of(s["shndx"])
         addr = s["value"] & ~1 if s["type"] == STT_FUNC else s["value"]
         cites = [{"src": self.elf_out, "key": s["name"]}] + ([source] if source else [])
-        self.L.fact(address, {"name": name, "type": "function" if s["type"] == STT_FUNC else "object", "addr": f"0x{addr:08x}",
+        moved = self.path_moved(addr)
+        if moved:
+            self.note("a symbol address left out: it moves with the build folder's path")
+        self.L.fact(address, {"name": name, "type": "function" if s["type"] == STT_FUNC else "object", "addr": None if moved else f"0x{addr:08x}",
                               "size": s["size"], "section": section["name"] if section else None, "unit": unit},
                     cites, image=self.img, deps=[self.elf_out] + ([dep] if dep else []))
 
@@ -2032,7 +2058,11 @@ class Reader:
                 address = f"link:{self.slug}:{st.esc(s['name'])}"
                 if self.L.get(address):
                     continue
-                self.L.fact(address, {"name": s["name"], "what": "section", "state": "kept", "addr": f"0x{s['addr']:08x}", "size": s["size"]},
+                moved, grows = self.path_moved(s["addr"]), s["index"] in self.path_sections
+                if moved or grows:
+                    self.note("a section's address or size left out: it moves with the build folder's path")
+                self.L.fact(address, {"name": s["name"], "what": "section", "state": "kept", "addr": None if moved else f"0x{s['addr']:08x}",
+                                      "size": None if grows else s["size"]},
                             [{"src": self.elf_out, "key": s["name"]}], image=self.img, deps=[self.elf_out])
 
     def macro_slice(self, name: str, key: str) -> str:

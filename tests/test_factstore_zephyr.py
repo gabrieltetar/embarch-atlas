@@ -141,6 +141,9 @@ def test_a_second_build_in_another_folder_gives_the_same_content(made, tmp_path)
     other = zf.build(tmp_path / "build-b", each="kelp-fw-second")
     again = readers.build({**t["roots"], "build": other}, t["request"], tmp_path / "again")
     assert again.manifest["content"] == store.manifest["content"]
+    limits = fact(store, "symb:kelp:kelp_limits")
+    assert "addr" not in limits["v"] and limits["v"]["size"] == 12 and "size" not in fact(store, "link:kelp:.rodata")["v"]
+    assert fact(store, "symb:kelp:__device_dts_ord_3")["v"]["addr"] == "0x08001000"
     for name in st.contract()["fact_files"] + st.contract()["content_files"]:
         assert (tmp_path / "again" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()
     assert st.check(again) == []

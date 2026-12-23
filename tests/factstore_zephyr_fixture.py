@@ -289,14 +289,16 @@ def generated_header() -> str:
     return "\n".join(out) + "\n"
 
 
-def elf(path: Path, handler_irq: int = I2C_IRQ) -> None:
+def elf(path: Path, handler_irq: int = I2C_IRQ, rodata_text: bytes = b"") -> None:
     funcs = [("main", 0x100, 24), ("gauge_read", 0x120, 32), ("i2c_isr", 0x140, 16), ("z_irq_spurious", 0x160, 4), ("z_init", 0x170, 8)]
     text = bytes(0x200)
     table = b"".join(struct.pack("<II", 0, (FLASH + (0x140 if i == handler_irq else 0x160)) | 1) for i in range(NUM_IRQS))
-    sections = [(".text", 0x6, FLASH, text), (".rodata", 0x2, FLASH + 0x1000, bytes(16)), ("sw_isr_table", 0x2, FLASH + 0x2000, table)]
+    limits_at = 0x1010 + len(rodata_text) + (-len(rodata_text) % 4)
+    rodata = bytes(16) + rodata_text + bytes(limits_at - 0x1010 - len(rodata_text) + 12)
+    sections = [(".text", 0x6, FLASH, text), (".rodata", 0x2, FLASH + 0x1000, rodata), ("sw_isr_table", 0x2, FLASH + 0x2000, table)]
     symbols = [(name, FLASH + off | 1, size, 2, 1) for name, off, size in funcs]
     symbols += [(f"__device_dts_ord_{n}", FLASH + 0x1000 + 4 * k, 4, 1, 2) for k, n in enumerate(sorted(ORDS.values()))]
-    symbols += [("kelp_limits", FLASH + 0x1008, 12, 1, 2), ("_sw_isr_table", FLASH + 0x2000, len(table), 1, 3)]
+    symbols += [("kelp_limits", FLASH + limits_at, 12, 1, 2), ("_sw_isr_table", FLASH + 0x2000, len(table), 1, 3)]
     strtab = b"\0"
     entries = [bytes(16)]
     for name, value, size, typ, shndx in symbols:
@@ -380,7 +382,7 @@ def build(folder: Path, each: str = "kelp-fw", handler_irq: int = I2C_IRQ, sampl
                             "FLASH            0x08000000         0x00040000         xr\nRAM              0x20000000         0x00010000         xw\n"
                             "*default*        0x00000000         0xffffffff\n\nLinker script and memory map\n")
     ninja_deps(folder / ".ninja_deps", {"app/CMakeFiles/app.dir/src/main.c.obj": [f"{fw_at}/{APP}/src/main.c", f"{fw_at}/{APP}/src/main.h"]})
-    elf(z / "zephyr.elf", handler_irq)
+    elf(z / "zephyr.elf", handler_irq, f"WEST_TOPDIR/.each/{each}/{APP}/src/main.c".encode() + b"\0")
     return folder
 
 
