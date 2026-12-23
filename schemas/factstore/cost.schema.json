@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a store cost (cost.json)",
+  "description": "Measured by whatever ran the readers. Outside the content hash.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "build": {"$ref": "#/$defs/cost"},
+    "update": {"$ref": "#/$defs/cost"}
+  },
+  "$defs": {
+    "cost": {"type": "object", "additionalProperties": false, "required": ["seconds", "tokens", "llm_calls"], "properties": {"seconds": {"type": ["number", "null"]}, "tokens": {"type": ["integer", "null"]}, "llm_calls": {"type": ["integer", "null"]}}}
+  }
+}

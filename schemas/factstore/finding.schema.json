@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One finding (a line of findings.jsonl)",
+  "description": "What a deterministic rule made of the store in one hardware configuration: two cited sides that disagree, a fault a rework fixed, or a rule that could not run. Severity is the serving layer's.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key", "rule", "pair", "config", "state", "subject"],
+  "properties": {
+    "key": {"type": "string", "description": "rule|configuration|sorted subject."},
+    "rule": {"type": "string"},
+    "pair": {"enum": ["design-schematic", "schematic-firmware", "design-firmware", "design-reference", "schematic-reference", "firmware-reference", "design-design", "schematic-schematic", "firmware-firmware"]},
+    "config": {"type": "string", "pattern": "^hwc:"},
+    "image": {"type": "string", "pattern": "^img:"},
+    "state": {"enum": ["raised", "fixed", "not-run"]},
+    "subject": {"type": "array", "items": {"type": "string"}, "description": "The fewest addresses that name the fault."},
+    "sides": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "additionalProperties": false, "required": ["side", "fact", "value", "cites"], "properties": {"side": {"enum": ["design", "schematic", "firmware", "reference"]}, "fact": {"type": "string"}, "value": {}, "cites": {"type": "array"}}}},
+    "prov": {"enum": ["llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]},
+    "premises": {"type": "array", "items": {"type": "string"}},
+    "fixed_by": {"type": "array", "items": {"type": "string", "pattern": "^rw:"}},
+    "reason": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"state": {"enum": ["raised", "fixed"]}}}, "then": {"required": ["sides", "prov"]}},
+    {"if": {"properties": {"state": {"const": "not-run"}}}, "then": {"required": ["reason"]}},
+    {"if": {"properties": {"state": {"const": "fixed"}}}, "then": {"required": ["fixed_by"]}}
+  ]
+}

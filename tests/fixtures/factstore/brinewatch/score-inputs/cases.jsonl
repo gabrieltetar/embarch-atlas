@@ -1,0 +1,5 @@
+{"finding":"The firmware drives PB3 for the lamp; the hull puts LAMP_EN on PB4.","id":"bw-C01","pair":"schematic-firmware","scored":true}
+{"finding":"R7 is 330 Ohm on the schematic and 470 Ohm on the BOM.","id":"bw-C02","pair":"schematic-schematic","scored":true}
+{"finding":"The build flashes the lamp every 500 ms; the PRD asks for 2 s.","id":"bw-C03","pair":"design-firmware","scored":true}
+{"finding":"The driver reads the sensor 1 ms after power-up; it boots in 2.2 ms.","id":"bw-C04","pair":"design-firmware","scored":true}
+{"finding":"The lamp's colour is not the one the PRD names.","id":"bw-C05","pair":"design-schematic","scored":true}

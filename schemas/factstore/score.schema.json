@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One store's score (the scorer's --json output)",
+  "description": "What the owner's table is printed from, one per family.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "family", "store", "contract_errors", "facts", "needs", "chip_use", "determinism", "cases", "staleness", "cost"],
+  "properties": {
+    "schema": {"const": 1},
+    "family": {"type": "string"},
+    "store": {"type": "object", "additionalProperties": false, "required": ["project", "state", "version", "contract", "content"], "properties": {"project": {"type": "string"}, "state": {"type": "string"}, "version": {"type": "string"}, "contract": {"type": "string"}, "content": {"type": "string"}}},
+    "contract_errors": {"type": "array", "items": {"type": "string"}},
+    "facts": {"type": "object", "additionalProperties": {"type": "object", "required": ["held", "gap"]}},
+    "needs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["questions", "answerable", "answerable_share", "needs", "counts", "held_share", "by_plane", "rows"],
+      "properties": {
+        "questions": {"type": "integer"},
+        "answerable": {"type": "integer", "description": "Questions whose every need is held above proposed, or outside."},
+        "answerable_share": {"type": ["string", "null"]},
+        "needs": {"type": "integer"},
+        "counts": {"$ref": "#/$defs/need_counts"},
+        "held_share": {"type": ["string", "null"], "description": "Held above proposed, over the needs not outside."},
+        "by_plane": {"type": "object", "additionalProperties": {"$ref": "#/$defs/need_counts"}},
+        "rows": {"type": "array"}
+      }
+    },
+    "chip_use": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["binding", "built", "read", "inferred", "confirmed", "gap"], "properties": {"binding": {"type": "string"}, "built": {"type": "boolean"}, "read": {"type": "integer"}, "inferred": {"type": "integer"}, "confirmed": {"type": "integer"}, "gap": {"type": "integer"}}}},
+    "determinism": {"type": "object", "additionalProperties": false, "required": ["checked", "same", "differing"], "properties": {"checked": {"type": "boolean"}, "same": {"type": ["boolean", "null"]}, "differing": {"type": "array", "items": {"type": "string"}}}},
+    "cases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cases", "counts", "raised_share", "findings", "rows"],
+      "properties": {
+        "cases": {"type": "integer"},
+        "counts": {"type": "object", "additionalProperties": false, "required": ["raised", "comparable", "one-side", "no-side", "no-probe"], "properties": {"raised": {"type": "integer"}, "comparable": {"type": "integer"}, "one-side": {"type": "integer"}, "no-side": {"type": "integer"}, "no-probe": {"type": "integer"}}},
+        "raised_share": {"type": ["string", "null"]},
+        "findings": {"type": "object"},
+        "rows": {"type": "array"}
+      }
+    },
+    "staleness": {"type": "object", "required": ["edits", "stale", "stale_named", "fresh", "kept_fresh", "refreshed", "refresh_ok", "rows"]},
+    "cost": {"type": "object", "required": ["build", "update"]}
+  },
+  "$defs": {
+    "need_counts": {"type": "object", "additionalProperties": false, "required": ["held", "held-proposed", "gap", "missing", "outside", "no-probe"], "properties": {"held": {"type": "integer"}, "held-proposed": {"type": "integer"}, "gap": {"type": "integer"}, "missing": {"type": "integer"}, "outside": {"type": "integer"}, "no-probe": {"type": "integer"}}}
+  }
+}

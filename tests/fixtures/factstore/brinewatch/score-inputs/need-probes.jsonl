@@ -1,0 +1,7 @@
+{"all":[{"a":"pad:hull:U1.*","cite":{"page":2,"path":"hardware/hull-schematic-A.pdf"},"kind":"pad","where":{"v.name":"PB4","v.net":"net:hull:LAMP_EN"}}],"id":"bw-01#0"}
+{"all":[{"a":"prop:app:lamp_en#gpios","cite":{"line":41,"path":"app/boards/brinewatch_hull.dts"},"where":{"v.refs":{"has":"pin:stm32g071.PB3"}}},{"a":"use:app:pin.PB3#active-level","where":{"v.value":"high"}}],"id":"bw-01#1"}
+{"all":[{"a":"limit:lps22hb:scl-frequency","cite":{"page":14},"where":{"v.max":{"q":"400 kHz"}}}],"id":"bw-02#0"}
+{"all":[{"a":"use:loader:pin.PA5#pull"}],"id":"bw-02#1"}
+{"all":[{"a":"feat:beacon","where":{"v.groups":{"has":"grp:hull:lamp-drive"}}}],"id":"bw-02#2"}
+{"id":"bw-03#0","outside":"general architecture knowledge, in no document the engineer supplied"}
+{"all":[{"a":"const:app:WDT_RELOAD*","kind":"const"}],"id":"bw-03#1"}

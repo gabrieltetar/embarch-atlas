@@ -1,0 +1,4 @@
+{"id":"bw-C01","sides":[{"all":[{"a":"use:app:pin.PB3#function"}]},{"all":[{"a":"pad:hull:U1.*","kind":"pad","where":{"v.net":"net:hull:LAMP_EN"}}]}]}
+{"id":"bw-C02","sides":[{"all":[{"a":"part:hull:R7","where":{"v.value":{"q":"330 Ohm"}}}]},{"all":[{"a":"bom:hull:R7","where":{"v.value":{"q":"470 Ohm"}}}]}]}
+{"id":"bw-C03","sides":[{"all":[{"a":"sym:app:CONFIG_BEACON_PERIOD_MS"}]},{"all":[{"a":"req:REQ-7"}]}]}
+{"id":"bw-C04","sides":[{"all":[{"a":"timing:lps22hb:boot-time"}]},{"all":[{"a":"call:app:*>k_msleep*","kind":"call"}]}]}

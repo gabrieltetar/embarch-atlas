@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One edit case (a line of edits.jsonl)",
+  "description": "An uncommitted edit, the facts it must stale and leave fresh before the next build, and the values the refreshed store must hold after it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "path", "versions", "stale", "fresh", "refreshed"],
+  "properties": {
+    "id": {"type": "string"},
+    "path": {"type": "string"},
+    "versions": {"type": "object", "description": "The new version of each source the edit moved; a slice named with its old version stays fresh.", "additionalProperties": {"type": ["string", "null"]}},
+    "stale": {"type": "array", "items": {"type": "string"}},
+    "fresh": {"type": "array", "items": {"type": "string"}},
+    "refreshed": {"type": "object", "additionalProperties": {"type": "object", "required": ["field", "equals"], "properties": {"field": {"type": "string"}, "equals": {}}}}
+  }
+}

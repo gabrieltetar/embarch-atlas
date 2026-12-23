@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One source (a line of sources.jsonl)",
+  "description": "Everything a fact cites, with the version it was read at, so freshness is computed per fact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "role", "path", "version"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^src:(fw|doc|out|set|decl):\\S+$"},
+    "kind": {"enum": ["file", "document", "output", "set", "declaration"]},
+    "role": {"type": "string"},
+    "path": {"type": "string", "description": "What a stale mark names."},
+    "version": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$", "description": "A content hash. A set's hashes its members and their versions."},
+    "label": {"type": "string", "description": "A document's own edition, as printed on it."},
+    "members": {"type": "array", "items": {"type": "string", "pattern": "^src:"}},
+    "from": {"type": "string", "pattern": "^src:set:", "description": "The set of inputs a build output was made from."},
+    "slice_of": {"type": "string", "pattern": "^src:fw:", "description": "A part of a file with its own version (a devicetree property, a configuration symbol), so an edit elsewhere in the file leaves its facts fresh."}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "set"}}}, "then": {"required": ["members"]}},
+    {"if": {"properties": {"kind": {"const": "output"}}}, "then": {"required": ["from"]}}
+  ]
+}
