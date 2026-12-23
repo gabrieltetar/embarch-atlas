@@ -1823,11 +1823,16 @@ class Image:
         self.L.fact(address, {**v, "seq": seq}, cites, image=self.img, deps=clean(deps))
         return address
 
+    def is_function(self, name: str) -> bool:
+        if not hasattr(self, "_function_names"):
+            self._function_names = {f.name for f in self.funcs} | set(self.symb_of)
+        return name in self._function_names
+
     def call_fact(self, f: Func, fn: str, name: str, args: list[str], cites: list[dict], fslice: str, project: bool) -> None:
         macro = f.unit.macros.get(name)
         if macro is not None and macro.params is not None:
             return
-        if name in KEYWORDS or (macro is not None and macro.params is None):
+        if name in KEYWORDS or (macro is not None and macro.params is None and not self.is_function(name)):
             return
         self.ordered(fn, "call", name, {"caller": fn, "callee": name, "args": args}, cites, [fslice])
         self.calls.setdefault(name, []).append((fn, args, {fslice}, f.unit))
