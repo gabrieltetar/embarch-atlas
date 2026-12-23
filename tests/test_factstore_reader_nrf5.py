@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import factstore_translation as tl
+from embarch_atlas.factstore import readers
+from embarch_atlas.factstore import store as st
+from embarch_atlas.factstore.readers import nrf5_sdk as nrf
+
+HOST = {"gcc": shutil.which("gcc"), "c++": shutil.which("g++"), "readelf": shutil.which("readelf")}
+needs_host = pytest.mark.skipif(not all(HOST.values()), reason="a host gcc, g++ and readelf stand in for the cross toolchain")
+
+FAKE_SDK = """#include <stdint.h>
+typedef struct { volatile uint32_t OUT; volatile uint32_t OUTSET; volatile uint32_t OUTCLR; volatile uint32_t DIR;
+                 volatile uint32_t PIN_CNF[32]; } NRF_GPIO_Type;
+typedef struct { struct { volatile uint32_t SCK; volatile uint32_t MOSI; } PSEL; volatile uint32_t ENABLE; } NRF_SPIM_Type;
+#define NRF_P0_BASE 0x50000000UL
+#define NRF_P1_BASE 0x50000300UL
+#define NRF_SPIM0_BASE 0x40003000UL
+#define NRF_P0 ((NRF_GPIO_Type*) NRF_P0_BASE)
+#define NRF_P1 ((NRF_GPIO_Type*) NRF_P1_BASE)
+#define NRF_SPIM0 ((NRF_SPIM_Type*) NRF_SPIM0_BASE)
+"""
+PINS = """#include "fake_sdk.h"
+#define io_dir_out(port, pin) NRF_P##port->PIN_CNF[pin] = (1UL << 0) + (1UL << 1)
+#define io_out(port, pin) io_dir_out(port, pin)
+#define io_dir_in(port, pin) NRF_P##port->PIN_CNF[pin] = (0UL << 0) + (0UL << 1)
+#define io_in(port, pin) io_dir_in(port, pin)
+#define io_pullup(port, pin) NRF_P##port->PIN_CNF[pin] |= (3UL << 2)
+#define io_set_(port, pin) NRF_P##port->OUTSET = (1U << pin)
+#define io_set(port, pin) io_set_(port, pin)
+#define SENSE_Port 0
+#define SENSE_Pin 3
+#define SWO_Port 1
+#define SWO_Pin 2
+"""
+MAIN = """#include "pins.h"
+#include "sdk_config.h"
+static void gpio_setup(void)
+{
+    io_out(SENSE_Port, SENSE_Pin);
+    io_set(SENSE_Port, SENSE_Pin);
+}
+void valve_cfg(uint32_t pin)
+{
+    NRF_P1->PIN_CNF[pin] = 0;
+}
+void spi_setup(void)
+{
+    NRF_SPIM0->PSEL.SCK = (SWO_Port << 5) + SWO_Pin;
+    NRF_SPIM0->ENABLE = 7;
+}
+int main(void)
+{
+    gpio_setup();
+    spi_setup();
+    valve_cfg(2);
+    return SAMPLE_RATE_HZ;
+}
+"""
+CONFIG = "#define SAMPLE_RATE_HZ 40\n#define KELP_LOG_ENABLED 1\n"
+MAKEFILE = """TARGETS := kelp_target
+OUTPUT_DIRECTORY := _build
+SDK_ROOT := sdk
+SRC_FILES += \\
+  $(CURDIR)/main.c \\
+
+INC_FOLDERS += \\
+  $(CURDIR) \\
+  $(SDK_ROOT) \\
+
+CFLAGS += -DBOARD_KELP
+CFLAGS += -O1
+kelp_target: CFLAGS += -D__HEAP_SIZE=512
+"""
+
+
+def toolchain(root: Path) -> Path:
+    bin_dir = root / "toolchain" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, target in (("gcc", HOST["gcc"]), ("c++", HOST["c++"]), ("readelf", HOST["readelf"])):
+        (bin_dir / f"{nrf.PREFIX}-{name}").symlink_to(target)
+    return bin_dir
+
+
+def build_outputs(fw: Path, bin_dir: Path) -> None:
+    image = fw / "kelp"
+    out = image / "_out" / "kelp_target"
+    out.mkdir(parents=True, exist_ok=True)
+    flags = ["-std=c99", "-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512", f"-I{image}", "-Isdk"]
+    subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), "-MP", "-MD", "-c", "-o", str(out / "main.c.o"), str(image / "main.c"), *flags],
+                   cwd=image, check=True)
+    subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), str(out / "main.c.o"), f"-Wl,-Map={image / '_out' / 'kelp_target.map'}",
+                    "-o", str(image / "_out" / "kelp_target.out")], cwd=image, check=True)
+
+
+def project(root: Path) -> dict:
+    t = tl.make(root)
+    netlist = t["atlas"] / "boards" / "Top" / "netlist.json"
+    data = json.loads(netlist.read_text())
+    pins = data["components"]["U1"]["pins"]
+    pins["1"]["name"], pins["2"]["name"], pins["5"]["name"] = "P0.03", "P0.05", "P1.02"
+    pins["5"].pop("name_source", None)
+    netlist.write_text(json.dumps(data, indent=1, sort_keys=True))
+    image = t["fw"] / "kelp"
+    (image / "sdk").mkdir(parents=True)
+    (image / "sdk" / "fake_sdk.h").write_text(FAKE_SDK)
+    (image / "pins.h").write_text(PINS)
+    (image / "main.c").write_text(MAIN)
+    (image / "sdk_config.h").write_text(CONFIG)
+    (image / "Makefile").write_text(MAKEFILE)
+    bin_dir = toolchain(root)
+    build_outputs(t["fw"], bin_dir)
+    request = json.loads(json.dumps(t["request"]))
+    request["state"] = {"exclude": ["embarch/", "kelp/_out/"]}
+    request["images"] = [{"name": "kelp", "binding": "nrf5-sdk", "role": "application", "target": "probe", "dir": "kelp",
+                          "outputs": "kelp/_out", "make": {"OUTPUT_DIRECTORY": "_out", "GNU_INSTALL_ROOT": f"{bin_dir}/"},
+                          "platform": {"name": "nRF5 SDK", "root": "fw"}, "recipe": {"by": "project", "steps": ["make kelp_target"]}}]
+    roots = dict(t["roots"])
+    roots["toolchain"] = bin_dir
+    return {**t, "request": request, "roots": roots, "bin": bin_dir, "image": image}
+
+
+@pytest.fixture()
+def made(tmp_path):
+    p = project(tmp_path)
+    nrf._CACHE.clear()
+    return p, readers.build(p["roots"], p["request"], tmp_path / "store")
+
+
+def held(store: st.Store, address: str) -> dict:
+    f = store.get(address)
+    assert f is not None, address
+    return f
+
+
+def test_the_constant_evaluator_reads_c_integer_expressions():
+    assert nrf.c_value("((1UL) << (0UL)) + ((1UL) << (1UL))") == 3
+    assert nrf.c_value("~((1UL) << (1UL))") == 0xFFFFFFFD
+    assert nrf.c_value("(uint32_t)0x1F & 7") == 7
+    assert nrf.c_value("KELP + 1", {"KELP": 4}) == 5
+    assert nrf.try_value("pin_number") is None
+    assert nrf.try_value("1 << 4294967295") is None
+
+
+def test_the_makefile_reader_keeps_target_flags_and_command_line_values():
+    make = nrf.parse_makefile(MAKEFILE, {"CURDIR": "/x/kelp", "OUTPUT_DIRECTORY": "_out"})
+    assert make.get("OUTPUT_DIRECTORY") == "_out"
+    assert make.get("SRC_FILES").split() == ["/x/kelp/main.c"]
+    assert make.get("CFLAGS", "kelp_target").split() == ["-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512"]
+    assert make.get("CFLAGS").split() == ["-DBOARD_KELP", "-O1"]
+
+
+@needs_host
+def test_a_store_from_an_invented_project_meets_the_contract(made):
+    _, store = made
+    assert st.check(store) == []
+    image = store.image("img:kelp")
+    assert image["built"] is True and image["identity"]["target"] == "kelp_target"
+    assert image["identity"]["defines"] == ["-DBOARD_KELP", "-D__HEAP_SIZE=512"]
+    assert {r["kind"] for r in store.manifest["coverage"] if r["of"] == "img:kelp"} >= {"sym", "unit", "symb"}
+
+
+@needs_host
+def test_a_statically_resolved_register_write_is_a_read_line_with_its_label(made):
+    _, store = made
+    function = held(store, "use:kelp:pin:P0.03#function")
+    assert function["v"]["value"] == "gpio" and function["v"]["basis"] == "read" and function["prov"] == "deterministic"
+    assert function["v"]["label"] == "SENSE"
+    assert {c["src"] for c in function["cites"]} == {"src:fw:kelp/main.c", "src:out:kelp:pp:kelp/main.c"}
+    assert held(store, "use:kelp:pin:P0.03#direction")["v"]["value"] == "out"
+    assert held(store, "use:kelp:pin:P0.03#drive")["v"]["value"] == "push-pull"
+    assert held(store, "use:kelp:pin:P0.03#initial-level")["v"]["value"] == "high"
+    sck = held(store, "use:kelp:pin:P1.02#signal")
+    assert sck["v"]["value"] == "SPIM0.SCK"
+
+
+@needs_host
+def test_a_project_function_with_a_pin_argument_goes_through_a_proposed_idiom(made):
+    _, store = made
+    line = held(store, "use:kelp:pin:P1.02#direction")
+    assert line["v"]["basis"] == "inferred" and line["v"]["how"] == "idiom" and line["prov"] == "proposed"
+    assert line["premises"] == ["idiom:kelp:valve_cfg"]
+    assert held(store, "idiom:kelp:valve_cfg")["prov"] == "proposed"
+
+
+@needs_host
+def test_the_slot_frame_holds_absences_and_not_applicable_pins(made):
+    _, store = made
+    assert held(store, "use:kelp:pin:P0.05#direction")["status"] == "absent"
+    vdd = held(store, "use:kelp:pin:VDD#pull")
+    assert vdd["status"] == "na" and vdd["premises"] == ["pin:stm32l432:VDD"]
+
+
+@needs_host
+def test_a_label_on_another_pins_net_is_raised_by_the_rule(made):
+    _, store = made
+    raised = [f for f in store.findings if f["rule"] == "pin-label-vs-net" and f["state"] == "raised"]
+    assert [f["subject"] for f in raised] == [["net:top:SWO", "pin:stm32l432:P1.02"]]
+
+
+@needs_host
+def test_config_macros_are_symbols_and_project_macros_are_constants(made):
+    _, store = made
+    assert held(store, "sym:kelp:SAMPLE_RATE_HZ")["v"] == {"name": "SAMPLE_RATE_HZ", "value": 40, "origin": "kelp/sdk_config.h"}
+    board = held(store, "sym:kelp:BOARD_KELP")
+    assert board["v"]["origin"] == "kelp/Makefile" and board["cites"][0]["line"] == 11
+    assert held(store, "const:kelp:SENSE_Pin")["v"]["value"] == 3
+    regop = held(store, "regop:kelp:spi_setup>SPIM0.PSEL_SCK")
+    assert regop["v"]["value"] == 34 and regop["v"]["in"] == "symb:kelp:spi_setup"
+    assert held(store, "call:kelp:main>valve_cfg")["v"]["args"] == ["2"]
+
+
+@needs_host
+def test_an_edit_stales_the_pin_it_changes_and_keeps_the_rest_fresh(made, tmp_path):
+    p, store = made
+    main = p["image"] / "main.c"
+    main.write_text(main.read_text().replace("io_out(SENSE_Port, SENSE_Pin);", "io_in(SENSE_Port, SENSE_Pin);"))
+    seen = readers.versions(store, p["roots"])
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["use:kelp:pin:P0.03#direction|*"]["mark"] == "stale"
+    assert "kelp/main.c" in marks["use:kelp:pin:P0.03#direction|*"]["files"]
+    assert marks["use:kelp:pin:P1.02#signal|*"]["mark"] == "fresh"
+    assert marks["sym:kelp:SAMPLE_RATE_HZ|*"]["mark"] == "fresh"
+    rebuilt = readers.update(store, p["roots"], tmp_path / "updated")
+    assert held(rebuilt, "use:kelp:pin:P0.03#direction")["v"]["value"] == "in" and st.check(rebuilt) == []
+
+
+@needs_host
+def test_a_second_build_in_another_folder_gives_the_same_bytes(made, tmp_path):
+    p, store = made
+    fw = tmp_path / "second" / "fw"
+    shutil.copytree(p["fw"], fw, symlinks=True)
+    shutil.rmtree(fw / "kelp" / "_out")
+    build_outputs(fw, p["bin"])
+    roots = {**p["roots"], "fw": fw}
+    nrf._CACHE.clear()
+    again = readers.build(roots, p["request"], tmp_path / "second" / "store")
+    assert st.check(again) == []
+    assert again.manifest["content"] == store.manifest["content"]
+    for name in st.contract()["fact_files"] + st.contract()["content_files"]:
+        assert (tmp_path / "second" / "store" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()

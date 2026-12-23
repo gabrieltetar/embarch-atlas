@@ -547,7 +547,7 @@ def c_value(expr: str, names: Mapping[str, int] | None = None) -> int:
     text = text.replace("&&", " and ").replace("||", " or ").replace("/", "//")
     text = re.sub(r"!(?!=)", " not ", text)
     try:
-        tree = ast.parse(text, mode="eval")
+        tree = ast.parse(text.strip(), mode="eval")
     except SyntaxError as e:
         raise NotConstant(expr) from e
     value = evaluate(tree.body)
@@ -1007,8 +1007,8 @@ def map_path(img: Image) -> Path:
     return img.path / img.outputs / f"{img.target}.map"
 
 
-SECTION_ROW = re.compile(r"^\s*\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+([0-9a-f]{8})\s+([0-9a-f]{6,8})\s+([0-9a-f]{6,8})\s+\S+\s*(\S*)")
-SYMBOL_ROW = re.compile(r"^\s*\d+:\s+([0-9a-f]{8})\s+(\d+)\s+(\w+)\s+(\w+)\s+\w+\s+(\S+)\s+(.+)$")
+SECTION_ROW = re.compile(r"^\s*\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+([0-9a-f]{8,16})\s+([0-9a-f]{6,16})\s+([0-9a-f]{6,16})\s+\S+\s*(\S*)")
+SYMBOL_ROW = re.compile(r"^\s*\d+:\s+([0-9a-f]{8,16})\s+(\d+)\s+(\w+)\s+(\w+)\s+\w+\s+(\S+)\s+(.+)$")
 
 
 def sections_of(img: Image, path: Path) -> list[dict]:
@@ -1260,7 +1260,9 @@ def simulate(ex: Extract, events: list[Event]) -> tuple[dict[str, PinState], lis
             elif spec["kind"] == "cnf" and spec["value"] is not None and spec["base"] in ports:
                 cnf(state(ports[spec["base"]], v), spec["op"], 0, spec["value"], ev)
     applied = {e.data["idiom"] for e in events if e.kind in ("driver", "idiom") and e.data.get("pin", e.data.get("value")) is not None}
-    covered = {e.fn for e in events if e.kind in ("driver", "idiom")} | {k for k in {e.fn for e in unresolved} if k.split("#")[-1] in applied}
+    periphs = {DRIVER_IDIOMS[a]["periph"] for a in applied if a in DRIVER_IDIOMS}
+    covered = {e.fn for e in events if e.kind in ("driver", "idiom")} | {k for k in {e.fn for e in unresolved} if k.split("#")[-1] in applied
+                                                                         or DRIVER_IDIOMS.get(k.split("#")[-1], {}).get("periph") in periphs}
     kept = [e for e in unresolved if e.fn not in covered]
     return pins, kept
 
