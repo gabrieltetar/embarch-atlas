@@ -147,3 +147,16 @@ def test_the_command_line_writes_the_score_and_fails_on_a_broken_store(tmp_path,
     code_file = tmp_path / "s" / "facts" / "code.jsonl"
     code_file.write_text(code_file.read_text() + code_file.read_text().splitlines()[-1] + "\n")
     assert sc.main([str(tmp_path / "s"), "--family", "invented"]) == 1
+
+
+def test_a_need_that_states_an_absence_is_held_by_the_search_and_refuted_by_a_fact():
+    store = st.Store.load(STORE)
+    questions = [{"id": "x", "needs": [{"fact": "the sensor's RES pin is on no net", "plane": "board"},
+                                       {"fact": "the 3V3 rail does not reach the sensor", "plane": "board"}]}]
+    probes = [{"id": "x#0", "all": [{"a": "pad:hull:U4.6", "where": {"v.net": None}}]},
+              {"id": "x#1", "all": [{"a": "part:hull:U4"}], "none": [{"kind": "pad", "a": "pad:hull:U4.*", "where": {"v.net": "net:hull:3V3"}}]}]
+    assert {r["need"]: r["result"] for r in sc.needs(store, questions, probes)["rows"]} == {"x#0": "held", "x#1": "missing"}
+    probes[1]["none"][0]["where"]["v.net"] = "net:hull:LAMP_EN"
+    assert sc.needs(store, questions, probes)["counts"]["held"] == 2
+    schema = json.loads((REPO / "schemas" / "factstore" / "probe.schema.json").read_text())
+    assert [list(jsonschema.Draft202012Validator(schema).iter_errors(p)) for p in probes] == [[], []]

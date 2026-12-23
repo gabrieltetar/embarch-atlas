@@ -503,3 +503,21 @@ def marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str]
         else:
             out[fact_key(f)] = {"mark": "fresh", "files": []}
     return out
+
+
+def finding_marks(store: Store, changed: Mapping[str, str | None], unseen: Iterable[str] = ()) -> dict[str, dict]:
+    facts = marks(store, changed, unseen)
+    out = {}
+    for f in store.findings:
+        addresses = [s["fact"] for s in f.get("sides") or []] + list(f.get("premises") or []) + \
+            [a for a in f["subject"] if a in store.by_address]
+        rows = [facts[fact_key(x)] for a in sorted(set(addresses)) for x in store.by_address.get(a, [])
+                if store.visible(x, None, f["config"])]
+        files = sorted({p for r in rows if r["mark"] == "stale" for p in r["files"]})
+        if files:
+            out[f["key"]] = {"mark": "stale", "files": files}
+        elif any(r["mark"] == "unknown" for r in rows):
+            out[f["key"]] = {"mark": "unknown", "files": sorted({p for r in rows for p in r["files"]})}
+        else:
+            out[f["key"]] = {"mark": "fresh", "files": []}
+    return out

@@ -188,7 +188,7 @@ required = ["node", "name", "value"]
 [kinds.sym]
 plane = "binding"
 address = '^sym:[a-z0-9_-]+:[A-Za-z0-9_.]+$'
-fields = { name = "s", value = "x", origin = "s", quantity = "q?", default = "b?" }
+fields = { name = "s", value = "x", origin = "s", quantity = "q?", default = "b?", refs = "a[]" }
 required = ["name", "value", "origin"]
 
 [kinds.dev]
@@ -218,19 +218,19 @@ required = ["name", "type"]
 [kinds.const]
 plane = "code"
 address = '^const:[a-z0-9_-]+:[A-Za-z0-9_.$:]+$'
-fields = { name = "s", value = "x", from = "s", quantity = "q?", expr = "s?" }
+fields = { name = "s", value = "x", from = "s", quantity = "q?", expr = "s?", refs = "a[]" }
 required = ["name", "value", "from"]
 
 [kinds.assign]
 plane = "code"
 address = '^assign:[a-z0-9_-]+:[A-Za-z0-9_.$:]+#[A-Za-z0-9_.\[\]>-]+(@[0-9]+)?$'
-fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?" }
+fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "a[]" }
 required = ["in", "target", "value"]
 
 [kinds.regop]
 plane = "code"
 address = '^regop:[a-z0-9_-]+:[A-Za-z0-9_.$:]+#[A-Z0-9_.\[\]]+(@[0-9]+)?$'
-fields = { in = "a:symb", reg = "a:reg", field = "a:field?", op = "s", value = "x?", expr = "s?" }
+fields = { in = "a:symb", reg = "a:reg", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]" }
 required = ["in", "reg", "op"]
 
 [kinds.call]

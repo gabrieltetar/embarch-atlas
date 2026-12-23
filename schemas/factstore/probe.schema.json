@@ -15,6 +15,7 @@
     "all": {"$ref": "#/$defs/patterns"},
     "any": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/patterns"}},
     "outside": {"type": "string", "description": "Why no store could hold this need."},
+    "none": {"$ref": "#/$defs/patterns", "description": "Patterns no held fact may match, for a need that states an absence (a pin on no net, a rail that does not reach a part). Read beside all or any, which name the facts that show the search was possible."},
     "sides": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "oneOf": [{"required": ["all"]}, {"required": ["any"]}], "properties": {"all": {"$ref": "#/$defs/patterns"}, "any": {"type": "array", "items": {"$ref": "#/$defs/patterns"}}}}}
   },
   "$defs": {

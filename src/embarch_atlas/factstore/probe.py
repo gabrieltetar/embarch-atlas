@@ -81,6 +81,8 @@ def evaluate(store: st.Store, probe: Mapping[str, Any], image: str | None = None
     if probe.get("outside"):
         return {"result": "outside", "facts": [], "prov": None, "reason": probe["outside"]}
     best = None
+    if any(h["status"] == "held" for pattern in probe.get("none") or [] for h in find(store, pattern, image, config)):
+        return {"result": "missing", "facts": [], "prov": None, "reason": "the store holds what the need says is absent"}
     for patterns in probe.get("any") or [probe.get("all") or []]:
         facts, gap, missing = [], 0, 0
         for pattern in patterns:

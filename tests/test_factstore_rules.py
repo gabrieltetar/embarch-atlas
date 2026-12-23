@@ -120,3 +120,16 @@ def test_the_comparators():
     assert rules.compare("at-most", Q("8 MHz"), Q("2 V")) is None
     assert rules.compare("at-most", "fast", Q("2 V")) is None
     assert rules.compare("within", Q("3.3 V"), {}) is None
+
+
+def test_a_finding_goes_stale_with_its_own_premises(store):
+    marks = st.finding_marks(store, fx.EDIT["versions"])
+    assert marks[LAMP.format(fx.BASE, "PB3")] == {"mark": "stale", "files": [fx.EDIT["path"]]}
+    assert marks[LAMP.format(fx.LAMPFIX, "PB3")]["mark"] == "stale"
+    assert marks[f"bom-vs-schematic|{fx.BASE}|part:hull:R7"] == {"mark": "fresh", "files": []}
+    assert marks[f"bridge:i2c-speed-vs-baro|{fx.BASE}|limit:lps22hb:scl-frequency,prop:app:i2c1#clock-frequency"]["mark"] == "fresh"
+    assert marks[f"bridge:lamp-rate-remark|{fx.BASE}|remark:app:app/src/beacon.c#L27,use:app:periph.TIM3#frequency"]["mark"] == "stale"
+    moved = st.finding_marks(store, {"src:doc:lps22hb-datasheet": fx.version("Rev 8")})
+    assert moved[f"bridge:temperature-floor|{fx.BASE}|limit:lps22hb:operating-temperature,req:REQ-12"] == {
+        "mark": "stale", "files": ["hardware/datasheets/lps22hb.pdf"]}
+    assert all(m["mark"] == "fresh" for m in st.finding_marks(store, {}).values())
