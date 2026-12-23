@@ -356,6 +356,7 @@
         "routed",
         "unscored",
         "counts",
+        "outside_reasons",
         "raised_share",
         "bridges",
         "findings",
@@ -382,6 +383,7 @@
             "comparable",
             "one-side",
             "no-side",
+            "outside",
             "no-probe",
             "unrouted"
           ],
@@ -401,6 +403,10 @@
             "no-side": {
               "type": "integer"
             },
+            "outside": {
+              "type": "integer",
+              "description": "A side of the case probe is outside the boundary; out of the denominator."
+            },
             "no-probe": {
               "type": "integer"
             },
@@ -409,12 +415,19 @@
             }
           }
         },
+        "outside_reasons": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "Case sides outside, by reason."
+        },
         "raised_share": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Raised by a rule or a bridge, over the routed scored cases."
+          "description": "Raised by a rule or a bridge, over the routed scored cases with no side outside."
         },
         "bridges": {
           "type": "array",

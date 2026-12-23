@@ -11,7 +11,7 @@ from . import store as st
 
 SCHEMA = 2
 NEED_RESULTS = ("held", "held-proposed", "gap", "missing", "outside", "no-probe", "unrouted")
-CASE_RESULTS = ("raised-rule", "raised-bridge", "comparable", "one-side", "no-side", "no-probe", "unrouted")
+CASE_RESULTS = ("raised-rule", "raised-bridge", "comparable", "one-side", "no-side", "outside", "no-probe", "unrouted")
 USE_COUNTS = ("slots", "read", "inferred", "confirmed", "gap", "absent", "na")
 COST_FIELDS = ("seconds", "tokens", "llm_calls")
 SHORT_UNDER = "0.8"
@@ -147,17 +147,23 @@ def cases(stores: Mapping[str, st.Store], routed: list[dict], tasks: list[dict],
     route = routes(routed, "case")
     counts = {r: 0 for r in CASE_RESULTS}
     rows, errors, bridges = [], [], []
+    reasons: dict[str, int] = {}
     scored = [t for t in tasks if t.get("scored", True)]
     for task in scored:
         p = by_id.get(task["id"])
         r = route.get(task["id"]) or {}
         store = stores.get(r.get("store"))
         row = {"case": task["id"], "pair": task.get("pair"), "store": r.get("store"), "finding": None, "result": "no-probe"}
-        if usable(p, errors) and store is None:
+        said = [s["outside"]["reason"] for s in p["sides"] if s.get("outside")] if usable(p, errors) else []
+        if said:
+            row["result"] = "outside"
+            for reason in said:
+                reasons[reason] = reasons.get(reason, 0) + 1
+        elif usable(p, []) and store is None:
             row["result"] = "unrouted"
         elif usable(p, []):
             config = store.default_config(r.get("image"))
-            sides = [probe.evaluate(store, s, r.get("image"), config) for s in p["sides"]]
+            sides = probe.evaluate_sides(store, p, r.get("image"), config)
             held = [s for s in sides if s["result"] in ("held", "held-proposed")]
             hit = finding_for(store, p, sides, r.get("image"), config) if len(held) == 2 else None
             if hit and rules.family(hit["rule"]) in rules.GENERIC:
@@ -174,8 +180,8 @@ def cases(stores: Mapping[str, st.Store], routed: list[dict], tasks: list[dict],
         rows.append(row)
     states = {s: sum(1 for store in stores.values() for f in store.findings if f["state"] == s) for s in st.FINDING_STATES}
     raised = counts["raised-rule"] + counts["raised-bridge"]
-    routed = len(scored) - counts["unrouted"]
-    return {"cases": len(scored), "routed": routed, "unscored": len(tasks) - len(scored), "counts": counts,
+    routed = len(scored) - counts["unrouted"] - counts["outside"]
+    return {"cases": len(scored), "routed": routed, "unscored": len(tasks) - len(scored), "counts": counts, "outside_reasons": reasons,
             "raised_share": share(raised, routed),
             "bridges": bridges, "findings": states, "probe_errors": errors, "rows": rows}
 
@@ -286,7 +292,7 @@ def table(scores: list[Mapping[str, Any]]) -> str:
             f"{u['slots']}; " + ", ".join(str(u[k]) for k in USE_COUNTS[1:]) + f" over {u['images']} images",
             "not checked" if not d["checked"] else f"{d['same']} of {d['checked']}",
             f"{c['counts']['raised-rule']}, {c['counts']['raised-bridge']} ({c['counts']['comparable']}) of {c['routed']}"
-            + (f"; {c['unscored']} unscored" if c["unscored"] else ""),
+            + (f"; {c['unscored']} unscored" if c["unscored"] else "") + (f"; {c['counts']['outside']} outside" if c["counts"]["outside"] else ""),
             f"{t['stale_named']} of {t['changed']}, {t['kept_fresh']} of {t['unchanged']}, {t['marked_stale']}; {t['refresh_ok']} of {t['refreshed']}",
             cost_cell(s["cost"]["build"]), cost_cell(s["cost"]["update"]), short_cell(s["short"])]) + " |")
     return "\n".join(out) + "\n"

@@ -85,7 +85,7 @@ def test_chip_use_is_counted_per_image_against_its_slots(scored):
 
 def test_cases_are_raised_by_a_rule_or_a_bridge_comparable_or_short_of_a_side(scored):
     c = scored["cases"]
-    assert c["counts"] == {"raised-rule": 3, "raised-bridge": 1, "comparable": 1, "one-side": 1, "no-side": 0, "no-probe": 1, "unrouted": 1}
+    assert c["counts"] == {"raised-rule": 3, "raised-bridge": 1, "comparable": 1, "one-side": 1, "no-side": 0, "outside": 0, "no-probe": 1, "unrouted": 1}
     assert (c["cases"], c["routed"], c["unscored"], c["raised_share"]) == (8, 7, 1, "0.571")
     by = {r["case"]: r for r in c["rows"]}
     assert by["bw-C01"]["finding"] == f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:stm32g071:PB3"
@@ -106,7 +106,7 @@ def test_a_case_is_not_raised_by_a_finding_of_another_configuration():
 
 def test_staleness_and_the_refresh_are_scored_from_two_stores_and_the_readers_versions(scored, stores):
     t = scored["staleness"]
-    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 194, 165, 40)
+    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 196, 167, 40)
     assert (t["refreshed"], t["refresh_ok"]) == (1, 1)
     row = t["rows"][0]
     assert row["state_moved"] is True and row["missed"] == [] and row["new_facts"] == 2 and row["refresh_differing"] == []
@@ -144,7 +144,7 @@ def test_the_table_has_one_row_a_family(scored):
     cells = [c.strip() for c in lines[2].strip("|").split("|")]
     assert cells[0] == "invented" and cells[2] == "1, 1 (1 images unbuilt)" and cells[3] == "6 of 10 (1)"
     assert cells[4] == "2 of 4 (1 with a need outside)" and cells[5] == "75; 32, 5, 2, 5, 30, 1 over 4 images" and cells[6] == "1 of 1"
-    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 165 of 194, 40; 1 of 1"
+    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 167 of 196, 40; 1 of 1"
     assert cells[11] == "yes: needs held under 80 %" and scored["short"] == {"needs": True, "bytes": False, "short": True}
 
 

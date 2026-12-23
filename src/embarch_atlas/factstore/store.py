@@ -17,9 +17,11 @@ FINDINGS = "findings.jsonl"
 COST = "cost.json"
 BUILD = "build.json"
 HEX = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµμmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|ppm|[VAsFHWB%]?)\s*$")
+QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµμmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|A/V|cycles?|ppm/degC|%/degC|ppm|[VAsFHWB%]?)\s*$")
 PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "µ": -6, "μ": -6, "m": -3, "k": 3, "M": 6, "G": 9}
-RATIO = {"%": -2, "ppm": -6, "": 0}
+RATIO = {"%": (-2, "1"), "ppm": (-6, "1"), "": (0, "1"), "%/degC": (-2, "1/degC"), "ppm/degC": (-6, "1/degC")}
+NUMBER_TEXT = re.compile(r"^[-+]?(0[xX][0-9a-fA-F]+|\d+)$")
+HEX_TEXT = re.compile(r"^0x[0-9a-f]+$")
 FIELD_TYPE = re.compile(r"^(s|i|b|q|x|a)(?::([a-z|]+))?(\[\])?(\?)?$")
 UNRESERVED = re.compile(r"[A-Za-z0-9_.+/$,@-]")
 ESCAPED = re.compile(r"%([0-9A-F]{2})")
@@ -104,8 +106,8 @@ def quantity(text: str) -> dict[str, str]:
     if unit in RATIO:
         if prefix:
             raise ValueError(f"{text!r} has a prefix and no unit")
-        return {"n": decimal_text(Decimal(number).scaleb(RATIO[unit])), "u": "1"}
-    return {"n": decimal_text(Decimal(number).scaleb(PREFIX[prefix])), "u": unit}
+        return {"n": decimal_text(Decimal(number).scaleb(RATIO[unit][0])), "u": RATIO[unit][1]}
+    return {"n": decimal_text(Decimal(number).scaleb(PREFIX[prefix])), "u": "cycle" if unit == "cycles" else unit}
 
 
 def is_quantity(x: Any) -> bool:
@@ -442,6 +444,95 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
         out += _use_errors(fact, store, premises)
     if fact.get("kind") == "bridge" and status == "held":
         out += _bridge_errors(v)
+    if status == "held":
+        out += _shape_errors(fact)
+    return out
+
+
+def _plain_errors(value: Any, name: str = "value") -> list[str]:
+    if isinstance(value, list):
+        return [e for x in value for e in _plain_errors(x, name)]
+    if isinstance(value, str) and (NUMBER_TEXT.match(value) or value in ("y", "n")):
+        return [f"{name} holds {value!r} as text: a number is an integer and y or n a boolean"]
+    return []
+
+
+def _phandle_errors(v: Mapping[str, Any], image: str | None) -> list[str]:
+    value, refs = v.get("value"), v.get("refs")
+    entries = [e for e in value if isinstance(e, list)] if isinstance(value, list) else []
+    out = []
+    prefix = "node:" + str(image).partition(":")[2] + ":"
+    for e in entries:
+        if not e or not isinstance(e[0], str) or not e[0].startswith(prefix):
+            out.append("a phandle entry starts with the address of the node it points at")
+        elif any(not isinstance(x, int) or isinstance(x, bool) for x in e[1:]):
+            out.append("a phandle entry's cells are integers")
+    if refs is None or out:
+        return out
+    name = str(v.get("name"))
+    gpio = name == "gpios" or name.endswith("-gpios")
+    if entries and len(refs) != len(entries):
+        out.append("refs holds one address a phandle entry")
+    for n, r in enumerate(refs):
+        if kind_of(r) != ("pin" if gpio else "node"):
+            out.append("refs holds the pin of a gpios entry and the target node of every other phandle")
+        elif not gpio and n < len(entries) and r != entries[n][0]:
+            out.append("refs and the phandle entries name different nodes")
+    return out
+
+
+def _named_integers(value: Any) -> bool:
+    return isinstance(value, dict) and all(isinstance(k, str) and isinstance(x, int) and not isinstance(x, bool) for k, x in value.items())
+
+
+def _shape_errors(fact: Mapping[str, Any]) -> list[str]:
+    c = contract()
+    kind, v = fact["kind"], fact.get("v") or {}
+    out = []
+    if kind in c["plain_values"] and "value" in v:
+        out += _plain_errors(v["value"])
+    for name in c["hex_fields"]:
+        k, _, field = name.partition(".")
+        if k == kind and v.get(field) is not None and not HEX_TEXT.match(str(v[field])):
+            out.append(f"{field} is written 0x and lower-case digits")
+    if kind == "prop":
+        out += _phandle_errors(v, (fact.get("scope") or {}).get("image"))
+    if kind == "field" and v.get("values") is not None and not _named_integers(v["values"]):
+        out.append("values maps each enumerated value's name to its integer")
+    if kind == "treg" and v.get("fields") is not None:
+        fields = v["fields"]
+        if not isinstance(fields, dict) or not all(isinstance(x, dict) for x in fields.values()):
+            return out + ["fields maps each field's name to its record"]
+        for name, x in sorted(fields.items()):
+            if set(x) - set(c["register_field_keys"]):
+                out.append(f"field {name}: {sorted(set(x) - set(c['register_field_keys']))[0]} is not a key of a register field")
+            if any(k in x and (not isinstance(x[k], int) or isinstance(x[k], bool)) for k in ("lsb", "width")):
+                out.append(f"field {name}: lsb and width are integers")
+            if "step" in x and not is_quantity(x["step"]):
+                out.append(f"field {name}: step is not a canonical quantity")
+            if "values" in x and not _named_integers(x["values"]):
+                out.append(f"field {name}: values maps each name to its integer")
+            if any(k in x and not isinstance(x[k], str) for k in ("text", "access", "reset")):
+                out.append(f"field {name}: text, access and reset are strings")
+    if kind == "guard" and v.get("then") not in c["guard_then"]:
+        out.append(f"then {v.get('then')!r} is not one of {', '.join(c['guard_then'])}")
+    if kind == "symb" and v.get("linked") is False and v.get("addr") is not None:
+        out.append("a symbol the linker dropped has no address")
+    return out
+
+
+def _order_errors(store: Store) -> list[str]:
+    seen: dict[tuple, str] = {}
+    out = []
+    for kind in contract()["ordered"]:
+        for f in store.by_kind.get(kind, []):
+            v = f.get("v") or {}
+            if f["status"] != "held" or v.get("seq") is None:
+                continue
+            where = (v.get("in") or v.get("caller"), v["seq"])
+            if where in seen:
+                out.append(f"{fact_key(f)}: seq {v['seq']} is also {seen[where]}'s in the same function")
+            seen[where] = f["a"]
     return out
 
 
@@ -762,7 +853,7 @@ def _checked(store: Store) -> list[str]:
         scopes = [set((f.get("scope") or {}).get("configs") or ["*"]) for f in facts]
         if len(facts) > 1 and (any("*" in s for s in scopes) or sum(len(s) for s in scopes) != len(set().union(*scopes))):
             out.append(f"{address}: its facts overlap in hardware configuration")
-    out += _frame_errors(store)
+    out += _frame_errors(store) + _order_errors(store)
     built = {i["id"] for i in store.manifest.get("images") or [] if i.get("built")}
     for f in store.select(plane="binding", held=True) + store.select(plane="code", held=True):
         if f["scope"].get("image") not in built:

@@ -1,9 +1,9 @@
-version = "2.0.0"
+version = "2.1.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
 statuses = ["held", "gap", "absent", "na"]
-units = ["V", "A", "Ohm", "Hz", "s", "F", "H", "W", "degC", "B", "bit", "Ah", "Wh", "1"]
+units = ["V", "A", "Ohm", "Hz", "s", "F", "H", "W", "degC", "B", "bit", "Ah", "Wh", "A/V", "1/degC", "cycle", "1"]
 bindings = ["zephyr", "nrf5-sdk", "stm32cube", "cmsis"]
 side_order = ["design", "schematic", "firmware", "reference"]
 comparators = ["equals", "at-most", "at-least", "within", "multiple-of", "same-text", "exists"]
@@ -15,6 +15,25 @@ outside = ["behaviour", "general-knowledge", "no-supplied-document", "bench-meas
 cost_how = ["measured", "imported", "not-measured"]
 root_roles = ["firmware", "platform", "module", "sdk"]
 recipe_by = ["project", "atlas", "engineer"]
+guard_then = ["return", "break", "continue", "goto", "call"]
+ordered = ["assign", "regop", "call", "guard"]
+plain_values = ["sym", "prop", "const", "assign", "regop"]
+hex_fields = ["periph.base", "reg.offset", "reg.reset", "symb.addr", "link.addr", "treg.address", "treg.reset"]
+register_field_keys = ["lsb", "width", "access", "reset", "text", "step", "values"]
+
+[shapes]
+scalar = "a number is a JSON integer whatever base the source wrote it in, a Kconfig y or n is a JSON boolean, anything else is the source text with white space collapsed"
+hex = "0x and lower-case digits"
+"call.args" = "a list of strings, one an argument in order, each the source text with white space collapsed: v.args.<n>"
+"const.value" = "a scalar; an initializer list is a list with one scalar a member in order, as the build output holds it where it resolves: v.value.<n>"
+"assign.value" = "as const.value"
+"prop.value" = "a scalar, a list of scalars, or for phandles a list with one entry a phandle: [the target node's address, each cell as an integer]: v.value.<n>.0 is the node, v.value.<n>.<m> the m-th cell"
+"prop.refs" = "one address a phandle entry, in order: the pin for an entry of a property named gpios or ending in -gpios, the target node for every other phandle, a clock node included"
+"field.values" = "a map from each enumerated value's name, as the SVD spells it, to its integer: v.values.<name>"
+"treg.fields" = "a map from each field's name, as the datasheet spells it, to {lsb, width, access?, reset?, text?, step?, values?}; step is a quantity (what one count is worth), values a map from name to integer: v.fields.<name>.step"
+seq = "the position of the statement in its function, in source order, counted over the function's assign, regop, call and guard facts together; a probe compares two of them and names neither"
+"remark.on" = "what the text describes when it is not a comment in a function: a devicetree binding's property (the unit is the binding file) or a declaration"
+"symb.linked" = "false for a symbol a linked unit defines and the linker dropped: no addr, section is its input section"
 
 [address]
 name = '(?:[A-Za-z0-9_.+/$,@-]|%[0-9A-F]{2})+'
@@ -268,7 +287,7 @@ required = ["path", "linked"]
 [kinds.symb]
 plane = "code"
 address = "symb:{i}:{s}"
-fields = { name = "s", type = "s", demangled = "s?", addr = "s?", size = "i?", section = "s?", unit = "a:unit?" }
+fields = { name = "s", type = "s", demangled = "s?", addr = "s?", size = "i?", section = "s?", unit = "a:unit?", linked = "b?" }
 required = ["name", "type"]
 
 [kinds.const]
@@ -281,28 +300,35 @@ required = ["name", "value", "from"]
 plane = "code"
 address = "assign:{i}:{s}>{n}(?:![0-9]+)?"
 ordinal = true
-fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "a[]" }
+fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "a[]", seq = "i?" }
 required = ["in", "target", "value"]
 
 [kinds.regop]
 plane = "code"
 address = "regop:{i}:{s}>{n}(?:![0-9]+)?"
 ordinal = true
-fields = { in = "a:symb", on = "s", type = "s?", via = "s?", periph = "a:periph?", reg = "a:reg?", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]" }
+fields = { in = "a:symb", on = "s", type = "s?", via = "s?", periph = "a:periph?", reg = "a:reg?", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]", seq = "i?" }
 required = ["in", "on", "op"]
 
 [kinds.call]
 plane = "code"
 address = "call:{i}:{s}>{n}(?:![0-9]+)?"
 ordinal = true
-fields = { caller = "a:symb", callee = "s", args = "x?" }
+fields = { caller = "a:symb", callee = "s", args = "s[]?", seq = "i?" }
 required = ["caller", "callee"]
 
 [kinds.remark]
 plane = "code"
 address = "remark:{i}:{n}#{n}~[0-9a-f]{8}(?:![0-9]+)?"
-fields = { text = "s", in = "a:symb?", quantities = "q[]", about = "a[]" }
+fields = { text = "s", in = "a:symb?", on = "s?", quantities = "q[]", about = "a[]" }
 required = ["text"]
+
+[kinds.guard]
+plane = "code"
+address = "guard:{i}:{s}>{n}(?:![0-9]+)?"
+ordinal = true
+fields = { in = "a:symb", cond = "s", then = "s", value = "x?", seq = "i?" }
+required = ["in", "cond", "then"]
 
 [kinds.link]
 plane = "code"
@@ -395,7 +421,6 @@ required = ["of", "text"]
 plane = "knowledge"
 address = "formula:{n}:{n}"
 minted = true
-step3 = false
 fields = { of = "a:type|chip", expr = "s", result = "x", vars = "x" }
 required = ["of", "expr", "result", "vars"]
 

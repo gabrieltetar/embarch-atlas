@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A probe: what a need or one side of a case looks like in a store",
-  "description": "Written once per need of a need list (id <question id>#<n>) and once per mismatch case (id <case id>, two sides), before the readers run, and read by the scorer with no LLM. The scorer routes each probe to the store and image of its item.",
+  "description": "Written once per need of a need list (id <question id>#<n>) and once per mismatch case (id <case id>, two sides), before the readers run, and read by the scorer with no LLM. The scorer routes each probe to the store and image of its item. Contract 2.1.0.",
   "type": "object",
   "required": [
     "id"
@@ -44,35 +44,15 @@
     "any": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/patterns"
+        "$ref": "#/$defs/group"
       },
       "minItems": 1
     },
     "none": {
-      "$ref": "#/$defs/patterns",
-      "description": "Patterns no held fact may match. Held only where an absent record matches or a coverage row covers the kind for that image, board or chip; otherwise the result is gap. May stand alone."
+      "$ref": "#/$defs/none"
     },
     "outside": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "reason",
-        "text"
-      ],
-      "properties": {
-        "reason": {
-          "enum": [
-            "behaviour",
-            "general-knowledge",
-            "no-supplied-document",
-            "bench-measurement"
-          ]
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "description": "Why no store could hold this need. Counted apart, by reason; a question with such a need is not answerable."
+      "$ref": "#/$defs/outside"
     },
     "sides": {
       "type": "array",
@@ -87,13 +67,15 @@
           "any": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/patterns"
+              "$ref": "#/$defs/group"
             },
             "minItems": 1
           },
           "none": {
-            "$ref": "#/$defs/patterns",
-            "description": "Patterns no held fact may match. Held only where an absent record matches or a coverage row covers the kind for that image, board or chip; otherwise the result is gap. May stand alone."
+            "$ref": "#/$defs/none"
+          },
+          "outside": {
+            "$ref": "#/$defs/outside"
           }
         },
         "anyOf": [
@@ -111,8 +93,14 @@
             "required": [
               "none"
             ]
+          },
+          {
+            "required": [
+              "outside"
+            ]
           }
-        ]
+        ],
+        "description": "One side of a case. The second side sees the variables the first side bound, so both name the same part. A side no store could hold is outside, with its reason; such a case leaves the denominator."
       },
       "minItems": 2,
       "maxItems": 2
@@ -156,11 +144,12 @@
         },
         "of": {
           "type": "string",
-          "description": "In none: what the absence is asked of (img:<image>, board:<board>, chip:<chip>), when the address does not say."
+          "description": "In none: what the absence is asked of, when the address does not say: img:<image>, board:<board>, chip:<chip>, or a variable ($x) bound to any fact of that board, image or chip, whose scope is read from the fact's address.",
+          "pattern": "^(\\$[a-z][a-z0-9_]*|img:[a-z0-9_-]+|board:[a-z0-9_]+|chip:\\S+|\\*)$"
         },
         "where": {
           "type": "object",
-          "description": "A dotted path into the fact (a, v.<field>, v.<list>.<n>) and the value it must hold: a literal, {q, tol} a quantity, {re}, {ci}, {in: [...]}, {has: x} a list holding x, {has: {re}}, {var: \"$x\"} a variable bound by an earlier pattern, {has: {var}}."
+          "description": "A dotted path into the fact (a, v.<field>, v.<list>.<n>, v.<map>.<name>) and the value it must hold: a literal, {q, tol} a quantity, {re}, {ci}, {in: [...]}, {has: x} a list holding x, {has: {re}}, {has: {q, tol}} a list holding a quantity within the tolerance, {var: \"$x\"} a variable bound by an earlier pattern, {has: {var}}, {not: m} any matcher refused, {exists: true|false} the path holds a value or does not, {gt: n} and {lt: n} a number or a quantity above or below a literal or a {var}. The paths with one spelling are in contract.toml [shapes]: v.args.<n> a call's argument, v.value.<n> an initializer's member, v.value.<n>.0 a phandle's node and v.value.<n>.<m> its cells, v.values.<name> an SVD field's enumerated value, v.fields.<name>.step and .values.<name> a part register's field, v.seq the order of two facts in one function."
         },
         "cite": {
           "type": "object",
@@ -205,6 +194,75 @@
           "description": "In a bridge side only: the field compared."
         }
       }
+    },
+    "none": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/pattern"
+          },
+          {
+            "$ref": "#/$defs/patterns"
+          }
+        ]
+      },
+      "description": "What no held fact may match: each entry a pattern, or a list of patterns joined in order (no solution of the join may exist). An entry sees the variables its group bound. Held only where an absent record matches or a coverage row covers each kind for its image, board or chip; otherwise the result is gap. May stand alone."
+    },
+    "group": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/patterns"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "all"
+              ]
+            },
+            {
+              "required": [
+                "none"
+              ]
+            }
+          ],
+          "properties": {
+            "all": {
+              "$ref": "#/$defs/patterns"
+            },
+            "none": {
+              "$ref": "#/$defs/none"
+            }
+          },
+          "description": "A group with its own none, judged with the variables this group bound."
+        }
+      ]
+    },
+    "outside": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "text"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "behaviour",
+            "general-knowledge",
+            "no-supplied-document",
+            "bench-measurement"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "description": "Why no store could hold this need. Counted apart, by reason; a question with such a need is not answerable."
     }
   }
 }

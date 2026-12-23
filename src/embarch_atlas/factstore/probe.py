@@ -30,20 +30,51 @@ def dig(fact: Mapping[str, Any], path: str) -> Any:
     return cur
 
 
+def variables_in(want: Any) -> set[str]:
+    if not isinstance(want, dict):
+        return set()
+    if "var" in want and isinstance(want["var"], str):
+        return {want["var"]}
+    return set().union(*(variables_in(want[k]) for k in ("has", "not", "gt", "lt") if k in want))
+
+
 def variable_of(want: Any) -> str | None:
-    if isinstance(want, dict) and "var" in want:
-        return want["var"]
-    if isinstance(want, dict) and isinstance(want.get("has"), dict) and "var" in want["has"]:
-        return want["has"]["var"]
-    return None
+    found = sorted(variables_in(want))
+    return found[0] if found else None
 
 
 def variables_used(pattern: Mapping[str, Any]) -> set[str]:
-    return {v for v in (variable_of(w) for w in (pattern.get("where") or {}).values()) if v}
+    used = set().union(*(variables_in(w) for w in (pattern.get("where") or {}).values()))
+    of = pattern.get("of")
+    return used | ({of} if isinstance(of, str) and of.startswith("$") else set())
+
+
+def number(x: Any, env: Mapping[str, Any]) -> Decimal | None:
+    if isinstance(x, dict) and "var" in x:
+        x = env.get(x["var"])
+    if isinstance(x, dict) and "q" in x:
+        x = st.quantity(x["q"])
+    if st.is_quantity(x):
+        return st.amount(x)
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        return Decimal(str(x))
+    return None
 
 
 def same(value: Any, want: Any, env: Mapping[str, Any] | None = None) -> bool:
     env = env or {}
+    if isinstance(want, dict) and "not" in want:
+        return not variables_in(want) - set(env) and not same(value, want["not"], env)
+    if isinstance(want, dict) and "exists" in want:
+        return (value is not None) is bool(want["exists"])
+    if isinstance(want, dict) and ("gt" in want or "lt" in want):
+        mine = number(value, env)
+        for key, ok in (("gt", lambda a, b: a > b), ("lt", lambda a, b: a < b)):
+            if key in want:
+                other = number(want[key], env)
+                if mine is None or other is None or not ok(mine, other):
+                    return False
+        return True
     if isinstance(want, dict) and "var" in want:
         return want["var"] in env and value == env[want["var"]]
     if isinstance(want, dict) and "q" in want:
@@ -64,8 +95,8 @@ def same(value: Any, want: Any, env: Mapping[str, Any] | None = None) -> bool:
         wanted = want["has"]
         if isinstance(wanted, dict) and "var" in wanted:
             return isinstance(value, list) and wanted["var"] in env and env[wanted["var"]] in value
-        if isinstance(wanted, dict) and "re" in wanted:
-            return isinstance(value, list) and any(isinstance(x, str) and re.search(wanted["re"], x) for x in value)
+        if isinstance(wanted, dict) and ("re" in wanted or "q" in wanted):
+            return isinstance(value, list) and any(same(x, wanted, env) for x in value)
         return isinstance(value, list) and wanted in value
     return value == want
 
@@ -106,7 +137,7 @@ def match(store: st.Store, pattern: Mapping[str, Any], env: Mapping[str, Any], i
         ok = True
         for path, want in (pattern.get("where") or {}).items():
             value = dig(f, path)
-            if loose and (value is None or (variable_of(want) and variable_of(want) not in env)):
+            if loose and (value is None or variables_in(want) - set(env)):
                 continue
             if not same(value, want, env):
                 ok = False
@@ -141,9 +172,25 @@ def solve(store: st.Store, patterns: list[Mapping[str, Any]], image: str | None 
     return out
 
 
-def scope_of(store: st.Store, pattern: Mapping[str, Any], image: str | None) -> str | None:
-    if pattern.get("of"):
-        return pattern["of"]
+def scope_named(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    if st.COVER_OF.match(value) and value != "*":
+        return value
+    plane = (st.contract()["kinds"].get(st.kind_of(value)) or {}).get("plane")
+    levels = value.split(":")
+    if len(levels) < 2:
+        return None
+    return {"board": "board:", "silicon": "chip:", "binding": "img:", "code": "img:"}.get(plane, "") + levels[1] if plane in (
+        "board", "silicon", "binding", "code") else None
+
+
+def scope_of(store: st.Store, pattern: Mapping[str, Any], image: str | None, env: Mapping[str, Any] | None = None) -> str | None:
+    of = pattern.get("of")
+    if isinstance(of, str) and of.startswith("$"):
+        return scope_named((env or {}).get(of))
+    if of:
+        return of
     plane = (st.contract()["kinds"].get(pattern.get("kind")) or {}).get("plane")
     if plane in ("binding", "code"):
         return image
@@ -153,60 +200,142 @@ def scope_of(store: st.Store, pattern: Mapping[str, Any], image: str | None) -> 
     return None
 
 
-def absence(store: st.Store, pattern: Mapping[str, Any], env: Mapping[str, Any], image: str | None, config: str | None) -> dict:
+def seen_from(store: st.Store, pattern: Mapping[str, Any], image: str | None, env: Mapping[str, Any]) -> str | None:
+    scope = scope_of(store, pattern, image, env)
+    return scope if isinstance(scope, str) and scope.startswith("img:") else image
+
+
+def absence(store: st.Store, pattern: Any, env: Mapping[str, Any], image: str | None, config: str | None) -> dict:
+    if isinstance(pattern, list):
+        return absent_join(store, pattern, env, image, config)
+    image = seen_from(store, pattern, image, env)
     held = next(match(store, pattern, env, image, config, "held"), None)
     if held:
         return {"state": "refuted", "fact": held[0], "searched": []}
     record = next(match(store, pattern, env, image, config, "absent"), None)
     if record:
         return {"state": "absent", "fact": record[0], "searched": list(record[0]["absent"]["searched"])}
-    row = store.covered(pattern.get("kind"), scope_of(store, pattern, image))
+    row = store.covered(pattern.get("kind"), scope_of(store, pattern, image, env))
     if row:
         return {"state": "absent", "fact": None, "searched": list(row["sources"]), "kind": row["kind"], "of": row["of"]}
     return {"state": "uncovered", "fact": None, "searched": []}
 
 
-def positive(store: st.Store, patterns: list[Mapping[str, Any]], image: str | None, config: str | None) -> dict:
-    solutions = solve(store, patterns, image, config)
-    if solutions:
-        order = st.contract()["provenance"]
-        strength = lambda s: min((st.rank(f["prov"]), order.index(f["prov"])) for f in s[1]) if s[1] else (9, 9)
-        env, facts = max(solutions, key=strength)
-        prov = st.weakest(f["prov"] for f in facts)
-        return {"result": "held-proposed" if prov == "proposed" else "held", "facts": facts, "prov": prov, "env": env}
+def absent_join(store: st.Store, patterns: list[Mapping[str, Any]], env: Mapping[str, Any], image: str | None, config: str | None) -> dict:
+    image = seen_from(store, patterns[0], image, env)
+    found = solve(store, patterns, image, config, env, 1)
+    if found:
+        return {"state": "refuted", "fact": found[0][1][-1], "searched": []}
+    rows = [store.covered(p.get("kind"), scope_of(store, p, image, env)) for p in patterns]
+    if not all(rows):
+        return {"state": "uncovered", "fact": None, "searched": []}
+    return {"state": "absent", "fact": None, "searched": sorted({s for r in rows for s in r["sources"]}), "kind": rows[-1]["kind"],
+            "of": rows[-1]["of"]}
+
+
+def strength(facts: list[dict]) -> tuple[int, int]:
+    order = st.contract()["provenance"]
+    return min((st.rank(f["prov"]), order.index(f["prov"])) for f in facts) if facts else (9, 9)
+
+
+def failure(store: st.Store, patterns: list[Mapping[str, Any]], image: str | None, config: str | None, env: Mapping[str, Any]) -> str:
     for n in range(len(patterns)):
-        before = solve(store, patterns[:n], image, config) or ([({}, [])] if n == 0 else [])
-        if not solve(store, patterns[:n + 1], image, config):
-            gap = any(next(match(store, patterns[n], env, image, config, "gap"), None) for env, _ in before)
-            return {"result": "gap" if gap else "missing", "facts": [], "prov": None, "env": {}}
-    return {"result": "missing", "facts": [], "prov": None, "env": {}}
+        before = solve(store, patterns[:n], image, config, env) if n else [(dict(env), [])]
+        if not solve(store, patterns[:n + 1], image, config, env):
+            return "gap" if any(next(match(store, patterns[n], e, image, config, "gap"), None) for e, _ in before) else "missing"
+    return "missing"
 
 
-def evaluate(store: st.Store, probe: Mapping[str, Any], image: str | None = None, config: str | None = None) -> dict:
-    if probe.get("outside"):
-        return {"result": "outside", "facts": [], "prov": None, "reason": probe["outside"]["reason"], "absent": []}
-    groups = probe.get("any") or ([probe["all"]] if probe.get("all") else [[]])
-    best = None
-    for patterns in groups:
-        row = positive(store, patterns, image, config) if patterns else {"result": "held", "facts": [], "prov": None, "env": {}}
-        row["absent"] = []
-        if not patterns and not probe.get("none"):
-            row["result"] = "missing"
-        for pattern in probe.get("none") or []:
-            found = absence(store, pattern, row["env"], image, config)
-            if found["state"] == "refuted":
-                row.update(result="missing", reason="the store holds what the need says is absent")
-                break
-            if found["state"] == "uncovered" and RESULTS.index(row["result"]) < RESULTS.index("gap"):
-                row.update(result="gap", reason="nothing in the store says the search for the absence was complete")
-            row["absent"].append(found)
-        if best is None or RESULTS.index(row["result"]) < RESULTS.index(best["result"]):
-            best = row
-    out = {"result": best["result"], "facts": sorted(st.fact_key(f) for f in best["facts"]), "prov": best["prov"],
-           "absent": [a for a in best["absent"] if a["state"] == "absent"]}
-    if best.get("reason"):
-        out["reason"] = best["reason"]
+def groups_of(side: Mapping[str, Any]) -> list[tuple[list, list]]:
+    shared = list(side.get("none") or [])
+    if side.get("any"):
+        return [(g, shared) if isinstance(g, list) else (list(g.get("all") or []), list(g.get("none") or []) + shared) for g in side["any"]]
+    return [(list(side.get("all") or []), shared)]
+
+
+def judged(store: st.Store, row: dict, nones: list, image: str | None, config: str | None) -> dict:
+    row["absent"] = []
+    for pattern in nones:
+        found = absence(store, pattern, row["env"], image, config)
+        if found["state"] == "refuted":
+            row.update(result="missing", reason="the store holds what the need says is absent")
+            break
+        if found["state"] == "uncovered" and RESULTS.index(row["result"]) < RESULTS.index("gap"):
+            row.update(result="gap", reason="nothing in the store says the search for the absence was complete")
+        row["absent"].append(found)
+    return row
+
+
+def candidates(store: st.Store, side: Mapping[str, Any], image: str | None = None, config: str | None = None,
+               env: Mapping[str, Any] | None = None) -> list[dict]:
+    env = dict(env or {})
+    rows = []
+    for patterns, nones in groups_of(side):
+        if not patterns and not nones:
+            rows.append({"result": "missing", "facts": [], "prov": None, "env": env, "absent": []})
+            continue
+        solutions = solve(store, patterns, image, config, env) if patterns else [(env, [])]
+        if not solutions:
+            rows.append({"result": failure(store, patterns, image, config, env), "facts": [], "prov": None, "env": env, "absent": []})
+        for bound, facts in solutions:
+            prov = st.weakest(f["prov"] for f in facts)
+            rows.append(judged(store, {"result": "held-proposed" if prov == "proposed" else "held", "facts": facts, "prov": prov,
+                                       "env": bound}, nones, image, config))
+    return sorted(rows, key=lambda r: (RESULTS.index(r["result"]), tuple(-x for x in strength(r["facts"]))))
+
+
+def shown(row: Mapping[str, Any]) -> dict:
+    out = {"result": row["result"], "facts": sorted(st.fact_key(f) for f in row["facts"]), "prov": row["prov"],
+           "absent": [a for a in row["absent"] if a["state"] == "absent"]}
+    if row.get("reason"):
+        out["reason"] = row["reason"]
     return out
+
+
+def outside(side: Mapping[str, Any]) -> dict:
+    return {"result": "outside", "facts": [], "prov": None, "reason": side["outside"]["reason"], "absent": []}
+
+
+def evaluate(store: st.Store, probe: Mapping[str, Any], image: str | None = None, config: str | None = None,
+             env: Mapping[str, Any] | None = None) -> dict:
+    if probe.get("outside"):
+        return outside(probe)
+    return shown(candidates(store, probe, image, config, env)[0])
+
+
+def bound_in(side: Mapping[str, Any]) -> set[str]:
+    return {v for patterns, _ in groups_of(side) for p in patterns if isinstance(p, dict) for v in p.get("bind") or {}}
+
+
+def free_in(side: Mapping[str, Any]) -> set[str]:
+    free: set[str] = set()
+    for patterns, nones in groups_of(side):
+        bound: set[str] = set()
+        for p in patterns:
+            free |= variables_used(p) - bound
+            bound |= set(p.get("bind") or {})
+        for entry in nones:
+            local = set(bound)
+            for p in entry if isinstance(entry, list) else [entry]:
+                free |= variables_used(p) - local
+                local |= set(p.get("bind") or {})
+    return free
+
+
+def evaluate_sides(store: st.Store, probe: Mapping[str, Any], image: str | None = None, config: str | None = None) -> list[dict]:
+    first, second = probe["sides"]
+    if first.get("outside") or second.get("outside") or not free_in(second) & bound_in(first):
+        return [outside(s) if s.get("outside") else evaluate(store, s, image, config) for s in (first, second)]
+    best = None
+    for row in candidates(store, first, image, config)[:LIMIT]:
+        other = candidates(store, second, image, config, row["env"])[0]
+        key = (max(RESULTS.index(row["result"]), RESULTS.index(other["result"])), RESULTS.index(row["result"]) + RESULTS.index(other["result"]))
+        if best is None or key < best[0]:
+            best = (key, row, other)
+    return [shown(best[1]), shown(best[2])]
+
+
+MATCHERS = {"q", "tol", "re", "ci", "in", "has", "var", "not", "exists", "gt", "lt"}
 
 
 def pattern_errors(pattern: Any, bound: set[str]) -> list[str]:
@@ -222,26 +351,46 @@ def pattern_errors(pattern: Any, bound: set[str]) -> list[str]:
         out.append("an ordinal address moves with the code above it: match its fields")
     if pattern.get("status", "held") not in ("held", "absent"):
         out.append("a pattern asks for a held fact or an absence")
+    of = pattern.get("of")
+    if isinstance(of, str) and not of.startswith("$") and not st.COVER_OF.match(of):
+        out.append("of names img:<image>, board:<board>, chip:<chip> or a variable bound to one of their facts")
+    for path, want in (pattern.get("where") or {}).items():
+        if isinstance(want, dict) and set(want) - MATCHERS:
+            out.append(f"{path}: {sorted(set(want) - MATCHERS)[0]} is not a matcher of the probe format")
     out += [f"variable {v} is used before a pattern binds it" for v in sorted(variables_used(pattern) - bound)]
     out += [f"{v} is not a variable name" for v in pattern.get("bind") or {} if not VARIABLE.match(v)]
     return out
 
 
-def lint(probe: Mapping[str, Any]) -> list[str]:
+def side_errors(side: Mapping[str, Any], outer: set[str]) -> list[str]:
     out = []
-    if "outside" in probe:
-        reason = (probe["outside"] or {}).get("reason") if isinstance(probe["outside"], dict) else None
-        if reason not in st.contract()["outside"] or not probe["outside"].get("text"):
+    if "outside" in side:
+        reason = (side["outside"] or {}).get("reason") if isinstance(side["outside"], dict) else None
+        if reason not in st.contract()["outside"] or not side["outside"].get("text"):
             out.append("outside gives one reason of the contract's list and a sentence")
         return out
-    for side in probe.get("sides") or [probe]:
-        for group in side.get("any") or [side.get("all") or []]:
-            bound: set[str] = set()
-            for pattern in group:
-                out += pattern_errors(pattern, bound)
-                bound |= set((pattern.get("bind") or {})) if isinstance(pattern, dict) else set()
-            for pattern in side.get("none") or []:
-                out += pattern_errors(pattern, bound)
-        if not (side.get("all") or side.get("any") or side.get("none")):
+    if not (side.get("all") or side.get("any") or side.get("none")):
+        return ["a probe names what the store must hold or must not hold"]
+    for patterns, nones in groups_of(side):
+        if not patterns and not nones:
             out.append("a probe names what the store must hold or must not hold")
+        bound = set(outer)
+        for pattern in patterns:
+            out += pattern_errors(pattern, bound)
+            bound |= set((pattern.get("bind") or {})) if isinstance(pattern, dict) else set()
+        for entry in nones:
+            local = set(bound)
+            for pattern in entry if isinstance(entry, list) else [entry]:
+                out += pattern_errors(pattern, local)
+                local |= set((pattern.get("bind") or {})) if isinstance(pattern, dict) else set()
     return out
+
+
+def lint(probe: Mapping[str, Any]) -> list[str]:
+    if "sides" not in probe:
+        return side_errors(probe, set())
+    sides = probe["sides"]
+    if not isinstance(sides, list) or len(sides) != 2:
+        return ["a case probe has two sides"]
+    first = side_errors(sides[0], set())
+    return first + side_errors(sides[1], set() if "outside" in sides[0] else bound_in(sides[0]))
