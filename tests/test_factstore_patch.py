@@ -103,6 +103,9 @@ def test_patch_4_the_paths_a_probe_asks_have_one_spelling_and_the_store_checks_i
     assert held("field", {"v.name": "TIM3EN", "v.values.Enabled": 1})
     assert held("treg", {"v.name": "WHO_AM_I", "v.fields.ODR.step": {"q": "25 Hz"}, "v.fields.ODR.values.OneShot": 0, "v.fields.ID.width": 8})
     assert held("treg", {"v.name": "WHO_AM_I", "v.fields.ID": {"exists": True}, "v.fields.BDU": {"exists": False}})
+    assert held("treg", {"v.name": "WHO_AM_I", "v.fields.*.step": {"q": "25 Hz"}}) and not held("treg", {"v.name": "WHO_AM_I", "v.fields.*.step": {"q": "50 Hz"}})
+    assert held("const", {"v.name": "beacon_cfg", "v.value.*": "LAMP_MODE"}) and held("prop", {"v.name": "gpios", "v.value.*.1": 3})
+    assert "names no one value" in probe.lint({"all": [{"kind": "treg", "bind": {"$s": "v.fields.*.step"}}]})[0]
     refused = lambda change, message: any(message in e for e in errors(change=change))
     assert refused(lambda f: f["call:app:beacon_start>gpio_pin_configure_dt"]["v"].update(args=["&lamp", 1]), "args is not a string")
     assert refused(lambda f: f["const:app:BEACON_PRESCALER"]["v"].update(value="0x3E7F"), "a number is an integer")

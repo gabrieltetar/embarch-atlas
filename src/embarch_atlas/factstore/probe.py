@@ -30,6 +30,27 @@ def dig(fact: Mapping[str, Any], path: str) -> Any:
     return cur
 
 
+def digs(fact: Mapping[str, Any], path: str) -> list:
+    found: list = [fact]
+    for part in path.split("."):
+        step: list = []
+        for cur in found:
+            if part == "*":
+                step += list(cur.values()) if isinstance(cur, dict) else list(cur) if isinstance(cur, list) else []
+            elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+                step.append(cur[int(part)])
+            elif isinstance(cur, dict) and part in cur:
+                step.append(cur[part])
+        found = step
+    return found
+
+
+def holds(fact: Mapping[str, Any], path: str, want: Any, env: Mapping[str, Any]) -> bool:
+    if "*" not in path.split("."):
+        return same(dig(fact, path), want, env)
+    return any(same(value, want, env) for value in digs(fact, path))
+
+
 def variables_in(want: Any) -> set[str]:
     if not isinstance(want, dict):
         return set()
@@ -139,7 +160,7 @@ def match(store: st.Store, pattern: Mapping[str, Any], env: Mapping[str, Any], i
             value = dig(f, path)
             if loose and (value is None or variables_in(want) - set(env)):
                 continue
-            if not same(value, want, env):
+            if not holds(f, path, want, env):
                 ok = False
                 break
         if not ok or ("cite" in pattern and not loose and not cited(store, f, pattern["cite"])):
@@ -359,6 +380,7 @@ def pattern_errors(pattern: Any, bound: set[str]) -> list[str]:
             out.append(f"{path}: {sorted(set(want) - MATCHERS)[0]} is not a matcher of the probe format")
     out += [f"variable {v} is used before a pattern binds it" for v in sorted(variables_used(pattern) - bound)]
     out += [f"{v} is not a variable name" for v in pattern.get("bind") or {} if not VARIABLE.match(v)]
+    out += [f"{v} is bound from {p}: a path with * names no one value" for v, p in (pattern.get("bind") or {}).items() if "*" in str(p).split(".")]
     return out
 
 
