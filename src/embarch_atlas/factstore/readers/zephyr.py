@@ -983,6 +983,8 @@ def scan_body(nocomment: str, masked: str, starts: list[int], start: int, end: i
                 break
             k += 1
         target = collapse(lv.group(1)).replace(" ", "")
+        if IDENT.search(nocomment[s:s + lv.start(1)]):
+            target = target.lstrip("*")
         value = collapse(nocomment[e:k])
         if not value:
             continue
@@ -1147,9 +1149,19 @@ def located(meta: BuildMeta, roots: Mapping[str, Path], names: Iterable[str]) ->
     return out
 
 
+def roots_key(roots: Mapping[str, Path]) -> tuple:
+    return tuple(sorted((k, str(v)) for k, v in roots.items()))
+
+
+_INPUTS: dict[tuple, Any] = {}
+
+
 def dt_inputs(folder: Path, roots: Mapping[str, Path]) -> list[tuple[str, str, Path]]:
     p = Path(folder) / DTS_DEPS
-    return located(build_meta(folder), roots, make_deps(read_text(p)) if p.is_file() else [])
+    key = ("dt", stat_key(p), stat_key(Path(folder) / CACHE), roots_key(roots))
+    if key not in _INPUTS:
+        _INPUTS[key] = located(build_meta(folder), roots, make_deps(read_text(p)) if p.is_file() else [])
+    return _INPUTS[key]
 
 
 _MODELS: dict[tuple, Any] = {}
@@ -1157,7 +1169,7 @@ _MODELS: dict[tuple, Any] = {}
 
 def dt_model(folder: Path, roots: Mapping[str, Path]) -> tuple[DtSource, str]:
     inputs = dt_inputs(folder, roots)
-    key = ("dt", str(folder), tuple(stat_key(p) for _, _, p in inputs))
+    key = ("dt", str(folder), tuple(stat_key(p) for _, _, p in inputs), roots_key(roots))
     if key not in _MODELS:
         _, labels = compiled_dts(Path(folder) / DTS_OUT)
         model = DtSource(labels)
@@ -1175,6 +1187,13 @@ def dt_model(folder: Path, roots: Mapping[str, Path]) -> tuple[DtSource, str]:
 
 
 def config_inputs(folder: Path, roots: Mapping[str, Path]) -> tuple[list[tuple[str, str, Path]], list[tuple[str, str, Path]]]:
+    key = ("config", stat_key(Path(folder) / KCONFIG_SOURCES), stat_key(Path(folder) / CACHE), roots_key(roots))
+    if key not in _INPUTS:
+        _INPUTS[key] = _config_inputs(folder, roots)
+    return _INPUTS[key]
+
+
+def _config_inputs(folder: Path, roots: Mapping[str, Path]) -> tuple[list[tuple[str, str, Path]], list[tuple[str, str, Path]]]:
     meta = build_meta(folder)
     frags = located(meta, roots, meta.kconfig_files or [x for x in (meta.cache.get("CONF_FILE") or "").split(";") if x])
     src = Path(folder) / KCONFIG_SOURCES
@@ -1186,7 +1205,7 @@ def config_inputs(folder: Path, roots: Mapping[str, Path]) -> tuple[list[tuple[s
 def config_model(folder: Path, roots: Mapping[str, Path]) -> ConfigModel:
     frags, kconfigs = config_inputs(folder, roots)
     key = ("config", str(folder), tuple(stat_key(p) for _, _, p in frags),
-           tuple(stat_key(p) for root, _, p in kconfigs if root == FW))
+           tuple(stat_key(p) for root, _, p in kconfigs if root == FW), roots_key(roots))
     if key not in _MODELS:
         _MODELS[key] = ConfigModel([(sid(r, rel), p) for r, rel, p in frags], [(sid(r, rel), p) for r, rel, p in kconfigs])
     return _MODELS[key]
