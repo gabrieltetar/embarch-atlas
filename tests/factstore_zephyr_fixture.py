@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 from pathlib import Path
 
@@ -145,7 +146,12 @@ config GPIO
 config NUM_IRQS
 \tint
 \tdefault 32
+
+config BOARD_REVISION
+\tdef_string "$(BOARD_REVISION)"
 """
+
+BOARD_YML = "board:\n  name: kelpboard\n  revision:\n    default: B\n    revisions:\n      - name: A\n      - name: B\n"
 
 FW_KCONFIG = """config KELP_SAMPLE_MS
 \tint "Sample period"
@@ -180,6 +186,7 @@ def sources(fw: Path, zephyr: Path) -> None:
     write(zephyr / "kernel" / "init.c", "int z_init(void)\n{\n\treturn 0;\n}\n")
     write(fw / BOARD_DIR / "kelpboard.dts", BOARD_DTS)
     write(fw / BOARD_DIR / "kelpboard_defconfig", DEFCONFIG)
+    write(fw / BOARD_DIR / "board.yml", BOARD_YML)
     write(fw / "include" / "dt-bindings" / "kelp-gpio.h", GPIO_HEADER)
     write(fw / "dts" / "bindings" / "acme,brine-gauge.yaml", BINDING)
     write(fw / "Kconfig", FW_KCONFIG)
@@ -188,8 +195,12 @@ def sources(fw: Path, zephyr: Path) -> None:
     write(fw / APP / "src" / "main.c", MAIN_C)
 
 
-def compiled_dts(each: str) -> str:
+def compiled_dts(each: str, shift: int = 0) -> str:
     board = f".each/{each}/{BOARD_DIR}/kelpboard.dts"
+    return re.sub(rf"({re.escape(board)}):(\d+)", lambda m: f"{m.group(1)}:{int(m.group(2)) + shift}", dts_text(each, board))
+
+
+def dts_text(each: str, board: str) -> str:
     plat = "zephyr/dts/kelp.dtsi"
     return f"""/dts-v1/;
 
@@ -350,7 +361,7 @@ def ninja_deps(path: Path, deps: dict[str, list[str]]) -> None:
     path.write_bytes(bytes(out))
 
 
-def build(folder: Path, each: str = "kelp-fw", handler_irq: int = I2C_IRQ, sample_ms: int = 500) -> Path:
+def build(folder: Path, each: str = "kelp-fw", handler_irq: int = I2C_IRQ, sample_ms: int = 500, shift: int = 0, revision: str = "B") -> Path:
     fw_at = f"{TOP}/.each/{each}"
     zephyr_at = f"{TOP}/zephyr"
     binary = f"{fw_at}/build"
@@ -359,18 +370,18 @@ def build(folder: Path, each: str = "kelp-fw", handler_irq: int = I2C_IRQ, sampl
                                       f"APPLICATION_BINARY_DIR:PATH={binary}\nBOARD:STRING=kelpboard\nCONF_FILE:STRING={fw_at}/{APP}/prj.conf\n"
                                       f"DTC_OVERLAY_FILE:STRING=\nZEPHYR_TOOLCHAIN_VARIANT:STRING=invented\n")
     write(folder / "build_info.yml", "cmake:\n  application:\n    source-dir: '" + f"{fw_at}/{APP}" + "'\n  board:\n    name: 'kelpboard'\n"
-                                     "    revision: 'B'\n  kconfig:\n    files:\n     - '" + f"{fw_at}/{BOARD_DIR}/kelpboard_defconfig" + "'\n"
+                                     "    path:\n     - '" + f"{fw_at}/{BOARD_DIR}" + "'\n    revision: '" + revision + "'\n  kconfig:\n    files:\n     - '" + f"{fw_at}/{BOARD_DIR}/kelpboard_defconfig" + "'\n"
                                      "     - '" + f"{fw_at}/{APP}/prj.conf" + "'\n  zephyr:\n    version: '4.9.9'\n    zephyr-base: '" + zephyr_at +
                                      "'\nwest:\n  command: '/usr/bin/west build -b kelpboard -s " + APP + " -- -DEXTRA_ZEPHYR_MODULES=" + fw_at +
                                      "'\n  topdir: '" + TOP + "'\n")
     write(folder / "zephyr_modules.txt", f'"{each}":"{fw_at}":"{fw_at}"\n')
-    write(z / "zephyr.dts", compiled_dts(each))
+    write(z / "zephyr.dts", compiled_dts(each, shift))
     write(z / "zephyr.dts.d", f"empty_file.o: {zephyr_at}/misc/empty_file.c \\\n {fw_at}/{BOARD_DIR}/kelpboard.dts \\\n"
                               f" {zephyr_at}/dts/kelp.dtsi \\\n {fw_at}/include/dt-bindings/kelp-gpio.h\n")
     write(z / "dts_bindings_used.txt", f"{fw_at}/dts/bindings/acme,brine-gauge.yaml\n")
     write(z / "include" / "generated" / "zephyr" / "devicetree_generated.h", generated_header())
     write(z / ".config", f"CONFIG_KELP_SAMPLE_MS={sample_ms}\nCONFIG_I2C=y\nCONFIG_GPIO=y\n# CONFIG_KELP_DEBUG is not set\n"
-                         f"CONFIG_NUM_IRQS={NUM_IRQS}\nCONFIG_KELP_NAME=\"kelp\"\n")
+                         f"CONFIG_NUM_IRQS={NUM_IRQS}\nCONFIG_KELP_NAME=\"kelp\"\nCONFIG_BOARD_REVISION=\"{revision}\"\n")
     write(z / "kconfig" / "sources.txt", f"{zephyr_at}/Kconfig\n{fw_at}/Kconfig\n")
     write(folder / "compile_commands.json", json.dumps([
         {"directory": binary, "command": f"/opt/sdk/bin/arm-invented-gcc -o app/CMakeFiles/app.dir/src/main.c.obj -c {fw_at}/{APP}/src/main.c",
