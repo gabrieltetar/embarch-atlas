@@ -528,11 +528,11 @@ def test_a_read_of_a_hidden_folder_keeps_the_run_valid_and_is_counted_apart(monk
         capsys.readouterr()
         assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
         rows = [l for l in capsys.readouterr().out.splitlines() if l.startswith("| A | sonnet | 3 |")]
-        assert len(rows) == 1 and rows[0].split(" | ")[-1] == "1 |"
+        assert len(rows) == 1 and rows[0].split(" | ")[-2:] == ["1", "0 |"]
         assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
         text = capsys.readouterr().out
         assert "| runs that read a hidden folder |" in text.split("### Cost and effort, every arm", 1)[1].splitlines()[2]
-        assert [l for l in text.splitlines() if l.startswith("| A | sonnet | 2 |")][0].endswith(" | 1 |")
+        assert [l for l in text.splitlines() if l.startswith("| A | sonnet | 2 |")][0].endswith(" | 1 | 0 |")
     finally:
         S.remove(root)
 
@@ -731,3 +731,147 @@ def test_a_partial_clones_template_holds_its_cone_from_local_objects_only(tmp_pa
     with pytest.raises(S.SandboxError, match="lacks 1 object"):
         later.template(later.context("A"))
     assert object_files(clone) == before
+
+
+@pytest.mark.skipif(not overlay_ok, reason="no overlay in a user namespace here")
+def test_a_lookup_outside_the_view_keeps_the_run_valid_and_a_read_does_not(monkeypatch, capsys):
+    base = Path.home() / ".cache"
+    base.mkdir(exist_ok=True)
+    root = Path(tempfile.mkdtemp(prefix="agenteval-lookup-", dir=base))
+    try:
+        t = make_cube(root)
+        objdump = root / "sdk" / "bin" / "objdump"
+        objdump.parent.mkdir(parents=True)
+        objdump.write_text("#!/bin/sh\n")
+        objdump.chmod(0o755)
+        notes = root / "notes.txt"
+        notes.write_text("not in the view\n")
+        cfgp = write_config(t, sandbox="overlay")
+        looks = [["Bash", {"command": "ls / && find / -name objdump -type f 2>/dev/null | head"}, "/"],
+                 ["Bash", {"command": f"OD=$(ls {objdump} 2>/dev/null); $OD -h STM32CubeIDE/Debug/pl1.elf"}, "x"]]
+        specs = {"cube-01": {"answer": RIGHT["cube-01"], "tools": looks},
+                 "cube-02": {"answer": RIGHT["cube-02"], "tools": [["Bash", {"command": f"ls {root} && cat {notes}"}, "x"]]},
+                 "cube-03": {"answer": RIGHT["cube-03"], "tools": [["Grep", {"pattern": "flash", "path": str(root)}, "x"]]}}
+        monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(t, {"A": lambda qid: specs[qid]})))
+        assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+        recs = runner.read_runs(t["results"] / "runs.jsonl")
+        f = finals(t["results"])
+        ok = f["cube-01.A.sonnet.r1"]
+        assert (ok["status"], ok["verdict"], ok["attempt"], ok["escapes"], ok["lookups"]) == (
+            "valid", "correct", 1, [], ["/", str(objdump)])
+        read = f["cube-02.A.sonnet.r1"]
+        assert (read["status"], read["cause"], read["attempt"], read["escapes"], read["lookups"]) == (
+            "invalid", "escaped", 2, [str(notes)], [str(root)])
+        grep = f["cube-03.A.sonnet.r1"]
+        assert (grep["status"], grep["cause"], grep["escapes"], grep["lookups"]) == ("invalid", "escaped", [str(root)], [])
+        assert {r["escape_rule"] for r in recs} == {S.ESCAPE_RULE} and len(recs) == 5
+        capsys.readouterr()
+        assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
+        text = capsys.readouterr().out
+        assert "| read a hidden folder | looked up outside the view |" in text
+        rows = [l for l in text.splitlines() if l.startswith("| A | sonnet | 3 |")]
+        assert len(rows) == 1 and rows[0].split(" | ")[-2:] == ["0", "2 |"]
+        assert "## Attempts read under the lookup rule\n\nnone" in text
+        assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+        text = capsys.readouterr().out
+        head = text.split("### Cost and effort, every arm", 1)[1].splitlines()[2]
+        assert head.endswith("| runs that read a hidden folder | runs that looked up a path outside the view |")
+        assert [l for l in text.splitlines() if l.startswith("| A | sonnet | 1 |")][0].endswith(" | 0 | 1 |")
+        assert "0 final runs here were reclassified when read" in text
+    finally:
+        S.remove(root)
+
+
+def old_form(rec: dict, **kw) -> dict:
+    out = {k: v for k, v in rec.items() if k not in ("lookups", "escape_rule")}
+    out.update(kw)
+    return out
+
+
+def stored_stream(results: Path, rid: str, attempt: int, cwd: Path, calls: list, answer_block: dict) -> None:
+    from agenteval_streams import answer_text, res, use
+    d = results / "runs" / rid / f"a{attempt}"
+    d.mkdir(parents=True)
+    events = [dict(init(), cwd=str(cwd))]
+    for n, (name, inp) in enumerate(calls, 1):
+        events += [use(f"t{n}", name, inp), res(f"t{n}", "x")]
+    text = answer_text(answer_block)
+    events.append(result(text))
+    (d / "stream.jsonl").write_text("\n".join(lines(events)) + "\n")
+    (d / "stderr.txt").write_text("")
+
+
+def test_stored_runs_from_before_the_lookup_rule_are_read_under_it(tmp_path, monkeypatch, capsys):
+    from agenteval import report
+    monkeypatch.setenv("HOME", str(tmp_path))
+    t = make_cube(tmp_path)
+    objdump = tmp_path / "sdk" / "bin" / "objdump"
+    objdump.parent.mkdir(parents=True)
+    objdump.write_text("#!/bin/sh\n")
+    objdump.chmod(0o755)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("not in the view\n")
+    cfgp = write_config(t)
+    cfg = runner.load_config(cfgp)
+    r = make_runner(cfg)
+    ctx = r.context("A")
+    state = r.state()
+    results = t["results"]
+    gs = golden.load(t["golden"])
+    qby = gs.by_id()
+    base = {"arm": "A", "model_alias": "sonnet", "model_id": "sonnet", "repeat": 1, "exit": 0, "detail": "",
+            "golden_sha256": gs.sha256, "answer_mode": "fence", "system_sha256": runner.system_sha(ctx.system),
+            "harness_commit": state["harness_commit"], "cli_version": state["cli_version"], "atlas_src_commit": None,
+            "sandbox": "overlay", "final_text": "", "hidden_reads": [], "layer": [], "preload": None, "judge": None,
+            "metrics": {"model": "claude-sonnet-5-5", "tool_calls": {"Bash": 1}, "cost_usd": 0.1, "init_tools": ["Read", "Grep", "Glob", "Bash"]},
+            "classes": {}}
+    plan = [
+        ("cube-01", 1, [("Bash", {"command": "ls / && cd ~"})], {"status": "invalid", "cause": "escaped", "final": False,
+                                                                 "verdict": "invalid", "escapes": ["/", str(tmp_path)]}),
+        ("cube-01", 2, [], {"status": "valid", "cause": None, "final": True, "verdict": "correct", "escapes": []}),
+        ("cube-02", 1, [("Bash", {"command": f"ls / && cat {notes}"})], {"status": "invalid", "cause": "escaped", "final": False,
+                                                                          "verdict": "invalid", "escapes": ["/", str(notes)]}),
+        ("cube-02", 2, [("Read", {"file_path": str(notes)})], {"status": "invalid", "cause": "escaped", "final": True,
+                                                               "verdict": "invalid", "escapes": [str(notes)]}),
+        ("cube-03", 1, [("Bash", {"command": "find / -name objdump"})], {"status": "invalid", "cause": "escaped", "final": False,
+                                                                         "verdict": "invalid", "escapes": ["/"]}),
+        ("cube-03", 2, [("Bash", {"command": f"{objdump} -h STM32CubeIDE/Debug/pl1.elf"})],
+         {"status": "invalid", "cause": "escaped", "final": True, "verdict": "invalid", "escapes": [str(objdump)]}),
+    ]
+    recs = []
+    for qid, attempt, calls, fields in plan:
+        rid = runner.run_id(qid, "A", "sonnet", 1)
+        q = qby[qid]
+        stored_stream(results, rid, attempt, t["fw"], calls, RIGHT[qid])
+        rec = dict(base, run_id=rid, qid=qid, attempt=attempt, prompt_sha256=runner.prompt_sha(answer.question_text(q)),
+                   kind=q["kind"], difficulty=q["difficulty"], leak=q["leak"], type=q["type"], answer=RIGHT[qid],
+                   reason="stored", **fields)
+        recs.append(old_form(rec))
+    if True:
+        stored = "".join(json.dumps(x) + "\n" for x in recs)
+        (results / "runs.jsonl").write_text(stored)
+        got = runner.stored_runs(cfg)
+        by = {(x["qid"], x["attempt"]): x for x in got}
+        assert (by["cube-01", 1]["status"], by["cube-01", 1]["final"], by["cube-01", 1]["lookups"], by["cube-01", 1]["verdict"]) == (
+            "valid", True, ["/", str(tmp_path)], None)
+        assert by["cube-01", 1]["reclassified"]["cause"] == "escaped"
+        assert (by["cube-01", 2]["final"], by["cube-01", 2]["superseded_by"]) == (False, 1)
+        assert (by["cube-02", 1]["status"], by["cube-02", 1]["escapes"], by["cube-02", 1]["lookups"]) == ("invalid", [str(notes)], ["/"])
+        assert (by["cube-02", 2]["status"], by["cube-02", 2]["final"], by["cube-02", 2]["verdict"]) == ("invalid", True, "invalid")
+        assert "reclassified" not in by["cube-02", 1] and "reclassified" not in by["cube-02", 2]
+        assert (by["cube-03", 1]["status"], by["cube-03", 1]["final"], by["cube-03", 2]["final"]) == ("valid", True, False)
+        f = runner.final_records(got)
+        assert sorted((x["qid"], x["attempt"]) for x in f.values()) == [("cube-01", 1), ("cube-02", 2), ("cube-03", 1)]
+        text = report.render(got, gs, local=True)
+        row = [l for l in text.splitlines() if l.startswith("| A | sonnet | 3 |")][0].split(" | ")
+        assert row[3:5] == ["2", "2"] and row[-1] == "2 |"
+        assert "4 stored attempts read under the lookup rule changed: 2 now valid and final, 2 no longer final" in text
+        assert "| cube-03.A.sonnet.r1 | 2 | invalid escaped | valid | no (attempt 1 is) | " + str(objdump) + " |" in text
+        capsys.readouterr()
+        assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+        assert "2 final runs here were reclassified when read" in capsys.readouterr().out
+        dry = r.dry_run()
+        assert "already finished: 3; to run: 0" in dry and "stored attempts read under the lookup rule: 4 changed" in dry
+        assert f"  - cube-01.A.sonnet.r1 a2: valid, no longer final (attempt 1 is)" in dry
+        assert "refused" not in dry
+        assert (results / "runs.jsonl").read_text() == stored

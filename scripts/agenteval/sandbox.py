@@ -632,6 +632,20 @@ def overlay_works(base: Path) -> tuple[bool, str]:
 
 
 FILE_TOOLS = ("Read", "Write", "Edit", "NotebookEdit")
+LIST, EXEC, REF, READ = "list", "exec", "ref", "read"
+OP_RANK = {LIST: 0, EXEC: 1, REF: 2, READ: 3}
+ESCAPE_RULE = "lookup"
+LISTING_COMMANDS = frozenset(("ls", "find", "tree", "du", "df", "stat", "cd", "pushd", "popd", "pwd", "test", "[", "[[",
+                              "realpath", "readlink", "dirname", "basename", "which", "type", "whereis", "echo", "printf",
+                              "true", "false", ":"))
+FIND_ACTIONS = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"))
+SHELL_KEYWORDS = frozenset(("if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "time", "esac"))
+PREFIX_COMMANDS = frozenset(("env", "nohup", "exec", "nice", "stdbuf", "builtin", "command", "timeout"))
+SHELL_PUNCT = frozenset(";&|()\n")
+PIPE_TOKENS = ("|", "|&")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+REDIRECT = re.compile(r"^(?:[0-9]*[<>]+[&|]?|&>>?)$")
+PREFIX_SKIP = re.compile(r"^(?:-.*|[0-9.]+[smhd]?)$")
 
 
 def _expand(token: str, cwd: str, home: str, loose: bool) -> str | None:
@@ -686,52 +700,166 @@ def _shell_tokens(cmd: str) -> list[str]:
         return cmd.split()
 
 
-def _bash_paths(cmd: str, cur: str, home: str) -> tuple[list[str], str]:
-    out: list[str] = []
+def _within(ctx: str | None, op: str) -> str:
+    return op if ctx is None or OP_RANK[op] >= OP_RANK[ctx] else ctx
+
+
+@dataclass
+class _Command:
+    pos: str = "start"
+    op: str = READ
+    word: str | None = None
+    first: int = 0
+    redirect: bool = False
+
+
+def _substitution(prev: str, c: _Command) -> str | None:
+    if not prev.endswith("$"):
+        return None
+    if c.pos in ("start", "prefix"):
+        return REF if ASSIGNMENT.match(prev) else EXEC
+    return c.op if c.pos == "args" else READ
+
+
+def _bash_touches(cmd: str, cur: str, home: str) -> tuple[list[tuple[str, str]], str]:
+    out: list[list[str]] = []
     toks = _shell_tokens(cmd)
-    start = True
+    ctx: str | None = None
+    c = _Command()
+    frames: list[tuple[str | None, _Command]] = []
+    pipe, tick, here, prev = 0, False, False, ""
+
+    def add(path: str | None, op: str) -> None:
+        if path:
+            out.append([path, READ if here else _within(ctx, op)])
+
     i = 0
     while i < len(toks):
         t = toks[i]
-        if t and set(t) <= set(";&|()\n"):
-            start = True
-            i += 1
-            continue
-        if start and t in ("cd", "pushd"):
-            has_arg = i + 1 < len(toks) and not set(toks[i + 1]) <= set(";&|()\n")
-            nxt = toks[i + 1] if has_arg else "~"
-            if nxt != "-":
-                target = _expand(nxt, cur, home, False)
-                if target:
-                    out.append(target)
-                    cur = target
-            i += 2 if has_arg else 1
-            start = False
-            continue
-        start = False
-        p = _expand(t, cur, home, True)
-        if p:
-            out.append(p)
         i += 1
-    return out, cur
+        if t and set(t) <= SHELL_PUNCT:
+            for ch in t:
+                if ch == "(":
+                    frames.append((ctx, c))
+                    sub = _substitution(prev, c)
+                    ctx = ctx if sub is None else _within(ctx, sub)
+                    c = _Command(first=len(out))
+                elif ch == ")" and frames:
+                    ctx, c = frames.pop()
+            seps = t.replace("(", "").replace(")", "")
+            if seps:
+                c = _Command(first=len(out))
+                if seps not in PIPE_TOKENS:
+                    pipe = len(out)
+            prev = t
+            continue
+        here = tick or "`" in t
+        if t.count("`") % 2:
+            tick = not tick
+        prev = t
+        if c.redirect:
+            c.redirect = False
+            add(_expand(t, cur, home, True), READ)
+            continue
+        if REDIRECT.match(t):
+            c.redirect = True
+            continue
+        if c.pos in ("start", "prefix"):
+            if t in SHELL_KEYWORDS:
+                c.pos = "start"
+                continue
+            if t == "for":
+                c.pos = "forvar"
+                continue
+            if c.pos == "prefix" and PREFIX_SKIP.match(t):
+                add(_expand(t, cur, home, True), READ)
+                continue
+            if ASSIGNMENT.match(t):
+                add(_expand(t, cur, home, True), REF)
+                continue
+            if t in PREFIX_COMMANDS:
+                c.pos = "prefix"
+                continue
+            word = os.path.basename(t)
+            c.pos, c.word, c.first = "args", word, len(out)
+            c.op = LIST if word in LISTING_COMMANDS else READ
+            if word in ("cd", "pushd"):
+                has_arg = i < len(toks) and not set(toks[i]) <= SHELL_PUNCT
+                nxt = toks[i] if has_arg else "~"
+                if nxt != "-":
+                    target = _expand(nxt, cur, home, False)
+                    if target:
+                        add(target, LIST)
+                        cur = target
+                if has_arg:
+                    prev = toks[i]
+                    i += 1
+                continue
+            if word == "xargs":
+                for k in range(pipe, len(out)):
+                    out[k][1] = READ
+            add(_expand(t, cur, home, True), EXEC)
+            continue
+        if c.pos == "forvar":
+            c.pos = "forin"
+            continue
+        if c.pos == "forin":
+            c.pos = "forlist" if t == "in" else "start"
+            continue
+        if c.pos == "forlist":
+            add(_expand(t, cur, home, True), READ)
+            continue
+        if c.word == "find" and t in FIND_ACTIONS:
+            c.op = READ
+            for k in range(c.first, len(out)):
+                out[k][1] = READ
+            continue
+        add(_expand(t, cur, home, True), c.op)
+    return [(p, op) for p, op in out], cur
 
 
-def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) -> list[str]:
+def touches(tool_uses, cwd: Path | str, home: Path | str | None = None) -> list[tuple[str, str]]:
     cwd, home = str(cwd), str(home or Path.home())
     shell_cwd = cwd
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     for tu in tool_uses:
         inp = tu.input if isinstance(tu.input, dict) else {}
         if tu.name == "Bash":
-            paths, shell_cwd = _bash_paths(str(inp.get("command", "")), shell_cwd, home)
-            out += paths
+            found, shell_cwd = _bash_touches(str(inp.get("command", "")), shell_cwd, home)
+            out += found
             continue
         cands, loose = _candidates(tu.name, inp, cwd)
+        op = LIST if tu.name == "Glob" else READ
         for c in cands:
             p = _expand(c, cwd, home, loose)
             if p:
-                out.append(p)
+                out.append((p, op))
     return out
+
+
+def touched_paths(tool_uses, cwd: Path | str, home: Path | str | None = None) -> list[str]:
+    return [p for p, _ in touches(tool_uses, cwd, home)]
+
+
+def _executable_file(path: str) -> bool:
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def looked_up(path: str, ops: set[str]) -> bool:
+    if not ops or READ in ops:
+        return False
+    return REF not in ops or _executable_file(path)
+
+
+def split_lookups(paths: list[str], found: list[tuple[str, str]], guarded: list[str] | tuple = ()) -> tuple[list[str], list[str]]:
+    ops: dict[str, set[str]] = {}
+    for p, op in found:
+        ops.setdefault(p, set()).add(op)
+    reads, lookups = set(), set()
+    for p in paths:
+        near = any(is_under(p, g) or is_under(g, p) for g in guarded)
+        (lookups if looked_up(p, ops.get(p, set())) and not near else reads).add(p)
+    return sorted(reads), sorted(lookups)
 
 
 def masked_roots(plan: Plan) -> list[str]:
@@ -746,15 +874,23 @@ def masked_roots(plan: Plan) -> list[str]:
     return out
 
 
-def sort_paths(paths: list[str], plan: Plan) -> tuple[list[str], list[str]]:
+def unmasked_forbidden(plan: Plan) -> list[str]:
+    masked = masked_roots(plan)
+    return [f for f in plan.forbidden_roots() if not any(is_under(f, m) for m in masked)]
+
+
+def sort_touches(found: list[tuple[str, str]], plan: Plan) -> tuple[list[str], list[str], list[str]]:
     masked, allowed, forbidden = masked_roots(plan), plan.allowed_roots(), plan.forbidden_roots()
-    escapes, hidden = set(), set()
-    for p in paths:
+    escapes, hidden, outside = set(), set(), set()
+    for p, _ in found:
         if any(is_under(p, m) for m in masked):
             hidden.add(p)
-        elif any(is_under(p, f) for f in forbidden) or (not any(is_under(p, a) for a in allowed) and os.path.lexists(p)):
+        elif any(is_under(p, f) for f in forbidden):
             escapes.add(p)
-    return sorted(escapes), sorted(hidden)
+        elif not any(is_under(p, a) for a in allowed) and os.path.lexists(p):
+            outside.add(p)
+    reads, lookups = split_lookups(sorted(outside), found, unmasked_forbidden(plan))
+    return sorted(escapes | set(reads)), sorted(hidden), lookups
 
 
 def audit(paths: list[str], allowed: list[str], forbidden: list[str]) -> list[str]:

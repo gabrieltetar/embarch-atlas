@@ -45,6 +45,8 @@ SUBSET_KEYS = ("multi_hop", "outside", "edited")
 EVERY_ARM_EXTRA = ("freshness.md",)
 HARNESS = Path(__file__).resolve().parents[1]
 STATE_KEYS = (("harness_commit", "the harness commit"), ("cli_version", "the CLI version"))
+CHANGES_FILE = "harness-changes.toml"
+DELETED = "deleted"
 
 
 class EvalError(RuntimeError):
@@ -218,6 +220,182 @@ def final_records(records: list[dict]) -> dict[str, dict]:
     return {r["run_id"]: r for r in records if r.get("final")}
 
 
+def failure_fields(status: str, cause: str | None, detail: str, attempt: int) -> dict:
+    if status == RATE_LIMITED:
+        return {"final": False, "verdict": None, "reason": detail, "judge": None}
+    if attempt >= 2:
+        return {"final": True, "verdict": grade_mod.WRONG if cause in AGENT_FAILURES else ans.INVALID,
+                "reason": f"second failure: {cause}", "judge": None}
+    return {"final": False, "verdict": ans.INVALID, "reason": f"first failure: {cause}", "judge": None}
+
+
+def relook(rec: dict, results: Path, arm: arms_mod.Arm | None, guarded: list[str]) -> dict | None:
+    if rec.get("escape_rule") or rec.get("cause") != "escaped" or rec.get("sandbox") != sbx.OVERLAY or arm is None:
+        return None
+    run_dir = Path(results) / "runs" / rec["run_id"] / f"a{rec.get('attempt', 1)}"
+    try:
+        stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
+    except OSError:
+        return None
+    cwd = (stream.init or {}).get("cwd")
+    if not cwd:
+        return None
+    reads, lookups = sbx.split_lookups(list(rec.get("escapes") or []), sbx.touches(stream.tool_uses, cwd), guarded)
+    try:
+        stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
+    except OSError:
+        stderr = ""
+    extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
+    want = rec.get("model_id") if rec.get("model_id") not in (None, rec.get("model_alias")) else None
+    status, cause, detail = classify(stream, rec.get("metrics") or {}, extracted, reads, rec.get("exit") is None, rec.get("exit"),
+                                     stderr, arm, want)
+    new = dict(rec, status=status, cause=cause, detail=detail, escapes=reads, lookups=lookups, escape_rule=sbx.ESCAPE_RULE)
+    if (status, cause) != (rec.get("status"), rec.get("cause")):
+        new["reclassified"] = {"rule": sbx.ESCAPE_RULE, "status": rec.get("status"), "cause": rec.get("cause"),
+                               "final": rec.get("final"), "verdict": rec.get("verdict"), "escapes": rec.get("escapes")}
+    return new
+
+
+def reclassify(records: list[dict], results: Path, arm_for, guarded_for) -> list[dict]:
+    out = list(records)
+    changed = []
+    for i, r in enumerate(out):
+        new = relook(r, results, arm_for(r.get("arm")), guarded_for(r.get("arm")))
+        if new is not None:
+            out[i] = new
+            if "reclassified" in new and new["run_id"] not in changed:
+                changed.append(new["run_id"])
+    for rid in changed:
+        tries = [i for i, r in enumerate(out) if r["run_id"] == rid and r.get("status") != RATE_LIMITED]
+        first = next((i for i in tries if out[i]["status"] == VALID), None)
+        for i in tries:
+            r = out[i]
+            if first is not None and i > first:
+                if r.get("final"):
+                    out[i] = dict(r, final=False, superseded_by=out[first].get("attempt"),
+                                  reason=f"superseded: attempt {out[first].get('attempt')} is valid under the {sbx.ESCAPE_RULE} rule")
+            elif "reclassified" not in r:
+                continue
+            elif r["status"] == VALID:
+                out[i] = dict(r, final=True, verdict=None, judge=None,
+                              reason=f"valid under the {sbx.ESCAPE_RULE} rule; graded when read")
+            else:
+                out[i] = dict(r, **failure_fields(r["status"], r.get("cause"), r.get("detail") or "", int(r.get("attempt") or 1)))
+    return out
+
+
+def arm_lookup(cfg: "Config"):
+    def arm_for(name: str | None) -> arms_mod.Arm | None:
+        if name in arms_mod.ARMS:
+            return arms_mod.ARMS[name]
+        if name in cfg.candidates:
+            return arms_mod.candidate_arm(cfg.candidates[name])
+        return None
+    return arm_for
+
+
+def _atlas_fw(src: arms_mod.Source | None) -> Path | None:
+    try:
+        return Path(tomllib.loads((src.atlas_dir / "atlas.toml").read_text())["project"]["fw"])
+    except (AttributeError, OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def view_guards(cfg: "Config"):
+    fw = cfg.sample.fw if cfg.sample else _atlas_fw(cfg.base_source or next(iter(cfg.sources.values()), None))
+    dirs = {s.atlas_dir for s in cfg.sources.values() if s.atlas_dir}
+    dirs |= {cfg.base_source.atlas_dir} if cfg.base_source and cfg.base_source.atlas_dir else set()
+    dirs |= {c.store for c in cfg.candidates.values() if c.store}
+    arm_for = arm_lookup(cfg)
+
+    def guarded_for(name: str | None) -> list[str]:
+        arm = arm_for(name)
+        if arm is None or arm.mounts:
+            return []
+        return sorted(str(d) for d in dirs if fw is None or not sbx.is_under(d, fw))
+    return guarded_for
+
+
+def stored_runs(cfg: "Config", results: Path | None = None) -> list[dict]:
+    results = Path(results) if results else cfg.results
+    return reclassify(read_runs(results / "runs.jsonl"), results, arm_lookup(cfg), view_guards(cfg))
+
+
+def reclassified(records: list[dict]) -> list[dict]:
+    return [r for r in records if r.get("reclassified") or "superseded_by" in r]
+
+
+def reclassified_lines(records: list[dict]) -> list[str]:
+    out = []
+    for r in reclassified(records):
+        was = r.get("reclassified") or {}
+        now = f"{r['status']}" + (f" {r['cause']}" if r.get("cause") else "")
+        if was:
+            then = f"{was.get('status')} {was.get('cause')}" + (", final" if was.get("final") else "")
+            out.append(f"{r['run_id']} a{r.get('attempt')}: {then} -> {now}" + (", final" if r.get("final") else "")
+                       + (f", no longer final (attempt {r['superseded_by']} is)" if "superseded_by" in r else "")
+                       + (f"; looked up {', '.join(r.get('lookups') or [])}" if r.get("lookups") else ""))
+        else:
+            out.append(f"{r['run_id']} a{r.get('attempt')}: {now}, no longer final (attempt {r['superseded_by']} is)")
+    return out
+
+
+def file_sha(path: Path) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return DELETED
+
+
+def declared_changes(harness: Path) -> list[dict]:
+    p = Path(harness) / "agenteval" / CHANGES_FILE
+    if not p.is_file():
+        return []
+    try:
+        return [c for c in tomllib.loads(p.read_text()).get("change") or [] if isinstance(c, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def changed_since(harness: Path, base: str) -> set[str] | None:
+    def git(*a: str) -> bytes | None:
+        try:
+            r = subprocess.run(["git", "-C", str(harness), *a], capture_output=True, timeout=60, env=smp._git_env())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    diff = git("diff", "--name-only", "--relative", "--no-renames", "-z", base, "--", ".")
+    new = git("ls-files", "--others", "--exclude-standard", "-z", "--", ".")
+    if diff is None or new is None:
+        return None
+    return {n.decode() for n in (diff + new).split(b"\0") if n}
+
+
+def accepted_change(harness: Path, stored: str | None) -> tuple[dict | None, str | None]:
+    if not stored or "-dirty-" in stored:
+        return None, None
+    why = None
+    for ch in declared_changes(harness):
+        if ch.get("from") != stored:
+            continue
+        files = {str(k): str(v) for k, v in (ch.get("files") or {}).items()}
+        changed = changed_since(harness, stored)
+        if changed is None:
+            why = f"git could not compare the harness with {stored}"
+            continue
+        changed.discard(f"agenteval/{CHANGES_FILE}")
+        extra, missing = sorted(changed - set(files)), sorted(set(files) - changed)
+        moved = sorted(f for f in files if f in changed and file_sha(Path(harness) / f) != files[f])
+        if extra or missing or moved:
+            why = "; ".join(x for x in (f"changed but not declared: {', '.join(extra)}" if extra else "",
+                                        f"declared but unchanged: {', '.join(missing)}" if missing else "",
+                                        f"changed again since the declaration: {', '.join(moved)}" if moved else "") if x)
+            continue
+        return ch, None
+    return None, why
+
+
 def prompt_sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -357,6 +535,8 @@ class Runner:
         self.overlay_ok: bool | None = None
         self.surfaces: dict[str, tuple[arms_mod.Surface | None, list[str]]] = {}
         self._state: dict[str, str | None] | None = None
+        self.accepted: dict[str, dict] = {}
+        self.change_problems: dict[str, str] = {}
 
     def arm(self, name: str) -> arms_mod.Arm | None:
         if name not in self.arm_table:
@@ -480,8 +660,12 @@ class Runner:
         out = []
         for key, label in STATE_KEYS:
             have = {r.get(key) for r in stored}
+            if key == "harness_commit":
+                have = self.accept_changes(have)
             if have != {self.state()[key]}:
-                out.append(f"resume refused: {label} is {self.state()[key] or 'unknown'}, the stored runs have {_have(have)}")
+                why = "; ".join(f"{h}: {w}" for h, w in self.change_problems.items() if h in have)
+                out.append(f"resume refused: {label} is {self.state()[key] or 'unknown'}, the stored runs have {_have(have)}"
+                           + (f" ({CHANGES_FILE} does not cover them: {why})" if why else ""))
         for name in self.ready_arms():
             rs = [r for r in stored if r.get("arm") == name]
             if not rs:
@@ -495,6 +679,21 @@ class Runner:
             if have != {ctx.atlas_src_commit}:
                 out.append(f"resume refused: arm {name}'s atlas source is at {ctx.atlas_src_commit or 'none'}, "
                            f"the stored runs have {_have(have)}")
+        return out
+
+    def accept_changes(self, have: set) -> set:
+        want = self.state()["harness_commit"]
+        out = set()
+        for h in have:
+            if h != want and want is not None and "-dirty-" not in want:
+                ch, why = accepted_change(HARNESS, h)
+                if ch is not None:
+                    self.accepted[h] = ch
+                    out.add(want)
+                    continue
+                if why:
+                    self.change_problems[h] = why
+            out.add(h)
         return out
 
     def ready_arms(self) -> list[str]:
@@ -646,9 +845,16 @@ class Runner:
         cost = ", ".join(f"{m} {e['by_model'][m]} x ${COST_PER_RUN.get(met.family_of(m), COST_PER_RUN_DEFAULT):.2f} = ${e['dollars'][m]:.0f}" for m in self.models)
         lines.append(f"estimated cost: {cost}, judge about ${e['judge']:.2f}; total about ${e['total']:.0f} "
                      f"(range ${e['low']:.0f} to ${e['high']:.0f}); about {e['hours']:.1f} h of wall time")
-        done = final_records(self.live_records())
+        live = self.live_records()
+        done = final_records(live)
         todo = [i for i in self.items() if run_id(*i) not in done]
         lines.append(f"already finished: {len(self.items()) - len(todo)}; to run: {len(todo)}")
+        moved = reclassified_lines(live)
+        if moved:
+            lines.append(f"stored attempts read under the {sbx.ESCAPE_RULE} rule: {len(moved)} changed")
+            lines += [f"  - {m}" for m in moved]
+        for h, ch in sorted(self.accepted.items()):
+            lines.append(f"harness: the stored runs at {h[:12]} are resumed by this harness under {CHANGES_FILE}: {ch.get('why', '')}")
         lines.append(f"quota stop at {self.cfg.quota_stop:.0%} used, or the first rate limit")
         if probs:
             lines.append("")
@@ -661,7 +867,7 @@ class Runner:
     def live_records(self) -> list[dict]:
         prompts = self.prompts()
         out = []
-        for r in read_runs(self.cfg.runs_path):
+        for r in stored_runs(self.cfg):
             if "prompt_sha256" not in r and r["qid"] in self.qby:
                 r = dict(r, prompt_sha256=prompt_sha(self.qby[r["qid"]]["q"]))
             out.append(r)
@@ -741,8 +947,7 @@ class Runner:
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
         m = met.metrics(stream, ctx.arm.server)
         extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
-        paths = sbx.touched_paths(stream.tool_uses, plan.cwd)
-        escapes, hidden = sbx.sort_paths(paths, plan)
+        escapes, hidden, lookups = sbx.sort_touches(sbx.touches(stream.tool_uses, plan.cwd), plan)
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
         status, cause, detail = classify(stream, m, extracted, escapes, timed_out, rc, stderr, ctx.arm,
                                          self.cfg.model_ids.get(model))
@@ -756,18 +961,14 @@ class Runner:
                "sandbox": plan.mode, "kind": q["kind"],
                "difficulty": q["difficulty"], "leak": q["leak"], "type": q["type"], "answer": extracted.block,
                "final_text": stream.final_text(), "metrics": m, "escapes": escapes, "hidden_reads": hidden,
+               "lookups": lookups, "escape_rule": sbx.ESCAPE_RULE,
                "layer": sbx.upper_files(run_dir),
                "preload": preload}
         if status == VALID:
             verdict, reason, j = self.grade(q, extracted.block, stream.final_text(), arm)
             rec.update(final=True, verdict=verdict, reason=reason, judge=j)
-        elif status == RATE_LIMITED:
-            rec.update(final=False, verdict=None, reason=detail, judge=None)
-        elif attempt >= 2:
-            rec.update(final=True, verdict=grade_mod.WRONG if cause in AGENT_FAILURES else ans.INVALID,
-                       reason=f"second failure: {cause}", judge=None)
         else:
-            rec.update(final=False, verdict=ans.INVALID, reason=f"first failure: {cause}", judge=None)
+            rec.update(failure_fields(status, cause, detail, attempt))
         labels = set(m["labels_seen"])
         rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels, stream.final_text())
         return rec

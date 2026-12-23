@@ -367,8 +367,8 @@ def walk_share(f: Family, x: str, keys: set[tuple[str, str]]) -> str:
 def effort_table(f: Family) -> list[str]:
     every = f.qkeys()
     out = ["| arm | model | judged runs | correct | $ per correct | median $ per question | median total tokens | "
-           "median tool calls | wrong, trusted label | capped | runs that read a hidden folder |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+           "median tool calls | wrong, trusted label | capped | runs that read a hidden folder | runs that looked up a path outside the view |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in [f.baseline] + f.components():
         for m in MODELS:
             rs = f.runs(arm, m, every)
@@ -379,10 +379,11 @@ def effort_table(f: Family) -> list[str]:
             usd = [dollars(r, f.prices) for r in kept]
             trusted = sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted"))
             hidden = sum(1 for r in rs if r.get("hidden_reads"))
+            looked = sum(1 for r in rs if r.get("lookups"))
             tools = _median([_tools(r) for r in kept])
             out.append(f"| {arm} | {m} | {len(rs)} | {sum(r['verdict'] == 'correct' for r in rs)} | {_usd(sum(usd) / c) if c else '-'} | "
                        f"{_usd(_median(usd))} | {_k(_median([_tokens(r) for r in kept]))} | {'-' if tools is None else f'{tools:g}'} | "
-                       f"{trusted} | {len(rs) - len(kept)} | {hidden} |")
+                       f"{trusted} | {len(rs) - len(kept)} | {hidden} | {looked} |")
     return out
 
 
@@ -468,6 +469,10 @@ def served(families: list[Family]) -> list[str]:
     return out
 
 
+def moved(families: list[Family]) -> int:
+    return sum(1 for f in families for s in f.sets for r in s.runs if r.get("reclassified"))
+
+
 def render(families: list[Family]) -> str:
     priced = any(f.prices for f in families)
     lines = ["# Gate report (numbers and question ids only)", "", *served(families), "",
@@ -481,7 +486,10 @@ def render(families: list[Family]) -> str:
                  f"{k.replace('_', '-')}: {v}" for k, v in SUBSET_RULES.items())
              + "), and a gate resting on a derived multi-hop or outside subset (D4, D5, D8) is reported, not passed.",
              "A capped run (wall time with no result event, the budget cap or the turn cap) counts as wrong in accuracy and is "
-             "left out of D1's tokens, D2's dollars and the cost and effort medians; each arm's count is in the cost table.", ""]
+             "left out of D1's tokens, D2's dollars and the cost and effort medians; each arm's count is in the cost table.",
+             "A run whose every path outside the view is a listing or an executable it ran or looked up is valid and counted in "
+             "the cost table's lookup column; reading a file's contents outside the view makes it invalid. Stored attempts "
+             f"are read under that rule: {moved(families)} final runs here were reclassified when read.", ""]
     for f in families:
         lines += render_family(f)
     return "\n".join(lines).rstrip("\n") + "\n"

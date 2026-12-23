@@ -70,7 +70,7 @@ def main(argv):
         left = {args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"}
         tools += [f"mcp__{s}__{t}" for t in ("pin_trace", "near", "product", "chain") if t not in left]
     full = os.environ.get("STUB_SERVED") or (model if model.startswith("claude-") else f"claude-{model}-5-5")
-    emit({"type": "system", "subtype": "init", "model": full, "tools": tools, "claude_code_version": "0.0.1",
+    emit({"type": "system", "subtype": "init", "cwd": os.getcwd(), "model": full, "tools": tools, "claude_code_version": "0.0.1",
           "mcp_servers": [{"name": s, "status": "connected"} for s in servers], "permissionMode": "dontAsk"})
     status = "rejected" if spec.get("rate_limited") else "allowed"
     emit({"type": "rate_limit_event", "rate_limit_info": {"status": status, "unifiedWindows": {

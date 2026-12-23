@@ -303,8 +303,8 @@ def test_a_run_is_classed_by_its_result_and_a_capped_run_is_kept_apart(env, tmp_
         (1, "capped", "timeout", False, "invalid"), (2, "capped", "timeout", True, "wrong")]
     rows = {line.split(" | ")[0]: line.split(" | ") for line in report.render(recs, gs).splitlines()
             if line.startswith(("| A | sonnet |", "| B | sonnet |")) and line.count("|") > 15}
-    assert rows["| A"][-2:] == ["0", "0 |"] and rows["| B"][-2:] == ["1", "0 |"]
-    assert rows["| B"][4] == "0" and rows["| B"][6] == "1" and rows["| B"][-3] == "-"
+    assert rows["| A"][-3:] == ["0", "0", "0 |"] and rows["| B"][-3:] == ["1", "0", "0 |"]
+    assert rows["| B"][4] == "0" and rows["| B"][6] == "1" and rows["| B"][-4] == "-"
 
 
 def test_a_resume_across_a_changed_state_is_refused_by_name(env, tmp_path, monkeypatch):
@@ -330,3 +330,63 @@ def test_a_resume_across_a_changed_state_is_refused_by_name(env, tmp_path, monke
         assert any(said in line and value in line for line in logs), (key, logs)
     (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
     assert make(t, g, results).run() == 0 and len(calls(tmp_path)) == n
+
+
+def test_a_declared_harness_change_is_resumed_and_any_other_is_refused(env, tmp_path, monkeypatch):
+    import hashlib
+    from agenteval_project import git
+    t, g, results = env
+    h = tmp_path / "harness"
+    (h / "scripts" / "agenteval").mkdir(parents=True)
+    rule = h / "scripts" / "agenteval" / "rule.py"
+    table = h / "scripts" / "agenteval" / runner.CHANGES_FILE
+
+    def commit(msg):
+        git(h, "add", "-A")
+        git(h, "commit", "-q", "-m", msg)
+        return git(h, "rev-parse", "HEAD").strip()
+
+    git(h, "init", "-q", "-b", "main")
+    rule.write_text("RULE = 1\n")
+    c1 = commit("one")
+    monkeypatch.setattr(runner, "HARNESS", h / "scripts")
+    assert make(t, g, results).run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    assert {r["harness_commit"] for r in recs} == {c1}
+    n = len(calls(tmp_path))
+    rule.write_text("RULE = 2\n")
+    c2 = commit("two")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert f"refused: resume refused: the harness commit is {c2}, the stored runs have {c1}" in logs
+    sha = hashlib.sha256(b"RULE = 2\n").hexdigest()
+    table.write_text(f'[[change]]\nfrom = "{c1}"\nwhy = "the rule moved; nothing a run executes changed"\n\n'
+                     f'[change.files]\n"agenteval/rule.py" = "{sha}"\n')
+    commit("declared")
+    logs = []
+    assert make(t, g, results, logs).run() == 0 and len(calls(tmp_path)) == n
+    dry = make(t, g, results).dry_run()
+    assert f"harness: the stored runs at {c1[:12]} are resumed by this harness under {runner.CHANGES_FILE}: the rule moved" in dry
+    assert "refused" not in dry
+    rule.write_text("RULE = 3\n")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any("resume refused: the harness commit is" in l and "-dirty-" in l and l.endswith(f"the stored runs have {c1}") for l in logs), logs
+    rule.write_text("RULE = 2\n")
+    (h / "scripts" / "agenteval" / "other.py").write_text("X = 1\n")
+    commit("other")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: changed but not declared: agenteval/other.py" in l for l in logs), logs
+    (h / "scripts" / "agenteval" / "other.py").unlink()
+    rule.write_text("RULE = 4\n")
+    commit("again")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: changed again since the declaration: agenteval/rule.py" in l for l in logs), logs
+    rule.write_text("RULE = 1\n")
+    commit("back")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: declared but unchanged: agenteval/rule.py" in l for l in logs), logs
+    assert len(calls(tmp_path)) == n

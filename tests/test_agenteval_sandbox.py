@@ -230,3 +230,50 @@ def test_a_cd_carries_to_the_next_shell_call(tmp_path):
     paths = S.touched_paths(uses, plan.cwd)
     assert str(t["fw"] / "boards" / "pl1" / "pl1.dts") in paths
     assert S.audit(paths, plan.allowed_roots(), plan.forbidden_roots()) == []
+
+
+@pytest.mark.parametrize("tool,inp,want", [
+    ("Bash", {"command": "ls / && find / -name '*.elf' -type f 2>/dev/null | head"}, {"/": ("list", True)}),
+    ("Bash", {"command": "cd ~ 2>/dev/null; pwd"}, {"{home}": ("list", True)}),
+    ("Bash", {"command": "if [ -d {sdk} ]; then ls {sdk}/bin; fi"}, {"{sdk}": ("list", True), "{sdk}/bin": ("list", True)}),
+    ("Bash", {"command": "{sdk}/bin/objdump -d STM32CubeIDE/Debug/pl1.elf"}, {"{sdk}/bin/objdump": ("exec", True)}),
+    ("Bash", {"command": "OD=$(ls {sdk}/bin/objdump 2>/dev/null); $OD -d a.o | head"}, {"{sdk}/bin/objdump": ("ref", True)}),
+    ("Bash", {"command": "env -i timeout 60 {sdk}/bin/objdump -h a.o"}, {"{sdk}/bin/objdump": ("exec", True)}),
+    ("Glob", {"pattern": "**/*.pdf", "path": "{sdk}"}, {"{sdk}": ("list", True)}),
+    ("Grep", {"pattern": "PA4", "path": "{sdk}"}, {"{sdk}": ("read", False)}),
+    ("Read", {"file_path": "{notes}"}, {"{notes}": ("read", False)}),
+    ("Bash", {"command": "ls {sdk} && cat {notes}"}, {"{sdk}": ("list", True), "{notes}": ("read", False)}),
+    ("Bash", {"command": "ls -la {sdk} > {sdk}/listing.txt"}, {"{sdk}": ("list", True), "{sdk}/listing.txt": ("read", False)}),
+    ("Bash", {"command": "ls {sdk} >| {sdk}/listing.txt 2>&1"}, {"{sdk}": ("list", True), "{sdk}/listing.txt": ("read", False)}),
+    ("Bash", {"command": "cat $(find / -name notes.txt)"}, {"/": ("read", False)}),
+    ("Bash", {"command": "cat `find / -name notes.txt`"}, {"/": ("read", False)}),
+    ("Bash", {"command": "find / -name notes.txt | xargs cat"}, {"/": ("read", False)}),
+    ("Bash", {"command": "find / -name notes.txt -exec cat {} ';'"}, {"/": ("read", False)}),
+    ("Bash", {"command": "for f in {sdk}/*; do cat $f; done"}, {"{sdk}": ("read", False)}),
+    ("Bash", {"command": "F=$(find / -name notes.txt); cat $F"}, {"/": ("ref", False)}),
+    ("Bash", {"command": "D={sdk}; grep -rn PA4 $D"}, {"{sdk}": ("ref", False)}),
+    ("Bash", {"command": "ls $(cat {notes})"}, {"{notes}": ("read", False)}),
+    ("Bash", {"command": "for p in $(seq 1 3); do pdftotext -f $p {notes} -; done"}, {"{notes}": ("read", False)}),
+])
+def test_each_path_outside_the_view_is_classed_by_what_the_call_did(tmp_path, tool, inp, want):
+    sdk = tmp_path / "sdk"
+    (sdk / "bin").mkdir(parents=True)
+    (sdk / "bin" / "objdump").write_text("#!/bin/sh\n")
+    (sdk / "bin" / "objdump").chmod(0o755)
+    (tmp_path / "notes.txt").write_text("not in the view\n")
+
+    def fill(s):
+        return s.replace("{sdk}", str(sdk)).replace("{notes}", str(tmp_path / "notes.txt")).replace("{home}", str(tmp_path))
+
+    found = S.touches([ToolUse("1", tool, {k: fill(v) for k, v in inp.items()})], tmp_path / "fw", home=tmp_path)
+    ops = {}
+    for p, op in found:
+        ops.setdefault(p, set()).add(op)
+    paths = {fill(k): v for k, v in want.items()}
+    assert {p: ops.get(p) for p in paths} == {p: {op} for p, (op, _) in paths.items()}, found
+    reads, lookups = S.split_lookups(sorted(paths), found)
+    assert sorted(lookups) == sorted(p for p, (_, ok) in paths.items() if ok)
+    assert sorted(reads) == sorted(p for p, (_, ok) in paths.items() if not ok)
+    assert S.split_lookups(sorted(paths), found, [str(tmp_path / "sdk" / "bin")])[1] == sorted(
+        p for p, (_, ok) in paths.items() if ok and not S.is_under(str(tmp_path / "sdk" / "bin"), p)
+        and not S.is_under(p, str(tmp_path / "sdk" / "bin")))

@@ -69,7 +69,7 @@ def cmd_grade(a) -> int:
     r = make_runner(a, judging=True)
     cfg, gs = r.cfg, r.gs
     qby = gs.by_id()
-    raw = runner.read_runs(cfg.runs_path)
+    raw = runner.stored_runs(cfg)
     finals = runner.final_records(raw)
     path = cfg.results / "judged.jsonl"
     judged = report.load_judged(path)
@@ -113,7 +113,7 @@ def cmd_meaning(a) -> int:
     counts: dict[str, int] = {}
     for results, gold in a.set or [(str(cfg.results), str(cfg.golden))]:
         qby = golden.load(Path(gold)).by_id()
-        for rec in sorted(multihop.finals(Path(results), set(qby)), key=lambda r: r["run_id"]):
+        for rec in sorted(multihop.finals(Path(results), set(qby), runner.stored_runs(cfg, Path(results))), key=lambda r: r["run_id"]):
             q = qby[rec["qid"]]
             if not multihop.graded_by_meaning(rec, q):
                 continue
@@ -128,7 +128,7 @@ def cmd_meaning(a) -> int:
 def cmd_report(a) -> int:
     cfg = runner.load_config(Path(a.config))
     gs = golden.load(cfg.golden)
-    raw = runner.read_runs(cfg.runs_path)
+    raw = runner.stored_runs(cfg)
     judged = report.load_judged(cfg.results / "judged.jsonl")
     splits = a.splits.split(",") if a.splits else cfg.splits
     text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
@@ -145,7 +145,7 @@ def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
     gs = golden.load(cfg.golden)
     chosen = gs.in_splits(splits if splits else cfg.splits)
     keep = {q["id"] for q in chosen}
-    raw = [r for r in runner.read_runs(cfg.runs_path) if r.get("qid") in keep]
+    raw = [r for r in runner.stored_runs(cfg) if r.get("qid") in keep]
     judged = report.load_judged(cfg.results / "judged.jsonl")
     runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model)
     present = sorted({r["arm"] for r in runs})

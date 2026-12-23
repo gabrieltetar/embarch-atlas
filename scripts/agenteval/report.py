@@ -114,6 +114,7 @@ def headline(rs: list[dict]) -> dict:
         "secs_per_correct": secs / correct if correct else None,
         "models": sorted({r["metrics"].get("model") for r in rs if r["metrics"].get("model")}),
         "hidden": sum(1 for r in rs if r.get("hidden_reads")),
+        "looked_up": sum(1 for r in rs if r.get("lookups")),
     }
 
 
@@ -122,15 +123,15 @@ def _f(x, fmt="{:.0f}") -> str:
 
 
 def table_main(runs: list[dict]) -> list[str]:
-    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | capped | read a hidden folder |",
-           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| arm | model | runs | valid | correct | E1 % | wrong | wrong, confident | wrong, trusted label | abstained | invalid | unjudged | E2 bypass | med tools | med tokens | med s | med $ | capped | read a hidden folder | looked up outside the view |",
+           "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for (arm, model), rs in cells(runs).items():
         h = headline(rs)
         out.append(f"| {arm} | {model} | {h['runs']} | {h['valid']} | {h['correct']} | {_f(h['correct_pct'], '{:.1f}')} | "
                    f"{h['wrong']} | {h['wrong_confident']} | {h['wrong_trusted']} | {h['abstained']} | {h['invalid']} | "
                    f"{h['unjudged']} | {_f(h['bypass'] * 100 if h['bypass'] is not None else None, '{:.0f} %')} | "
                    f"{_f(h['med_tools'], '{:g}')} | {_f(h['med_tokens'], '{:.0f}')} | {_f(h['med_secs'], '{:.1f}')} | "
-                   f"{_f(h['med_usd'], '{:.3f}')} | {h['capped']} | {h['hidden']} |")
+                   f"{_f(h['med_usd'], '{:.3f}')} | {h['capped']} | {h['hidden']} | {h['looked_up']} |")
     return out
 
 
@@ -237,6 +238,19 @@ def table_agreement(runs: list[dict]) -> list[str]:
     return out
 
 
+def lookup_rule_rows(raw: list[dict], local: bool = False) -> list[str]:
+    out = ["| run | attempt | stored as | now | final now | looked up outside the view |", "|---|---:|---|---|---|---|"]
+    for r in raw:
+        was = r.get("reclassified")
+        if not was and "superseded_by" not in r:
+            continue
+        stored = f"{was.get('status')} {was.get('cause')}" if was else f"{r.get('status')}, final"
+        now = r.get("status") + (f" {r['cause']}" if r.get("cause") else "")
+        final = "yes" if r.get("final") else f"no (attempt {r['superseded_by']} is)" if "superseded_by" in r else "no"
+        out.append(f"| {r['run_id']} | {r.get('attempt')} | {stored} | {now} | {final} | {(', '.join(r.get('lookups') or []) if local else len(r.get('lookups') or [])) or '-'} |")
+    return out if len(out) > 2 else ["none"]
+
+
 def invalid_causes(raw: list[dict]) -> list[str]:
     c = Counter((r["arm"], r["model_alias"], r.get("cause") or "?") for r in raw if r.get("status") != "valid")
     out = ["| arm | model | cause | attempts |", "|---|---|---|---:|"]
@@ -312,6 +326,11 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
     if shas and shas != [gs.sha256]:
         lines.append(f"The runs were made against {', '.join(f'`{s[:16]}`' for s in shas)}: regraded from the stored answers.")
     lines.append(f"{len(runs)} final runs, {len(raw)} attempts.")
+    moved = [r for r in raw if r.get("reclassified") or "superseded_by" in r]
+    if moved:
+        lines.append(f"{len(moved)} stored attempts read under the lookup rule changed: "
+                     f"{sum(1 for r in moved if r.get('final') and r.get('status') == 'valid')} now valid and final, "
+                     f"{sum(1 for r in moved if 'superseded_by' in r)} no longer final; each is in the last section.")
     if splits:
         lines.append(f"Splits: {', '.join(splits)}.")
     if local and any(r.get("split") in golden_mod.SEALED for r in runs):
@@ -332,6 +351,7 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
         ("7. Cost of a correct answer", table_cost(runs)),
         ("8. Repeat agreement", table_agreement(runs)),
         ("Invalid attempts by cause", invalid_causes(raw)),
+        ("Attempts read under the lookup rule", lookup_rule_rows(raw, local)),
     ]
     if second is not None:
         rows = [f"| {rid} | {rid.split('.')[0]} |" for rid in second] or ["| - | none |"]
