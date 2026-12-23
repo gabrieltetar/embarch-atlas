@@ -130,3 +130,30 @@ def test_judgements_from_the_grade_step_and_the_second_look_are_merged(stub_run)
     bad = [dict(r, judge={"verdict": "invalid", "must": [False, False], "must_not": [False]}) if r["run_id"] == rid else r for r in raw]
     assert [r["verdict"] for r in report.regrade(runner.final_records(bad), gs, judged, "sonnet") if r["run_id"] == rid] == ["correct"]
     assert f"| {rid} | pl1-cp-01 |" in report.render(raw, gs, judged, second=[rid])
+
+
+def test_the_second_look_wins_a_disagreement_and_each_such_run_says_so(stub_run):
+    raw, gs, _ = stub_run
+    rid, same = "pl1-cp-01.B.sonnet.r1", "pl1-cp-01.A.sonnet.r1"
+    judged = {rid: {"opus": {"verdict": "wrong", "must": [True, False], "must_not": [False]}},
+              same: {"opus": {"verdict": "correct", "must": [True, True], "must_not": [False]}}}
+    finals = runner.final_records(raw)
+    assert finals[rid]["judge"]["verdict"] == finals[same]["judge"]["verdict"] == "correct"
+    runs = {r["run_id"]: r for r in report.regrade(finals, gs, judged, "sonnet", "opus")}
+    assert runs[rid]["verdict"] == "wrong" and runs[rid]["judge"]["verdict"] == "wrong"
+    assert runs[rid]["verdict_from"] == "second look, opus" and runs[rid]["first_judge"]["verdict"] == "correct"
+    assert runs[same]["verdict"] == "correct" and runs[same]["verdict_from"] == "judge, sonnet" and "first_judge" not in runs[same]
+    assert "verdict_from" not in runs["pl1-pn-01.B.sonnet.r1"]
+    assert [r["verdict"] for r in report.regrade(finals, gs, judged, "sonnet") if r["run_id"] == rid] == ["correct"]
+    broken = {rid: {"opus": {"verdict": "invalid", "must": [False, False], "must_not": [False]}}}
+    assert [r["verdict"] for r in report.regrade(finals, gs, broken, "sonnet", "opus") if r["run_id"] == rid] == ["correct"]
+    second = report.second_look(raw, judged, "sonnet", "opus")
+    assert second == [rid]
+    text = report.render(raw, gs, judged, "sonnet", second=second, second_model="opus")
+    assert "| B | sonnet | 12 | 12 | 11 | 91.7 |" in text and "| B | sonnet | 1.20 | 24 | 11 | 0.109 |" in text
+    assert ("1 judge verdicts here are the second look's (opus), where it and the first judge (sonnet) disagree; "
+            "each is listed under \"Judge second look: disagreements\".") in text
+    assert "| run | question | judge sonnet | second look opus | verdict used |" in text
+    assert f"| {rid} | pl1-cp-01 | correct | wrong | wrong (second look, opus) |" in text
+    local = report.render(raw, gs, judged, "sonnet", local=True, second=second, second_model="opus")
+    assert f"| {rid} | wrong (second look, opus) |" in local

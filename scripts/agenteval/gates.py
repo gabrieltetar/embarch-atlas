@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .metrics import capped, family_of
+from .report import from_second_look
 
 PAIRED_MIN = 50
 REPORTED, PASSED, FAILED = "reported", "passed", "failed"
@@ -477,6 +478,12 @@ def moved(families: list[Family]) -> int:
     return sum(1 for f in families for s in f.sets for r in s.runs if r.get("reclassified"))
 
 
+def second_looks(families: list[Family]) -> str:
+    ids = sorted(r["run_id"] for f in families for s in f.sets for r in s.runs if from_second_look(r))
+    return ("Judge verdicts: where the second look and the first judge disagree, every gate and table here uses the second "
+            f"look's verdict; {len(ids)} final runs here take it" + (f": {', '.join(ids)}." if ids else "."))
+
+
 def render(families: list[Family]) -> str:
     priced = any(f.prices for f in families)
     lines = ["# Gate report (numbers and question ids only)", "", *served(families), "",
@@ -495,7 +502,8 @@ def render(families: list[Family]) -> str:
              "left out of D1's tokens, D2's dollars and the cost and effort medians; each arm's count is in the cost table.",
              "A run whose every path outside the view is a listing or an executable it ran or looked up is valid and counted in "
              "the cost table's lookup column; reading a file's contents outside the view makes it invalid. Stored attempts "
-             f"are read under that rule: {moved(families)} final runs here were reclassified when read.", ""]
+             f"are read under that rule: {moved(families)} final runs here were reclassified when read.",
+             second_looks(families), ""]
     for f in families:
         lines += render_family(f)
     return "\n".join(lines).rstrip("\n") + "\n"

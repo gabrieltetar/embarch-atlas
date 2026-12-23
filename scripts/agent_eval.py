@@ -96,13 +96,15 @@ def cmd_grade(a) -> int:
                 append_judged(path, rid, cfg.second_model, j)
                 looked += 1
         judged = report.load_judged(path)
-    regraded = report.regrade(finals, gs, judged, cfg.judge_model)
+    regraded = report.regrade(finals, gs, judged, cfg.judge_model, cfg.second_model)
     changed = sum(1 for x in regraded if x["verdict"] != finals[x["run_id"]].get("verdict"))
+    took = sorted(x["run_id"] for x in regraded if report.from_second_look(x))
     print(f"{len(finals)} final runs; {len(todo)} judge questions, {len(first)} judged by {cfg.judge_model}; "
           f"{made} judged now, {looked} second looks by {cfg.second_model}; {changed} verdicts differ on regrading")
     dis = report.second_look(raw, judged, cfg.judge_model, cfg.second_model)
     if dis is not None:
         print(f"second-look disagreements: {', '.join(dis) or 'none'}")
+    print(f"verdicts taken from the second look by {cfg.second_model}: {len(took)}" + (f" ({', '.join(took)})" if took else ""))
     return 0
 
 
@@ -132,7 +134,8 @@ def cmd_report(a) -> int:
     judged = report.load_judged(cfg.results / "judged.jsonl")
     splits = a.splits.split(",") if a.splits else cfg.splits
     text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
-                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model), splits=splits)
+                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model), splits=splits,
+                         second_model=cfg.second_model)
     if a.out:
         Path(a.out).write_text(text)
     else:
@@ -147,7 +150,7 @@ def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
     keep = {q["id"] for q in chosen}
     raw = [r for r in runner.stored_runs(cfg) if r.get("qid") in keep]
     judged = report.load_judged(cfg.results / "judged.jsonl")
-    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model)
+    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model, cfg.second_model)
     present = sorted({r["arm"] for r in runs})
     name = cfg.sample.name if cfg.sample else gs.path.stem
     family = cfg.sample.family if cfg.sample else "unnamed"

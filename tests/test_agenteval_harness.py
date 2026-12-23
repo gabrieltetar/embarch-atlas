@@ -437,6 +437,52 @@ def test_the_accuracy_and_cost_gates_leave_the_outside_rows_to_d8():
     assert "D1 to D4 and the cost table's dollars per correct answer read the questions inside the boundary only" in readme
 
 
+JUDGE_Q = {"id": "cube-04", "kind": "circuit-purpose", "difficulty": "medium", "q": "What is the log flash for?",
+           "type": "judge", "expect": {"must": ["It holds the event log"], "must_not": []},
+           "truth": "The log flash holds the event log", "cites": ["pl1-main.pdf p1 [text]"], "basis": "read", "bench": None,
+           "leak": "none", "needs": [{"fact": "the flash holds the event log", "source": "pl1-main.pdf p1", "plane": "board"}],
+           "split": "confirm"}
+
+
+def judgement(verdict: str) -> dict:
+    return {"verdict": verdict, "must": [verdict == "correct"], "must_not": [], "quotes_ok": [True]}
+
+
+def test_the_second_look_wins_a_disagreement_in_the_report_the_gates_and_the_cost_tables(tmp_path, monkeypatch, capsys):
+    t = make_cube(tmp_path)
+    t["golden"].write_text(t["golden"].read_text() + json.dumps(JUDGE_Q) + "\n")
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))
+    said = block({"answer": "It holds the event log"})
+    plan = stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]}, "lean": lambda qid: {"answer": RIGHT[qid], "tools": [LOOKUP]}},
+                     markers={"lean": "# Candidate map"})
+    data = json.loads(plan.read_text())
+    data["by_q"][answer.question_text(JUDGE_Q)] = {"A": {"answer": said}, "lean": {"answer": said, "tools": [LOOKUP]}}
+    plan.write_text(json.dumps(data))
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    with (t["results"] / "judged.jsonl").open("w") as f:
+        for rid, first, second in (("cube-04.A.sonnet.r1", "correct", "wrong"), ("cube-04.lean.sonnet.r1", "wrong", "correct")):
+            f.write(json.dumps({"run_id": rid, "model": "sonnet", "judgement": judgement(first)}) + "\n")
+            f.write(json.dumps({"run_id": rid, "model": "opus", "judgement": judgement(second)}) + "\n")
+    capsys.readouterr()
+    assert agent_eval.main(["grade", "--config", str(cfgp)]) == 0
+    out = capsys.readouterr().out
+    assert "verdicts taken from the second look by opus: 2 (cube-04.A.sonnet.r1, cube-04.lean.sonnet.r1)" in out
+    assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert "| cube-04.A.sonnet.r1 | cube-04 | correct | wrong | wrong (second look, opus) |" in text
+    assert "| cube-04.lean.sonnet.r1 | cube-04 | wrong | correct | correct (second look, opus) |" in text
+    assert "| cube-04.A.sonnet.r1 | wrong (second look, opus) | sealed |" in text
+    assert "| A | sonnet | 4 | 4 | 3 |" in text and "| lean | sonnet | 4 | 4 | 4 |" in text
+    assert JUDGE_Q["q"] not in text and JUDGE_Q["truth"] not in text
+    assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert ("Judge verdicts: where the second look and the first judge disagree, every gate and table here uses the "
+            "second look's verdict; 2 final runs here take it: cube-04.A.sonnet.r1, cube-04.lean.sonnet.r1.") in text
+    assert "| A | sonnet | 4 | 3 |" in text and "| lean | sonnet | 4 | 4 |" in text
+    assert JUDGE_Q["q"] not in text
+
+
 def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, monkeypatch, capsys):
     t = make_cube(tmp_path)
     cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))

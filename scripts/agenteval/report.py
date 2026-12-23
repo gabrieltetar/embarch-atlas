@@ -17,6 +17,7 @@ AGREEMENT_FLOOR = 0.9
 
 
 JUDGED = ("correct", "wrong", "abstained")
+SECOND_LOOK = "second look"
 
 
 def usable_judgement(r: dict, judged: dict[str, dict[str, dict]], judge_model: str) -> dict | None:
@@ -24,6 +25,24 @@ def usable_judgement(r: dict, judged: dict[str, dict[str, dict]], judge_model: s
         if j and j.get("verdict") in JUDGED:
             return j
     return None
+
+
+def disagree(a: dict, b: dict) -> bool:
+    return (a.get("must", []) + a.get("must_not", []) != b.get("must", []) + b.get("must_not", [])
+            or a.get("verdict") != b.get("verdict"))
+
+
+def judgement_used(r: dict, judged: dict[str, dict[str, dict]], judge_model: str,
+                   second_model: str | None) -> tuple[dict | None, str | None]:
+    first = usable_judgement(r, judged, judge_model)
+    second = judged.get(r["run_id"], {}).get(second_model) if second_model else None
+    if first and second and second.get("verdict") in JUDGED and disagree(first, second):
+        return second, f"{SECOND_LOOK}, {second_model}"
+    return first, (f"judge, {judge_model}" if first else None)
+
+
+def from_second_look(r: dict) -> bool:
+    return str(r.get("verdict_from") or "").startswith(SECOND_LOOK)
 
 
 def load_judged(path: Path) -> dict[str, dict[str, dict]]:
@@ -39,7 +58,7 @@ def load_judged(path: Path) -> dict[str, dict[str, dict]]:
 
 
 def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]],
-            judge_model: str) -> list[dict]:
+            judge_model: str, second_model: str | None = None) -> list[dict]:
     qby = gs.by_id()
     out = []
     for rid in sorted(records):
@@ -50,9 +69,14 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
         block = r.get("answer")
         if r.get("status") == "valid" and block is not None:
             if q["type"] == "judge":
-                j = usable_judgement(r, judged, judge_model)
+                first = usable_judgement(r, judged, judge_model)
+                j, source = judgement_used(r, judged, judge_model, second_model)
                 r["verdict"] = j["verdict"] if j else "unjudged"
                 r["judge"] = j
+                if source:
+                    r["verdict_from"] = source
+                if j is not first:
+                    r["first_judge"] = first
             else:
                 r["verdict"] = grade_mod.grade(q, block).verdict
             r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"))
@@ -275,8 +299,22 @@ def second_look(raw: list[dict], judged: dict[str, dict[str, dict]], judge_model
     pairs = {rid: (j, judged[rid][second_model]) for rid, j in first.items() if second_model in judged.get(rid, {})}
     if not pairs:
         return None
-    return sorted(rid for rid, (a, b) in pairs.items()
-                  if a["must"] + a["must_not"] != b["must"] + b["must_not"] or a["verdict"] != b["verdict"])
+    return sorted(rid for rid, (a, b) in pairs.items() if disagree(a, b))
+
+
+def second_look_rows(second: list[str], runs: list[dict], judged: dict[str, dict[str, dict]], judge_model: str,
+                     second_model: str | None) -> list[str]:
+    by = {r["run_id"]: r for r in runs}
+    out = [f"| run | question | judge {judge_model} | second look {second_model or '-'} | verdict used |", "|---|---|---|---|---|"]
+    for rid in second:
+        r = by.get(rid)
+        if r is None:
+            continue
+        first = r.get("first_judge") or r.get("judge") or {}
+        other = judged.get(rid, {}).get(second_model) if second_model else None
+        used = r["verdict"] + (f" ({r['verdict_from']})" if r.get("verdict_from") else "")
+        out.append(f"| {rid} | {r['qid']} | {first.get('verdict') or '-'} | {(other or {}).get('verdict') or '-'} | {used} |")
+    return out if len(out) > 2 else [*out, "| - | none | - | - | - |"]
 
 
 def table_spend(raw: list[dict]) -> list[str]:
@@ -297,16 +335,20 @@ def table_spend(raw: list[dict]) -> list[str]:
     return out
 
 
+def verdict_cell(r: dict) -> str:
+    return r["verdict"] + (f" ({r['verdict_from']})" if from_second_look(r) else "")
+
+
 def detail(runs: list[dict]) -> list[str]:
     out = ["| run | verdict | confidence | label | answer | reason | tools | lookups | by hand | $ |",
            "|---|---|---|---|---|---|---:|---:|---:|---:|"]
     for r in sorted(runs, key=lambda r: r["run_id"]):
         if r.get("split") in golden_mod.SEALED:
-            out.append(f"| {r['run_id']} | {r['verdict']} | sealed | sealed | sealed | sealed | - | - | - | - |")
+            out.append(f"| {r['run_id']} | {verdict_cell(r)} | sealed | sealed | sealed | sealed | - | - | - | - |")
             continue
         b = r.get("answer") or {}
         text = json.dumps(b.get("answer"), ensure_ascii=False)[:80].replace("|", "/")
-        out.append(f"| {r['run_id']} | {r['verdict']} | {b.get('confidence') or '-'} | {b.get('label') or '-'} | {text} | "
+        out.append(f"| {r['run_id']} | {verdict_cell(r)} | {b.get('confidence') or '-'} | {b.get('label') or '-'} | {text} | "
                    f"{str(r.get('reason') or '-')[:60].replace('|', '/')} | {sum((r['metrics'].get('tool_calls') or {}).values())} | "
                    f"{r['metrics'].get('lookups') or 0} | {r['metrics'].get('by_hand') or 0} | {_cost(r):.3f} |")
     return out
@@ -314,12 +356,12 @@ def detail(runs: list[dict]) -> list[str]:
 
 def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]] | None = None,
            judge_model: str = "sonnet", local: bool = False, second: list[str] | None = None,
-           splits: list[str] | None = None) -> str:
+           splits: list[str] | None = None, second_model: str | None = None) -> str:
     if splits:
         keep = {q["id"] for q in gs.in_splits(splits)}
         raw = [r for r in raw if r.get("qid") in keep]
     finals = {r["run_id"]: r for r in raw if r.get("final")}
-    runs = regrade(finals, gs, judged or {}, judge_model)
+    runs = regrade(finals, gs, judged or {}, judge_model, second_model)
     shas = sorted({r.get("golden_sha256") for r in raw if r.get("golden_sha256")})
     lines = ["# Agent eval report" + (" (local detail: holds answers, never publish)" if local else " (numbers and question ids only)"), ""]
     lines.append(f"Golden set sha256 `{gs.sha256}`, {len(gs.questions)} questions; graded now against it.")
@@ -333,6 +375,10 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
                      f"{sum(1 for r in moved if 'superseded_by' in r)} no longer final; each is listed under \"Attempts read under the lookup rule\".")
     if splits:
         lines.append(f"Splits: {', '.join(splits)}.")
+    took = sum(1 for r in runs if from_second_look(r))
+    if took:
+        lines.append(f"{took} judge verdicts here are the second look's ({second_model}), where it and the first judge ({judge_model}) "
+                     f"disagree; each is listed under \"Judge second look: disagreements\".")
     if local and any(r.get("split") in golden_mod.SEALED for r in runs):
         lines.append("Confirm and vault questions show their id and verdict only.")
     mixed = [f"{a} {m}: {', '.join(headline(rs)['models'])}" for (a, m), rs in cells(runs).items() if len(headline(rs)["models"]) > 1]
@@ -354,8 +400,7 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
         ("Attempts read under the lookup rule", lookup_rule_rows(raw, local)),
     ]
     if second is not None:
-        rows = [f"| {rid} | {rid.split('.')[0]} |" for rid in second] or ["| - | none |"]
-        sections.append(("Judge second look: disagreements", ["| run | question |", "|---|---|", *rows]))
+        sections.append(("Judge second look: disagreements", second_look_rows(second, runs, judged or {}, judge_model, second_model)))
     if local:
         sections.append(("Every final run", detail(runs)))
     for title, table in sections:
