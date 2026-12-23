@@ -26,7 +26,7 @@ STT_OBJECT, STT_FUNC, STT_FILE = 1, 2, 4
 SHN_UNDEF, SHN_ABS = 0, 0xFFF1
 SHF_ALLOC = 2
 IRQ_BASE = 16
-KEYWORDS = {"if", "while", "for", "switch", "return", "sizeof", "else", "do", "case", "default", "break", "continue", "goto",
+KEYWORDS = {"if", "while", "for", "switch", "return", "sizeof", "volatile", "__volatile__", "_Alignof", "alignof", "else", "do", "case", "default", "break", "continue", "goto",
             "__asm", "__asm__", "asm", "__ASM", "typedef", "defined", "__attribute__", "__typeof__", "typeof", "_Static_assert"}
 JUMPS = ("return", "break", "continue", "goto")
 ASSIGN_OPS = ("<<=", ">>=", "|=", "&=", "^=", "+=", "-=", "*=", "/=", "%=", "=")
@@ -54,7 +54,9 @@ ADDR_OP = re.compile(r"\(DW_OP_addr: ([0-9a-f]+)\)")
 MACRO_OFFSET = re.compile(r"^\s*Offset:\s+(0x[0-9a-f]+|\d+)\s*$")
 MACRO_OP = re.compile(r"^\s*DW_MACRO_(\w+)(?:\s*-\s*(.*))?$")
 MAP_REGION = re.compile(r"^(\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)(?:\s+(\S+))?\s*$")
-DISCARD = re.compile(r"^\s*(\.(?:text|rodata|data|bss)\.(\S+))\s*(?:0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+))?\s*$")
+DISCARD = re.compile(r"^\s(\.\S+)\s*(?:0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+))?\s*$")
+NAMED_SECTION = re.compile(r"^\.(?:text|rodata|data|bss)\.(\S+)$")
+CORE_WRITE = re.compile(r"^__set_([A-Z][A-Z_]*)$")
 DISCARD_TAIL = re.compile(r"^\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+)\s*$")
 QUANTITY_TEXT = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s?(GHz|MHz|kHz|KHz|Hz|ms|us|µs|ns|s|mV|V|mA|uA|µA|A|KB|kB|Kbytes|bytes)(?![\w])")
 QUANTITY_UNITS = {"GHz": "GHz", "MHz": "MHz", "kHz": "kHz", "KHz": "kHz", "Hz": "Hz", "ms": "ms", "us": "us", "µs": "us", "ns": "ns",
@@ -78,6 +80,8 @@ IOC_DRIVE = {"GPIO_MODE_OUTPUT_PP": "push-pull", "GPIO_MODE_OUTPUT_OD": "open-dr
 IOC_LEVEL = {"GPIO_PIN_SET": "high", "GPIO_PIN_RESET": "low"}
 NO_CLOCK = "the silicon plane holds no clock (clk) fact for this chip, so the clock that feeds a peripheral cannot be named"
 SOURCE_MACRO = "!source-macro"
+IOC_KEYS_FOR = {"function": ("Signal",), "direction": ("Signal",), "drive": ("GPIO_ModeDefaultOutputPP", "GPIO_Mode"),
+                "pull": ("GPIO_PuPd", "GPIO_Pu")}
 SETTING_MEMBERS = {"pull": ("Pull",), "speed": ("Mode", "Speed"), "signal": ("Mode", "Alternate")}
 AF_DIRECTION = "an alternate-function pin's direction is set by the peripheral signal it carries; the init code does not state it"
 
@@ -177,7 +181,7 @@ def slice_version(role: str, name: str, text: str) -> str | None:
         return st.digest("macro\n" + "\n".join(found)) if found else None
     if role == "config-symbol":
         values = ioc_pairs(text)
-        return st.digest("ioc\n" + values[name][0]) if name in values else None
+        return st.digest("ioc\n" + values[name][0]) if name in values else st.digest("ioc-absent\n" + name)
     return None
 
 
@@ -188,6 +192,9 @@ def statement_texts(body: str, target: str) -> list[str]:
     if close < 0:
         return []
     out = []
+    if target.startswith("remark:"):
+        want = target[len("remark:"):]
+        return [c for c in (clean_comment(x[2]) for x in mask(body)[1]) if c and st.text_hash(c) == want]
     callee = target[len("call:"):] if target.startswith("call:") else None
     for e in statements(body, masked, open_at + 1, close):
         if callee is not None:
@@ -511,10 +518,11 @@ class Expander:
 
 
 class Evaluator:
-    def __init__(self, toks: list[str], enums: Mapping[str, int]):
+    def __init__(self, toks: list[str], enums: Mapping[str, int], objects: Mapping[str, tuple[int, bool]] | None = None):
         self.t = [x for x in toks if x not in ("__IO", "volatile", "const")]
         self.i = 0
         self.enums = enums
+        self.objects = objects or {}
         self.unsigned = False
 
     def run(self) -> int | None:
@@ -590,6 +598,9 @@ class Evaluator:
             if t == "~":
                 self.unsigned = True
             return {"-": -v, "+": v, "~": ~v, "!": int(not v)}[t]
+        if t == "&" and self.i + 1 < len(self.t) and self.t[self.i + 1] in self.objects:
+            self.take()
+            return self.objects[self.take()][0]
         if t == "(":
             if self.is_cast():
                 while self.take() != ")":
@@ -614,6 +625,8 @@ class Evaluator:
             return scalar(m.group(1))
         if t in self.enums:
             return self.enums[t]
+        if t in self.objects and self.objects[t][1]:
+            return self.objects[t][0]
         if t.startswith("'") and len(t) == 3:
             return ord(t[1])
         raise ValueError(t)
@@ -792,7 +805,7 @@ class Image:
         self.img = ctx.image_id
         self.cfg = dict(image.get(NAME) or {})
         self.drives = dict(self.cfg.get("drives") or DRIVES)
-        self.folder = Path(ctx.folder)
+        self.folder = self.output_folder(ctx)
         names = sorted((ctx.request.get("roots") or {FW: "firmware"}).keys())
         self.roots = {n: Path(ctx.roots[n]) for n in names if n in ctx.roots}
         top = os.path.commonpath([str(p) for p in self.roots.values()]) if len(self.roots) > 1 else None
@@ -818,6 +831,14 @@ class Image:
         self.nvic: dict[str, dict[str, tuple[Any, set[str], list[dict]]]] = {}
         self.symb_of: dict[str, str] = {}
         self.gpio_deps: set[str] = set()
+
+    @staticmethod
+    def output_folder(ctx: Any) -> Path:
+        text = str(ctx.folder)
+        m = re.match(r"^([A-Za-z0-9_-]{2,}):(.*)$", text)
+        if m and m.group(1) in ctx.roots:
+            return Path(ctx.roots[m.group(1)]) / m.group(2) if m.group(2) else Path(ctx.roots[m.group(1)])
+        return Path(text)
 
     def native(self, text: str) -> str:
         t = text.replace("\\", "/")
@@ -998,8 +1019,31 @@ class Image:
             if d["tag"] == "variable" and d["depth"] == 1 and "name" in at and ADDR_OP.search(at.get("location", "")):
                 addr = int(ADDR_OP.search(at["location"]).group(1), 16)
                 self.globals.append({"name": at["name"], "unit": d["unit"], "addr": addr, "type": self.type_name(at.get("type")),
-                                     "external": "external" in at, "linked": self.alloc(addr)})
+                                     "external": "external" in at, "linked": self.alloc(addr), "array": self.is_array(at.get("type"))})
+        self.inline_lines: dict[str, set[int]] = {}
+        for d in dies.values():
+            at = d["at"]
+            if d["tag"] != "inlined_subroutine" or self.int_at(at, "call_file") != 1 or "call_line" not in at:
+                continue
+            low = at.get("low_pc") or at.get("entry_pc")
+            if low and self.alloc(int(low.split()[-1], 0)) and d["unit"] is not None and d["unit"].path:
+                self.inline_lines.setdefault(d["unit"].path, set()).add(self.int_at(at, "call_line"))
+        self.objects: dict[str, tuple[int, bool]] = {}
+        for g in sorted(self.globals, key=lambda g: (g["name"], g["addr"])):
+            if g["linked"]:
+                self.objects.setdefault(g["name"], (g["addr"], g["array"]))
         self.read_lines()
+
+    def is_array(self, ref: str | None, depth: int = 0) -> bool:
+        m = REF.search(ref or "")
+        d = self.dies.get(int(m.group(1), 16)) if m else None
+        if d is None or depth > 12:
+            return False
+        if d["tag"] == "array_type":
+            return True
+        if d["tag"] in ("typedef", "volatile_type", "const_type"):
+            return self.is_array(d["at"].get("type"), depth + 1)
+        return False
 
     def int_at(self, at: Mapping[str, str], name: str) -> int | None:
         try:
@@ -1155,7 +1199,7 @@ class Image:
     def linked(self, rel: str, a: int, b: int) -> bool:
         rows = self.line_index.get(rel) or []
         k = bisect.bisect_left(rows, a)
-        return k < len(rows) and rows[k] <= b
+        return (k < len(rows) and rows[k] <= b) or any(a <= n <= b for n in self.inline_lines.get(rel, ()))
 
     def make_sources(self) -> None:
         L = self.L
@@ -1194,8 +1238,7 @@ class Image:
             self.ioc_rel = None
         self.ioc_src = self.file_source(self.ioc_rel, "ioc") if self.ioc_rel else None
         globs = sorted({f"{d}/*" if not d.endswith(":") else f"{d}*" for d in self.read_dirs})
-        self.set_all = L.set_source(f"src:set:{self.slug}:all", "all", members | ({self.ioc_src} if self.ioc_src else set()), globs,
-                                    path=f"the inputs of {self.slug}")
+        self.set_all = L.set_source(f"src:set:{self.slug}:all", "all", members, globs, path=f"the inputs of {self.slug}")
         if self.ioc_src:
             self.set_config = L.set_source(f"src:set:{self.slug}:config", "config", [self.ioc_src], [":".join(self.loc[self.ioc_rel])],
                                            path=f"the CubeMX configuration of {self.slug}")
@@ -1309,7 +1352,7 @@ class Image:
     def evaluate(self, text: str, unit: Unit, bind: Mapping[str, str] | None = None) -> int | None:
         toks = Expander(unit.macros, (), bind).expand(self.subscripts(tokens(text), unit, bind))
         toks = self.subscripts(toks, unit, bind)
-        return Evaluator(toks, self.enums).run()
+        return Evaluator(toks, self.enums, self.objects).run()
 
     def subscripts(self, toks: list[str], unit: Unit, bind: Mapping[str, str] | None) -> list[str]:
         arrays = self.arrays(unit)
@@ -1433,7 +1476,7 @@ class Image:
         linked = {u.path for u in self.units if u.path}
         project = [self.files[t] for t in sorted(self.files) if posixpath.basename(t) in PROJECT_FILES]
         for path in sorted(linked | set(self.compiled().values())):
-            deps = ([self.files[path]] if path in self.files else []) + project
+            deps = project or ([self.files[path]] if path in self.files else [])
             self.L.fact(f"unit:{self.slug}:{st.esc(path)}", {"path": path, "linked": path in linked},
                         [{"src": self.out_elf if path in linked else (self.out_map or self.out_elf), "key": path}], image=self.img,
                         deps=deps or None)
@@ -1519,20 +1562,32 @@ class Image:
             if u.path:
                 objects[posixpath.splitext(posixpath.basename(u.path))[0]] = u
         i = start + 1
+        custom: dict[tuple[str, str], int | None] = {}
         while i < len(lines) and not lines[i].startswith("Memory Configuration"):
             m = DISCARD.match(lines[i])
             if m:
-                section, name = m.group(1), m.group(2)
-                size, obj = m.group(3), m.group(4)
+                section, size, obj = m.group(1), m.group(2), m.group(3)
                 if obj is None and i + 1 < len(lines):
                     t = DISCARD_TAIL.match(lines[i + 1])
                     if t:
                         size, obj = t.group(1), t.group(2)
                         i += 1
                 unit = objects.get(posixpath.splitext(posixpath.basename(obj.replace("\\", "/")))[0]) if obj else None
-                if unit is not None:
-                    out.append((name, section, int(size, 16) if size else None, unit))
+                named = NAMED_SECTION.match(section)
+                if unit is not None and named:
+                    out.append((named.group(1), section, int(size, 16) if size else None, unit))
+                elif unit is not None and unit.path:
+                    custom[(unit.path, section)] = int(size, 16) if size else None
             i += 1
+        seen = {(n, u.path) for n, _, _, u in out}
+        for g in sorted(self.globals, key=lambda g: (g["name"], g["addr"])):
+            unit = g["unit"]
+            if g["linked"] or not unit or not unit.path or (g["name"], unit.path) in seen or not self.exists(unit.path):
+                continue
+            section = section_attribute(self.text(unit.path), g["name"])
+            if section and (unit.path, section) in custom:
+                out.append((g["name"], section, custom[(unit.path, section)], unit))
+                seen.add((g["name"], unit.path))
         return out
 
     def link_facts(self) -> None:
@@ -1726,7 +1781,8 @@ class Image:
                 if open_at < a < close:
                     t = clean_comment(body)
                     if t:
-                        self.remark(t, rel, f.name, fn, None, [fcite[0]], [fslice])
+                        sid = self.part_slice(rel, f.name, f"remark:{st.text_hash(t)}") or fslice
+                        self.remark(t, rel, f.name, fn, None, [{"src": sid, "key": self.L.sources[sid]["key"]}], [sid])
 
     def part_slice(self, rel: str, fn: str, target: str) -> str | None:
         file_id = self.files.get(rel)
@@ -1771,11 +1827,15 @@ class Image:
         macro = f.unit.macros.get(name)
         if macro is not None and macro.params is not None:
             return
-        known = name in self.symb_of or any(g.name == name for g in self.funcs)
-        if not known:
+        if name in KEYWORDS or (macro is not None and macro.params is None):
             return
         self.ordered(fn, "call", name, {"caller": fn, "callee": name, "args": args}, cites, [fslice])
         self.calls.setdefault(name, []).append((fn, args, {fslice}, f.unit))
+        core = CORE_WRITE.match(name)
+        if core and len(args) == 1:
+            target = {"periph": None, "reg": core.group(1), "type": "core", "via": None}
+            expanded = " ".join(Expander(f.unit.macros, set(self.periph_names())).expand(tokens(args[0])))
+            self.regop_fact(f, fn, target, "=", args[0], expanded, args[0], cites, {fslice} | self.used_macros(args[0], f.unit))
 
     def assign_fact(self, f: Func, fn: str, lhs: str, op: str, rhs: str, cites: list[dict], fslice: str) -> None:
         target = " ".join(lhs.split())
@@ -1852,7 +1912,12 @@ class Image:
         clear = op == "&=" and strip_parens(rhs_x).startswith("~")
         kind = "clear" if clear else REG_OPS.get(op, "write" if op == "=" else "modify")
         value_text = strip_parens(rhs_x)[1:] if clear else rhs_x
-        value = Evaluator(tokens(value_text), self.enums).run() if value_text else None
+        modify = modify_parts(rhs_x) if op == "=" else None
+        if modify:
+            kind = "modify"
+            value_text = modify[1]
+        value = Evaluator(tokens(value_text), self.enums, self.objects).run() if value_text else None
+        mask_value = Evaluator(tokens(modify[0]), self.enums, self.objects).run() if modify else (value if kind in ("set", "clear") else None)
         periph = target["periph"]
         name = f"{periph or target['type'] or 'REG'}.{target['reg']}"
         v: dict[str, Any] = {"in": fn, "on": target["reg"], "type": target["type"], "via": target["via"], "op": kind}
@@ -1863,9 +1928,9 @@ class Image:
             reg = f"reg:{self.chip_name}:{st.esc(periph)}:{st.esc(target['reg'])}"
             if self.L.get(reg) is not None:
                 v["reg"] = reg
-                if kind in ("set", "clear") and value is not None and value > 0 and value & (value - 1) == 0:
-                    bit = value.bit_length() - 1
-                    hits = [a for a, lsb, width in self.fields_of(reg) if lsb == bit and width == 1]
+                span = bit_span(mask_value)
+                if span:
+                    hits = [a for a, lsb, width in self.fields_of(reg) if (lsb, width) == span]
                     if hits:
                         v["field"] = hits[0]
         if value is not None:
@@ -1873,7 +1938,14 @@ class Image:
             v["expr"] = expr if expr != str(value) else None
         else:
             v["expr"] = expr
+        refs = self.symbol_refs(expr, f.unit)
+        if refs:
+            v["refs"] = refs
         self.ordered(fn, "regop", name, v, cites, sorted(deps))
+
+    def symbol_refs(self, text: str, unit: Unit) -> list[str]:
+        names = set(tokens(" ".join(Expander(unit.macros, set(self.periph_names())).expand(tokens(text)))))
+        return sorted({self.symb_of[n] for n in names if n in self.objects and n in self.symb_of})
 
     def macro_statement(self, f: Func, fn: str, name: str, source: str, params: Mapping[str, str], cites: list[dict], fslice: str,
                         project: bool) -> None:
@@ -2013,6 +2085,7 @@ class Image:
             v["label"] = label
         if stated:
             v["stated"] = stated
+            deps |= {self.ioc_slice(st.unesc(row["by"].split(":", 2)[2])) for row in stated if row["by"].startswith("sym:")}
         self.L.fact(self.use_address(aspect, subject, setting), v, cites, prov, image=self.img, deps=clean(deps))
 
     def use_address(self, aspect: str, subject: str, setting: str) -> str:
@@ -2173,9 +2246,10 @@ class Image:
             sid = self.ioc_slice(key)
             self.use("pin", subject, setting, value, [{"src": self.ioc_src, "key": key}, {"src": sid, "key": key}], [sid], basis="inferred",
                      how="ioc", prov="proposed", label=label if setting == "function" else None)
-        searched = sorted({self.ioc_slice(k) for k, _ in keys.values()} | {self.ioc_src} | set(self.gpio_deps))
+        prefix = next(iter(keys.values()))[0].rpartition(".")[0]
         for setting in st.contract()["frame"]["pin"]["required"]:
             if setting not in said:
+                searched = {self.ioc_slice(f"{prefix}.{k}") for k in IOC_KEYS_FOR[setting]} | set(self.gpio_deps)
                 self.use_gap("pin", subject, setting, "only the .ioc names this pin, and it does not state this setting; no init code configures it",
                              searched, how="ioc")
 
@@ -2239,8 +2313,8 @@ class Image:
                 self.use("periph", subject, f"parameter.{param}", resolved, [{"src": self.ioc_src, "key": key}, {"src": sid, "key": key}],
                          [sid], basis="inferred", how="ioc", prov="proposed")
             done.add(periph)
-            self.use_gap("periph", subject, "enabled", "only the .ioc names this peripheral; no init code enables it", [self.ioc_src],
-                         how="ioc")
+            self.use_gap("periph", subject, "enabled", "only the .ioc names this peripheral; no init code enables it",
+                         [self.ioc_slice(f"{ip}.IPParameters")] + sorted(self.gpio_deps), how="ioc")
         subjects = set()
         for x in list(self.L.facts.values()):
             if x["kind"] == "use" and x["scope"]["image"] == self.img and x["v"]["aspect"] == "periph":
@@ -2382,3 +2456,51 @@ def json_key(value: Any) -> str:
 
 def read(ctx: Any, image: Mapping[str, Any]) -> dict:
     return Image(ctx, image).run()
+
+
+def section_attribute(text: str, name: str) -> str | None:
+    for m in re.finditer(rf"\b{re.escape(name)}\b[^;{{}}]*?__attribute__\s*\(\(\s*(?:__)?section(?:__)?\s*\(\s*\"([^\"]+)\"", text):
+        return m.group(1)
+    return None
+
+
+def modify_parts(rhs: str) -> tuple[str, str] | None:
+    t = strip_parens(rhs)
+    parts = [p for p in split_level(t, "|")]
+    if len(parts) != 2:
+        return None
+    keep, setting = strip_parens(parts[0]), parts[1]
+    ands = split_level(keep, "&")
+    if len(ands) != 2:
+        return None
+    cleared = strip_parens(ands[1])
+    if not cleared.startswith("~") or "->" not in ands[0]:
+        return None
+    return cleared[1:].strip(), setting.strip()
+
+
+def split_level(text: str, sep: str) -> list[str]:
+    out, depth, cur, i = [], 0, [], 0
+    while i < len(text):
+        c = text[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        if c == sep and depth == 0 and text[i + 1:i + 2] != sep and (i == 0 or text[i - 1] != sep):
+            out.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def bit_span(mask: int | None) -> tuple[int, int] | None:
+    if not mask or mask < 0:
+        return None
+    lsb = (mask & -mask).bit_length() - 1
+    width = (mask >> lsb).bit_length()
+    return (lsb, width) if (mask >> lsb) == (1 << width) - 1 else None

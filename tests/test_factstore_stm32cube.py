@@ -179,3 +179,61 @@ def test_the_binding_reads_a_tool_version_from_the_store():
     assert stm32cube.slice_version("macro", "X", "#define X 1\n#define Y 2\n") != stm32cube.slice_version("macro", "X", "#define X 2\n")
     assert stm32cube.slice_version("initializer", "f", "int f(void)\n{\n  return 1;\n}\n// tail\n") == \
         stm32cube.slice_version("initializer", "f", "int f(void)\n{\n  return 1;\n}\n// another tail\n")
+
+
+def test_an_always_inline_core_register_write_is_a_call_and_a_register_write(made):
+    _, store, _ = made
+    call = fact(store, "call:lampkit:main>__set_CONTROL")
+    assert call["v"]["args"] == ["MODE_USER | STACK_SPLIT"]
+    write = fact(store, "regop:lampkit:main>core.CONTROL")
+    assert write["v"]["on"] == "CONTROL" and write["v"]["op"] == "write" and write["v"]["value"] == 3
+    assert write["v"]["expr"] == "MODE_USER | STACK_SPLIT"
+
+
+def test_a_register_written_with_an_array_address_resolves_it_through_the_symbol_table(made):
+    _, store, _ = made
+    pool = fact(store, "symb:lampkit:stack_pool")
+    write = fact(store, "regop:lampkit:main>core.PSP")
+    assert write["v"]["value"] == int(pool["v"]["addr"], 16) + 0x40
+    assert write["v"]["refs"] == ["symb:lampkit:stack_pool"] and "stack_pool" in write["v"]["expr"]
+
+
+def test_a_read_modify_write_names_the_field_it_clears_and_the_value_it_sets(made):
+    _, store, _ = made
+    drive = fact(store, "regop:lampkit:main>RCC.CR")
+    assert drive["v"]["op"] == "modify" and drive["v"]["value"] == 0 and drive["v"]["field"] == "field:kx100:RCC:CR:DRV"
+    assert drive["v"]["expr"] == "__HAL_RCC_DRIVE_CONFIG(RCC_DRIVE_LOW)"
+
+
+def test_an_array_the_linker_dropped_from_its_own_section_is_an_unlinked_symbol(made):
+    _, store, _ = made
+    spare = fact(store, "symb:lampkit:spare_table")
+    assert spare["v"]["linked"] is False and spare["v"]["section"] == ".spareSection" and spare["v"]["size"] == 16
+    assert "addr" not in spare["v"] and spare["v"]["unit"] == "unit:lampkit:Projects/lampkit/Src/main.c"
+
+
+def test_an_ioc_edit_stales_its_key_and_leaves_what_the_elf_holds_fresh(made):
+    t, store, root = made
+    d = fx.make(root, "d")
+    path = d["tree"]["fw"] / "lampkit.ioc"
+    path.write_text(path.read_text().replace("TMR2.Prescaler=15999", "TMR2.Prescaler=7999"))
+    seen = readers.versions(store, d["roots"])
+    marks = st.marks(store, seen["versions"])
+    stale = {k.split("|")[0] for k, m in marks.items() if m["mark"] != "fresh"}
+    assert stale == {"sym:lampkit:TMR2.Prescaler", "use:lampkit:periph:TMR2#parameter.Prescaler"}
+
+
+def test_an_update_through_the_build_root_equals_a_rebuild_of_the_edited_tree(made):
+    t, store, root = made
+    e = fx.make(root, "e")
+    path = e["tree"]["fw"] / "Src" / "main.c"
+    path.write_text(path.read_text().replace("HAL_NVIC_SetPriority(EXTI4_15_IRQn, 2, 0)", "HAL_NVIC_SetPriority(EXTI4_15_IRQn, 3, 0)"))
+    fx.build(e["tree"], root / "e" / "out")
+    seen = readers.versions(store, e["roots"])
+    marks = st.marks(store, seen["versions"])
+    assert marks["use:lampkit:irq:EXTI4_15#priority|*"]["mark"] == "stale"
+    assert marks["use:lampkit:irq:EXTI4_15#enabled|*"]["mark"] == "fresh"
+    updated = readers.update(store, e["roots"], root / "e-updated")
+    rebuilt = readers.build(e["roots"], e["request"], root / "e-rebuilt")
+    assert updated.manifest["content"] == rebuilt.manifest["content"]
+    assert fact(rebuilt, "use:lampkit:irq:EXTI4_15#priority")["v"]["value"] == 3

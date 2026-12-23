@@ -29,8 +29,20 @@ typedef enum { EXTI4_15_IRQn = 7, TMR2_IRQn = 15 } IRQn_Type;
 #define GPIOC ((GPIO_TypeDef *) GPIOC_BASE)
 #define RCC_ENR_GPIOAEN (0x1UL << 0U)
 #define RCC_ENR_TMR2EN (0x1UL << 4U)
+#define RCC_CR_DRV (0x3UL << 3U)
 #define SET_BIT(REG, BIT) ((REG) |= (BIT))
 #define CLEAR_BIT(REG, BIT) ((REG) &= ~(BIT))
+#define READ_REG(REG) ((REG))
+#define WRITE_REG(REG, VAL) ((REG) = (VAL))
+#define MODIFY_REG(REG, CLEARMASK, SETMASK) WRITE_REG((REG), (((READ_REG(REG)) & (~(CLEARMASK))) | (SETMASK)))
+static inline __attribute__((always_inline)) void __set_CONTROL(uint32_t control)
+{
+  __asm volatile ("" : : "r" (control) : "memory");
+}
+static inline __attribute__((always_inline)) void __set_PSP(uint32_t stack)
+{
+  __asm volatile ("" : : "r" (stack) : "memory");
+}
 #endif
 """
 
@@ -53,6 +65,9 @@ typedef struct { TMR_TypeDef *Instance; struct { uint32_t Prescaler; uint32_t Pe
 #define GPIO_SPEED_FREQ_HIGH 0x00000002u
 #define __HAL_RCC_GPIOA_CLK_ENABLE() do { SET_BIT(RCC->ENR, RCC_ENR_GPIOAEN); } while(0U)
 #define __HAL_RCC_TMR2_CLK_ENABLE() do { SET_BIT(RCC->ENR, RCC_ENR_TMR2EN); } while(0U)
+#define RCC_DRIVE_LOW 0x00000000U
+#define RCC_DRIVE_HIGH (0x3UL << 3U)
+#define __HAL_RCC_DRIVE_CONFIG(DRIVE) MODIFY_REG(RCC->CR, RCC_CR_DRV, (DRIVE))
 void HAL_GPIO_Init(GPIO_TypeDef *GPIOx, GPIO_InitTypeDef *init);
 void HAL_NVIC_SetPriority(IRQn_Type IRQn, uint32_t pre, uint32_t sub);
 void HAL_NVIC_EnableIRQ(IRQn_Type IRQn);
@@ -102,17 +117,25 @@ MAIN_H = """#ifndef MAIN_H
 /* the tick runs from the 16 MHz oscillator */
 #define TICK_PRESCALER (16000U - 1U)
 #define TICK_PERIOD 999U
+#define MODE_USER 0x01U
+#define STACK_SPLIT 0x02U
+#define POOL_SIZE 0x40U
 #endif
 """
 
 MAIN_C = """#include "main.h"
 TMR_HandleTypeDef htmr2;
+uint8_t stack_pool[POOL_SIZE];
+uint8_t spare_table[16] __attribute__((section(".spareSection")));
 static void lamp_init(void);
 static void knob_init(void);
 int main(void)
 {
   lamp_init();
   knob_init();
+  __HAL_RCC_DRIVE_CONFIG(RCC_DRIVE_LOW);
+  __set_PSP((uint32_t)(uintptr_t)stack_pool + POOL_SIZE);
+  __set_CONTROL(MODE_USER | STACK_SPLIT);
   __HAL_RCC_TMR2_CLK_ENABLE();
   htmr2.Instance = TMR2;
   htmr2.Init.Prescaler = TICK_PRESCALER;
@@ -259,11 +282,12 @@ def atlas(root: Path, t: dict) -> dict:
     put(folder / "peripherals.json", json.dumps({"device": CHIP, "cpu": {"name": "CM0+"}, "interrupts": [
         {"names": ["EXTI4_15"], "peripherals": [], "value": 7}, {"names": ["TMR2"], "peripherals": ["TMR2"], "value": 15}],
         "peripherals": {k: {"base": b, "group": g} for k, (b, g) in peripherals.items()}}))
-    put(folder / "records" / "register.jsonl", json.dumps({"doc": "kx100-svd", "id": "kx100.reg.RCC.ENR", "kind": "register", "addr": "0x40021004",
-                                                           "name": "ENR", "reset": "0x0", "width": 32, "prov": "deterministic"}) + "\n")
-    put(folder / "records" / "field.jsonl", json.dumps({"doc": "kx100-svd", "id": "kx100.reg.RCC.ENR.GPIOAEN", "kind": "field",
-                                                        "reg": "kx100.reg.RCC.ENR", "name": "GPIOAEN", "bits": [0, 0],
-                                                        "prov": "deterministic"}) + "\n")
+    registers = [{"doc": "kx100-svd", "id": f"kx100.reg.RCC.{name}", "kind": "register", "addr": addr, "name": name, "reset": "0x0", "width": 32,
+                  "prov": "deterministic"} for name, addr in (("CR", "0x40021000"), ("ENR", "0x40021004"))]
+    fields = [{"doc": "kx100-svd", "id": f"kx100.reg.RCC.{reg}.{name}", "kind": "field", "reg": f"kx100.reg.RCC.{reg}", "name": name, "bits": bits,
+               "prov": "deterministic"} for reg, name, bits in (("ENR", "GPIOAEN", [0, 0]), ("CR", "DRV", [4, 3]))]
+    put(folder / "records" / "register.jsonl", "".join(json.dumps(r) + "\n" for r in registers))
+    put(folder / "records" / "field.jsonl", "".join(json.dumps(r) + "\n" for r in fields))
     return {"hw": hw, "atlas": atlas}
 
 
@@ -277,6 +301,6 @@ def make(root: Path, side: str = "a") -> dict:
                "images": [{"name": "lampkit", "binding": "stm32cube", "role": "application", "target": "Projects/lampkit/IDE",
                            "platform": {"name": "KX HAL", "version": "1.0", "root": "hal"},
                            "recipe": {"by": "project", "steps": ["invented IDE build of lampkit, configuration Debug"]},
-                           "outputs": str(folder), "stm32cube": {"configuration": "Debug", "ioc": "Projects/lampkit/lampkit.ioc"}}]}
-    roots = {"fw": t["fw"], "hal": t["hal"], "hw": hw["hw"], "atlas": hw["atlas"]}
+                           "outputs": "build:", "stm32cube": {"configuration": "Debug", "ioc": "Projects/lampkit/lampkit.ioc"}}]}
+    roots = {"fw": t["fw"], "hal": t["hal"], "hw": hw["hw"], "atlas": hw["atlas"], "build": folder}
     return {"tree": t, "folder": folder, "request": request, "roots": roots, **hw}
