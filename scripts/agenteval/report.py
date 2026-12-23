@@ -330,7 +330,7 @@ def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str
     if moved:
         lines.append(f"{len(moved)} stored attempts read under the lookup rule changed: "
                      f"{sum(1 for r in moved if r.get('final') and r.get('status') == 'valid')} now valid and final, "
-                     f"{sum(1 for r in moved if 'superseded_by' in r)} no longer final; each is in the last section.")
+                     f"{sum(1 for r in moved if 'superseded_by' in r)} no longer final; each is listed under \"Attempts read under the lookup rule\".")
     if splits:
         lines.append(f"Splits: {', '.join(splits)}.")
     if local and any(r.get("split") in golden_mod.SEALED for r in runs):
