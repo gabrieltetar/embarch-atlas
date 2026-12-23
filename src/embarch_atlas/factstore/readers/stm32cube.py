@@ -2254,7 +2254,7 @@ class Image:
                 if self.L.get(address) is not None:
                     continue
                 if setting == "clock":
-                    self.use_gap("periph", subject, "clock", NO_CLOCK, [self.out_elf])
+                    self.use_gap("periph", subject, "clock", NO_CLOCK, [])
                 else:
                     self.use_gap("periph", subject, "enabled", "no clock-enable macro and no HAL init call for this peripheral was found "
                                  "in the init code", sorted(self.gpio_deps) or [self.out_elf])
