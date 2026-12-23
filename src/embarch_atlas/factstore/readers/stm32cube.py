@@ -43,16 +43,16 @@ MEMBER_RE = re.compile(r"^(?P<obj>.+?)\s*->\s*(?P<reg>[A-Za-z_]\w*)\s*(?:\[\s*(?
 NUMBER = re.compile(r"^(0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+)([uUlL]*)$")
 TOKEN = re.compile(r"\s*(?:(?P<id>[A-Za-z_]\w*)|(?P<num>(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)[uUlLfF]*)"
                    r"|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<chr>'(?:\\.|[^'\\])*')"
-                   r"|(?P<op>##|<<=|>>=|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^~!<>=?:;,.()\[\]{}#\\]))")
+                   r"|(?P<op>##|<<=|>>=|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\|=|&=|\^=|\+=|-=|\*=|/=|%=|[-+*/%&|^~!<>=?:;,.()\[\]{}#\\]))")
 DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?(.*)$")
 MACRO_TEXT = re.compile(r"^([A-Za-z_]\w*)(\([^)]*\))?\s?(.*)$")
 DIE = re.compile(r"^\s*<(\d+)><([0-9a-f]+)>: Abbrev Number: (\d+)(?: \(DW_TAG_(\w+)\))?")
 ATTR = re.compile(r"^\s*<[0-9a-f]+>\s+DW_AT_(\w+)\s*:\s?(.*)$")
-INDIRECT = re.compile(r"^\(indirect (?:line )?string, offset: 0x[0-9a-f]+\): (.*)$")
+INDIRECT = re.compile(r"^\(indirect (?:line )?string, offset: (?:0x)?[0-9a-f]+\): (.*)$")
 REF = re.compile(r"<0x([0-9a-f]+)>")
 ADDR_OP = re.compile(r"\(DW_OP_addr: ([0-9a-f]+)\)")
 MACRO_OFFSET = re.compile(r"^\s*Offset:\s+(0x[0-9a-f]+|\d+)\s*$")
-MACRO_OP = re.compile(r"^\s*DW_MACRO_(\w+)\s*-\s*(.*)$")
+MACRO_OP = re.compile(r"^\s*DW_MACRO_(\w+)(?:\s*-\s*(.*))?$")
 MAP_REGION = re.compile(r"^(\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)(?:\s+(\S+))?\s*$")
 DISCARD = re.compile(r"^\s*(\.(?:text|rodata|data|bss)\.(\S+))\s*(?:0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+))?\s*$")
 DISCARD_TAIL = re.compile(r"^\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+)\s*$")
@@ -78,6 +78,7 @@ IOC_DRIVE = {"GPIO_MODE_OUTPUT_PP": "push-pull", "GPIO_MODE_OUTPUT_OD": "open-dr
              "GPIO_MODE_AF_OD": "open-drain"}
 IOC_LEVEL = {"GPIO_PIN_SET": "high", "GPIO_PIN_RESET": "low"}
 NO_CLOCK = "the silicon plane holds no clock (clk) fact for this chip, so the clock that feeds a peripheral cannot be named"
+SOURCE_MACRO = "!source-macro"
 AF_DIRECTION = "an alternate-function pin's direction is set by the peripheral signal it carries; the init code does not state it"
 
 
@@ -88,6 +89,7 @@ class Macro:
     body: str
     file: str
     line: int
+    elf: bool = True
 
 
 @dataclass
@@ -98,6 +100,7 @@ class Unit:
     producer: str
     macro_offset: int | None
     path: str | None = None
+    broken: bool = False
     macros: dict[str, Macro] = field(default_factory=dict)
     defined: list[Macro] = field(default_factory=list)
 
@@ -178,15 +181,21 @@ def read_source(path: Path) -> str:
 
 
 def logical_lines(text: str) -> list[str]:
-    out, held = [], ""
-    for raw in text.split("\n"):
+    return [line for line, _ in numbered_logical_lines(text)]
+
+
+def numbered_logical_lines(text: str) -> list[tuple[str, int]]:
+    out, held, first = [], "", None
+    for n, raw in enumerate(text.split("\n"), 1):
+        if first is None:
+            first = n
         if raw.endswith("\\"):
             held += raw[:-1] + " "
             continue
-        out.append(held + raw)
-        held = ""
+        out.append((held + raw, first))
+        held, first = "", None
     if held:
-        out.append(held)
+        out.append((held, first or 1))
     return out
 
 
@@ -999,20 +1008,68 @@ class Image:
     def read_macros(self) -> None:
         dump = self.readelf("--debug-dump=macro")
         blocks: dict[int, list[tuple[str, str]]] = {}
+        self.cu_blocks: set[int] = set()
         cur: list[tuple[str, str]] | None = None
+        here = None
         for line in dump.split("\n"):
             m = MACRO_OFFSET.match(line)
             if m:
-                cur = blocks.setdefault(int(m.group(1), 0), [])
+                here = int(m.group(1), 0)
+                cur = blocks.setdefault(here, [])
+                continue
+            if line.strip().startswith("Offset into .debug_line") and here is not None:
+                self.cu_blocks.add(here)
                 continue
             m = MACRO_OP.match(line)
             if m and cur is not None:
-                cur.append((m.group(1), m.group(2)))
+                cur.append((m.group(1), m.group(2) or ""))
         for u in self.units:
             if u.macro_offset is None:
                 continue
             files: list[str] = [u.name]
             self.walk_macros(u, blocks, u.macro_offset, files, set())
+        pool: dict[str, set[tuple[tuple[str, ...] | None, str]]] = {}
+        first: dict[str, Macro] = {}
+        for u in self.units:
+            for m in u.defined:
+                pool.setdefault(m.name, set()).add((m.params, m.body))
+                first.setdefault(m.name, m)
+        for u in self.units:
+            if not u.broken:
+                continue
+            for name, found in pool.items():
+                if name not in u.macros and len(found) == 1 and first[name].line:
+                    u.macros[name] = first[name]
+            self.header_macros(u)
+
+    def header_macros(self, u: Unit) -> None:
+        stem = posixpath.splitext(posixpath.basename(u.name.replace("\\", "/")))[0]
+        lists = [v for k, v in sorted(self.dep_lists.items()) if posixpath.splitext(posixpath.basename(k))[0] == stem]
+        if len(lists) != 1:
+            return
+        for item in lists[0][1:]:
+            tree = self.place(item, u.comp_dir)
+            if not tree or not self.exists(tree):
+                continue
+            for name, params, body, n in self.header_defines(tree):
+                if name not in u.macros:
+                    u.macros[name] = Macro(name, params, body, item, n, elf=False)
+
+    def header_defines(self, tree: str) -> list[tuple[str, tuple[str, ...] | None, str, int]]:
+        if not hasattr(self, "_defines"):
+            self._defines: dict[str, list] = {}
+        if tree not in self._defines:
+            out = []
+            for line, first in numbered_logical_lines(self.text(tree)):
+                m = DEFINE.match(line)
+                if m:
+                    params = tuple(p.strip() for p in m.group(2)[1:-1].split(",")) if m.group(2) else None
+                    if params == ("",):
+                        params = ()
+                    body = re.sub(r"/\*.*?(\*/|$)", " ", m.group(3)).split("//")[0]
+                    out.append((m.group(1), params, " ".join(body.split()), first))
+            self._defines[tree] = out
+        return self._defines[tree]
 
     def walk_macros(self, u: Unit, blocks: Mapping[int, list[tuple[str, str]]], offset: int, files: list[str], seen: set[int]) -> None:
         if offset in seen:
@@ -1027,8 +1084,11 @@ class Image:
                     files.pop()
             elif op == "import":
                 m = re.search(r"offset : (0x[0-9a-f]+|\d+)", rest)
-                if m:
-                    self.walk_macros(u, blocks, int(m.group(1), 0), files, seen)
+                target = int(m.group(1), 0) if m else None
+                if target is None or target in self.cu_blocks or target not in blocks:
+                    u.broken = True
+                    continue
+                self.walk_macros(u, blocks, target, files, seen)
             elif op.startswith("define") or op.startswith("undef"):
                 m = re.match(r"lineno\s*:\s*(\d+)\s+macro\s*:\s?(.*)$", rest)
                 if not m:
@@ -1211,6 +1271,8 @@ class Image:
             sid = self.macro_slice(m, unit)
             if sid:
                 out.add(sid)
+            if not m.elf:
+                out.add(SOURCE_MACRO)
             out |= self.used_macros(m.body, unit, None, depth + 1)
         return out
 
@@ -1466,7 +1528,8 @@ class Image:
     def consts(self) -> None:
         defs: dict[str, dict[tuple[str, str], tuple[Macro, Unit]]] = {}
         for u in self.units:
-            for m in u.defined:
+            fallback = [m for m in u.macros.values() if not m.elf] if u.broken else []
+            for m in u.defined + sorted(fallback, key=lambda m: (m.file, m.line, m.name)):
                 if m.params is not None or m.line == 0:
                     continue
                 rel = self.place(m.file, u.comp_dir)
@@ -1483,7 +1546,9 @@ class Image:
                 v = {"name": name, "value": value if value is not None else (body or ""), "from": "macro",
                      "expr": body if value is not None and body and body != str(value) else None}
                 sid = self.slice_of("macro", rel, name)
-                cites = [{"src": self.out_elf, "key": f"macro:{name}"}] + ([{"src": sid, "key": name}] if sid else [])
+                cites = ([{"src": self.out_elf, "key": f"macro:{name}"}] if m.elf else []) + ([{"src": sid, "key": name}] if sid else [])
+                if not cites:
+                    continue
                 deps = [sid] if sid else None
                 periph = self.instance(body, u) if body else None
                 if periph:
@@ -1651,7 +1716,7 @@ class Image:
         address = base if n == 0 else f"{base}!{n}"
         seq = self.seq.get(fn, 0)
         self.seq[fn] = seq + 1
-        self.L.fact(address, {**v, "seq": seq}, cites, image=self.img, deps=sorted(set(d for d in deps if d)))
+        self.L.fact(address, {**v, "seq": seq}, cites, image=self.img, deps=clean(deps))
         return address
 
     def call_fact(self, f: Func, fn: str, name: str, args: list[str], cites: list[dict], fslice: str, project: bool) -> None:
@@ -1775,14 +1840,10 @@ class Image:
                 held = self.clock_on.setdefault(periph, (set(), []))
                 held[0].update(deps)
                 held[1].extend(c for c in cites if c not in held[1])
-        sub = expanded
-        mm = re.match(r"^do\s*\{(.*)\}\s*while\s*\(.*\)\s*;?\s*$", sub.strip(), re.S)
-        if mm:
-            sub = mm.group(1)
-        pieces = [p for p in split_top(sub, ";") if p.strip()]
-        for piece in pieces:
-            piece = strip_parens(piece.strip())
-            found = find_assign(piece)
+        for e in statements(expanded, mask(expanded)[0], 0, len(expanded)):
+            if e.kind != "stmt":
+                continue
+            found = find_assign(strip_parens(e.text))
             if not found:
                 continue
             lhs, op, rhs = found
@@ -1880,6 +1941,9 @@ class Image:
 
     def use(self, aspect: str, subject: str, setting: str, value: Any, cites: list[dict], deps: Iterable[str], basis: str = "read",
             how: str = "init-code", prov: str = "deterministic", label: str | None = None, stated: list[dict] | None = None) -> None:
+        deps = set(deps)
+        if SOURCE_MACRO in deps and basis == "read":
+            basis, how, prov = "inferred", "macro", "proposed"
         v: dict[str, Any] = {"aspect": aspect, "subject": subject, "setting": setting, "basis": basis, "how": how}
         if isinstance(value, dict) and st.is_quantity(value):
             v["quantity"] = value
@@ -1889,14 +1953,14 @@ class Image:
             v["label"] = label
         if stated:
             v["stated"] = stated
-        self.L.fact(self.use_address(aspect, subject, setting), v, cites, prov, image=self.img, deps=sorted(set(deps)))
+        self.L.fact(self.use_address(aspect, subject, setting), v, cites, prov, image=self.img, deps=clean(deps))
 
     def use_address(self, aspect: str, subject: str, setting: str) -> str:
         return f"use:{self.slug}:{aspect}:{subject.split(':', 2)[2]}#{st.esc(setting)}"
 
     def use_gap(self, aspect: str, subject: str, setting: str, reason: str, searched: Iterable[str], how: str = "init-code") -> None:
         self.L.gap(self.use_address(aspect, subject, setting), {"aspect": aspect, "subject": subject, "setting": setting, "basis": "read",
-                                                                 "how": how}, reason, searched, image=self.img)
+                                                                 "how": how}, reason, clean(searched), image=self.img)
 
     def pin_lines(self) -> None:
         per_pin: dict[str, dict[str, list[tuple[Any, set[str], list[dict], str]]]] = {}
@@ -1986,7 +2050,7 @@ class Image:
                                  + "; ".join(sorted(set(self.unresolved))), searched)
                 else:
                     self.L.absent(self.use_address("pin", subject, setting), {"aspect": "pin", "subject": subject, "setting": setting,
-                                                                               "basis": "read", "how": "init-code"}, searched, image=self.img)
+                                                                               "basis": "read", "how": "init-code"}, clean(searched), image=self.img)
 
     def ioc_pins(self) -> dict[str, dict[str, tuple[str, int]]]:
         out: dict[str, dict[str, tuple[str, int]]] = {}
@@ -2021,10 +2085,9 @@ class Image:
             elif not sig.startswith("GPIO_") and "_" in sig:
                 out["function"] = (key, "alternate")
                 out["signal"] = (key, sig)
-        if "GPIO_PuPd" in keys:
-            key, val = keys["GPIO_PuPd"]
-            if val in GPIO_PULLS:
-                out["pull"] = (key, GPIO_PULLS[val])
+        for k in ("GPIO_PuPd", "GPIO_Pu"):
+            if k in keys and keys[k][1] in GPIO_PULLS:
+                out["pull"] = (keys[k][0], GPIO_PULLS[keys[k][1]])
         if "GPIO_Speed" in keys:
             key, val = keys["GPIO_Speed"]
             if val in GPIO_SPEEDS:
@@ -2065,7 +2128,7 @@ class Image:
             deps = set(inst[2]) if inst else set()
             cites = [{"src": self.out_elf, "key": var}]
             v = {"name": var, "driver": f"HAL {stem}", "bus": self.periph_names().get(periph) if periph else None}
-            self.L.fact(f"dev:{self.slug}:{st.esc(var)}", v, cites, image=self.img, deps=sorted(deps) or None)
+            self.L.fact(f"dev:{self.slug}:{st.esc(var)}", v, cites, image=self.img, deps=clean(deps) or None)
             if periph is None:
                 continue
             ioc_name = strip_parens(inst[0])
@@ -2260,6 +2323,10 @@ def clean_comment(body: str) -> str:
         if line and not re.fullmatch(r"[-=*/#\s]+", line):
             lines.append(line)
     return " ".join(" ".join(lines).split())
+
+
+def clean(deps: Iterable[str]) -> list[str]:
+    return sorted({d for d in deps if d and d != SOURCE_MACRO})
 
 
 def json_key(value: Any) -> str:
