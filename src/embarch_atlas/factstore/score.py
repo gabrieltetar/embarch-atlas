@@ -14,6 +14,8 @@ NEED_RESULTS = ("held", "held-proposed", "gap", "missing", "outside", "no-probe"
 CASE_RESULTS = ("raised-rule", "raised-bridge", "comparable", "one-side", "no-side", "no-probe", "unrouted")
 USE_COUNTS = ("slots", "read", "inferred", "confirmed", "gap", "absent", "na")
 COST_FIELDS = ("seconds", "tokens", "llm_calls")
+SHORT_UNDER = "0.8"
+SHORT_PERCENT = 80
 Loader = Callable[[str], st.Store]
 
 
@@ -239,14 +241,27 @@ def score(stores: Mapping[str, st.Store], family: str, routed: list[dict] = (), 
     facts = {p: {s: sum(1 for store in stores.values() for f in store.select(plane=p) if f["status"] == s)
                  for s in st.contract()["statuses"]} for p in st.contract()["planes"]}
     updated = [load(e["updated"]) for e in edits if e.get("updated")]
-    return {"schema": SCHEMA, "family": family, "contract": st.VERSION, "versions": sorted({b["version"] for b in built}),
+    need_row, second_row = needs(stores, routed, list(questions), list(need_probes)), determinism(stores, second)
+    return {"schema": SCHEMA, "short": short(need_row, second_row), "family": family, "contract": st.VERSION, "versions": sorted({b["version"] for b in built}),
             "stores": {"built": len(built), "rows": built},
             "unrouted": [{k: r.get(k) for k in ("item", "kind", "state", "reason")} for r in routed if r.get("store") not in stores],
             "contract_errors": sum(len(b["errors"]) for b in built), "facts": facts,
-            "needs": needs(stores, routed, list(questions), list(need_probes)), "chip_use": chip_use(stores),
-            "determinism": determinism(stores, second), "cases": cases(stores, routed, list(tasks), list(case_probes)),
+            "needs": need_row, "chip_use": chip_use(stores),
+            "determinism": second_row, "cases": cases(stores, routed, list(tasks), list(case_probes)),
             "staleness": staleness(stores, edits, load),
             "cost": {"build": cost_of(list(stores.values()), "build"), "update": cost_of(updated, "update")}}
+
+
+def short(needs_row: Mapping[str, Any], second: Mapping[str, Any]) -> dict:
+    boundary = needs_row["needs"] - needs_row["counts"]["outside"]
+    held = None if not boundary else st.Decimal(needs_row["counts"]["held"]) / st.Decimal(boundary) < st.Decimal(SHORT_UNDER)
+    differ = None if not second["checked"] else second["same"] < second["checked"]
+    return {"needs": held, "bytes": differ, "short": None if held is None and differ is None else bool(held or differ)}
+
+
+def short_cell(s: Mapping[str, Any]) -> str:
+    why = [text for flag, text in ((s["needs"], f"needs held under {SHORT_PERCENT} %"), (s["bytes"], "bytes differ on a second build")) if flag]
+    return "not known" if s["short"] is None else ("yes: " + ", ".join(why) if why else "no")
 
 
 def cost_cell(c: Mapping[str, Any]) -> str:
@@ -258,7 +273,7 @@ def table(scores: list[Mapping[str, Any]]) -> str:
     head = ["Family", "Contract, store versions", "Stores built, items unrouted", "Need lists held (outside)", "Questions answerable",
             "Chip use: slots; read, inferred, confirmed, gap, absent, n/a", "Same bytes on a second build",
             "Cases raised by a rule, by a bridge (comparable)", "Edits: stale named, kept fresh, marked; refreshed", "Build cost",
-            "Update cost"]
+            "Update cost", "Short"]
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for s in scores:
         n, c, t, d, u = s["needs"], s["cases"], s["staleness"], s["determinism"], s["chip_use"]
@@ -273,7 +288,7 @@ def table(scores: list[Mapping[str, Any]]) -> str:
             f"{c['counts']['raised-rule']}, {c['counts']['raised-bridge']} ({c['counts']['comparable']}) of {c['routed']}"
             + (f"; {c['unscored']} unscored" if c["unscored"] else ""),
             f"{t['stale_named']} of {t['changed']}, {t['kept_fresh']} of {t['unchanged']}, {t['marked_stale']}; {t['refresh_ok']} of {t['refreshed']}",
-            cost_cell(s["cost"]["build"]), cost_cell(s["cost"]["update"])]) + " |")
+            cost_cell(s["cost"]["build"]), cost_cell(s["cost"]["update"]), short_cell(s["short"])]) + " |")
     return "\n".join(out) + "\n"
 
 

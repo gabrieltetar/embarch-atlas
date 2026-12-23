@@ -128,7 +128,7 @@ def test_cost_is_measured_imported_or_not_measured(scored, tmp_path):
     (tmp_path / NAME / "cost.json").unlink()
     bare = sc.score(routing.load_stores(tmp_path), "invented")
     assert bare["cost"]["build"]["seconds"] is None
-    assert "| not measured | not measured |" in sc.table([bare])
+    assert "| not measured | not measured | not known |" in sc.table([bare])
     assert "0.43 s, 0 tokens; imported, not measured: board, knowledge, silicon" in sc.table([scored])
 
 
@@ -145,6 +145,20 @@ def test_the_table_has_one_row_a_family(scored):
     assert cells[0] == "invented" and cells[2] == "1, 1 (1 images unbuilt)" and cells[3] == "6 of 10 (1)"
     assert cells[4] == "2 of 4 (1 with a need outside)" and cells[5] == "75; 32, 5, 2, 5, 30, 1 over 4 images" and cells[6] == "1 of 1"
     assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 165 of 194, 40; 1 of 1"
+    assert cells[11] == "yes: needs held under 80 %" and scored["short"] == {"needs": True, "bytes": False, "short": True}
+
+
+def test_a_family_is_short_under_four_fifths_of_its_needs_or_on_one_differing_byte(stores, tmp_path):
+    questions = [{"id": "x", "needs": [{"fact": str(n), "plane": "board"} for n in range(5)]}]
+    probes = [{"id": f"x#{n}", "all": [{"kind": "part", "a": "part:hull:R7"}]} for n in range(4)]
+    four = sc.score(stores, "invented", EVERY, questions, probes + [{"id": "x#4", "all": [{"kind": "part", "a": "part:hull:R99"}]}])
+    assert four["short"] == {"needs": False, "bytes": None, "short": False} and sc.table([four]).rstrip().endswith("| no |")
+    unrouted = sc.score(stores, "invented", [], questions, probes)
+    assert unrouted["needs"]["counts"]["unrouted"] == 4 and unrouted["needs"]["held_share"] == "0" and unrouted["short"]["needs"] is True
+    m, s, facts = fx.parts()
+    facts[0]["v"]["package"] = "LQFP48"
+    other = {NAME: fx.written(tmp_path / NAME, m, s, facts)}
+    assert sc.score(stores, "invented", second=other)["short"] == {"needs": None, "bytes": True, "short": True}
 
 
 def test_the_command_line_writes_the_score_and_fails_on_a_broken_store(tmp_path, capsys):

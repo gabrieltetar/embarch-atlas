@@ -52,7 +52,7 @@ def digest(text: str | bytes) -> str:
 
 @functools.lru_cache(maxsize=1)
 def contract_digest() -> str:
-    return digest(DATA.read_bytes())
+    return digest(DATA.read_bytes() + Path(__file__).read_bytes())
 
 
 def esc(name: str) -> str:

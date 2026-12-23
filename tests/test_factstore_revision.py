@@ -283,7 +283,7 @@ def test_redteam_12_a_cluster_register_does_not_read_as_a_field():
 def test_redteam_14_the_store_version_covers_the_rules_the_code_and_the_contract_data(tmp_path):
     m, s, facts = fx.parts()
     assert st.store_version(m["readers"]) != st.store_version([dict(r, code=fx.version("other code")) if r["name"] == "rules" else r for r in m["readers"]])
-    assert st.contract_digest() == st.digest(st.DATA.read_bytes())
+    assert st.contract_digest() == st.digest(st.DATA.read_bytes() + Path(st.__file__).read_bytes())
     fewer = rules.run(st.Store(m, s, facts), rules=(rules.bom_rule,))
     assert st.check(st.Store(m, s, facts, fewer)) == ["the findings are not what the listed rules give from this store"]
     assert refused(lambda m, s, f: m.update(readers=[]), "the rules are a listed reader")

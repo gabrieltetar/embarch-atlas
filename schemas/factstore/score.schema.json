@@ -18,7 +18,8 @@
     "determinism",
     "cases",
     "staleness",
-    "cost"
+    "cost",
+    "short"
   ],
   "properties": {
     "schema": {
@@ -479,6 +480,36 @@
         "build",
         "update"
       ]
+    },
+    "short": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "needs",
+        "bytes",
+        "short"
+      ],
+      "description": "The owner's test for drawing a second contract: the facts hold under 80 % of the needs inside the boundary (unrouted needs count as not held), or a byte differs on a second build.",
+      "properties": {
+        "needs": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bytes": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "short": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
     }
   }
 }
