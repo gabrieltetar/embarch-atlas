@@ -347,7 +347,7 @@ def test_the_gate_report_judges_each_gate_on_its_paired_runs():
     assert {g: r.status for g, r in rows.items()} == {
         "D1": "passed", "D2": "passed", "D3": "passed", "D4 pl1": "passed", "D4 lumen": "reported", "D5": "reported",
         "D6": "failed", "D7": "passed", "D8": "reported", "D10": "reported"}
-    assert rows["D1"].counts == "sonnet 80, opus 80"
+    assert rows["D1"].counts == "sonnet 78, opus 78"
     assert rows["D4 pl1"].counts == "sonnet against A opus 58, opus against A opus 58"
     assert rows["D4 lumen"].counts == "sonnet against A opus 20, opus against A opus 20"
     assert rows["D5"].counts == "sonnet against A opus 2" and rows["D10"].counts == "sonnet 0, opus 0"
@@ -361,7 +361,7 @@ def test_the_gate_report_judges_each_gate_on_its_paired_runs():
     assert "### Arm lean (lean profile) against arm A" in text and "### Arm D (frozen design) against arm A" in text
     assert "Gates: passed D1, D2, D3, D4 pl1, D7; failed D6; reported D4 lumen, D5, D8, D10." in text
     assert "| gate | status | paired runs | lean (candidate) | A (no component) | D (frozen) | bar |" in text
-    assert "| D1 | passed | sonnet 80, opus 80 | sonnet 20.0k; opus 20.0k | sonnet 50.0k; opus 50.0k | sonnet 42.5k; opus 42.5k |" in text
+    assert "| D1 | passed | sonnet 78, opus 78 | sonnet 20.0k; opus 20.0k | sonnet 50.0k; opus 50.0k | sonnet 42.6k; opus 42.6k |" in text
     assert text.index("### Arm D") < text.index("### Arm lean")
     assert "| lean | opus | 80 | 76 | $0.053 | $0.050 | 20.0k | 2 | 1 |" in text
 
@@ -372,8 +372,8 @@ def test_a_capped_run_counts_as_wrong_and_stays_out_of_the_token_and_dollar_figu
         status="capped", cause="timeout", verdict="wrong",
         metrics={"tokens": {"input": 0, "output": 0, "cache_write": 0, "cache_read": 0}, "cost_usd": 0.0, "tool_calls": {}})
     rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
-    assert rows["D1"].counts == "sonnet 80, opus 79" and rows["D2"].counts == "sonnet 80, opus 79"
-    assert rows["D3"].counts == "sonnet 80, opus 80"
+    assert rows["D1"].counts == "sonnet 78, opus 77" and rows["D2"].counts == "sonnet 78, opus 77"
+    assert rows["D3"].counts == "sonnet 78, opus 78"
     assert rows["D1"].values["lean"] == "sonnet 20.0k; opus 20.0k"
     assert rows["D1"].note == "capped runs left out: lean 1, A 0, D 0"
     text = gates.render([f])
@@ -407,11 +407,34 @@ def test_a_gate_resting_on_a_derived_subset_is_reported_not_passed():
         s.named = {"edited"}
     rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
     assert {g: r.status for g, r in rows.items() if g in ("D1", "D3", "D4 pl1", "D5", "D8")} == {
-        "D1": "passed", "D3": "passed", "D4 pl1": "reported", "D5": "reported", "D8": "reported"}
+        "D1": "reported", "D3": "reported", "D4 pl1": "reported", "D5": "reported", "D8": "reported"}
+    assert rows["D1"].unchecked == rows["D3"].unchecked == ("the outside subset of pl1, lumen is derived (a need list that is "
+                                                          "present and empty), not named in [subsets]")
     assert rows["D4 pl1"].unchecked == ("the outside subset of pl1 is derived (a need list that is present and empty), "
                                         "not named in [subsets]")
     assert "the multi-hop subset of pl1, lumen is derived" in rows["D5"].unchecked
     assert "- set pl1: 30 questions; multi-hop 1 (derived); outside 1 (derived); edited 0" in gates.render([f])
+
+
+def test_the_accuracy_and_cost_gates_leave_the_outside_rows_to_d8():
+    f = canned_family()
+    rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
+    assert rows["D1"].counts == rows["D2"].counts == rows["D3"].counts == "sonnet 78, opus 78"
+    assert rows["D1"].values["D"] == "sonnet 42.6k; opus 42.6k"
+    assert rows["D3"].values == {"lean": "sonnet 94.9 %; opus 94.9 %", "A": "sonnet 64.1 %; opus 94.9 %",
+                                 "D": "sonnet 89.7 %; opus 89.7 %"}
+    assert rows["D8"].values["lean"] == "said so 4/4" and rows["D8"].values["A"] == "said so 0/4"
+    for g in ("D1", "D2", "D3", "D4"):
+        assert gates.BARS[g].startswith("inside the boundary")
+    assert gates.BARS["D8"].startswith("outside the boundary, the only gate that reads those rows")
+    text = gates.render([f])
+    assert "| D1 | passed | sonnet 78, opus 78 | sonnet 20.0k; opus 20.0k | sonnet 50.0k; opus 50.0k | sonnet 42.6k; opus 42.6k |" in text
+    assert "| arm | model | judged runs | correct | $ per correct, inside the boundary |" in text
+    assert "| A | sonnet | 80 | 50 | $0.312 | $0.200 | 50.0k | 2 | 0 | 0 | 0 | 0 |" in text
+    assert ("D1 to D4 and the cost table's dollars per correct answer read the questions inside the boundary only: "
+            "the outside subset counts in D8 alone.") in text
+    readme = (REPO / "scripts" / "agenteval" / "README.md").read_text()
+    assert "D1 to D4 and the cost table's dollars per correct answer read the questions inside the boundary only" in readme
 
 
 def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, monkeypatch, capsys):
@@ -428,7 +451,7 @@ def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, mon
     assert "- set pl1-cube: 3 questions; multi-hop 0 (derived); outside 1 (derived); edited 0" in text
     assert "### Arm lean (lean profile) against arm A" in text and "Frozen design: none in this run." in text
     assert "Gates: passed -; failed -; reported D1, D2, D3, D4 pl1-cube, D5, D6, D7, D8, D10." in text
-    assert "| D3 | reported | sonnet 3, opus 0 |" in text
+    assert "| D3 | reported | sonnet 2, opus 0 |" in text
     for q in QUESTIONS:
         assert q["q"] not in text
     assert agent_eval.main(["gates", "--config", str(cfgp), "--splits", "tune"]) == 0

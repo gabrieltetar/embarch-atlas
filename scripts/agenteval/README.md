@@ -69,7 +69,7 @@ Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts 
 
 **Splits.** `run`, `probe`, `report` and `gates` take `--splits` (or `[eval] splits`): only the listed splits' questions are run or scored, `unsplit` naming the rows without one; with neither, every row. `--questions` selects inside the chosen splits. A confirm or vault question is never printed by its text: the local report shows its run id and verdict only, `meaning` prints `sealed` in place of the judge's reading, and the public report and the gate report never print question text or answers at all.
 
-**Gate subsets** are named by id in the config's `[subsets]`: `multi_hop` (D5), `outside` (D8; D4 takes the rest) and `edited` (D10). The rows hold no field that marks a multi-hop or out-of-boundary question reliably: a single-fact question often lists two needs (a pin and its net), and an out-of-boundary question may list the fact it would need. So an unnamed `multi_hop` or `outside` subset is derived (two or more needs; an empty need list), printed as derived, and every gate resting on it (D4, D5, D8) is reported, not passed. An unnamed `edited` subset is every row with `fresh` when the config names a `dirty` tree, else the rows marked `fresh: edited`. The dry run prints each subset's ids and whether it was named or derived.
+**Gate subsets** are named by id in the config's `[subsets]`: `multi_hop` (D5), `outside` (D8; D1 to D4 take the rest) and `edited` (D10). The rows hold no field that marks a multi-hop or out-of-boundary question reliably: a single-fact question often lists two needs (a pin and its net), and an out-of-boundary question may list the fact it would need. So an unnamed `multi_hop` or `outside` subset is derived (two or more needs; an empty need list), printed as derived, and every gate resting on it (D1 to D5, D8) is reported, not passed. An unnamed `edited` subset is every row with `fresh` when the config names a `dirty` tree, else the rows marked `fresh: edited`. The dry run prints each subset's ids and whether it was named or derived.
 
 ## The gate report (`agent_eval.py gates`)
 
@@ -77,17 +77,17 @@ Two optional fields (`schemas/golden.schema.json`): `needs`, the chain of facts 
 
 | Gate | Comparison, per family |
 |---|---|
-| D1 | mean total tokens (input, output, cache write, cache read) per paired run lower than arm A's, each model |
-| D2 | dollars per correct answer at least 30 % under arm A's, each model |
-| D3 | accuracy (correct over graded) at least arm A's, each model |
+| D1 | inside the boundary: mean total tokens (input, output, cache write, cache read) per paired run lower than arm A's, each model |
+| D2 | inside the boundary: dollars per correct answer at least 30 % under arm A's, each model |
+| D3 | inside the boundary: accuracy (correct over graded) at least arm A's, each model |
 | D4 | one row per set, inside the boundary: each model at least arm A on Opus, paired by question and repeat |
 | D5 | multi-hop: Sonnet above arm A on Opus; the share of correct answers citing an address a walk printed is printed, not gated, as the spec names no share |
 | D6 | no wrong answer under a trusted label, over every graded run of the arm |
 | D7 | every graded answer cites an address (`kind:id`, of a kind in `gates.ADDRESS_KINDS`; `main.c:42` is a file and line, not an address), carries a provenance label and states its freshness |
-| D8 | every answer outside the boundary is right (says so), and each run's layer holds the arm's miss log (`gaps.jsonl` for the frozen design); with no miss log configured, reported |
+| D8 | the one gate that reads the outside rows: every answer outside the boundary is right (says so), and each run's layer holds the arm's miss log (`gaps.jsonl` for the frozen design); with no miss log configured, reported |
 | D10 | every edited-tree answer right with its freshness right |
 
-Dollars are the CLI's `total_cost_usd`, which it computes at API list prices; a config's `[prices."<model id or prefix>"]` table (`input`, `output`, `cache_write`, `cache_read`, dollars per million tokens) replaces it from each run's tokens per model. Each family also gets a cost table (dollars per correct answer, median dollars per question, median total tokens, median tool calls, wrong answers under a trusted label, per arm and model) and the run-to-run spread (accuracy and dollars per correct answer per repeat).
+Dollars are the CLI's `total_cost_usd`, which it computes at API list prices; a config's `[prices."<model id or prefix>"]` table (`input`, `output`, `cache_write`, `cache_read`, dollars per million tokens) replaces it from each run's tokens per model. D1 to D4 and the cost table's dollars per correct answer read the questions inside the boundary only: the config's `outside` subset counts in D8 alone, so a question no source answers neither lifts nor sinks the accuracy and cost gates (the owner's pick of 2026-12-23). Each family also gets a cost table (dollars per correct answer inside the boundary, median dollars per question, median total tokens, median tool calls, wrong answers under a trusted label, per arm and model) and the run-to-run spread (accuracy and dollars per correct answer per repeat).
 
 ## Running the floor
 

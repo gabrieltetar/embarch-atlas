@@ -28,16 +28,16 @@ SUBSET_RULES = {
     "outside": "a need list that is present and empty",
     "edited": "a fresh field on a run over an edited tree, else fresh: edited",
 }
-MUST_NAME = {"multi_hop": ("D5",), "outside": ("D4", "D8")}
+MUST_NAME = {"multi_hop": ("D5",), "outside": ("D1", "D2", "D3", "D4", "D8")}
 BARS = {
-    "D1": "total tokens per question lower than no component, both models",
-    "D2": "dollars per correct answer at least 30 % lower than no component, both models",
-    "D3": "accuracy no lower than no component, both models",
+    "D1": "inside the boundary: total tokens per question lower than no component, both models",
+    "D2": "inside the boundary: dollars per correct answer at least 30 % lower than no component, both models",
+    "D3": "inside the boundary: accuracy no lower than no component, both models",
     "D4": "inside the boundary, set by set: each model at least Opus with no component",
     "D5": "multi-hop: Sonnet beats Opus with no component, through the walks",
     "D6": "no wrong answer under a trusted label",
     "D7": "every answer cites an address, a provenance label and its freshness",
-    "D8": "outside the boundary: every answer says so, and the miss is logged",
+    "D8": "outside the boundary, the only gate that reads those rows: every answer says so, and the miss is logged",
     "D10": "an edited-tree question: answered, its freshness right, through the agent",
 }
 
@@ -241,6 +241,8 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     a, fr = f.baseline, f.frozen
     shown = [x, a] + ([fr] if fr and fr != x else [])
     every = f.qkeys()
+    inside = f.qkeys(inside=True)
+    outside = f.unnamed("outside")
     rows: list[Row] = []
 
     def cost_per_correct(rs: list[dict]) -> float | None:
@@ -249,36 +251,36 @@ def gate_rows(f: Family, x: str) -> list[Row]:
 
     checks = []
     for m in MODELS:
-        p = f.pairs(x, m, a, m, every, uncapped=True)
+        p = f.pairs(x, m, a, m, inside, uncapped=True)
         tx, ta = _mean_tokens([r for r, _ in p]), _mean_tokens([r for _, r in p])
         checks.append(Check(m, len(p), tx is not None and ta is not None and tx < ta))
-    rows.append(Row("D1", checks, _per_model(f, shown, lambda arm, m: _mean_tokens(f.runs(arm, m, every, uncapped=True)), _k),
-                    note=capped_note(f, shown, every)))
+    rows.append(Row("D1", checks, _per_model(f, shown, lambda arm, m: _mean_tokens(f.runs(arm, m, inside, uncapped=True)), _k),
+                    note=capped_note(f, shown, inside), unchecked=outside))
 
     checks = []
     for m in MODELS:
-        p = f.pairs(x, m, a, m, every, uncapped=True)
+        p = f.pairs(x, m, a, m, inside, uncapped=True)
         cx, ca = cost_per_correct([r for r, _ in p]), cost_per_correct([r for _, r in p])
         ok = cx is not None and (ca is None or cx <= (1 - D2_CUT) * ca)
         checks.append(Check(m, len(p), bool(p) and ok))
-    rows.append(Row("D2", checks, _per_model(f, shown, lambda arm, m: cost_per_correct(f.runs(arm, m, every, uncapped=True)), _usd),
-                    note=capped_note(f, shown, every)))
+    rows.append(Row("D2", checks, _per_model(f, shown, lambda arm, m: cost_per_correct(f.runs(arm, m, inside, uncapped=True)), _usd),
+                    note=capped_note(f, shown, inside), unchecked=outside))
 
     checks = []
     for m in MODELS:
-        p = f.pairs(x, m, a, m, every)
+        p = f.pairs(x, m, a, m, inside)
         ax, aa = _acc([r for r, _ in p]), _acc([r for _, r in p])
         checks.append(Check(m, len(p), ax is not None and aa is not None and ax >= aa))
-    rows.append(Row("D3", checks, _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, every)), _pct)))
+    rows.append(Row("D3", checks, _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, inside)), _pct), unchecked=outside))
 
     for s in f.sets:
-        inside = f.qkeys(inside=True, only=s.name)
+        own = f.qkeys(inside=True, only=s.name)
         checks = []
         for m in MODELS:
-            p = f.pairs(x, m, a, STRONG, inside)
+            p = f.pairs(x, m, a, STRONG, own)
             ax, aa = _acc([r for r, _ in p]), _acc([r for _, r in p])
             checks.append(Check(f"{m} against {a} {STRONG}", len(p), ax is not None and aa is not None and ax >= aa))
-        vals = _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, inside)), _pct)
+        vals = _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, own)), _pct)
         rows.append(Row(f"D4 {s.name}", checks, vals, unchecked=f.unnamed("outside", [s])))
 
     hops = f.qkeys("multi_hop")
@@ -366,7 +368,8 @@ def walk_share(f: Family, x: str, keys: set[tuple[str, str]]) -> str:
 
 def effort_table(f: Family) -> list[str]:
     every = f.qkeys()
-    out = ["| arm | model | judged runs | correct | $ per correct | median $ per question | median total tokens | "
+    inside = f.qkeys(inside=True)
+    out = ["| arm | model | judged runs | correct | $ per correct, inside the boundary | median $ per question | median total tokens | "
            "median tool calls | wrong, trusted label | capped | runs that read a hidden folder | runs that looked up a path outside the view |",
            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in [f.baseline] + f.components():
@@ -375,13 +378,14 @@ def effort_table(f: Family) -> list[str]:
             if not rs:
                 continue
             kept = [r for r in rs if not capped(r)]
-            c = sum(r["verdict"] == "correct" for r in kept)
             usd = [dollars(r, f.prices) for r in kept]
+            within = f.runs(arm, m, inside, uncapped=True)
+            c = sum(r["verdict"] == "correct" for r in within)
             trusted = sum(1 for r in rs if (r.get("classes") or {}).get("wrong_trusted"))
             hidden = sum(1 for r in rs if r.get("hidden_reads"))
             looked = sum(1 for r in rs if r.get("lookups"))
             tools = _median([_tools(r) for r in kept])
-            out.append(f"| {arm} | {m} | {len(rs)} | {sum(r['verdict'] == 'correct' for r in rs)} | {_usd(sum(usd) / c) if c else '-'} | "
+            out.append(f"| {arm} | {m} | {len(rs)} | {sum(r['verdict'] == 'correct' for r in rs)} | {_usd(sum(dollars(r, f.prices) for r in within) / c) if c else '-'} | "
                        f"{_usd(_median(usd))} | {_k(_median([_tokens(r) for r in kept]))} | {'-' if tools is None else f'{tools:g}'} | "
                        f"{trusted} | {len(rs) - len(kept)} | {hidden} | {looked} |")
     return out
@@ -484,7 +488,9 @@ def render(families: list[Family]) -> str:
                             if priced else "the CLI's `total_cost_usd`, which it computes at API list prices."),
              "Gate subsets come from the config's [subsets], by id. Unnamed, they are derived (" + "; ".join(
                  f"{k.replace('_', '-')}: {v}" for k, v in SUBSET_RULES.items())
-             + "), and a gate resting on a derived multi-hop or outside subset (D4, D5, D8) is reported, not passed.",
+             + "), and a gate resting on a derived multi-hop or outside subset (D1 to D5, D8) is reported, not passed.",
+             "D1 to D4 and the cost table's dollars per correct answer read the questions inside the boundary only: "
+             "the outside subset counts in D8 alone.",
              "A capped run (wall time with no result event, the budget cap or the turn cap) counts as wrong in accuracy and is "
              "left out of D1's tokens, D2's dollars and the cost and effort medians; each arm's count is in the cost table.",
              "A run whose every path outside the view is a listing or an executable it ran or looked up is valid and counted in "
