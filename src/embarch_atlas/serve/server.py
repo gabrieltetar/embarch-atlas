@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, TextIO
 
 from . import answer as ans
-from . import frozen, index, lookups, tools
+from . import frozen, index, lookups, review, tools
 from . import stores as stores_mod
 from .fresh import Freshness
 from .view import Index
@@ -22,6 +22,7 @@ DEFAULT_ROWS = 12
 FOOTERS = ("full", "verdict")
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
+LOOKUPS = {**lookups.LOOKUPS, "review": review.review}
 
 
 class Server:
@@ -87,7 +88,7 @@ class Server:
     def run(self, lookup: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
         if lookup == "query":
             return index.query(ix, self.sql, args.get("sql", ""))
-        fn = lookups.LOOKUPS[lookup]
+        fn = LOOKUPS[lookup]
         accepted = set(inspect.signature(fn).parameters) - {"ix"}
         return fn(ix, **{k: v for k, v in args.items() if k in accepted})
 

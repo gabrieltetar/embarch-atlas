@@ -200,7 +200,7 @@ def test_unknown_names_end_not_covered_with_a_next_call(tmp_path):
 
 
 def test_lookup_definitions_have_one_sentence_short_forms():
-    assert len(tools.DEFINITIONS) == 11
+    assert len(tools.DEFINITIONS) == 12
     for d in tools.DEFINITIONS:
         short = SHORT.split(d["description"].strip(), 1)[0]
         assert short.endswith(".") and len(short) < len(d["description"]) or short == d["description"]

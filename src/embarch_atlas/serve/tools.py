@@ -80,6 +80,13 @@ DEFINITIONS: list[dict] = [
                     "cites. `scope` is a part, a net, a node or a rule.",
      "inputSchema": schema({"scope": {"type": "string", "description": "A part, net, node, rule or word; left out, every finding."},
                             "image": IMAGE, "offset": OFFSET}, [])},
+    {"name": "review",
+     "description": "An area review sheet: for each part, node or peripheral the area names, every value the image sets beside the "
+                    "board's facts and every document fact of the same pin, register, named quantity or dimension, then the "
+                    "requirements that name it, its findings and the rules not run. Pairs are comparable, never mismatches: judge each.",
+     "inputSchema": schema({"area": {"type": "string",
+                                     "description": "A part reference, a devicetree node or label, a net, a pin, a peripheral, a part type or a few words."},
+                            "image": IMAGE, "offset": OFFSET}, ["area"])},
     {"name": "query",
      "description": "Read-only SQL over `facts(a, kind, plane, status, prov, v, cites, image)`, `findings` and `edges(src, predicate, dst)`. "
                     "For a join or a count no lookup gives.",

@@ -17,6 +17,7 @@ SEP = " | "
 CALL = re.compile(r"^(\w+)\((.*)\)$")
 QUOTED = re.compile(r'"[^"]*"')
 FALLBACK_TOOL = "about"
+ROLE_WIDTH = 8
 
 
 @dataclass
@@ -43,6 +44,15 @@ class Answer:
     @property
     def missed(self) -> bool:
         return self.end.startswith(IN_PART) or self.end.startswith(NOT_COVERED)
+
+
+@dataclass
+class Group:
+    head: str
+    cells: list = field(default_factory=list)
+
+    def facts(self) -> list:
+        return [c[1] for c in self.cells if isinstance(c[1], Mapping)]
 
 
 @dataclass
@@ -85,7 +95,7 @@ def row_text(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str | N
 def format(a: Answer, ctx: Context, offset: int = 0) -> str:
     offset = max(0, int(offset or 0))
     page = a.rows[offset:offset + ctx.rows]
-    facts = [r for r in page if isinstance(r, Mapping)]
+    facts = [r for r in page if isinstance(r, Mapping)] + [f for r in page if isinstance(r, Group) for f in r.facts()]
     images = {render.image_of(f) for f in facts if render.image_of(f)}
     show_image = len(images) > 1 or (len(ctx.images) > 1 and bool(images) and a.image is None)
     out, stale = [], []
@@ -95,6 +105,16 @@ def format(a: Answer, ctx: Context, offset: int = 0) -> str:
             out.append(text)
             if m.get("mark") == "stale":
                 stale += m.get("files") or []
+        elif isinstance(r, Group):
+            out.append(r.head)
+            for role, cell, *note in r.cells:
+                if isinstance(cell, Mapping):
+                    text, m = row_text(cell, ctx, show_image, note[0] if note else a.extra.get(id(cell)))
+                    if m.get("mark") == "stale":
+                        stale += m.get("files") or []
+                else:
+                    text = str(cell)
+                out.append(f"  {role:<{ROLE_WIDTH}} {text}")
         else:
             out.append(str(r))
     left = len(a.rows) - offset - len(page)
