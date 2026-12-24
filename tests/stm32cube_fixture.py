@@ -29,6 +29,7 @@ typedef enum { EXTI4_15_IRQn = 7, TMR2_IRQn = 15 } IRQn_Type;
 #define GPIOC ((GPIO_TypeDef *) GPIOC_BASE)
 #define RCC_ENR_GPIOAEN (0x1UL << 0U)
 #define RCC_ENR_TMR2EN (0x1UL << 4U)
+#define RCC_ENR_GPIOCEN (0x1UL << 2U)
 #define RCC_CR_DRV (0x3UL << 3U)
 #define SET_BIT(REG, BIT) ((REG) |= (BIT))
 #define CLEAR_BIT(REG, BIT) ((REG) &= ~(BIT))
@@ -160,6 +161,7 @@ static void lamp_init(void)
 static void knob_init(void)
 {
   GPIO_InitTypeDef s = {0};
+  SET_BIT(RCC->ENR, RCC_ENR_GPIOCEN);
   s.Pin = KNOB_PIN;
   s.Mode = GPIO_MODE_IT_FALLING;
   s.Pull = GPIO_PULLUP;
@@ -285,7 +287,7 @@ def atlas(root: Path, t: dict) -> dict:
     registers = [{"doc": "kx100-svd", "id": f"kx100.reg.RCC.{name}", "kind": "register", "addr": addr, "name": name, "reset": "0x0", "width": 32,
                   "prov": "deterministic"} for name, addr in (("CR", "0x40021000"), ("ENR", "0x40021004"))]
     fields = [{"doc": "kx100-svd", "id": f"kx100.reg.RCC.{reg}.{name}", "kind": "field", "reg": f"kx100.reg.RCC.{reg}", "name": name, "bits": bits,
-               "prov": "deterministic"} for reg, name, bits in (("ENR", "GPIOAEN", [0, 0]), ("CR", "DRV", [4, 3]))]
+               "prov": "deterministic"} for reg, name, bits in (("ENR", "GPIOAEN", [0, 0]), ("ENR", "GPIOCEN", [2, 2]), ("CR", "DRV", [4, 3]))]
     put(folder / "records" / "register.jsonl", "".join(json.dumps(r) + "\n" for r in registers))
     put(folder / "records" / "field.jsonl", "".join(json.dumps(r) + "\n" for r in fields))
     return {"hw": hw, "atlas": atlas}

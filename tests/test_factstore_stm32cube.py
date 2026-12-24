@@ -237,3 +237,12 @@ def test_an_update_through_the_build_root_equals_a_rebuild_of_the_edited_tree(ma
     rebuilt = readers.build(e["roots"], e["request"], root / "e-rebuilt")
     assert updated.manifest["content"] == rebuilt.manifest["content"]
     assert fact(rebuilt, "use:lampkit:irq:EXTI4_15#priority")["v"]["value"] == 3
+
+
+def test_a_peripheral_whose_gate_bit_the_project_sets_is_enabled_against_that_gate(made):
+    _, store, _ = made
+    assert fact(store, "gate:kx100:GPIOC")["v"]["field"] == "field:kx100:RCC:ENR:GPIOCEN"
+    enabled = use(store, "periph", "periph:kx100:GPIOC", "enabled")
+    assert enabled["status"] == "held" and enabled["v"]["value"] is True and enabled["v"]["basis"] == "read"
+    assert enabled["premises"] == ["gate:kx100:GPIOC"]
+    assert any(c["src"] == "src:out:lampkit:lampkit.elf" for c in enabled["cites"])
