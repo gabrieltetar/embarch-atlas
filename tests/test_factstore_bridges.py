@@ -3,12 +3,13 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
 import factstore_fixture as fx
-from embarch_atlas.factstore import bridges, readers
+from embarch_atlas.factstore import bridges, readers, rules
 from embarch_atlas.factstore import store as st
 
 STORE = fx.STORES / fx.STORE_NAME
@@ -128,3 +129,13 @@ def test_check_refuses_a_held_bridge_whose_side_names_a_field_its_kind_lacks():
     bridge["v"]["b"]["field"] = "v.maximum"
     errors = st.check(st.Store(store.manifest, list(store.sources.values()), facts, store.findings))
     assert "bridge:bus-speed-vs-device-limit|*: v.maximum names no field of a limit fact" in errors
+
+
+def test_a_store_built_with_earlier_rules_is_listed_with_the_rules_that_judged_it_after_apply(tmp_path):
+    old = tmp_path / "old"
+    shutil.copytree(STORE, old)
+    manifest = json.loads((old / st.MANIFEST).read_text())
+    manifest["readers"] = [dict(r, version="0.0.1") if r["name"] == "rules" else r for r in manifest["readers"]]
+    (old / st.MANIFEST).write_text(json.dumps(manifest))
+    made, _ = bridges.apply(old, written(tmp_path / "drafts"), tmp_path / "new")
+    assert st.check(made) == [] and next(r for r in made.manifest["readers"] if r["name"] == "rules") == rules.reader()

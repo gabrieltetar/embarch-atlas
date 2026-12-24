@@ -135,7 +135,8 @@ def apply(store_root: Path, path: Path, out: Path) -> tuple[st.Store, dict]:
     sources = {k: v for k, v in store.sources.items() if k != sid}
     sources[sid] = source
     facts = [f for f in store.facts if not (f["kind"] == "bridge" and any(c.get("src") == sid for c in f.get("cites") or []))]
-    manifest = dict(store.manifest, readers=[r for r in store.manifest["readers"] if r["name"] != NAME] + [reader_row()])
+    kept = [r for r in store.manifest["readers"] if r["name"] not in (NAME, rules.reader()["name"])]
+    manifest = dict(store.manifest, readers=kept + [reader_row(), rules.reader()])
     base = st.Store(manifest, list(sources.values()), facts)
     held = set(base.by_address)
     refused: list[dict] = []
