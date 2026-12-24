@@ -29,9 +29,15 @@ typedef struct {
 } GPIO_TypeDef;
 typedef struct {
   __IO uint32_t CR;
-  uint32_t RESERVED0[18];
+  uint32_t RESERVED0[2];
+  __IO uint32_t PLLCFGR;
+  uint32_t RESERVED1[15];
   __IO uint32_t AHB2ENR;
 } RCC_TypeDef;
+#define RCC_CR_HSEON (0x1UL << 16U)
+#define RCC_CR_PLLON (0x1UL << 24U)
+#define RCC_PLLCFGR_PLLSRC (0x3UL << 0U)
+#define RCC_PLLCFGR_PLLSRC_HSE (0x3UL << 0U)
 typedef struct {
   __IO uint32_t MEMRMP;
   __IO uint32_t CFGR1;
@@ -67,6 +73,8 @@ PADS_H = """#ifndef PADS_H
 #define pad_high(port, n) GPIO##port->BSRR = (1U << n)
 #define BEACON_RATE_HZ 4u /* blink rate of the beacon pad */
 #define TICK_PRIORITY (BEACON_RATE_HZ + 1U)
+#define HSE_VALUE ((uint32_t)8000000)
+#define LUMEN_PLL_SOURCE RCC_PLLCFGR_PLLSRC_HSE
 typedef enum { mode_in, mode_out, mode_alt, mode_analog } pad_mode_t;
 typedef enum { LUMEN_OK, LUMEN_BUSY } lumen_status_t;
 typedef struct { GPIO_TypeDef *port; uint8_t n; } pad_t;
@@ -87,6 +95,10 @@ void board_init(void)
 \tpad_mode(B, 3, mode_out, 1);
 \tpad_high(B, 3);
 \tMODIFY_REG(SYSCFG->EXTICR[0], 0xFU << 12, 0x1U << 12);
+\tSET_BIT(RCC->CR, RCC_CR_HSEON);
+\tCLEAR_BIT(RCC->CR, RCC_CR_PLLON);
+\tMODIFY_REG(RCC->PLLCFGR, RCC_PLLCFGR_PLLSRC, LUMEN_PLL_SOURCE);
+\tSET_BIT(RCC->CR, RCC_CR_PLLON);
 \tNVIC_SetPriority(TIM2_IRQn, TICK_PRIORITY);
 \tNVIC_EnableIRQ(TIM2_IRQn);
 }
@@ -274,6 +286,15 @@ def make(root: Path) -> dict:
                           name="AHB2ENR", reset="0x0", width=32, src="svd", q=None))
     fields.append(tl.record("stm32l432-svd", "field", "stm32l432.reg.RCC.AHB2ENR.GPIOAEN", "deterministic", None,
                             reg="stm32l432.reg.RCC.AHB2ENR", name="GPIOAEN", bits=[0, 0], src="svd", q=None))
+    for reg, off, rows in (("CR", 0, (("HSEON", 16, "HSE clock enable"), ("PLLON", 24, "Main PLL enable"))),
+                           ("PLLCFGR", 0xC, (("PLLSRC", 0, "Main PLL entry clock source"),))):
+        rid = f"stm32l432.reg.RCC.{reg}"
+        regs.append(tl.record("stm32l432-svd", "register", rid, "deterministic", None, addr=hex(0x40021000 + off), name=reg,
+                              reset="0x0", width=32, src="svd", q=None))
+        for name, lsb, desc in rows:
+            width = 2 if name == "PLLSRC" else 1
+            fields.append(tl.record("stm32l432-svd", "field", f"{rid}.{name}", "deterministic", None, reg=rid, name=name,
+                                    bits=[lsb + width - 1, lsb], desc=desc, src="svd", q=None))
     regs.append(tl.record("stm32l432-svd", "register", "stm32l432.reg.SYSCFG.EXTICR1", "deterministic", None, addr="0x40010008",
                           name="EXTICR1", reset="0x0", width=32, src="svd", q=None))
     fields += [tl.record("stm32l432-svd", "field", f"stm32l432.reg.SYSCFG.EXTICR1.EXTI{n}", "deterministic", None,

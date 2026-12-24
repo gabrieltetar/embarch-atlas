@@ -214,3 +214,21 @@ def test_an_exti_line_select_refers_to_the_pin_it_selects(made):
     regop = fact(store, "regop:probe:board_init>SYSCFG.EXTICR1")
     assert regop["v"]["field"] == "field:stm32l432:SYSCFG:EXTICR1:EXTI3" and regop["v"]["value"] == 1
     assert "pin:stm32l432:PB3" in regop["v"]["refs"]
+
+
+def test_clock_lines_come_from_oscillator_enable_bits_a_source_field_and_the_value_macro(made):
+    _, store = made
+    hse = fact(store, "use:probe:clock:HSE#enabled")
+    assert hse["v"]["value"] is True and hse["prov"] == "proposed" and "clk:stm32l432:HSE" in hse["premises"]
+    frequency = fact(store, "use:probe:clock:HSE#frequency")
+    assert frequency["v"]["quantity"] == st.quantity("8 MHz") and frequency["v"]["how"] == "macro"
+    assert fact(store, "use:probe:clock:HSE#source")["status"] == "na"
+    assert fact(store, "use:probe:clock:PLL#source")["v"]["value"] == "clk:stm32l432:HSE"
+    assert fact(store, "use:probe:clock:PLL#enabled")["v"]["value"] is True
+    assert fact(store, "use:probe:clock:PLL#frequency")["status"] == "gap"
+
+
+def test_a_peripheral_enable_line_rests_on_its_gate(made):
+    _, store = made
+    line = fact(store, "use:probe:periph:GPIOA#enabled")
+    assert line["v"]["value"] is True and "gate:stm32l432:GPIOA" in line["premises"]

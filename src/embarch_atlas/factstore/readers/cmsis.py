@@ -367,7 +367,6 @@ MODE = {0: ("gpio", "in"), 1: ("gpio", "out"), 2: ("alternate", None), 3: ("anal
 DRIVE = {0: "push-pull", 1: "open-drain"}
 PULL = {0: "none", 1: "up", 2: "down"}
 SPEED = {0: "low", 1: "medium", 2: "high", 3: "very-high"}
-ENABLE_FIELD = re.compile(r"^(\w+?)(?:LP)?EN$")
 IRQ_SUFFIX = "_IRQn"
 HANDLER_SUFFIX = "_IRQHandler"
 CORE_VECTORS = 16
@@ -862,6 +861,7 @@ class RegWrite:
     fields: dict[str, int]
     op: str
     idiom: str | None
+    names: tuple[str, ...] = ()
 
 
 class Reader:
@@ -1036,7 +1036,11 @@ class Reader:
         funcs = {s.addr for s in self.elf.symbols if s.kind == "function"}
         starts = sorted(self.listing)
         follow = {a: b for a, b in zip(starts, starts[1:]) if b not in funcs}
-        for root in roots:
+        self.reached = 0
+        resets = len(by_name.get("Reset_Handler", []))
+        for k, root in enumerate(roots):
+            if k == resets:
+                self.reached = len(order)
             stack = [root]
             while stack:
                 addr = stack.pop()
@@ -1076,6 +1080,7 @@ class Reader:
         headers = [f for p, f in sorted(self.parsed.items()) if SOURCE_ROLES.get(posixpath.splitext(p)[1]) == "header"]
         self.base = Scope(headers, defined)
         self.register_map()
+        self.clock_facts()
         self.register_members = {m for k, lay in self.base.layouts.items() if k.endswith(("_TypeDef", "_Type")) for m in lay.members}
         self.pin_labels: dict[str, set[str]] = {}
         self.consts(headers)
@@ -1088,6 +1093,7 @@ class Reader:
             scope = Scope([f], defined, self.base)
             self.find_idioms(scope, [f])
             self.labels(scope)
+            self.oscillator_macros(scope)
             self.local_consts(scope, f)
             for fn in functions_of(f):
                 self.read_function(u, f, scope, fn)
@@ -1410,7 +1416,14 @@ class Reader:
             v["expr"] = collapse(text)
         self.fact(address, v, [{"src": self.file_id[f.path], "line": line}], [self.unit_set[u.src]])
         if reg and periph and op != "read" and fields:
-            self.writes.append(RegWrite((rank, line, seq), address, u.src, f.path, line, periph, reg, fields, op, idiom))
+            names: list[str] = []
+            for t in values[1:] if op == "modify" else values:
+                for ident in IDENT.findall(t):
+                    while ident and ident not in names:
+                        names.append(ident)
+                        body = (scope.objects.get(ident) or Macro(ident, None, "", "", 0)).body
+                        ident = body if IDENT.fullmatch(body) else next(iter(IDENT.findall(body)), "") if body else ""
+            self.writes.append(RegWrite((rank, line, seq), address, u.src, f.path, line, periph, reg, fields, op, idiom, tuple(names)))
 
     def decode(self, reg: str | None, mask: int, value: int) -> dict[str, int]:
         out = {}
@@ -1466,7 +1479,7 @@ class Reader:
     def chip_use(self) -> None:
         if not self.chip:
             return
-        first: dict[tuple[str, str], tuple[Any, RegWrite]] = {}
+        first = Settled(self.reached, lambda r: r[1].order[0])
         for w in sorted(self.writes, key=lambda w: w.order):
             pname = w.periph.split(":")[-1]
             port = GPIO_PERIPH.match(pname)
@@ -1482,19 +1495,30 @@ class Reader:
                             continue
                         kind, val = "level", "high" if kind == "BS" else "low"
                     first.setdefault((pin, kind), (val, w))
-                elif pname == "RCC":
-                    m = ENABLE_FIELD.match(fname)
-                    target = f"periph:{self.chip_name}:{m.group(1)}" if m else None
-                    if target and self.L.get(target) and not fname.endswith("LPEN"):
-                        first.setdefault((target, "enabled"), (bool(val) and w.op != "clear", w))
+                elif fa in self.gate_of:
+                    first.setdefault((self.gate_of[fa], "enabled"), (bool(val) and w.op != "clear", w))
+                elif fa in self.clock_of:
+                    first.setdefault((self.clock_of[fa], "enabled"), (bool(val) and w.op != "clear", w))
+                elif fname.endswith("SRC"):
+                    source = self.named_clock(w.names)
+                    for clk in self.clocks_of_source(fname[:-3]):
+                        if source and source != clk:
+                            first.setdefault((clk, "source"), (source, w))
+        first.settle()
         pins: dict[str, dict[str, tuple[Any, RegWrite]]] = {}
         for (subject, kind), got in first.items():
             pins.setdefault(subject, {})[kind] = got
         lined: dict[tuple[str, str], set[str]] = {}
         for subject, got in sorted(pins.items()):
             if subject.startswith("periph:"):
-                self.use("periph", subject, "enabled", got["enabled"][0], [got["enabled"][1]])
+                gate = f"gate:{self.chip_name}:{subject.split(':', 2)[2]}"
+                self.use("periph", subject, "enabled", got["enabled"][0], [got["enabled"][1]], extra=[gate])
                 lined.setdefault(("periph", subject), set()).add("enabled")
+                continue
+            if subject.startswith("clk:"):
+                for setting, (value, w) in sorted(got.items()):
+                    self.use("clock", subject, setting, value, [w], extra=[subject] + ([value] if setting == "source" else []))
+                    lined.setdefault(("clock", subject), set()).add(setting)
                 continue
             labels = sorted(self.pin_labels.get(subject) or [])
             mode = got.get("MODER")
@@ -1521,25 +1545,64 @@ class Reader:
                 self.use("pin", subject, "signal", f"AF{got['AFR'][0]}", [got["AFR"][1]])
             if mode and mode[0] == 1 and "level" in got:
                 self.use("pin", subject, "initial-level", got["level"][0], [got["level"][1]])
+        self.clock_lines(lined)
         self.irq_lines(lined)
         self.handlers(lined)
         self.fill(lined)
 
     def use(self, aspect: str, subject: str, setting: str, value: Any, ws: list[RegWrite], label: str | None = None,
-            cites: list[dict] | None = None, deps: list[str] | None = None) -> None:
+            cites: list[dict] | None = None, deps: list[str] | None = None, extra: Iterable[str] = ()) -> None:
         idiom = next((w.idiom for w in ws if w.idiom), None)
-        premises = sorted({w.regop for w in ws} | ({idiom} if idiom else set()))
+        premises = sorted({w.regop for w in ws} | ({idiom} if idiom else set()) | {x for x in extra if self.L.get(x)})
         v = {"aspect": aspect, "subject": subject, "setting": setting, "value": value, "basis": "inferred",
              "how": "idiom" if idiom else "init-code", "label": label}
         self.L.fact(self.use_address(aspect, subject, setting), v,
                     cites if cites is not None else [{"src": self.file_id[w.file], "line": w.line} for w in ws], "proposed", image=self.img,
                     deps=deps if deps is not None else sorted({self.unit_set[w.unit] for w in ws}), premises=premises or None)
 
+    def clock_facts(self) -> None:
+        clks = sorted((f for f in self.L.facts.values() if f["kind"] == "clk" and f["status"] == "held" and f["v"].get("chip") == self.chip),
+                      key=lambda f: f["a"])
+        self.clocks = {f["v"]["name"]: f for f in clks}
+        self.clock_of = {f["v"]["enable"]: f["a"] for f in clks if f["v"].get("enable")}
+        self.gate_of = {f["v"]["field"]: f["v"]["periph"] for f in self.L.facts.values()
+                        if f["kind"] == "gate" and f["status"] == "held" and str(f["v"].get("periph", "")).startswith(f"periph:{self.chip_name}:")}
+        self.oscillator_values: dict[str, set[tuple[int, str, int]]] = {}
+
+    def named_clock(self, names: Iterable[str]) -> str | None:
+        for name in names:
+            for clk in sorted(self.clocks, key=len, reverse=True):
+                if name.upper().endswith("_" + clk.upper()):
+                    return self.clocks[clk]["a"]
+        return None
+
+    def clocks_of_source(self, stem: str) -> list[str]:
+        return [f["a"] for name, f in sorted(self.clocks.items()) if stem and (name == stem or re.fullmatch(re.escape(stem) + r"\d+", name))]
+
+    def oscillator_macros(self, scope: Scope) -> None:
+        for name, f in self.clocks.items():
+            macro = scope.objects.get(f"{name}_VALUE")
+            if f["v"].get("role") == "oscillator" and macro and macro.file in self.file_id:
+                value = scope.value(macro.body)
+                if value:
+                    self.oscillator_values.setdefault(f["a"], set()).add((value, macro.file, macro.line))
+
+    def clock_lines(self, lined: dict[tuple[str, str], set[str]]) -> None:
+        for subject, found in sorted(self.oscillator_values.items()):
+            if len({v for v, _, _ in found}) != 1:
+                continue
+            value, path, line = sorted(found)[0]
+            v = {"aspect": "clock", "subject": subject, "setting": "frequency", "quantity": st.quantity(f"{value} Hz"), "basis": "inferred",
+                 "how": "macro"}
+            self.L.fact(self.use_address("clock", subject, "frequency"), v, [{"src": self.file_id[p], "line": n} for _, p, n in sorted(found)],
+                        "proposed", image=self.img, deps=sorted({self.file_id[p] for _, p, _ in found}), premises=[subject])
+            lined.setdefault(("clock", subject), set()).add("frequency")
+
     def use_address(self, aspect: str, subject: str, setting: str) -> str:
         return self.a("use", aspect, subject.split(":", 2)[-1] + "#" + setting)
 
     def irq_lines(self, lined: dict[tuple[str, str], set[str]]) -> None:
-        first: dict[tuple[str, str], tuple[Any, tuple]] = {}
+        first = Settled(self.reached, lambda r: r[1][0][0])
         for row in sorted(self.irq_calls, key=lambda r: r[0]):
             order, call, irqn, prio, unit, path, line = row
             name = irqn[:-len(IRQ_SUFFIX)] if irqn.endswith(IRQ_SUFFIX) else None
@@ -1552,6 +1615,7 @@ class Reader:
                     first.setdefault((subject, "priority"), (prio, row))
             else:
                 first.setdefault((subject, "enabled"), (kind == "enable", row))
+        first.settle()
         for (subject, setting), (value, row) in sorted(first.items()):
             _, _, _, _, unit, path, line = row
             v = {"aspect": "irq", "subject": subject, "setting": setting, "value": value, "basis": "inferred", "how": "init-code"}
@@ -1600,14 +1664,35 @@ class Reader:
                 if aspect == "pin" and not re.fullmatch(r"P[A-K]\d{1,2}", pin_name):
                     self.L.na(address, v, "not a port pin: no GPIO port register configures it", [subject], self.img)
                 elif aspect == "periph" and setting == "clock":
-                    self.L.gap(address, v, "the silicon plane holds no clock tree, so no clock fact can name what feeds this peripheral",
-                               [self.all], self.img)
+                    self.L.gap(address, v, "no clock fact names the bus or kernel clock that feeds this peripheral: the clock muxes are not in the "
+                               "silicon plane", [self.all], self.img)
+                elif aspect == "clock" and setting == "source" and (self.L.get(subject) or {"v": {}})["v"].get("role") == "oscillator":
+                    self.L.na(address, v, "an oscillator is a root of the clock tree: no clock feeds it", [subject], self.img)
+                elif aspect == "clock" and setting == "frequency":
+                    self.L.gap(address, v, "no macro or register write the reader resolved states this clock's frequency; a PLL's output is a "
+                               "formula of its divider and multiplier fields, which the reader does not evaluate", [self.all], self.img)
                 elif aspect == "pin" and setting == "direction" and "function" in done:
                     self.L.gap(address, v, "an alternate-function pin's direction is set by its peripheral, which no register field of the port states",
                                [self.all], self.img)
                 else:
                     self.L.gap(address, v, f"no statement the reader resolved sets this {aspect}'s {setting}: the writes found are "
                                "runtime-indexed, go through a pointer the source does not fix, or are absent", [self.all], self.img)
+
+
+class Settled(dict):
+    def __init__(self, reached: int, rank: Any):
+        super().__init__()
+        self.reached, self.rank, self.rows = reached, rank, {}
+
+    def setdefault(self, key: Any, value: Any) -> Any:
+        self.rows.setdefault(key, []).append(value)
+        return value
+
+    def settle(self) -> "Settled":
+        for key, rows in self.rows.items():
+            inside = [r for r in rows if self.rank(r) < self.reached]
+            self[key] = inside[-1] if inside else rows[0]
+        return self
 
 
 def gpio_kind(name: str) -> tuple[str | None, int | None]:
