@@ -95,6 +95,17 @@ class Ledger:
         self.facts[st.fact_key(row)] = row
         return row
 
+    def na(self, address: str, v: Mapping[str, Any], reason: str, premises: Iterable[str], image: str | None = None,
+           deps: Iterable[str] | None = None) -> dict:
+        kind = st.kind_of(address)
+        row: dict[str, Any] = {"a": address, "kind": kind, "plane": st.contract()["kinds"][kind]["plane"], "v": dict(v),
+                               "scope": {"image": image, "configs": None}, "status": "na", "na": {"reason": reason},
+                               "premises": sorted(set(premises))}
+        if deps:
+            row["deps"] = sorted(set(deps))
+        self.facts[st.fact_key(row)] = row
+        return row
+
     def get(self, address: str) -> dict | None:
         return self.facts.get(address + "|*")
 
