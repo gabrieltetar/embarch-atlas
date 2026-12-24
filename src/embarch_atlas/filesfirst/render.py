@@ -173,8 +173,30 @@ def collect(view: View) -> dict[str, Thing]:
             t.names |= {n for n in names_of(view, f) if f["v"].get("setting") in ("signal", "handler")}
     for t in things.values():
         t.facts.sort(key=fact_order)
-        t.address = title_address(view, t.path, t.facts)
+        group = group_title(t.path)
+        t.address = group or title_address(view, t.path, t.facts)
+        if group:
+            t.names = set()
     return things
+
+
+GROUP_FILES = {"objects": "data symbols", "consts": "constants and macros", "units": "translation units",
+               "link": "linker sections and symbols", "remarks": "comments outside a function"}
+
+
+def group_title(path: str) -> str | None:
+    p = path[len(THINGS) + 1:-len(".txt")].split("/")
+    if p[0] == "code" and len(p) == 3:
+        return f"{GROUP_FILES.get(p[2], p[2])} of image {p[1]}, one a line"
+    if p[0] == "config":
+        return f"config symbols and pin idioms of image {p[1]}, one a line"
+    if p[0] == "product":
+        return f"{p[1]} facts of the product documents, one a line"
+    if p[0] == "bridge":
+        return "bridges, the premises of the cross-source rules, one a line"
+    if p[0] == "doc" and len(p) == 3 and p[2] != "type":
+        return f"{p[2]} facts of {st.unesc(p[1])} from its documents, one a line"
+    return None
 
 
 def attach(view: View, things: dict[str, Thing]) -> None:
@@ -421,7 +443,9 @@ def stamp(view: View) -> dict:
 
 def write(files: Mapping[str, str], out: Path, meta: Mapping[str, Any] | None = None, stale_text: str | None = None) -> None:
     out = Path(out)
-    if out.exists():
+    if out.is_symlink():
+        out.unlink()
+    elif out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     for rel, text in files.items():
