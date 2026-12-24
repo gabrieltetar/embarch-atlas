@@ -1,0 +1,2679 @@
+{
+ "from": "embarch-atlas 03ded1d, embarch_atlas.mcp_server.build_server(live=False), tools/list as offered at the floor",
+ "tools": [
+  {
+   "name": "part_card",
+   "description": "A part's card (<=1.5K tokens): role, key limits, register summary, quirks, section index.\n`part` is an MPN, doc id or document number; `board` (\"all\" for every board, or one board's label) adds its refs and nets; omit it for the card alone.",
+   "inputSchema": {
+    "properties": {
+     "part": {
+      "title": "Part",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "part"
+    ],
+    "title": "part_cardArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "part_cardOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "doc_toc",
+   "description": "A document's outline: section id | title | pages | tokens | distilled file. `under` narrows to a section,\nby id, title, or a word of the title (the shallowest section holding it).",
+   "inputSchema": {
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "under": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Under"
+     },
+     "depth": {
+      "default": 2,
+      "title": "Depth",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc"
+    ],
+    "title": "doc_tocArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "doc_tocOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "doc_section",
+   "description": "A distilled section file (tables one condition per row, page-cited), or tier=\"text\" with `page`\nfor one page's text layer. Long answers end with next=<offset>.",
+   "inputSchema": {
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "section": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Section"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Page"
+     },
+     "tier": {
+      "default": "distilled",
+      "title": "Tier",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc"
+    ],
+    "title": "doc_sectionArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "doc_sectionOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "find_fact",
+   "description": "Search every document's facts (one per line, with cite and provenance), ranked lexically.\nA part named in the query narrows to it, like `part`. Without `limit`: the best 10 above 0.4x the\ntop score. `kind`: limit, timing, pin, rule, register, field, quirk, strap, requirement, conflict,\napplicability, state, transition.",
+   "inputSchema": {
+    "properties": {
+     "query_text": {
+      "title": "Query Text",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Kind"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Limit"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query_text"
+    ],
+    "title": "find_factArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "find_factOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "find_text",
+   "description": "Search every page of a document's text layer for plain words or a regex (case-insensitive): one block per\nhit with the page, the deepest section holding it, whether that section is distilled, the line and `context`\nlines around it. The step after find_fact, for a term it reports as unmatched or a section with no\ndistillation. `section` limits the search to one section's pages. Long answers end with next=<offset>.",
+   "inputSchema": {
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "section": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Section"
+     },
+     "context": {
+      "default": 2,
+      "title": "Context",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc",
+     "pattern"
+    ],
+    "title": "find_textArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "find_textOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "schematic_text",
+   "description": "Search the text of every schematic PDF page for plain words or a regex (case-insensitive): a pin name, a\nnet, a refdes. One block per hit with the board, the PDF file, the page, the sheet and the line with\n`context` lines around it. `board` limits it to one board. Long answers end with next=<offset>.",
+   "inputSchema": {
+    "properties": {
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "context": {
+      "default": 2,
+      "title": "Context",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pattern"
+    ],
+    "title": "schematic_textArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "schematic_textOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "register",
+   "description": "A register with its fields, rules, quirks, SVD/RM conflicts and firmware references.\n`target` is `PERIPH.REG` for the MCU (I2C1.TIMINGR) or `<part>.<REG>` for an external part; a register\nsplit into `<REG>_MSB`/`_LSB` bytes is also found by `<REG>`, as one 16-bit view.",
+   "inputSchema": {
+    "properties": {
+     "target": {
+      "title": "Target",
+      "type": "string"
+     },
+     "field": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Field"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target"
+    ],
+    "title": "registerArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "registerOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "pin_trace",
+   "description": "MCU pin -> net -> far-end part pins (through connectors) -> DT use -> driver, one line per pin.\nAccepts an MCU port (PB9), a net name, or a board-qualified part pin (A:U3-6).",
+   "inputSchema": {
+    "properties": {
+     "pin_or_net": {
+      "title": "Pin Or Net",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pin_or_net"
+    ],
+    "title": "pin_traceArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "pin_traceOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "net_trace",
+   "description": "Any net (rails, sense lines, enables), part pin (A:U7-EN, A:U3-6) or part (A:R12) on any\nboard: members across connector mates, then what feeds it (only from datasheet pin `flow`),\nits enables and where they come from, and the datasheets still needed. pin_trace covers MCU pins.",
+   "inputSchema": {
+    "properties": {
+     "net_or_pin": {
+      "title": "Net Or Pin",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "net_or_pin"
+    ],
+    "title": "net_traceArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "net_traceOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "net_find",
+   "description": "Every net whose name matches a pattern on every board, with its pins: `<board>:<net>  <ref-pin> ...`,\nsorted by board then net. A case-insensitive substring, or a glob when it holds `*`, `?` or `[`;\n`board` narrows to one. Use it to list a bus family (SPI*, *_EN); net_trace follows one net.",
+   "inputSchema": {
+    "properties": {
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pattern"
+    ],
+    "title": "net_findArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "net_findOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "parts",
+   "description": "Schematic parts by reference on one board: `<board>:<ref> mpn= value= tol= rating= dni= | <pin>=<net> ...`.\nTolerance and rating (voltage, power) come from the schematic's parameters or its BOM description and read\n`unknown` when neither carries them. Names the references not found. Use it for a worst-case divider or filter.",
+   "inputSchema": {
+    "properties": {
+     "board": {
+      "title": "Board",
+      "type": "string"
+     },
+     "refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Refs",
+      "type": "array"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "board",
+     "refs"
+    ],
+    "title": "partsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "partsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "config",
+   "description": "A Kconfig symbol (CONFIG_X or X): value, the fragment that set it, depends on and whether it is\nmet, selected/implied by, the default that applies, where defined. Several at once in `symbols` (or\ncomma-separated in `symbol`), `USB_*` patterns too: one line each, value, the fragment line or\nselect/default that set it, an unmet depends on. `vs` (a build dir, or \"pinned\"): only the symbols\nthat differ from that build, both values and where each was set; no symbol compares all.\n`build`: a build dir (absolute or relative to the fw repo); default the atlas's pinned build.",
+   "inputSchema": {
+    "properties": {
+     "symbol": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Symbol"
+     },
+     "symbols": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Symbols"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "configArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "configOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "dt_node",
+   "description": "A devicetree node by path, label, alias, chosen name or compatible: status, binding, the driver\ncompiled for it, whether its device is in the ELF, each property with the file:line that set it,\nits pins, children. `vs` (a build dir, or \"pinned\"): only what differs from that build, both values\nand the line that set each; no node compares every node. `build`: a build dir; default the atlas's\npinned build.",
+   "inputSchema": {
+    "properties": {
+     "node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Node"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "dt_nodeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "dt_nodeOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "footprint",
+   "description": "Flash image and RAM against the flash, SRAM and code partition (headroom left), then the largest\ncontributors by dir, file or symbol; `vs` (a build dir, or \"pinned\") gives the change against that\nbuild instead. `build`: a build dir; default the atlas's pinned build.",
+   "inputSchema": {
+    "properties": {
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "by": {
+      "default": "dir",
+      "title": "By",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "footprintArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "footprintOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "stacks",
+   "description": "Every thread stack in the image: size, symbol, the line that defined it, and the *_STACK_SIZE\noption it most likely comes from (inference). Static sizes; high-water marks need the board.",
+   "inputSchema": {
+    "properties": {
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "stacksArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "stacksOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "code",
+   "description": "A C symbol as the build compiled it (function, struct, enum, typedef, macro, enumerator, file-scope\nvariable): each definition's file:line and compiled unit, its body with line numbers, then every\nreference in the compiled sources as `file:line function`. `<file>:<symbol>` narrows to a file,\n`<file>:<line>` returns the definition holding that line, `<file>:<a>-<b>` those lines, a file alone lists\nits definitions, `x_*` lists names, `a,b,c` answers each. `show`: \"all\", \"def\" (bodies only) or \"refs\"\n(references only). `match`: a regex or words; only matching lines (and one around each) of each body, or\nof a file. `vs`: a second build dir or \"pinned\": each definition's diff between the builds (a file: its\nchanged, added, removed definitions). Use it instead of grep, sed -n and git diff on the source.\n`build`: a build dir (a variant, a patched Zephyr worktree, a version bump); default the pinned build.",
+   "inputSchema": {
+    "properties": {
+     "symbol": {
+      "title": "Symbol",
+      "type": "string"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "show": {
+      "default": "all",
+      "title": "Show",
+      "type": "string"
+     },
+     "match": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Match"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "symbol"
+    ],
+    "title": "codeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "codeOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "states",
+   "description": "Zephyr SMF state machines: a table name (pe_states), or a directory or file (subsys/usb/usb_c) for\nevery table in it. One row per state the build compiles: parent, entry/run/exit with file:line, and the\nstates each moves to (smf_set_state targets, through setters like pe_set_state, and one helper call down).\n`build`: a build dir; default the atlas's pinned build.",
+   "inputSchema": {
+    "properties": {
+     "table": {
+      "title": "Table",
+      "type": "string"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "table"
+    ],
+    "title": "statesArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "statesOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "mismatch_report",
+   "description": "Checks run and passed, then candidate mismatches between schematic, DT, driver, datasheet and a\nstandard's requirements, each with evidence and what would settle it. `scope` filters by substring, `cls`\nby class. `build` (a build dir, or \"pinned\"): the config-vs-standard checks only, run now against it.",
+   "inputSchema": {
+    "properties": {
+     "scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Scope"
+     },
+     "cls": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Cls"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "mismatch_reportArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "mismatch_reportOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "applies",
+   "description": "What a standard's applicability tables require of a role, one cell per line with its page.\n`role` (the table's column: Source, Sink): every sequence and message for it, grouped by level\n(Normative, Recommended, Optional, Shall Not, N/A, as printed). `cond` keeps the cells under that\ncondition and the unconditional ones. `item` (a sequence or message name): its level for every\nrole. Neither: the roles, conditions and tables. A miss lists the nearest names.",
+   "inputSchema": {
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Role"
+     },
+     "item": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Item"
+     },
+     "cond": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Cond"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc"
+    ],
+    "title": "appliesArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "appliesOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "transitions",
+   "description": "A document's state machines (a standard's, a datasheet's). `state`: its entry actions (messages\nsent, timers started or stopped, counters reset), its exits with the event that takes each, and the\nstates that lead to it. `on` (a message or timer name): every state that reacts to it, and the\nstates whose entry actions name it. `machine` narrows to one machine; a state name two machines\nshare asks for it. Neither: each machine and its states. A miss lists the nearest names.",
+   "inputSchema": {
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "State"
+     },
+     "on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "On"
+     },
+     "machine": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Machine"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc"
+    ],
+    "title": "transitionsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "transitionsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "decode",
+   "description": "Decode the reply frame of a command-then-read part, one with no register map, from bytes you already\nread (e.g. with the shell's `i2c direct_read`). `node`: the part's devicetree label. `data`: the bytes in hex.\nPrints each status bit by name, the count in decimal and the physical value from the datasheet's transfer\nfunction, range and unit from the node's properties, pages cited. A count outside the range gives the\nequation's own (negative or over-range) value and is said to be out of range, never clamped. Sends nothing\nto the board. A part whose frame layout or transfer function is not distilled gets what is missing.",
+   "inputSchema": {
+    "properties": {
+     "node": {
+      "title": "Node",
+      "type": "string"
+     },
+     "data": {
+      "title": "Data",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "node",
+     "data"
+    ],
+    "title": "decodeArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "decodeOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "rc_timing",
+   "description": "Worst-case time range for a board node `<board>:<net>` to cross the receiving pin's guaranteed VIH (charging\nfrom 0 V through an R to a rail) or VIL (discharging from the rail), `t = tau * ln(V / (V - Vth))`, over the\nR and C tolerances (bom.json), the capacitor's EIA temperature characteristic and the rail's range from the\nregulator's datasheet. Every input is cited or named ASSUMED; `(derived)`. `margin` (percent) is printed beside\nthe result, never folded in. `rail` names the supply of a discharging node, `gate` (`<ref>-<pin>`) the receiving\npin when several, `r_tol`/`c_tol` (percent) supply a tolerance bom.json lacks, marked assumed. A node that is\nnot one series R and one C, or a missing tolerance, regulator or threshold fact, is named, never approximated.",
+   "inputSchema": {
+    "properties": {
+     "node": {
+      "title": "Node",
+      "type": "string"
+     },
+     "margin": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Margin"
+     },
+     "rail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Rail"
+     },
+     "gate": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Gate"
+     },
+     "r_tol": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "R Tol"
+     },
+     "c_tol": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "C Tol"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "node"
+    ],
+    "title": "rc_timingArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "rc_timingOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "shell_commands",
+   "description": "The Zephyr shell commands the image has, read from its zephyr.elf (never the sources, so a subcommand\ncompiled out by Kconfig is absent). `command` names a root command (`i2c`): every subcommand with its\nmandatory and optional argument counts, help text and the source line of its table; a dynamic set names its\ngetter and, for the device list, the image's devices. Without `command`, the root commands. `build` names a\nbuild dir instead of the pinned one. Says STALE when the ELF changed since the inventory was read.\nNothing is sent to the board.",
+   "inputSchema": {
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Command"
+     },
+     "build": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Build"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "shell_commandsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "shell_commandsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "group",
+   "description": "A circuit group, found by its id (grp:main:u4), slug, a refdes (R17, main:R17) or a net (ICHG_SENSE): its name\nand purpose (tagged proposed while drafted), every member with its role sentence (\"pull-up of U2 on CHG_STAT_N\"),\nits ports, the feature it is drawn in and serves, the deterministic chain from its ports to MCU pins, devicetree\nnodes, drivers and calling modules, the confirm command and its map address. Use it to say what a circuit is for.",
+   "inputSchema": {
+    "properties": {
+     "query_text": {
+      "title": "Query Text",
+      "type": "string"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query_text"
+    ],
+    "title": "groupArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "groupOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "feature",
+   "description": "A product feature by id (feat:charging), slug or name: its circuit groups, the groups it is served by, modules,\ndevicetree nodes, requirements with their text, each link with provenance: everything to read before changing it.\nNo name lists every feature and the unassigned groups, with the 5-12 warning.",
+   "inputSchema": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "featureArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "featureOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "why",
+   "description": "Why something is on the board, upward: a part's role, its group, the group's feature, what it serves, the\nrequirement that needs it, the firmware that reads it, problems on it; each rung with provenance, basis and cite.\n`entity`: an address (hw:main:R17, grp:main:u4, net:main:VBAT, dt:isense, code:fw:drivers/isense) or a bare refdes or net.",
+   "inputSchema": {
+    "properties": {
+     "entity": {
+      "title": "Entity",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entity"
+    ],
+    "title": "whyArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "whyOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "map_link",
+   "description": "The Atlas tab address that opens the map on a spot: `#atlas?focus=<first>&mark=<rest>&atlas=<id>`, every id\nchecked against this atlas (unknown ones are named and left out), with the focus's why ladder as text. End an answer\nthat points at the hardware with it, so the engineer can open the place.",
+   "inputSchema": {
+    "properties": {
+     "entities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entities"
+    ],
+    "title": "map_linkArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "map_linkOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "near",
+   "description": "The cheap first call: an entity's neighbours as pointers (address, short label, mark: ? drafted, ! a problem)\nalong up and down (containment), above and below (devicetree, driver, module, requirement), next and prev (the\nflow), beside, with its tier, feature, chain stage and grid cell. `move` lists one move whole; `to` the shortest\npath to another entity; `matrix` the features against the planes; `changed` what changed since the base atlas, by\ntier, core first; `in_flight` what unmerged branches add, by tier (never what the build has); `move` `flight` the\nbranch pointers of one entity; `query` `product` or `origin` starts there.",
+   "inputSchema": {
+    "properties": {
+     "query": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Query"
+     },
+     "move": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Move"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "To"
+     },
+     "matrix": {
+      "default": false,
+      "title": "Matrix",
+      "type": "boolean"
+     },
+     "changed": {
+      "default": false,
+      "title": "Changed",
+      "type": "boolean"
+     },
+     "in_flight": {
+      "default": false,
+      "title": "In Flight",
+      "type": "boolean"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "nearArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "nearOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "card",
+   "description": "One entity as a glance, the cheap first answer to \"how do I probe X\": why it is here, its net with every part pin\nand role, the MCU pin and peripheral it reaches, the nearest ground test point, the parts beside it on the sheet,\nthe board side when a placement file was read, problems, work in flight and the map link. Wiring and binding with\ncites, never a runtime value.",
+   "inputSchema": {
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "mark": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Mark"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "address"
+    ],
+    "title": "cardArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "cardOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "flight",
+   "description": "Work in flight: the firmware repo's unmerged branches read from local refs (no fetch) and from their changed\nlines as text, never built. No `ref`: every ref with its state, ahead and behind, last commit and the chain breaks\nit would close, then the skipped, dormant and landed ones. With `ref`: what it adds and changes by feature, gates\nand links. Cite each fact as \"on branch X at <tip>, not in the built commit\", with its evidence word.",
+   "inputSchema": {
+    "properties": {
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ref"
+     },
+     "all": {
+      "default": false,
+      "title": "All",
+      "type": "boolean"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "flightArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "flightOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "product",
+   "description": "What the product is for: purpose (tagged and cited), inputs and outputs, each chain as a line of stages with its\nbreaks, every top-level feature's tier, the count of open story questions.",
+   "inputSchema": {
+    "properties": {
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "productArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "productOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "chain",
+   "description": "A product-story chain stage by stage: what each stage is in this atlas, its feature, and the hop from the stage\nbefore (net, MCU pin, caller, connector) or the break where the atlas found none.",
+   "inputSchema": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "chainArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "chainOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "story_questions",
+   "description": "The product story's open questions for this round (at most seven, ranked), each with its fact, evidence and\nnumbered options, the recommendation first. Relay a question to your engineer; never answer one yourself.",
+   "inputSchema": {
+    "properties": {
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "story_questionsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "story_questionsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "story_answer",
+   "description": "Record the engineer's answers to story questions, exactly as the engineer gave them: `Q1=2` (an option number)\nor `Q3=a sentence`, or `undo` a question id to restore the files as they were before its answer. Only for answers the\nengineer gave you: an LLM agent relays questions and never answers them.",
+   "inputSchema": {
+    "properties": {
+     "answers": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Answers"
+     },
+     "undo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Undo"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "story_answerArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "story_answerOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": false
+   }
+  },
+  {
+   "name": "activity",
+   "description": "What the firmware does, read by rule from the build's ELF: one activity (act:<slug>, its slug, its claimed name, or\na feature for all of its activities) with its trigger, thread, declared period, reach class (product, bench-only,\ninit-only, unreached), its steps through driver APIs (with the device and the basis) and queues, the states that\nstart it, its feature and requirements. No name: every activity under its feature. What the image allows, never\nwhat runs: say \"declares\", not \"runs every\".",
+   "inputSchema": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "activityArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "activityOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "threads",
+   "description": "The firmware's runtime: threads by priority with stack, entry, declared period and home feature, the state\nmachines and the states that start nothing, and the queues and buses between modules.",
+   "inputSchema": {
+    "properties": {
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "threadsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "threadsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "flow",
+   "description": "The flow graph around one activity, module (code:fw:...), kernel object (obj:msgq:...), thread or devicetree\nnode: API callers and targets, writers and readers, reach. With `to`: the shortest path between the two, or the\nbreak when the image joins them by nothing (a fact, not a gap in the atlas).",
+   "inputSchema": {
+    "properties": {
+     "a": {
+      "title": "A",
+      "type": "string"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "To"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "a"
+    ],
+    "title": "flowArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "flowOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "violations",
+   "description": "The rule check's violations of this atlas (the rows of `embarch-atlas drc`), filtered by rule id, class, severity\n(error, warning, info), an address the violation names, or state (open, waived, lapsed, fixed, excepted). The\ncounts come first. A violation is two cited sources that disagree, never a measurement of the board.",
+   "inputSchema": {
+    "properties": {
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Rule"
+     },
+     "cls": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Cls"
+     },
+     "severity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Severity"
+     },
+     "entity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Entity"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "State"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "violationsArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "violationsOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "hardware",
+   "description": "The hardware configurations this atlas computed (revisions, reworks, variants, units), one line each with live\nand fixed counts; with an id, expression, cfg: or unit:, that configuration and its differences from the primary.\nEvery hardware answer is for the primary configuration unless it says otherwise.",
+   "inputSchema": {
+    "properties": {
+     "ident": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ident"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "hardwareArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "hardwareOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "rework",
+   "description": "One rework (rw:<board>:<slug>): its operations in words, the source, its status and provenance, what it fixes and\nintroduces where the join computed it, the units that carry it and its state on each later revision.",
+   "inputSchema": {
+    "properties": {
+     "rid": {
+      "title": "Rid",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "rid"
+    ],
+    "title": "reworkArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "reworkOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "unit",
+   "description": "One physical unit (unit:<slug> or its hardware id): its configuration and the dated history of its reworks, as\ndeclared, never measured.",
+   "inputSchema": {
+    "properties": {
+     "uid": {
+      "title": "Uid",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "uid"
+    ],
+    "title": "unitArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "unitOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "connected",
+   "description": "Whether two pins (<ref>-<pin>) or nets are one net in a hardware configuration (default: the primary; a unit's\nwith unit_id), which rework made it so, the answer without the reworks, and the weakest provenance. Connectivity\nis declared by the schematic and the reworks, never measured.",
+   "inputSchema": {
+    "properties": {
+     "pin_a": {
+      "title": "Pin A",
+      "type": "string"
+     },
+     "pin_b": {
+      "title": "Pin B",
+      "type": "string"
+     },
+     "config": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Config"
+     },
+     "unit_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Unit Id"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Board"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pin_a",
+     "pin_b"
+    ],
+    "title": "connectedArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "connectedOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "platform",
+   "description": "The Zephyr and west projects this atlas was built on: version, patches, which projects the build used, whether\nthe build is the platform the commit pins (exact, mixed or unverified) and since when the firmware has been on it.\n`project`: one west project with its patches. `timeline`: the runs of firmware commits that share one platform.\n`vs`: another atlas: what moved from it to this one (projects, patches, files this image reads, bindings,\nfindings).",
+   "inputSchema": {
+    "properties": {
+     "project": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Project"
+     },
+     "timeline": {
+      "default": false,
+      "title": "Timeline",
+      "type": "boolean"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "platformArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "platformOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "binding",
+   "description": "A devicetree binding as this atlas's build read it (patched where a patch touched it): its file, project and\nproperties with type, required, deprecated and default. `vs`: another atlas: each property added, removed, moved\nto or from the child binding, retyped, newly required or newly deprecated.",
+   "inputSchema": {
+    "properties": {
+     "compatible": {
+      "title": "Compatible",
+      "type": "string"
+     },
+     "vs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Vs"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "compatible"
+    ],
+    "title": "bindingArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "bindingOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "rule",
+   "description": "One rule of the rule check's catalogue: its passing condition, what it reads, its severity, how to settle it and\nthe exceptions it honours.",
+   "inputSchema": {
+    "properties": {
+     "rule_id": {
+      "title": "Rule Id",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "rule_id"
+    ],
+    "title": "ruleArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "ruleOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "ontology",
+   "description": "What this atlas can answer: its classes (part, net, pin, devicetree node and property, register, document record ...),\nthe predicates that relate them (on-net, powers, enables, uses-pin, configures, limits ...) with how many of each this\natlas holds, the named walks (power, probe, signal, interrupt, limit, register, config, init, identity, code, impact,\ncause) and the coverage boundary. Call it when a question may be outside what the atlas covers.",
+   "inputSchema": {
+    "properties": {
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "title": "ontologyArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "ontologyOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "about",
+   "description": "Anything by name: a part reference (U5, head:U1), a net, an MCU pin (P0.30), a devicetree label, a Kconfig symbol, a part\nnumber or a register. Prints its address, every relation the atlas holds for it in both directions, and the default walk\nfor its kind: for a part, which rail feeds it, what regulates that rail and which MCU pin and devicetree property enable\nit; for a net, where to probe it; for a pin, where the signal goes across boards and who uses it. Multi-hop answers in\none call, each hop cited.",
+   "inputSchema": {
+    "properties": {
+     "thing": {
+      "title": "Thing",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "thing"
+    ],
+    "title": "aboutArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "aboutOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "trace",
+   "description": "Answer a multi-hop hardware question from one thing: `via` is the question. power: which rail feeds this part, what\nregulates and enables it. probe: where to probe this rail or signal. signal: which MCU pin and devicetree property a\nsignal reaches, across boards. interrupt: which pin carries this part's interrupt and whether it can raise one.\nlimit: the configured values against the fitted part's limits. register: the peripheral instance and register\naddresses. config: the value the build uses and where it is set. init: what must be powered or enabled first.\nidentity: which part a node is, its bus address and strap. code, impact, cause. `to` keeps the hops that name it.",
+   "inputSchema": {
+    "properties": {
+     "start": {
+      "title": "Start",
+      "type": "string"
+     },
+     "via": {
+      "title": "Via",
+      "type": "string"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "To"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "start",
+     "via"
+    ],
+    "title": "traceArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "traceOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "waive",
+   "description": "Record your engineer's waiver of one violation: the rule, the entity it names, the engineer's reason, and the basis\n(who said it and where). Refused without a basis. Only for a waiver the engineer gave you: never waive a violation on\nyour own judgment. It lapses when what it covered changes, or when the violation rises in severity.",
+   "inputSchema": {
+    "properties": {
+     "rule": {
+      "title": "Rule",
+      "type": "string"
+     },
+     "entity": {
+      "title": "Entity",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "basis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Basis"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "rule",
+     "entity",
+     "reason"
+    ],
+    "title": "waiveArguments",
+    "type": "object"
+   },
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "waiveOutput",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": false
+   }
+  }
+ ]
+}

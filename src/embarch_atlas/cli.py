@@ -63,6 +63,7 @@ MODULES = [
     "configs",
     "refs",
     "mcp_server",
+    "serve",
 ]
 
 
