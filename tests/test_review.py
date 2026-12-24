@@ -61,6 +61,12 @@ def charger() -> list[dict]:
         *[fx.absent(*fx.slot("app", "pin", pa9, setting, "devicetree-property", "read"), [zdts]) for setting in ("drive", "pull")],
         *fx.untouched("loader", "pin", pa9, "init-code", ["src:out:loader:loader.elf"]),
         *fx.untouched("probe", "pin", pa9, "init-code", ["src:out:probe:probe.elf"]),
+        fx.fact("node:app:/pack", {"path": "/pack", "labels": ["pack"], "compatible": ["simple-battery"], "status": "okay"}, [fx.key(zdts, "/pack")]),
+        fx.fact("prop:app:/pack#constant-charge-current-max-microamp", {"node": "node:app:/pack", "name": "constant-charge-current-max-microamp",
+                                                                     "value": 1200000, "quantity": Q("1.2 A")},
+                [fx.key(zdts, "/pack:constant-charge-current-max-microamp")]),
+        fx.fact(f"prop:app:{CHG_NODE}#monitored-battery", {"node": node, "name": "monitored-battery", "value": [["node:app:/pack"]],
+                                                          "refs": ["node:app:/pack"]}, [fx.key(zdts, CHG_NODE + ":monitored-battery")]),
         fx.fact(f"node:app:{LOG_NODE}", {"path": LOG_NODE, "labels": ["logbook"], "compatible": ["rivet,logbook-eeprom"], "status": "okay",
                                          "parent": f"node:app:{fx.I2C_NODE}"}, [fx.key(zdts, LOG_NODE)]),
         fx.fact(f"dev:app:{LOG_NODE}", {"name": "eeprom@50", "driver": "rivet,logbook-eeprom", "bus": f"periph:{G0}:I2C1", "address": "0x50",
@@ -245,6 +251,13 @@ def test_a_device_with_no_part_falls_back_to_its_bus_without_looping(tmp_path):
     assert "end: answered" in text
 
 
+def test_a_node_with_no_part_is_reviewed_through_the_node_that_points_at_it(tmp_path):
+    text, _ = call(tmp_path, "/pack", image="img:app")
+    assert text.splitlines()[0].startswith("review sheet for /pack: 1 block (part:hull:U6)")
+    cells = pair_with(text, "prop:app:/pack#constant-charge-current-max-microamp")
+    assert any("quillcharge" in x or "REQ-21" in x for x in cells[2:])
+
+
 def test_a_firmware_value_with_no_part_is_set_against_the_requirements(tmp_path):
     text, _ = call(tmp_path, "CONFIG_BEACON_PERIOD_MS", image="img:app")
     assert "block sym:app:CONFIG_BEACON_PERIOD_MS" in text
@@ -256,6 +269,13 @@ def test_a_part_in_a_feature_reaches_the_feature_settings(tmp_path):
     text, _ = call(tmp_path, "R7", image="img:app")
     cells = pair_with(text, "req:REQ-7")
     assert cells[1].strip().startswith("firmware sym:app:CONFIG_BEACON_PERIOD_MS") and "same dimension" in cells[0]
+
+
+def test_a_few_words_find_the_part_type_most_facts_name(tmp_path):
+    text, _ = call(tmp_path, "pressure sensor", image="img:app")
+    first = text.splitlines()[0]
+    assert first.startswith("review sheet for pressure sensor: 1 block (type:lps22hb)")
+    assert "part:hull:U4 | U4 mpn=LPS22HBTR" in text
 
 
 def test_an_unknown_area_is_not_covered_and_logged(tmp_path):

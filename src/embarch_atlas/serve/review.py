@@ -18,7 +18,6 @@ BOARD_PER_VALUE = 2
 NEIGHBOURS_PER_PIN = 4
 UNPAIRED_SHOWN = 10
 BUSY_NET_PADS = 12
-SEARCH_SCAN = 40
 MATE_HOPS = 2
 SOURCE_PREFIX = "src:fw:"
 HANDLE = "h"
@@ -54,6 +53,7 @@ REG_HALF = re.compile(r"(lsb|msb)$")
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z][a-z])|(?<=[a-z])(?=[A-Z])")
 SPLIT = re.compile(r"[^A-Za-z0-9]+")
 ALNUM = re.compile(r"[^a-z0-9]")
+REF_TEXT = re.compile(r"\b([A-Z]{1,3}[0-9]{1,4})\b")
 UNIT_ADDRESS = re.compile(r"@([0-9a-fA-F]+)$")
 UNIT_WORDS = {"microvolt", "millivolt", "volt", "microamp", "milliamp", "amp", "ampere", "ohm", "milliohm", "kohm", "mohm", "hz", "khz",
               "mhz", "ms", "us", "ns", "sec", "second", "msec", "usec", "mv", "uv", "ma", "ua", "mw", "uw", "mah", "mwh", "percent", "pct",
@@ -406,6 +406,16 @@ class Resolver:
         if p is not None:
             return self.periph_subjects(p, [dict(node)]) if bus else [self.periph_subject(p, [dict(node)])]
         path = str((node.get("v") or {}).get("path"))
+        if bus:
+            owners = []
+            for p in self.ix.referrers(node["a"], None, "prop"):
+                owner = self.ix.state.get(str((p.get("v") or {}).get("node") or ""))
+                if owner is not None and owner["a"] != node["a"] and visible(owner, self.image):
+                    for s in self.node_subject(owner, bus=False):
+                        if s.key not in {o.key for o in owners} and (s.parts or s.target):
+                            owners.append(s)
+            if owners:
+                return owners
         parent = (node.get("v") or {}).get("parent")
         if parent and self.ix.state.get(parent):
             up = self.node_subject(self.ix.state.get(parent), bus=False)
@@ -487,6 +497,8 @@ class Resolver:
                 if p is not None:
                     return [self.periph_subject(p)]
             return []
+        if k in ("req", "says", "note", "quirk", "remark") and not v.get("about") and not v.get("of"):
+            return self.named_in_text(f)
         if k in ("req", "says", "note"):
             out = []
             for x in v.get("about") or []:
@@ -512,6 +524,18 @@ class Resolver:
         exact = [p for p in hits if alnum((p.get("v") or {}).get("name")) == t]
         return (exact or hits or [None])[0]
 
+    def named_in_text(self, f: Mapping[str, Any]) -> list[Subject]:
+        ix = self.ix
+        toks = [t for t in name_tokens((f.get("v") or {}).get("text")) if len(t) >= NAME_MIN]
+        out = [self.type_subject(t) for t in ix.by_kind("type") if any(names_match(tok, type_names(ix, t["a"])) for tok in toks)]
+        if not out and f["kind"] == "note":
+            board = f["a"].split(":")[1]
+            for ref in REF_TEXT.findall(str((f.get("v") or {}).get("text") or "")):
+                part = ix.state.get(f"part:{board}:{ref}")
+                if part is not None and not is_mcu(ix, part):
+                    out.append(self.part_subject([part]))
+        return out[:WORDS_SUBJECTS]
+
     def resolve(self, text: str) -> tuple[list[Subject], str | None]:
         ix = self.ix
         if text not in ix.state.by_address and not ix.named(text):
@@ -520,12 +544,42 @@ class Resolver:
                 return self.periph_subjects(p)[:MAX_BLOCKS], None
         exact = text in ix.state.by_address or bool(ix.named(text)) or ix.type_of(text) is not None
         cands = lookups.resolve(ix, text, self.image)
-        if not cands:
-            hits = lookups.search(ix, text, None, self.image).rows
-            cands = [h for h in hits if isinstance(h, Mapping)][:SEARCH_SCAN]
-            exact = False
         if exact and ix.type_of(text) and not ix.named(text):
             cands = [ix.state.get(ix.type_of(text))] + cands
+        out, mcu = self.collect(cands, exact)
+        if not out and not exact:
+            hits = lookups.search(ix, text, None, self.image).rows
+            cands = [h for h in hits if isinstance(h, Mapping)]
+            out = self.tally(cands)
+        if not out:
+            value = next((f for f in cands if f is not None and f["kind"] in VALUE_KINDS and quantities(f)), None)
+            if value is not None:
+                out.append(self.value_subject(value))
+        note = f"{mcu} is the MCU: review one of its peripherals, a pin or a net" if mcu and not out else None
+        return out[:MAX_BLOCKS], note
+
+    def tally(self, hits: list[dict]) -> list[Subject]:
+        count: dict[str, int] = {}
+        first: dict[str, Subject] = {}
+        for f in hits:
+            for s in self.subjects_of(f):
+                count[s.key] = count.get(s.key, 0) + 1
+                first.setdefault(s.key, s)
+        ranked = sorted(count, key=lambda k: (-count[k], list(first).index(k)))
+        out: list[Subject] = []
+        held: set[str] = set()
+        for k in ranked:
+            parts = {p["a"] for p in first[k].parts}
+            if parts and parts <= held:
+                continue
+            held |= parts
+            out.append(first[k])
+            if len(out) >= WORDS_SUBJECTS:
+                break
+        return out
+
+    def collect(self, cands: list, exact: bool) -> tuple[list[Subject], str | None]:
+        ix = self.ix
         out: list[Subject] = []
         seen: set[str] = set()
         used = 0
@@ -547,12 +601,7 @@ class Resolver:
             used += 1
             if exact or used >= WORDS_SUBJECTS or len(out) >= MAX_BLOCKS:
                 break
-        if not out:
-            value = next((f for f in cands if f is not None and f["kind"] in VALUE_KINDS and quantities(f)), None)
-            if value is not None:
-                out.append(self.value_subject(value))
-        note = f"{mcu} is the MCU: review one of its peripherals, a pin or a net" if mcu and not out else None
-        return out[:MAX_BLOCKS], note
+        return out, mcu
 
 
 class Sheet:
