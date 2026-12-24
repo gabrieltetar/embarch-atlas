@@ -54,3 +54,41 @@ why = "D11 judged per family and the fact store's address kinds with the enginee
 "agenteval/gates.py" = "b5de1036b9180b24734c1ea92e83c04011dedef2a07b790ed888b2e6d2a3f8a2"
 "agenteval/report.py" = "cd56bb87c01ee71a7b8d06192c191e179c3bd3d103ea1df5b7eb2b60365daa57"
 "agenteval/runner.py" = "066f7ea968b4f618ca2a69917b8d0b0e87be2c76e49368ef5ec0fc4a5a5049a7"
+
+[[change]]
+from = "186e9b6eb737f3e0db5e57b3dd34d46a2b53c5b9"
+why = "the judge's second look also takes every judge-graded run that the first judge's verdict classes wrong under a trusted label, the arm's labels_from honoured, so no D6 veto rests on one judge's reading (round 1, the owner's pick of 2026-12-24); grade --second-look prints how many runs it picked; the second look is still stored by grade alone, so what a run executes (its view, arguments, system prompt and sandbox), how an answer is judged and how a stored second look is read are unchanged, and the stored floor's gate reports, rerun on the tune and confirm splits before and after, are identical"
+
+[change.files]
+"agent_eval.py" = "669bdd1c06ad5da078a3cd7071104323fc523855de9a0aeb2dc01aabe10e8874"
+"agenteval/README.md" = "630644f61bab17e2cf1a73e989a62e27b05069044349787ec87592566443b569"
+"agenteval/judge.py" = "b39d0b47693ee2e45a98cceaf8b1b6b8a4dacbdbb69f62af6dfe7b384e9d8417"
+"agenteval/report.py" = "2dcfe4c8455d5966decb49030855a4b25ef6a56985691966da4b6d46e59a6bbb"
+
+[[change]]
+from = "3ce6bb328c2763ecc72703089916a0613494536c"
+why = "D6 on the answer's own label for an arm whose labels come from files, as declared above from this commit, and the second look on every judge-graded run wrong under a trusted label, as declared above from 186e9b6: arms A to D and every candidate without labels_from are classed as before, what a run executes (its view, arguments, system prompt and sandbox) and how an answer is judged are unchanged"
+
+[change.files]
+"agent_eval.py" = "669bdd1c06ad5da078a3cd7071104323fc523855de9a0aeb2dc01aabe10e8874"
+"agenteval/README.md" = "630644f61bab17e2cf1a73e989a62e27b05069044349787ec87592566443b569"
+"agenteval/answer.py" = "febc4182bfb84012ebe35b054d3704d3935e303a49c2555bd950f26edbcbc124"
+"agenteval/arms.py" = "c17969bf9edc3e45e4a2c50de68ace91c187b6be164f6b1574d4bb88474f21d9"
+"agenteval/judge.py" = "b39d0b47693ee2e45a98cceaf8b1b6b8a4dacbdbb69f62af6dfe7b384e9d8417"
+"agenteval/report.py" = "2dcfe4c8455d5966decb49030855a4b25ef6a56985691966da4b6d46e59a6bbb"
+"agenteval/runner.py" = "066f7ea968b4f618ca2a69917b8d0b0e87be2c76e49368ef5ec0fc4a5a5049a7"
+
+[[change]]
+from = "239188bd45123bc1b1db4af697dac916cd8873a0"
+why = "D11 judged per family, the fact store's address kinds with the engineer-confirmed label, and D6 on the answer's own label for an arm whose labels come from files, as declared above, and the second look on every judge-graded run wrong under a trusted label, as declared above from 186e9b6: arms A to D and every candidate without labels_from are classed as before, what a run or a case run executes (its view, arguments, system prompt and sandbox) and how an answer or a review is judged are unchanged"
+
+[change.files]
+"agent_eval.py" = "669bdd1c06ad5da078a3cd7071104323fc523855de9a0aeb2dc01aabe10e8874"
+"agenteval/README.md" = "630644f61bab17e2cf1a73e989a62e27b05069044349787ec87592566443b569"
+"agenteval/answer.py" = "febc4182bfb84012ebe35b054d3704d3935e303a49c2555bd950f26edbcbc124"
+"agenteval/arms.py" = "c17969bf9edc3e45e4a2c50de68ace91c187b6be164f6b1574d4bb88474f21d9"
+"agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"
+"agenteval/gates.py" = "b5de1036b9180b24734c1ea92e83c04011dedef2a07b790ed888b2e6d2a3f8a2"
+"agenteval/judge.py" = "b39d0b47693ee2e45a98cceaf8b1b6b8a4dacbdbb69f62af6dfe7b384e9d8417"
+"agenteval/report.py" = "2dcfe4c8455d5966decb49030855a4b25ef6a56985691966da4b6d46e59a6bbb"
+"agenteval/runner.py" = "066f7ea968b4f618ca2a69917b8d0b0e87be2c76e49368ef5ec0fc4a5a5049a7"

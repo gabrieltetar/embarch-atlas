@@ -143,6 +143,7 @@ def judge(question: dict, block: dict, final_text: str, model: str, caller: Call
 def second_look_ids(judged: list[dict]) -> list[str]:
     ordered = sorted(judged, key=lambda r: hashlib.sha256(r["run_id"].encode()).hexdigest())
     pick = {r["run_id"] for i, r in enumerate(ordered) if i % SECOND_LOOK_EVERY == 0}
+    pick |= {r["run_id"] for r in judged if r.get("wrong_trusted")}
     cells: dict[tuple, list[dict]] = {}
     for r in judged:
         cells.setdefault((r["qid"], r["arm"], r["model_alias"]), []).append(r)

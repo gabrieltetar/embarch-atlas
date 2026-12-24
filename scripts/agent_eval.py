@@ -65,6 +65,14 @@ def append_judged(path: Path, rid: str, model: str, j: judge.Judgement) -> None:
         f.write(json.dumps({"run_id": rid, "model": model, "judgement": j.to_json()}) + "\n")
 
 
+def second_look_picks(cfg: runner.Config, qby: dict[str, dict], finals: dict[str, dict],
+                      first: dict[str, dict]) -> tuple[list[str], set[str]]:
+    trusted = report.first_wrong_trusted(finals, first, qby, cfg.own_label_arms)
+    rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"], "model_alias": finals[rid]["model_alias"],
+             "judge": j, "wrong_trusted": rid in trusted} for rid, j in first.items()]
+    return judge.second_look_ids(rows), trusted
+
+
 def cmd_grade(a) -> int:
     r = make_runner(a, judging=True)
     cfg, gs = r.cfg, r.gs
@@ -87,9 +95,9 @@ def cmd_grade(a) -> int:
         first = report.first_judgements(raw, judged, cfg.judge_model)
     looked = 0
     if a.second_look:
-        rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"],
-                 "model_alias": finals[rid]["model_alias"], "judge": j} for rid, j in first.items()]
-        for rid in judge.second_look_ids(rows):
+        picks, trusted = second_look_picks(cfg, qby, finals, first)
+        print(f"second look: {len(picks)} runs picked, {len(trusted)} of them wrong under a trusted label")
+        for rid in picks:
             if cfg.second_model not in judged.get(rid, {}):
                 rec = finals[rid]
                 j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.second_model, r.judge_caller, cache)

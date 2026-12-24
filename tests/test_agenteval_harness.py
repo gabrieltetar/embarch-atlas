@@ -494,6 +494,33 @@ def test_the_second_look_wins_a_disagreement_in_the_report_the_gates_and_the_cos
     assert JUDGE_Q["q"] not in text
 
 
+@pytest.mark.parametrize("labels_from, shown, picked", [(None, False, False), (None, True, True), ("files", False, True)])
+def test_the_second_look_takes_every_judged_run_wrong_under_a_trusted_label(tmp_path, monkeypatch, capsys,
+                                                                            labels_from, shown, picked):
+    t = make_cube(tmp_path)
+    t["golden"].write_text(t["golden"].read_text() + json.dumps(JUDGE_Q) + "\n")
+    key = {} if labels_from is None else {"labels_from": labels_from}
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t, **key))
+    plan = stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]}, "lean": lambda qid: {"answer": RIGHT[qid]}},
+                     markers={"lean": "# Candidate map"})
+    data = json.loads(plan.read_text())
+    data["by_q"][answer.question_text(JUDGE_Q)] = {
+        "A": {"answer": block({"answer": "It holds the event log"})},
+        "lean": {"answer": block({"answer": "It holds the boot image"}, label="deterministic"), "tools": [LOOKUP] if shown else []}}
+    plan.write_text(json.dumps(data))
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    with (t["results"] / "judged.jsonl").open("w") as f:
+        for rid, verdict in (("cube-04.A.sonnet.r1", "correct"), ("cube-04.lean.sonnet.r1", "wrong")):
+            f.write(json.dumps({"run_id": rid, "model": "sonnet", "judgement": judgement(verdict)}) + "\n")
+    capsys.readouterr()
+    assert agent_eval.main(["grade", "--config", str(cfgp), "--second-look"]) == 0
+    out = capsys.readouterr().out
+    looked = {d["run_id"] for d in map(json.loads, (t["results"] / "judged.jsonl").read_text().splitlines()) if d["model"] == "opus"}
+    assert "cube-04.A.sonnet.r1" in looked and ("cube-04.lean.sonnet.r1" in looked) is picked
+    assert f"second look: {1 + picked} runs picked, {int(picked)} of them wrong under a trusted label" in out
+
+
 def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, monkeypatch, capsys):
     t = make_cube(tmp_path)
     cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))

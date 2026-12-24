@@ -295,6 +295,21 @@ def first_judgements(raw: list[dict], judged: dict[str, dict[str, dict]], judge_
     return out
 
 
+def first_wrong_trusted(finals: dict[str, dict], first: dict[str, dict], qby: dict[str, dict],
+                        own_label_arms: frozenset[str] = frozenset()) -> set[str]:
+    out = set()
+    for rid, j in first.items():
+        r = finals.get(rid)
+        q = qby.get(r["qid"]) if r else None
+        if q is None or r.get("status") != "valid":
+            continue
+        c = ans.classes(q, j["verdict"], r.get("answer"), set((r.get("metrics") or {}).get("labels_seen") or []),
+                        r.get("final_text"), own_label=r["arm"] in own_label_arms)
+        if c["wrong_trusted"]:
+            out.add(rid)
+    return out
+
+
 def second_look(raw: list[dict], judged: dict[str, dict[str, dict]], judge_model: str, second_model: str) -> list[str] | None:
     first = first_judgements(raw, judged, judge_model)
     pairs = {rid: (j, judged[rid][second_model]) for rid, j in first.items() if second_model in judged.get(rid, {})}
