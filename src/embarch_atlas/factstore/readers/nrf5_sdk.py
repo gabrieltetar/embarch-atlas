@@ -1735,9 +1735,7 @@ def emit_pins(e: Emitter) -> dict[str, int]:
             row = rows.get(setting)
             v = {"aspect": "pin", "subject": address, "setting": setting, "basis": "read", "how": HOW}
             if not gpio:
-                L.facts[st.fact_key({"a": a, "scope": {"configs": None}})] = {
-                    "a": a, "kind": "use", "plane": "binding", "v": v, "scope": {"image": e.image_id, "configs": None}, "status": "na",
-                    "na": {"reason": NA_REASON}, "premises": [address], "deps": [dep]}
+                L.na(a, v, NA_REASON, [address], image=e.image_id, deps=[dep])
                 counts["na"] = counts.get("na", 0) + 1
                 continue
             if row is None:
