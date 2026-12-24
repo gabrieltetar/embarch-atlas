@@ -90,6 +90,17 @@ def test_a_map_question_names_its_keys_to_the_agent():
     assert A.question_text({"q": "Which pin?", "type": "pin", "expect": {"pins": ["PA4"]}}) == "Which pin?"
 
 
+def test_engineer_confirmed_is_a_trusted_label_a_lookup_can_print():
+    from agenteval import metrics as M
+    got = A.extract(fence(dict(BLOCK, label="Engineer-Confirmed")))
+    assert got.block["label"] == "engineer-confirmed" and "engineer-confirmed" in A.TRUSTED
+    pin = {"type": "string"}
+    assert A.classes(pin, "wrong", got.block, {"engineer-confirmed"})["wrong_trusted"]
+    assert A.classes(pin, "wrong", got.block, {"engineer-declared"})["label_unseen"]
+    assert M.LABEL_WORD["engineer-confirmed"].search("pad:b:U9:3 | prov=engineer-confirmed | fresh")
+    assert not M.LABEL_WORD["engineer-confirmed"].search("engineer-confirmed-ish")
+
+
 def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
     pin = {"type": "string"}
     block = dict(BLOCK, label="llm-verified", basis="the strap table from the walk; I did not check which level the net is tied to")

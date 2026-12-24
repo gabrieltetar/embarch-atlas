@@ -673,6 +673,62 @@ def test_an_address_is_a_known_kind_and_an_id_not_a_file_and_line():
     assert not hit("main.c:42") and not hit("pl1.ioc line 3") and not hit("https://example.invalid/x") and not hit("p7")
 
 
+def contract_repo(tmp_path, text):
+    from agenteval_project import git
+    repo = tmp_path / "atlas-src"
+    p = repo / gates.CONTRACT_PATH
+    p.parent.mkdir(parents=True)
+    p.write_text(text)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "contract")
+    return repo, git(repo, "rev-parse", "HEAD").strip()
+
+
+LAMP_CONTRACT = ('version = "9.1.0"\n\n[kinds.lamp]\nplane = "board"\naddress = "lamp:{n}:{n}"\n\n'
+                 '[kinds.pin]\nplane = "silicon"\naddress = "pin:{n}:{n}"\n')
+
+
+def test_d7_reads_the_fact_store_kinds_from_the_contract_at_its_pinned_commit(tmp_path):
+    import hashlib
+    repo, sha = contract_repo(tmp_path, LAMP_CONTRACT)
+    c = gates.read_contract(repo, sha)
+    assert c.problem is None and c.kinds == ("lamp", "pin") and c.version == "9.1.0"
+    assert c.sha256 == hashlib.sha256(LAMP_CONTRACT.encode()).hexdigest()
+    kinds = gates.address_kinds(c)
+    assert kinds[:len(gates.FROZEN_KINDS)] == gates.FROZEN_KINDS and kinds[len(gates.FROZEN_KINDS):] == ("lamp",)
+    rx = gates.address_pattern(kinds)
+    assert rx.search("lamp:pl1:L3") and rx.search("dt:spi1") and rx.search("see pin:PA4")
+    assert not rx.search("main.c:42") and not rx.search("lampshade:x") and not rx.search("a.lamp:L3")
+    line = gates.kinds_line(c)
+    assert "`engineer-confirmed`" in line and "the frozen design's 30 and the 2 of the fact store's contract 9.1.0" in line
+    assert f"at {sha[:12]}, sha256 {c.sha256[:16]}), 1 of them new: 31 in all." in line
+
+
+def test_an_unread_or_odd_contract_leaves_the_frozen_kinds_and_says_why(tmp_path, monkeypatch):
+    repo, sha = contract_repo(tmp_path, LAMP_CONTRACT)
+    gone = gates.read_contract(repo, "0" * 40)
+    assert gone.kinds == () and gone.problem.startswith(f"git could not read {gates.CONTRACT_PATH} at 000000000000")
+    assert gates.address_kinds(gone) == gates.FROZEN_KINDS
+    odd_repo, odd = contract_repo(tmp_path / "odd", '[kinds.lamp]\naddress = "light:{n}"\n')
+    assert gates.read_contract(odd_repo, odd).problem.endswith("whose address does not start with their name: lamp")
+    bare_repo, bare = contract_repo(tmp_path / "bare", 'version = "1"\n')
+    assert gates.read_contract(bare_repo, bare).problem.endswith("has no [kinds] table")
+    monkeypatch.setattr(gates, "CONTRACT", gone)
+    rows = {r.gate: r for r in gates.gate_rows(canned_family(), "lean")}
+    assert rows["D7"].status == "reported" and "the fact store's address kinds are unread (git could not read" in rows["D7"].unchecked
+    assert "the fact store's contract could not be read (git could not read" in gates.render([canned_family()])
+
+
+def test_the_harness_pins_the_signed_contract_and_d7_takes_its_kinds():
+    hit = lambda c: gates.cites_address({"answer": {"cites": [c]}})
+    assert gates.CONTRACT.problem is None and gates.CONTRACT.commit == gates.CONTRACT_COMMIT
+    assert {"prop", "limit", "use", "node", "treg", "regop"} <= set(gates.ADDRESS_KINDS)
+    assert set(gates.FROZEN_KINDS) <= set(gates.ADDRESS_KINDS) and len(set(gates.ADDRESS_KINDS)) == len(gates.ADDRESS_KINDS)
+    assert hit("prop:pl1:/soc/spi1:cs-gpios") and hit("limit:lamp-driver:vin#max") and hit("use:pl1:pin:PA4#function")
+    assert not hit("lamp:pl1:L3")
+
+
 def test_a_server_that_dies_is_refused_with_its_last_words(tmp_path):
     dead = arms.load_candidate("dead", {"command": [sys.executable, "-c", "import sys; sys.stderr.write('no store here\\n')"]})
     with pytest.raises(arms.CandidateError) as e:

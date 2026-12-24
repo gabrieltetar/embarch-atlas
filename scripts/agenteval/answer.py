@@ -11,8 +11,8 @@ FIELDS = ("answer", "items", "value", "unit", "confidence", "cites", "label", "b
 OPTIONAL_FIELDS = ("freshness",)
 FRESHNESS = ("fresh", "edited", "unknown")
 CONFIDENCE = ("high", "medium", "low")
-TRUSTED = ("deterministic", "llm-verified", "engineer-declared")
-LABELS = ("deterministic", "llm-verified", "llm-unverified", "engineer-declared", "proposed")
+TRUSTED = ("deterministic", "llm-verified", "engineer-confirmed", "engineer-declared")
+LABELS = ("deterministic", "llm-verified", "llm-unverified", "engineer-confirmed", "engineer-declared", "proposed")
 ABSENCE_TYPES = ("unknown", "none")
 
 CORRECT, WRONG, ABSTAINED, INVALID = "correct", "wrong", "abstained", "invalid"

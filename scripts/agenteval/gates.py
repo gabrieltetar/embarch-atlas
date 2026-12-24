@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import re
 import statistics
+import subprocess
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sample as smp
+from .answer import TRUSTED
 from .metrics import capped, family_of
 from .report import from_second_look
 
@@ -19,10 +24,60 @@ CHEAP = "sonnet"
 D2_CUT = 0.30
 FRESHNESS = ("fresh", "edited")
 FROZEN_MISS_LOG = "gaps.jsonl"
-ADDRESS_KINDS = ("hw", "net", "pin", "dt", "pad", "reg", "type", "periph", "cfg", "fact", "code", "grp", "feat",
-                 "sw", "claim", "part", "chip", "board", "doc", "file", "irq", "clk", "dma", "req", "mode", "iface",
-                 "image", "sym", "field", "bus")
-ADDRESS = re.compile(r"(?<![\w.])(" + "|".join(ADDRESS_KINDS) + r"):[\w@.#/+-]*[\w#+-]")
+FROZEN_KINDS = ("hw", "net", "pin", "dt", "pad", "reg", "type", "periph", "cfg", "fact", "code", "grp", "feat",
+                "sw", "claim", "part", "chip", "board", "doc", "file", "irq", "clk", "dma", "req", "mode", "iface",
+                "image", "sym", "field", "bus")
+CONTRACT_COMMIT = "cdd555a55e090421cedf20bac51397923dc70687"
+CONTRACT_PATH = "src/embarch_atlas/factstore/data/contract.toml"
+HARNESS_REPO = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class Contract:
+    commit: str
+    path: str
+    kinds: tuple[str, ...] = ()
+    version: str | None = None
+    sha256: str | None = None
+    problem: str | None = None
+
+
+def read_contract(repo: Path = HARNESS_REPO, commit: str = CONTRACT_COMMIT, path: str = CONTRACT_PATH) -> Contract:
+    where = f"{path} at {commit[:12]}"
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{path}"], capture_output=True, timeout=60,
+                           env=smp._git_env())
+    except (OSError, subprocess.SubprocessError) as e:
+        return Contract(commit, path, problem=f"git could not read {where}: {e}")
+    if r.returncode:
+        return Contract(commit, path, problem=f"git could not read {where}: "
+                                              f"{r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}")
+    try:
+        data = tomllib.loads(r.stdout.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        return Contract(commit, path, problem=f"{where} is not TOML: {e}")
+    kinds = data.get("kinds")
+    if not isinstance(kinds, dict) or not kinds:
+        return Contract(commit, path, problem=f"{where} has no [kinds] table")
+    odd = sorted(k for k, v in kinds.items()
+                 if not re.fullmatch(r"[a-z]+", k) or not isinstance(v, dict) or not str(v.get("address", "")).startswith(f"{k}:"))
+    if odd:
+        return Contract(commit, path, problem=f"{where}: kinds that are not one lower-case word or whose address does not "
+                                              f"start with their name: {', '.join(odd)}")
+    return Contract(commit, path, tuple(kinds), str(data.get("version") or "") or None, hashlib.sha256(r.stdout).hexdigest())
+
+
+def address_kinds(contract: Contract) -> tuple[str, ...]:
+    return FROZEN_KINDS + tuple(k for k in contract.kinds if k not in FROZEN_KINDS)
+
+
+def address_pattern(kinds: tuple[str, ...]) -> re.Pattern:
+    return re.compile(r"(?<![\w.])(" + "|".join(kinds) + r"):[\w@.#/+-]*[\w#+-]")
+
+
+CONTRACT = read_contract()
+ADDRESS_KINDS = address_kinds(CONTRACT)
+ADDRESS = address_pattern(ADDRESS_KINDS)
 SUBSETS = ("multi_hop", "outside", "edited")
 SUBSET_RULES = {
     "multi_hop": "two or more facts in its need list",
@@ -301,7 +356,9 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     rs = f.runs(x, None, every)
     bad = [r for r in rs if not cites_all(r)]
     checks = [Check(m, len(f.pairs(x, m, a, m, every)), not bad) for m in MODELS]
-    rows.append(Row("D7", checks, {arm: d7_share(f.runs(arm, None, every)) for arm in shown}))
+    rows.append(Row("D7", checks, {arm: d7_share(f.runs(arm, None, every)) for arm in shown},
+                    unchecked=(f"the fact store's address kinds are unread ({CONTRACT.problem}), so an address of one of them "
+                               f"is unchecked" if CONTRACT.problem else "")))
 
     out_keys = f.qkeys("outside")
     rs = f.runs(x, None, out_keys)
@@ -474,6 +531,17 @@ def served(families: list[Family]) -> list[str]:
     return out
 
 
+def kinds_line(contract: Contract) -> str:
+    trusted = "Trusted labels (D6): " + ", ".join(f"`{x}`" for x in TRUSTED) + "."
+    if contract.problem:
+        return (f"{trusted} Address kinds (D7): the frozen design's {len(FROZEN_KINDS)} only; the fact store's contract "
+                f"could not be read ({contract.problem}), so D7 is reported.")
+    added = len(address_kinds(contract)) - len(FROZEN_KINDS)
+    return (f"{trusted} Address kinds (D7): the frozen design's {len(FROZEN_KINDS)} and the {len(contract.kinds)} of the fact "
+            f"store's contract {contract.version or '(no version)'} (`{contract.path}` at {contract.commit[:12]}, sha256 "
+            f"{(contract.sha256 or '')[:16]}), {added} of them new: {len(FROZEN_KINDS) + added} in all.")
+
+
 def moved(families: list[Family]) -> int:
     return sum(1 for f in families for s in f.sets for r in s.runs if r.get("reclassified"))
 
@@ -503,7 +571,7 @@ def render(families: list[Family]) -> str:
              "A run whose every path outside the view is a listing or an executable it ran or looked up is valid and counted in "
              "the cost table's lookup column; reading a file's contents outside the view makes it invalid. Stored attempts "
              f"are read under that rule: {moved(families)} final runs here were reclassified when read.",
-             second_looks(families), ""]
+             second_looks(families), kinds_line(CONTRACT), ""]
     for f in families:
         lines += render_family(f)
     return "\n".join(lines).rstrip("\n") + "\n"

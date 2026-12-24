@@ -18,3 +18,13 @@ why = "D11 judged per family: the case report pools a family's cross-side cases 
 [change.files]
 "agenteval/README.md" = "6087d83ea92c7658ca829cae2f4485e61222d65dc419d4cfec16118165c5b0da"
 "agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"
+
+[[change]]
+from = "239188bd45123bc1b1db4af697dac916cd8873a0"
+why = "D11 judged per family, as declared above, and the fact store's address kinds with the engineer-confirmed label (round 1, the owner's R1-Q1): D7 takes the kinds of the fact store's contract, read at a pinned commit, beside the frozen design's 30, D6 trusts engineer-confirmed and an answer block may carry it, and the gate report's head names both; an answer citing only the frozen kinds and labels is graded as before, what a run executes (its view, arguments, system prompt and sandbox) and how a review is judged are unchanged, and the stored floor's gate reports, rerun on the tune and confirm splits before and after, differ by that head line alone"
+
+[change.files]
+"agenteval/README.md" = "7a83e588310d3c7b254f2a06349e19cf42b06f8380e253c091ab84b8b2578b31"
+"agenteval/answer.py" = "7fc629a2e8e942f91dbc614ec2bb45459e4ffa7d382a57a3ee5065d1c6fe6eb6"
+"agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"
+"agenteval/gates.py" = "b5de1036b9180b24734c1ea92e83c04011dedef2a07b790ed888b2e6d2a3f8a2"
