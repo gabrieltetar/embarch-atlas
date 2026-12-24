@@ -25,6 +25,15 @@ typedef struct { struct { volatile uint32_t SCK; volatile uint32_t MOSI; } PSEL;
 #define NRF_P0 ((NRF_GPIO_Type*) NRF_P0_BASE)
 #define NRF_P1 ((NRF_GPIO_Type*) NRF_P1_BASE)
 #define NRF_SPIM0 ((NRF_SPIM_Type*) NRF_SPIM0_BASE)
+typedef struct { volatile uint32_t CR1; volatile uint32_t PSC; } NRF_TIM2_Type;
+typedef struct { volatile uint32_t APB1ENR1; volatile uint32_t CFGR; } NRF_RCC_Type;
+typedef struct { volatile uint32_t CONFIG[8]; } NRF_GPIOTE_Type;
+#define NRF_TIM2_BASE 0x40000000UL
+#define NRF_RCC_BASE 0x40021000UL
+#define NRF_GPIOTE_BASE 0x40006000UL
+#define NRF_TIM2 ((NRF_TIM2_Type*) NRF_TIM2_BASE)
+#define NRF_RCC ((NRF_RCC_Type*) NRF_RCC_BASE)
+#define NRF_GPIOTE ((NRF_GPIOTE_Type*) NRF_GPIOTE_BASE)
 """
 PINS = """#include "fake_sdk.h"
 #define io_dir_out(port, pin) NRF_P##port->PIN_CNF[pin] = (1UL << 0) + (1UL << 1)
@@ -40,6 +49,15 @@ PINS = """#include "fake_sdk.h"
 #define SWO_Pin 2
 """
 MAIN = """#include "pins.h"
+#include "board.h"
+#define KELP_GAIN 0x30
+uint8_t kelp_cfg[] = { 0x10, KELP_GAIN + 0x02, 0x4A };
+void clock_setup(void)
+{
+    NRF_RCC->APB1ENR1 = 1;
+    NRF_RCC->CFGR = (uint32_t)(uintptr_t)&NRF_TIM2->PSC;
+    NRF_GPIOTE->CONFIG[2] = 1 | (3 << 8) | (0 << 13) | (1 << 16);
+}
 #include "sdk_config.h"
 static void gpio_setup(void)
 {
@@ -60,7 +78,8 @@ int main(void)
     gpio_setup();
     spi_setup();
     valve_cfg(2);
-    return SAMPLE_RATE_HZ;
+    clock_setup();
+    return SAMPLE_RATE_HZ + kelp_cfg[1];
 }
 """
 CONFIG = "#define SAMPLE_RATE_HZ 40\n#define KELP_LOG_ENABLED 1\n"
@@ -73,6 +92,7 @@ SRC_FILES += \\
 INC_FOLDERS += \\
   $(CURDIR) \\
   $(SDK_ROOT) \\
+  $(CURDIR)/HDR \\
 
 CFLAGS += -DBOARD_KELP
 CFLAGS += -O1
@@ -92,7 +112,7 @@ def build_outputs(fw: Path, bin_dir: Path) -> None:
     image = fw / "kelp"
     out = image / "_out" / "kelp_target"
     out.mkdir(parents=True, exist_ok=True)
-    flags = ["-std=c99", "-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512", f"-I{image}", "-Isdk"]
+    flags = ["-std=c99", "-DBOARD_KELP", "-O1", "-D__HEAP_SIZE=512", f"-I{image}", "-Isdk", f"-I{image}/HDR"]
     subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), "-MP", "-MD", "-c", "-o", str(out / "main.c.o"), str(image / "main.c"), *flags],
                    cwd=image, check=True)
     subprocess.run([str(bin_dir / f"{nrf.PREFIX}-gcc"), str(out / "main.c.o"), f"-Wl,-Map={image / '_out' / 'kelp_target.map'}",
@@ -114,6 +134,9 @@ def project(root: Path) -> dict:
     (image / "main.c").write_text(MAIN)
     (image / "sdk_config.h").write_text(CONFIG)
     (image / "Makefile").write_text(MAKEFILE)
+    (image / "hdr").mkdir()
+    (image / "hdr" / "board.h").write_text("#define KELP_LED_Pin 7\n")
+    (image / "HDR").symlink_to("hdr")
     bin_dir = toolchain(root)
     build_outputs(t["fw"], bin_dir)
     request = json.loads(json.dumps(t["request"]))
@@ -209,7 +232,7 @@ def test_config_macros_are_symbols_and_project_macros_are_constants(made):
     _, store = made
     assert held(store, "sym:kelp:SAMPLE_RATE_HZ")["v"] == {"name": "SAMPLE_RATE_HZ", "value": 40, "origin": "kelp/sdk_config.h"}
     board = held(store, "sym:kelp:BOARD_KELP")
-    assert board["v"]["origin"] == "kelp/Makefile" and board["cites"][0]["line"] == 11
+    assert board["v"]["origin"] == "kelp/Makefile" and board["cites"][0]["line"] == 12
     assert held(store, "const:kelp:SENSE_Pin")["v"]["value"] == 3
     regop = held(store, "regop:kelp:spi_setup>SPIM0.PSEL_SCK")
     assert regop["v"]["value"] == 34 and regop["v"]["in"] == "symb:kelp:spi_setup"
@@ -245,3 +268,76 @@ def test_a_second_build_in_another_folder_gives_the_same_bytes(made, tmp_path):
     assert again.manifest["content"] == store.manifest["content"]
     for name in st.contract()["fact_files"] + st.contract()["content_files"]:
         assert (tmp_path / "second" / "store" / name).read_bytes() == (tmp_path / "store" / name).read_bytes()
+
+
+@needs_host
+def test_an_address_operand_resolves_to_the_register_it_names(made):
+    _, store = made
+    regop = held(store, "regop:kelp:clock_setup>RCC.CFGR")
+    assert regop["v"]["value"] == 0x40000028 and regop["v"]["refs"] == ["reg:stm32l432:TIM2:PSC"]
+    assert regop["v"]["on"] == "NRF_RCC->CFGR" and regop["premises"] == ["reg:stm32l432:TIM2:PSC"]
+
+
+@needs_host
+def test_a_value_inside_one_field_names_that_field(made):
+    _, store = made
+    regop = held(store, "regop:kelp:clock_setup>RCC.APB1ENR1")
+    assert regop["v"]["field"] == "field:stm32l432:RCC:APB1ENR1:TIM2EN" and regop["v"]["value"] == 1
+
+
+@needs_host
+def test_an_initialized_array_holds_the_values_the_elf_holds(made):
+    _, store = made
+    cfg = held(store, "const:kelp:kelp_cfg")
+    assert cfg["v"]["value"] == [0x10, 0x32, 0x4A] and cfg["v"]["from"] == ".data"
+    assert cfg["cites"][0] == {"src": "src:out:kelp:elf", "key": "kelp_cfg"}
+
+
+@needs_host
+def test_a_gpiote_channel_is_the_pins_signal(made):
+    _, store = made
+    assert held(store, "use:kelp:pin:P0.03#signal")["v"]["value"] == "GPIOTE.IN2"
+    assert held(store, "use:kelp:pin:P0.03#interrupt-edge")["v"]["value"] == "rising"
+
+
+@needs_host
+def test_a_build_folder_borrowed_from_another_tree_is_read_through_a_build_root(made, tmp_path):
+    p, store = made
+    fw = tmp_path / "borrow" / "fw"
+    shutil.copytree(p["fw"], fw, symlinks=True)
+    shutil.rmtree(fw / "kelp" / "_out")
+    roots = {**p["roots"], "fw": fw, f"{nrf.BUILD_ROOT}kelp": p["image"] / "_out"}
+    nrf._CACHE.clear()
+    again = readers.build(roots, p["request"], tmp_path / "borrow" / "store")
+    assert st.check(again) == [] and "src:fw:kelp/main.c" in again.sources
+    assert again.manifest["files"] == store.manifest["files"]
+
+
+@needs_host
+def test_a_header_reached_through_a_linked_folder_is_named_by_its_own_path(made):
+    _, store = made
+    assert "src:fw:kelp/hdr/board.h" in store.sources and "src:fw:kelp/HDR/board.h" not in store.sources
+    assert held(store, "const:kelp:KELP_LED_Pin")["cites"][0]["src"] == "src:fw:kelp/hdr/board.h"
+
+
+@needs_host
+def test_a_config_edit_stales_its_symbol_and_names_the_config_file(made):
+    p, store = made
+    config = p["image"] / "sdk_config.h"
+    config.write_text(config.read_text().replace("SAMPLE_RATE_HZ 40", "SAMPLE_RATE_HZ 41"))
+    seen = readers.versions(store, p["roots"])
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["sym:kelp:SAMPLE_RATE_HZ|*"]["mark"] == "stale" and "kelp/sdk_config.h" in marks["sym:kelp:SAMPLE_RATE_HZ|*"]["files"]
+    assert marks["sym:kelp:KELP_LOG_ENABLED|*"]["mark"] == "fresh"
+
+
+@needs_host
+def test_an_edit_to_one_statement_keeps_the_rest_of_its_function_fresh(made):
+    p, store = made
+    main = p["image"] / "main.c"
+    main.write_text(main.read_text().replace("io_out(SENSE_Port, SENSE_Pin);", "io_in(SENSE_Port, SENSE_Pin);"))
+    seen = readers.versions(store, p["roots"])
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["regop:kelp:gpio_setup>P0.PIN_CNF3|*"]["mark"] == "stale"
+    assert marks["regop:kelp:gpio_setup>P0.OUTSET|*"]["mark"] == "fresh"
+    assert marks["symb:kelp:gpio_setup|*"]["mark"] == "fresh"
