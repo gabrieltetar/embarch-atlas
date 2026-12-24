@@ -309,3 +309,13 @@ def test_a_pin_control_property_added_by_an_overlay_stales_the_setting_it_decide
     marked = stale(store, {**t["roots"], "fw": fw})
     assert "use:kelp:pin:PB3#pull" in marked
     assert "use:kelp:pin:PB3#signal" not in marked and "use:kelp:pin:PB3#function" not in marked
+
+
+def test_a_symbol_whose_default_reads_the_devicetree_goes_stale_when_a_node_is_switched_off(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text(board.read_text().replace("\t\treg = <0x36>;", "\t\treg = <0x36>;\n\t\tstatus = \"disabled\";"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "sym:kelp:CONFIG_KELP_HAS_GAUGE" in marked and f"node:kelp:{GAUGE}" in marked
+    assert "sym:kelp:CONFIG_KELP_NAME" not in marked and "sym:kelp:CONFIG_KELP_SAMPLE_MS" not in marked

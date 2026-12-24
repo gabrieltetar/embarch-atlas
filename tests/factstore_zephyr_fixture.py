@@ -149,6 +149,9 @@ config NUM_IRQS
 
 config BOARD_REVISION
 \tdef_string "$(BOARD_REVISION)"
+
+config KELP_HAS_GAUGE
+\tdef_bool $(dt_compat_enabled,acme,brine-gauge)
 """
 
 BOARD_YML = "board:\n  name: kelpboard\n  revision:\n    default: B\n    revisions:\n      - name: A\n      - name: B\n"
@@ -381,7 +384,7 @@ def build(folder: Path, each: str = "kelp-fw", handler_irq: int = I2C_IRQ, sampl
     write(z / "dts_bindings_used.txt", f"{fw_at}/dts/bindings/acme,brine-gauge.yaml\n")
     write(z / "include" / "generated" / "zephyr" / "devicetree_generated.h", generated_header())
     write(z / ".config", f"CONFIG_KELP_SAMPLE_MS={sample_ms}\nCONFIG_I2C=y\nCONFIG_GPIO=y\n# CONFIG_KELP_DEBUG is not set\n"
-                         f"CONFIG_NUM_IRQS={NUM_IRQS}\nCONFIG_KELP_NAME=\"kelp\"\nCONFIG_BOARD_REVISION=\"{revision}\"\n")
+                         f"CONFIG_NUM_IRQS={NUM_IRQS}\nCONFIG_KELP_NAME=\"kelp\"\nCONFIG_BOARD_REVISION=\"{revision}\"\nCONFIG_KELP_HAS_GAUGE=y\n")
     write(z / "kconfig" / "sources.txt", f"{zephyr_at}/Kconfig\n{fw_at}/Kconfig\n")
     write(folder / "compile_commands.json", json.dumps([
         {"directory": binary, "command": f"/opt/sdk/bin/arm-invented-gcc -o app/CMakeFiles/app.dir/src/main.c.obj -c {fw_at}/{APP}/src/main.c",
