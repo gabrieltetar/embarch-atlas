@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import factstore_translation as tl
+import test_factstore_hwimport as hw
 from embarch_atlas.factstore import readers
 from embarch_atlas.factstore import store as st
 from embarch_atlas.factstore.readers import nrf5_sdk as nrf
@@ -34,6 +35,12 @@ typedef struct { volatile uint32_t CONFIG[8]; } NRF_GPIOTE_Type;
 #define NRF_TIM2 ((NRF_TIM2_Type*) NRF_TIM2_BASE)
 #define NRF_RCC ((NRF_RCC_Type*) NRF_RCC_BASE)
 #define NRF_GPIOTE ((NRF_GPIOTE_Type*) NRF_GPIOTE_BASE)
+typedef struct { volatile uint32_t TASKS_HFCLKSTART; volatile uint32_t LFCLKSRC; } NRF_CLOCK_Type;
+typedef struct { volatile uint32_t ENABLE; } NRF_UARTX_Type;
+#define NRF_CLOCK_BASE 0x40000000UL
+#define NRF_UARTX_BASE 0x40005000UL
+#define NRF_CLOCK ((NRF_CLOCK_Type*) NRF_CLOCK_BASE)
+#define NRF_UARTX ((NRF_UARTX_Type*) NRF_UARTX_BASE)
 """
 PINS = """#include "fake_sdk.h"
 #define io_dir_out(port, pin) NRF_P##port->PIN_CNF[pin] = (1UL << 0) + (1UL << 1)
@@ -57,6 +64,9 @@ void clock_setup(void)
     NRF_RCC->APB1ENR1 = 1;
     NRF_RCC->CFGR = (uint32_t)(uintptr_t)&NRF_TIM2->PSC;
     NRF_GPIOTE->CONFIG[2] = 1 | (3 << 8) | (0 << 13) | (1 << 16);
+    NRF_CLOCK->TASKS_HFCLKSTART = 1;
+    NRF_CLOCK->LFCLKSRC = 2;
+    NRF_UARTX->ENABLE = 4;
 }
 #include "sdk_config.h"
 static void gpio_setup(void)
@@ -119,8 +129,10 @@ def build_outputs(fw: Path, bin_dir: Path) -> None:
                     "-o", str(image / "_out" / "kelp_target.out")], cwd=image, check=True)
 
 
-def project(root: Path) -> dict:
+def project(root: Path, clocks: bool = False) -> dict:
     t = tl.make(root)
+    if clocks:
+        clock_silicon(t)
     netlist = t["atlas"] / "boards" / "Top" / "netlist.json"
     data = json.loads(netlist.read_text())
     pins = data["components"]["U1"]["pins"]
@@ -341,3 +353,48 @@ def test_an_edit_to_one_statement_keeps_the_rest_of_its_function_fresh(made):
     assert marks["regop:kelp:gpio_setup>P0.PIN_CNF3|*"]["mark"] == "stale"
     assert marks["regop:kelp:gpio_setup>P0.OUTSET|*"]["mark"] == "fresh"
     assert marks["symb:kelp:gpio_setup|*"]["mark"] == "fresh"
+
+
+def clock_silicon(t: dict) -> None:
+    hw.clocked(t, enables=False)
+    svd = t["atlas"] / "docs" / "stm32l432-svd"
+    peripherals = json.loads((svd / "peripherals.json").read_text())
+    peripherals["peripherals"]["UARTX"] = {"base": "0x40005000", "derived_from": None, "desc": "uart", "group": "UARTX", "irqs": [],
+                                           "registers": 1, "size": "0x1000", "slice": "s/UARTX.md"}
+    tl.put(svd / "peripherals.json", peripherals)
+    regs = [json.loads(x) for x in (svd / "records" / "register.jsonl").read_text().splitlines()]
+    fields = [json.loads(x) for x in (svd / "records" / "field.jsonl").read_text().splitlines()]
+    reg = lambda name, addr, **x: tl.record("stm32l432-svd", "register", f"stm32l432.reg.{name}", "deterministic", None, addr=addr,
+                                            name=name.split(".")[1], reset="0x00000000", width=32, src="svd", note=None, q=None, **x)
+    regs += [reg("CLOCK.TASKS_HFCLKSTART", "0x40000000", desc="Start HFXO crystal oscillator"), reg("UARTX.ENABLE", "0x40005500")]
+    fields += [tl.record("stm32l432-svd", "field", "stm32l432.reg.UARTX.ENABLE.ENABLE", "deterministic", None, reg="stm32l432.reg.UARTX.ENABLE",
+                         name="ENABLE", bits=[3, 0], enum={"0": "Disabled: Disable UARTX", "4": "Enabled: Enable UARTX"}, desc="enable",
+                         src="svd", note=None, q=None)]
+    tl.lines(svd / "records" / "register.jsonl", regs)
+    tl.lines(svd / "records" / "field.jsonl", fields)
+
+
+@pytest.fixture()
+def clocked_store(tmp_path):
+    p = project(tmp_path, clocks=True)
+    nrf._CACHE.clear()
+    return p, readers.build(p["roots"], p["request"], tmp_path / "store")
+
+
+@needs_host
+def test_a_clock_source_write_names_the_source_clock_and_its_frequency(clocked_store):
+    _, store = clocked_store
+    assert st.check(store) == []
+    lf = held(store, "use:kelp:clock:LFCLK#source")
+    assert lf["v"]["value"] == "clk:stm32l432:LFSYNT" and lf["v"]["basis"] == "read" and lf["prov"] == "deterministic"
+    assert held(store, "use:kelp:clock:LFCLK#frequency")["v"]["quantity"] == st.quantity("32.768 kHz")
+    assert held(store, "use:kelp:clock:HFCLK#source")["v"]["value"] == "clk:stm32l432:HFXO"
+    assert held(store, "use:kelp:clock:HFCLK#frequency")["v"]["quantity"] == st.quantity("64 MHz")
+
+
+@needs_host
+def test_an_enable_write_is_a_peripheral_line_and_its_clock_is_not_applicable_on_the_no_gate_trait(clocked_store):
+    _, store = clocked_store
+    assert held(store, "use:kelp:periph:UARTX#enabled")["v"]["value"] is True
+    clock = held(store, "use:kelp:periph:UARTX#clock")
+    assert clock["status"] == "na" and clock["premises"] == ["trait:stm32l432:no-peripheral-clock-gate"]
