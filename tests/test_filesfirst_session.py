@@ -41,9 +41,12 @@ def test_the_quick_check_agrees_with_the_store_marks_on_a_clean_tree(tmp_path):
 
 
 def test_a_clean_tree_preloads_with_nothing_stale(tmp_path):
+    from embarch_atlas.factstore import readers
+    plain = readers.file_hash
     stores, repo = layout(tmp_path)
     out = tmp_path / "atlas" / "files"
     result = session.preload(stores, repo, out, None, {})
+    assert readers.file_hash is plain
     assert result["stale"] == 0 and result["how"] == "rendered"
     stale = (out / rd.STALE).read_text()
     assert "stale: none" in stale and "freshness unknown: 0 facts" in stale

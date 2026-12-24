@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import json
 import os
 import shutil
@@ -11,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from ..factstore import store as st
+from ..factstore import readers
 from ..factstore.readers import versions
 from . import render as rd
 from .view import View, label_of
@@ -19,6 +22,7 @@ FILES = "files"
 UNCHECKED_KINDS = ("file", "document", "translation", "declaration")
 GIT_ENV = {"GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
 ZEPHYR = "zephyr"
+NEW_SHOWN = 20
 BUILD = "build"
 
 
@@ -124,7 +128,26 @@ def quick_marks(store: st.Store, seen: Mapping[str, Any], unseen: list[str]) -> 
     return out
 
 
+@contextlib.contextmanager
+def hashed_once():
+    from ..factstore.readers import stm32cube
+    patched = [(readers, "file_hash"), (stm32cube, "read_source")]
+    plain = [getattr(m, name) for m, name in patched]
+    for (m, name), f in zip(patched, plain):
+        setattr(m, name, functools.lru_cache(maxsize=None)(f))
+    try:
+        yield
+    finally:
+        for (m, name), f in zip(patched, plain):
+            setattr(m, name, f)
+
+
 def check(stores: list[st.Store], repo: Path, given: Mapping[str, Path]) -> tuple[dict[str, dict], dict]:
+    with hashed_once():
+        return check_each(stores, repo, given)
+
+
+def check_each(stores: list[st.Store], repo: Path, given: Mapping[str, Path]) -> tuple[dict[str, dict], dict]:
     marks: dict[str, dict] = {}
     report = {"not_checked": {}, "unseen": 0, "new": [], "changed": []}
     for i, store in enumerate(stores):
@@ -158,7 +181,8 @@ def stale_text(view: View, marks: Mapping[str, dict], report: Mapping[str, Any],
     if picked and picked != "at HEAD":
         out.insert(1, f"store: {picked}")
     if report.get("new"):
-        out.append("new files the store has not read: " + ", ".join(report["new"]))
+        new = report["new"]
+        out.append(f"new files the store has not read: {len(new)}: " + ", ".join(new[:NEW_SHOWN]) + (" ..." if len(new) > NEW_SHOWN else ""))
     for root, n in sorted(report.get("not_checked", {}).items()):
         out.append(f"not checked: {n} sources under root {root}, which this view does not hold")
     out.append(f"stale: {len(stale)} facts" if stale else "stale: none")
