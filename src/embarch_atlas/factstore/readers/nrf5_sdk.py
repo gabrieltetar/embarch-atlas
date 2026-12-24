@@ -1305,6 +1305,7 @@ class Analysis:
     groups: dict[str, Any]
     idioms: dict[str, dict] = field(default_factory=dict)
     data: dict[str, dict] = field(default_factory=dict)
+    fn_table: dict[str, dict] = field(default_factory=dict)
 
 
 def project_file(img: Image, path: str) -> bool:
@@ -1538,8 +1539,12 @@ def groups_of(an: Analysis) -> dict[str, Any]:
         g[f"macro:{d.name}"] = macro_row(an, d)
     for d in defined_macros(an, False).values():
         g[f"const:{d.name}"] = macro_row(an, d)
-    for key, row in fn_rows(an).items():
-        g[f"fn:{key}"] = row
+    an.fn_table = fn_rows(an)
+    for key, row in an.fn_table.items():
+        g[f"fn:{key}"] = {k: row[k] for k in ("name", "unit", "line", "linked")}
+        seen: dict[str, int] = {}
+        for seq, r in enumerate(row["rows"]):
+            g[f"fn:{key}>{row_ident(an, r, seen)}"] = {**r, "seq": seq}
     for s in an.symbols:
         key = f"symbol:{s.name}" + (f"#{s.file}" if s.file else "")
         g[key] = {"name": s.name, "demangled": s.demangled, "type": s.type, "addr": s.addr, "size": s.size, "section": s.section,
@@ -1861,7 +1866,7 @@ def emit_code(e: Emitter) -> dict[str, int]:
         counts["symb"] = counts.get("symb", 0) + 1
         by_name.setdefault(s.name, a)
         by_name.setdefault(short_name(s.demangled), a)
-    for key, row in sorted((k, r) for k, r in an.groups.items() if k.startswith("fn:")):
+    for key, row in sorted((f"fn:{k}", r) for k, r in an.fn_table.items()):
         dep = e.slice(key)
         symb = by_name.get(row["name"])
         if symb is None:
@@ -1873,6 +1878,7 @@ def emit_code(e: Emitter) -> dict[str, int]:
         part = symb.split(":", 2)[2]
         seen: dict[str, int] = {}
         fns = [f"{row['unit']}#{row['name']}"]
+        idents: dict[str, int] = {}
         for seq, r in enumerate(row["rows"]):
             cites = e.cites([r["origin"]], fns)
             premises: list[str] = []
@@ -1910,7 +1916,8 @@ def emit_code(e: Emitter) -> dict[str, int]:
                 a = f"assign:{e.slug}:{part}>{st.esc(thing)}" + (f"!{n}" if n > 1 else "")
                 v = {"in": symb, "target": r["target"], "value": r["value"] if r["value"] is not None else r["expr"],
                      "expr": r["expr"] if r["value"] is not None and r["expr"] != str(r["value"]) else None, "seq": seq}
-            L.fact(a, v, cites, "deterministic", image=e.image_id, deps=[dep], premises=premises or None)
+            ident = row_ident(an, r, idents)
+            L.fact(a, v, cites, "deterministic", image=e.image_id, deps=[e.slice(f"{key}>{ident}")], premises=premises or None)
             counts[r["kind"]] = counts.get(r["kind"], 0) + 1
     for key in sorted(k for k in an.groups if k.startswith("data:")):
         r = an.groups[key]
@@ -2121,3 +2128,12 @@ def relocated(img: Image, path: str) -> str | None:
         if (img.path / rest).is_file():
             return img.rel(str(img.path / rest))
     return None
+
+
+def row_ident(an: Analysis, r: Mapping[str, Any], seen: dict[str, int]) -> str:
+    if r["kind"] == "regop":
+        thing = f"{instance_of(an.ex, r['type'], r['base'])}.{member_reg(r['member'])}"
+    else:
+        thing = r["callee"] if r["kind"] == "call" else r["target"]
+    n = seen[thing] = seen.get(thing, 0) + 1
+    return f"{r['kind']}:{thing}" + (f"!{n}" if n > 1 else "")

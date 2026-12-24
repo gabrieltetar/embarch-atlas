@@ -329,3 +329,15 @@ def test_a_config_edit_stales_its_symbol_and_names_the_config_file(made):
     marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
     assert marks["sym:kelp:SAMPLE_RATE_HZ|*"]["mark"] == "stale" and "kelp/sdk_config.h" in marks["sym:kelp:SAMPLE_RATE_HZ|*"]["files"]
     assert marks["sym:kelp:KELP_LOG_ENABLED|*"]["mark"] == "fresh"
+
+
+@needs_host
+def test_an_edit_to_one_statement_keeps_the_rest_of_its_function_fresh(made):
+    p, store = made
+    main = p["image"] / "main.c"
+    main.write_text(main.read_text().replace("io_out(SENSE_Port, SENSE_Pin);", "io_in(SENSE_Port, SENSE_Pin);"))
+    seen = readers.versions(store, p["roots"])
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["regop:kelp:gpio_setup>P0.PIN_CNF3|*"]["mark"] == "stale"
+    assert marks["regop:kelp:gpio_setup>P0.OUTSET|*"]["mark"] == "fresh"
+    assert marks["symb:kelp:gpio_setup|*"]["mark"] == "fresh"
