@@ -64,10 +64,11 @@ def select(folder: Path, repo: Path) -> tuple[list[Path], dict]:
     if head:
         hits = [p for p, m in manifests.items() if at_head(repo, m, head)]
         if hits:
-            return hits, {**info, "how": "at HEAD"}
-    elif len(labels) == 1 and dirs:
-        return dirs, {**info, "how": "no git history in the repository; every store holds the one state " + labels[0]}
-    return [], {**info, "how": f"no store at {head or 'an unknown commit'}"}
+            return hits, {**info, "picked": "at HEAD"}
+    if len(labels) == 1 and dirs:
+        why = f"its label could not be resolved to HEAD {head}" if head else "the repository has no git history"
+        return dirs, {**info, "picked": f"every store holds the one state {labels[0]} and {why}; the version check below says what differs"}
+    return [], {**info, "picked": f"no store at {head or 'an unknown commit'}"}
 
 
 def zephyr_roots(build: Path) -> dict[str, Path]:
@@ -79,8 +80,18 @@ def zephyr_roots(build: Path) -> dict[str, Path]:
     return out
 
 
+def fw_root(store: st.Store, repo: Path) -> Path:
+    rows = [s for s in store.sources.values() if s.get("root") == "fw" and s["kind"] == "file" and s.get("path")][:5]
+    places = [Path(repo)]
+    for image in store.manifest.get("images") or []:
+        target = str(image.get("target") or "")
+        if target and not Path(target).is_absolute():
+            places += [Path(repo) / target, (Path(repo) / target).parent]
+    return next((p for p in places if rows and all((p / str(s["path"])).is_file() for s in rows)), Path(repo))
+
+
 def roots_for(store: st.Store, repo: Path, given: Mapping[str, Path]) -> dict[str, Path]:
-    roots: dict[str, Path] = {"fw": Path(repo)}
+    roots: dict[str, Path] = {"fw": fw_root(store, repo)}
     named = {r["name"] for r in (store.manifest.get("state") or {}).get("roots") or []}
     used = {s.get("root") for s in store.sources.values() if s.get("root")}
     for name in sorted(used - named):
@@ -93,7 +104,7 @@ def roots_for(store: st.Store, repo: Path, given: Mapping[str, Path]) -> dict[st
         for name, path in zephyr_roots(Path(build)).items():
             if name in named or name == ZEPHYR:
                 roots.setdefault(name, path)
-    roots.update({k: Path(v) for k, v in given.items()})
+    roots.update({k: Path(v) if Path(v).is_absolute() else Path(repo) / v for k, v in given.items()})
     return roots
 
 
@@ -138,11 +149,14 @@ def check(stores: list[st.Store], repo: Path, given: Mapping[str, Path]) -> tupl
     return marks, report
 
 
-def stale_text(view: View, marks: Mapping[str, dict], report: Mapping[str, Any], head: str | None, files: Mapping[str, str]) -> str:
+def stale_text(view: View, marks: Mapping[str, dict], report: Mapping[str, Any], head: str | None, files: Mapping[str, str],
+               picked: str = "") -> str:
     stale = [f for f in view.facts if marks.get(st.fact_key(f), {}).get("mark") == "stale"]
     unknown = [f for f in view.facts if marks.get(st.fact_key(f), {}).get("mark") == "unknown"]
     out = [f"freshness checked against the working tree at {head or 'an unknown commit'}, store state {view.label}",
            f"tree: {'changed files ' + ', '.join(report['changed']) if report['changed'] else 'no file the store read has changed'}"]
+    if picked and picked != "at HEAD":
+        out.insert(1, f"store: {picked}")
     if report.get("new"):
         out.append("new files the store has not read: " + ", ".join(report["new"]))
     for root, n in sorted(report.get("not_checked", {}).items()):
@@ -197,11 +211,11 @@ def preload(stores_folder: Path, repo: Path, out: Path, rendered: Path | None, g
     if cached is not None and not stale and stamp_matches(cached, view):
         files = {}
         point(Path(out), cached)
-        Path(out, rd.STALE).write_bytes(stale_text(view, marks, report, info["head"], files).encode(st.UTF8))
+        Path(out, rd.STALE).write_bytes(stale_text(view, marks, report, info["head"], files, info["picked"]).encode(st.UTF8))
         how = "pre-rendered"
     else:
         files = rd.render(view, marks)
-        rd.write(files, out, rd.stamp(view), stale_text(view, marks, report, info["head"], files))
+        rd.write(files, out, rd.stamp(view), stale_text(view, marks, report, info["head"], files, info["picked"]))
         how = "rendered"
     n_stale = sum(1 for m in marks.values() if m.get("mark") == "stale")
     return {"state": f"{view.label}: {how}, {n_stale} stale", **info, "label": view.label, "how": how, "stale": n_stale,

@@ -9,6 +9,7 @@ from .view import View, is_address, segments
 
 SEP = " | "
 CITES_SHOWN = 2
+SEARCHED_SHOWN = 3
 PREFIXES = ((Decimal("1e9"), "G"), (Decimal("1e6"), "M"), (Decimal("1e3"), "k"), (Decimal("1"), ""), (Decimal("1e-3"), "m"),
             (Decimal("1e-6"), "u"), (Decimal("1e-9"), "n"), (Decimal("1e-12"), "p"))
 SCALED_UNITS = ("V", "A", "Ohm", "Hz", "s", "F", "H", "W", "Ah", "Wh")
@@ -98,15 +99,20 @@ def cites_text(view: View, fact: Mapping[str, Any]) -> str:
     return ", ".join(shown)
 
 
+def listed(view: View, sources: list[str]) -> str:
+    shown = [source_text(view, s) for s in sources[:SEARCHED_SHOWN]]
+    return ", ".join(shown) + (f" +{len(sources) - SEARCHED_SHOWN}" if len(sources) > SEARCHED_SHOWN else "")
+
+
 def status_text(view: View, fact: Mapping[str, Any]) -> str:
     status = fact.get("status")
     body = fact.get(status) or {}
     what = value_text(fact)
     if status == "gap":
-        searched = ", ".join(source_text(view, s) for s in body.get("searched") or [])
+        searched = listed(view, body.get("searched") or [])
         text = f"gap: {body.get('reason')}" + (f"; searched {searched}" if searched else "")
     elif status == "absent":
-        searched = ", ".join(source_text(view, s) for s in body.get("searched") or [])
+        searched = listed(view, body.get("searched") or [])
         text = f"absent: searched in full {searched}, none"
     elif status == "na":
         text = f"not applicable: {body.get('reason')}"

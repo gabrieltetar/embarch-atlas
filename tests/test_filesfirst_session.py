@@ -89,7 +89,7 @@ def test_the_store_at_head_is_picked_among_several_states(tmp_path):
     kx.write_store(stores / "old", "0123456789ab")
     kx.write_store(stores / "now", head[:12])
     picked, info = session.select(stores, repo)
-    assert [p.name for p in picked] == ["now"] and info["how"] == "at HEAD"
+    assert [p.name for p in picked] == ["now"] and info["picked"] == "at HEAD"
     result = session.preload(stores, repo, tmp_path / "atlas" / "files", None, {})
     assert result["label"] == head[:12]
 
@@ -106,6 +106,27 @@ def test_no_store_at_head_keeps_the_hardware_and_says_so(tmp_path):
     assert "no store at" in (out / rd.STALE).read_text()
     assert not list((out / "things").glob("func/*/*.txt"))
     assert (out / f"things/part/{kx.BOARD}/U1.txt").is_file()
+
+
+def test_one_state_whose_label_git_cannot_resolve_is_served_and_said_so(tmp_path):
+    stores = tmp_path / "atlas" / "stores"
+    repo = kx.write_tree(tmp_path / "repo")
+    head = git_repo(repo)
+    kx.write_store(stores / "one", "v9.9.9")
+    out = tmp_path / "atlas" / "files"
+    result = session.preload(stores, repo, out, None, {})
+    assert result["label"] == "v9.9.9" and result["stale"] == 0
+    assert f"store: every store holds the one state v9.9.9 and its label could not be resolved to HEAD {head}" in (out / rd.STALE).read_text()
+
+
+def test_the_firmware_root_is_found_under_the_image_target(tmp_path):
+    stores, _ = layout(tmp_path)
+    store = st.Store.load(stores / kx.LABEL)
+    store.manifest["images"][0]["target"] = "examples/pump/ide"
+    repo = tmp_path / "mono"
+    kx.write_tree(repo / "examples" / "pump")
+    assert session.fw_root(store, repo) == repo / "examples" / "pump"
+    assert session.roots_for(store, repo, {"hal": Path("drivers/hal")})["hal"] == repo / "drivers" / "hal"
 
 
 def test_miss_logs_the_question_and_names_the_nearest_files(tmp_path):

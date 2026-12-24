@@ -27,6 +27,7 @@ THINGS = "things"
 WALKS = "walks"
 UTF8 = "utf-8"
 NOT_CHECKED = "freshness not checked: no version check ran for this folder\n"
+PART_PIN_USES = 4
 DEFAULT_WALK = {"pin": "signal", "net": "signal", "periph": "bus", "clk": "clock", "irq": "irq"}
 
 
@@ -245,6 +246,7 @@ def add_part(view: View, t: Thing) -> None:
     if part is None:
         return
     w = wk.Walk("signal", t.address)
+    pins_of = {p["v"]["chip_pin"] for p in view.pads_of_part.get(t.address, []) if p["v"].get("chip_pin")}
     for pad in sorted(view.pads_of_part.get(t.address, []), key=lambda p: natural(p["a"])):
         net = pad["v"].get("net")
         if not net:
@@ -256,9 +258,12 @@ def add_part(view: View, t: Thing) -> None:
         w.hop(pad["a"], net, wk.joined([*pins, *(str(p["v"].get("part")) for p in others)]) or "no other pad")
         for pin in pins:
             w.add(view.get(pin))
-            for u in view.uses_of.get(pin, []):
-                if u["v"].get("setting") in ("function", "signal", "direction"):
-                    w.add(u)
+            if len(pins_of) <= PART_PIN_USES:
+                for u in view.uses_of.get(pin, []):
+                    if u["v"].get("setting") in ("function", "signal"):
+                        w.add(u)
+            else:
+                w.next.append(home(view, view.get(pin) or {"a": pin, "kind": "pin"}))
         for m in view.mates_of_pad.get(pad["a"], []):
             w.add(m)
     if part["v"].get("type"):
