@@ -88,7 +88,7 @@ def test_cases_are_raised_by_a_rule_or_a_bridge_comparable_or_short_of_a_side(sc
     assert c["counts"] == {"raised-rule": 3, "raised-bridge": 1, "comparable": 1, "one-side": 1, "no-side": 0, "outside": 0, "no-probe": 1, "unrouted": 1}
     assert (c["cases"], c["routed"], c["unscored"], c["raised_share"]) == (8, 7, 1, "0.571")
     by = {r["case"]: r for r in c["rows"]}
-    assert by["bw-C01"]["finding"] == f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:stm32g071:PB3"
+    assert by["bw-C01"]["finding"] == f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:stm32g071:PB3|function"
     assert by["bw-C02"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|value|part:hull:R7"
     assert by["bw-C07"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|present|bom:hull:U9"
     assert by["bw-C03"]["result"] == "comparable" and by["bw-C04"]["result"] == "one-side" and by["bw-C05"]["result"] == "no-probe"

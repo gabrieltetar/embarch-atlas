@@ -175,7 +175,7 @@ def test_redteam_6_an_overlay_that_reassigns_a_property_stales_its_sliced_facts(
     marks = st.marks(store, edit)
     for address in (LAMP_PROP, "use:app:pin:PB3#function", "use:app:pin:PB8#function"):
         assert marks[address + "|*"] == {"mark": "stale", "files": ["app/boards/brinewatch_hull.overlay"]}, address
-    assert st.finding_marks(store, edit)[f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:{G0}:PB3"]["mark"] == "stale"
+    assert st.finding_marks(store, edit)[f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:{G0}:PB3|function"]["mark"] == "stale"
     told = st.marks(store, {**edit, fx.LAMP_SLICE: fx.version(fx.LAMP_SLICE + " reassigned"), fx.I2C_SLICE: store.sources[fx.I2C_SLICE]["version"]})
     assert told[LAMP_PROP + "|*"]["mark"] == "stale" and told[f"prop:app:{fx.I2C_NODE}#clock-frequency|*"]["mark"] == "fresh"
     assert refused(lambda m, s, f: s[fx.LAMP_SLICE].update(of=fx.DTS), "a slice names its key and the set of inputs it is cut from")

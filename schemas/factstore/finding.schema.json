@@ -14,7 +14,7 @@
   "properties": {
     "key": {
       "type": "string",
-      "description": "rule|configuration|image or *|field or *|sorted subject."
+      "description": "rule|configuration|image or *|field or *|sorted subject, then |setting where the finding has one. One evaluation a key: evaluations of one rule on one subject that agree are merged, their premises joined."
     },
     "rule": {
       "type": "string"
@@ -22,6 +22,10 @@
     "field": {
       "type": "string",
       "description": "What was compared: value, mpn, present, pin, a frame setting, or the field of a bridge's side a."
+    },
+    "setting": {
+      "type": "string",
+      "description": "pin-label-vs-net: the setting of the chip-use line whose label was compared, so two lines of one pin are two findings."
     },
     "pair": {
       "type": "string",

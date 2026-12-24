@@ -170,8 +170,8 @@ def fact_key(fact: Mapping[str, Any]) -> str:
     return str(fact.get("a")) + "|" + (",".join(sorted(configs)) if configs else "*")
 
 
-def finding_key(rule: str, config: str, image: str | None, field: str | None, subject: Iterable[str]) -> str:
-    return f"{rule}|{config}|{image or '*'}|{field or '*'}|{','.join(sorted(set(subject)))}"
+def finding_key(rule: str, config: str, image: str | None, field: str | None, subject: Iterable[str], setting: str | None = None) -> str:
+    return f"{rule}|{config}|{image or '*'}|{field or '*'}|{','.join(sorted(set(subject)))}" + (f"|{setting}" if setting else "")
 
 
 def kind_of(address: str) -> str:
@@ -814,8 +814,9 @@ def _finding_errors(store: Store) -> list[str]:
     for f in store.findings:
         if f.get("state") not in FINDING_STATES:
             out.append(f"{f.get('key')}: state {f.get('state')!r} is not in the contract")
-        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("image"), f.get("field"), f.get("subject") or []):
-            out.append(f"{f.get('key')}: the key is not rule|configuration|image|field|sorted subject")
+        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("image"), f.get("field"), f.get("subject") or [],
+                                        f.get("setting")):
+            out.append(f"{f.get('key')}: the key is not rule|configuration|image|field|sorted subject, and |setting where it has one")
         if store.config(f.get("config", "")) is None:
             out.append(f"{f.get('key')}: configuration {f.get('config')} is not in the store")
         facts = [s.get("fact") for s in f.get("sides") or [] if s.get("fact")] + list(f.get("premises") or [])
