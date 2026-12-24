@@ -2352,7 +2352,8 @@ class Image:
                 continue
             setting = v["op"] == "set" or (v["op"] == "modify" and isinstance(v.get("value"), int) and v["value"] != 0)
             unit = (self.L.get(v["in"]) or {"v": {}})["v"].get("unit")
-            if not setting or not unit or not self.project(st.unesc(unit.split(":", 2)[2])):
+            path = st.unesc(unit.split(":", 2)[2]) if unit else None
+            if not setting or not path or not self.project(path) or any(u.broken for u in self.units if u.path == path):
                 continue
             gate = gates[v["field"]]
             name = gate["v"]["periph"].split(":")[-1]
