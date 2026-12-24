@@ -52,6 +52,16 @@ NOT_MPN = re.compile(r"[^A-Z0-9]")
 LINK_EXACT = "mpn"
 LINK_PREFIX = "prefix"
 MIN_BASE = 4
+OSCILLATOR_ON = re.compile(r"^(HSI\d*|HSE|LSI|LSE|CSI|MSI|PLL\d*)ON$")
+ENABLE_REGISTER = re.compile(r"^[A-Z0-9]*ENR\d*$")
+SLEEP_REGISTER = re.compile(r"(LP|SM)ENR")
+SOURCE_TEXT = re.compile(r"^\w+:\s*([0-9.]+\s*[kMG]?Hz)\b.*\(([A-Z][A-Z0-9]+)\)\s*$")
+SOURCE_OF = re.compile(r"^Source of (\w+)$")
+SOURCE_REGISTER = re.compile(r"^(\w+?)(SRCCOPY|SRC|STAT)$")
+CLOCK_PINS = {"OSC_IN": "HSE", "OSC32_IN": "LSE"}
+NO_GATE = "no-peripheral-clock-gate"
+NO_GATE_TEXT = "the SVD holds no peripheral clock enable register: no peripheral of this chip is gated by an enable bit"
+AF_KEY = re.compile(r"^(?:AF)?(\d+)$")
 
 
 @dataclass
@@ -220,6 +230,8 @@ class Importer:
         self.types: dict[str, str] = {}
         self.parts_by_mpn: dict[str, list[str]] = {}
         self.type_base: dict[str, str] = {}
+        self.enable_registers: set[str] = set()
+        self.clock_names: dict[str, str] = {}
 
     def _inventory(self) -> dict[str, str]:
         p = self.atlas / INVENTORY
@@ -290,7 +302,7 @@ class Importer:
         docs = self.load_docs(schematics)
         self.import_chip(docs, config_tr, schematics)
         self.import_types(docs)
-        for d in docs:
+        for d in sorted(docs, key=lambda d: d.meta.get("kind") != "svd"):
             self.import_doc(d)
         for label in boards:
             self.import_board(label, schematics[label])
@@ -678,7 +690,8 @@ class Importer:
             self.L.fact(address, v, cites_of(d.source, rec, label), prov, deps=deps, imported=mark, basis=basis)
 
         if kind in ("limit", "timing") and of:
-            v = {"of": of, "param": rec.get("param") or rec.get("sym") or rid, "conditions": rec.get("cond")}
+            v = {"of": of, "param": rec.get("param") or rec.get("sym") or rid, "conditions": rec.get("cond"),
+                 "clock": self.clock_of(rec) if d.about == "chip" else None}
             for k, target in LIMIT_KEYS.items():
                 if rec.get(k) is not None:
                     q = quantity_of(rec[k], rec.get("unit"))
@@ -694,8 +707,9 @@ class Importer:
             numbers = rec.get("pin") if isinstance(rec.get("pin"), list) else [rec.get("pin")]
             put(f"pin:{base}:{st.esc(str(rec.get('name')))}", {"chip": self.chip, "name": rec.get("name"),
                                                               "position": {"numbers": [str(n) for n in numbers if n is not None]}},
-                keys=("name", "pin"))
+                keys=("name", "pin", "af"))
             self.pin_table = True
+            self.import_pinfn(d, rec, prov, deps, mark, basis)
         elif kind == "pin" and of:
             numbers = rec.get("pin") if isinstance(rec.get("pin"), list) else [rec.get("pin")]
             put(f"tpin:{base}:{sub}", {"of": of, "name": rec.get("name"), "numbers": [str(n) for n in numbers if n is not None],
@@ -733,6 +747,26 @@ class Importer:
         for k, x in rec.items():
             if k not in used and x not in (None, "", [], {}):
                 self.L.unhome(reader, where, f"{kind}.{k}", x)
+
+    def import_pinfn(self, d: Doc, rec: Mapping[str, Any], prov: str, deps: list[str], mark: Mapping[str, str], basis: Any) -> None:
+        af = rec.get("af")
+        if not isinstance(af, dict):
+            if af not in (None, "", [], {}):
+                self.L.unhome("silicon", "docs/*/records/pin.jsonl", "af (not a map from function number to signal)", rec.get("id"))
+            return
+        chip = self.chip.split(":", 1)[1]
+        pin = f"pin:{chip}:{st.esc(str(rec.get('name')))}"
+        for key, signals in sorted(af.items()):
+            number = AF_KEY.match(str(key))
+            for signal in signals if isinstance(signals, list) else [signals]:
+                if number is None or not isinstance(signal, str) or not signal.strip():
+                    self.L.unhome("silicon", "docs/*/records/pin.jsonl", "af (a key that is no function number or an empty signal)",
+                                  f"{rec.get('id')} {key}")
+                    continue
+                periph = f"periph:{chip}:{st.esc(signal.split('_')[0])}"
+                self.L.fact(f"pinfn:{chip}:{st.esc(str(rec.get('name')))}:{st.esc(signal)}",
+                            {"pin": pin, "signal": signal, "select": int(number.group(1)), "periph": periph if self.L.get(periph) else None},
+                            cites_of(d.source, rec), prov, deps=deps, imported=dict(mark), basis=basis)
 
     def put_treg(self, d: Doc, rec: dict, fields: list[tuple[str, dict]], of: str, base: str, sub: str, tr: str, deps: list[str],
                  reader: str, where: str, used: set[str]) -> None:
@@ -803,16 +837,79 @@ class Importer:
             if reg is None or len(bits) != 2:
                 self.L.unhome("silicon", f"docs/*/records/{name}", "field (no register or bits)", rec.get("id"))
                 continue
-            self.L.fact(f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}",
+            address = f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}"
+            self.L.fact(address,
                         {"reg": reg, "name": rec["name"], "lsb": min(bits), "width": abs(bits[0] - bits[1]) + 1,
                          "values": enum_values(rec.get("enum")) or None},
                         [{"src": d.source, "key": f"{reg.split(':', 2)[2].replace(':', '.')}.{rec['name']}"}], PROV.get(rec.get("prov"), "proposed"),
                         deps=[d.source, trs[name]], imported={"src": trs[name], "key": str(rec.get("id"))})
+            self.clock_field(d, address, rec, trs[name])
             for k in ("desc", "access", "reset"):
                 if rec.get(k):
                     self.L.unhome("silicon", f"docs/*/records/{name}", f"field.{k}", rec[k])
         self.L.cover("reg", self.chip, [d.source] + list(trs.values()))
         self.L.cover("field", self.chip, [d.source] + list(trs.values()))
+        if not self.enable_registers:
+            self.L.fact(f"trait:{chip}:{NO_GATE}", {"chip": self.chip, "text": NO_GATE_TEXT}, [{"src": d.source, "key": "RCC"}],
+                        "deterministic", deps=[d.source] + list(trs.values()))
+            self.L.cover("gate", self.chip, [d.source] + list(trs.values()))
+
+    def clock_field(self, d: Doc, address: str, rec: Mapping[str, Any], tr: str) -> None:
+        chip = self.chip.split(":", 1)[1]
+        reg_id = str(rec.get("reg"))
+        periph_name, reg_name, name = reg_id.split(".")[-2], reg_id.split(".")[-1], str(rec.get("name"))
+        cites = [{"src": d.source, "key": f"{periph_name}.{reg_name}.{name}"}]
+        prov = PROV.get(rec.get("prov"), "proposed")
+        mark = {"src": tr, "key": str(rec.get("id"))}
+        deps = [d.source, tr]
+        desc = str(rec.get("desc") or "")
+        if periph_name == "RCC" and ENABLE_REGISTER.match(reg_name) and not SLEEP_REGISTER.search(reg_name) and name.endswith("EN"):
+            self.enable_registers.add(reg_name)
+            periph = f"periph:{chip}:{st.esc(name[:-2])}"
+            gate = f"gate:{chip}:{st.esc(name[:-2])}"
+            if self.L.get(periph) is None:
+                self.L.unhome("silicon", "docs/*/records/field.jsonl", "field (an enable bit that names no peripheral of the SVD)", rec.get("id"))
+            elif self.L.get(gate) is not None:
+                self.L.unhome("silicon", "docs/*/records/field.jsonl", "field (a second enable bit of one peripheral)", rec.get("id"))
+            else:
+                self.L.fact(gate, {"periph": periph, "field": address}, cites, prov, deps=deps, imported=mark)
+        on = OSCILLATOR_ON.match(name)
+        if periph_name == "RCC" and on:
+            stem = on.group(1)
+            word = desc.split(" ")[0] if desc else ""
+            clock = word if word.startswith(stem) and word != name and re.fullmatch(r"[A-Z0-9]+", word) else stem
+            self.L.fact(f"clk:{chip}:{st.esc(clock)}", {"chip": self.chip, "name": clock, "role": "pll" if stem.startswith("PLL") else "oscillator",
+                                                      "enable": address}, cites, prov, deps=deps, imported=mark)
+            self.clock_names.setdefault(stem, f"clk:{chip}:{st.esc(clock)}")
+            self.clock_names[clock] = f"clk:{chip}:{st.esc(clock)}"
+        parent = SOURCE_OF.match(desc) or (SOURCE_REGISTER.match(reg_name) if name == "SRC" else None)
+        if parent and isinstance(rec.get("enum"), dict):
+            sources = []
+            for text in rec["enum"].values():
+                m = SOURCE_TEXT.match(str(text))
+                if not m:
+                    continue
+                q = st.quantity(m.group(1).replace(" ", ""))
+                source = f"clk:{chip}:{st.esc(m.group(2))}"
+                self.L.fact(source, {"chip": self.chip, "name": m.group(2), "role": "synthesized" if "synthesized" in str(text) else "oscillator",
+                                     "frequency": q}, cites, prov, deps=deps, imported=mark, merge=True)
+                self.clock_names[m.group(2)] = source
+                sources.append(source)
+            if sources:
+                top = parent.group(1)
+                self.L.fact(f"clk:{chip}:{st.esc(top)}", {"chip": self.chip, "name": top, "role": "clock", "sources": sorted(sources)}, cites, prov,
+                            deps=deps, imported=mark, merge=True)
+                self.clock_names[top] = f"clk:{chip}:{st.esc(top)}"
+
+    def clock_of(self, rec: Mapping[str, Any]) -> str | None:
+        sym, param = str(rec.get("sym") or ""), str(rec.get("param") or "")
+        names = {**{pin: self.clock_names[c] for pin, c in CLOCK_PINS.items() if c in self.clock_names}, **self.clock_names}
+        hits = set()
+        for name in sorted(names, key=len, reverse=True):
+            if name in sym or re.search(rf"\b{re.escape(name)}\b", param):
+                hits.add(names[name])
+                sym, param = sym.replace(name, " "), re.sub(rf"\b{re.escape(name)}\b", " ", param)
+        return hits.pop() if len(hits) == 1 else None
 
     def register_readers(self) -> list[str]:
         files: dict[str, set[str]] = {}

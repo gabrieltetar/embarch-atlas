@@ -27,6 +27,7 @@ IMPORT = "import.json"
 EXCLUDE = ("embarch/",)
 DEFAULT_VARIANT = "default"
 UNBUILT = "no build output was given for this image"
+UNSAID = "the binding reader wrote no line for this slot of the frame"
 PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
 GIT_ENV = {"GIT_ALLOW_PROTOCOL": "none"}
 GLOB = re.compile(r"[*?\[]")
@@ -107,6 +108,19 @@ def pairing(hw: Hardware | None, configs: list[dict]) -> dict:
             "basis": {"by": "importer", "text": PAIRING_TEXT, "src": hw.config_source if hw else None}}
 
 
+def fill_slots(L: Ledger, entry: Mapping[str, Any], configs: list[dict]) -> None:
+    if not entry.get("built") or not entry["pairing"].get("default"):
+        return
+    store = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())
+    said: dict[tuple[str, str], set[str]] = {}
+    for f in store.select(kind="use", image=entry["id"]):
+        said.setdefault((str(f["v"].get("aspect")), str(f["v"].get("subject"))), set()).add(str(f["v"].get("setting")))
+    for (aspect, subject), settings in sorted(st.slots(store, entry).items()):
+        for setting in sorted(settings - said.get((aspect, subject), set())):
+            v = {"aspect": aspect, "subject": subject, "setting": setting, "basis": "read", "how": "build-output"}
+            L.gap(f"use:{entry['name']}:{aspect}:{subject.split(':', 2)[2]}#{setting}", v, UNSAID, entry.get("outputs") or [], image=entry["id"])
+
+
 def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any], image: Mapping[str, Any], hw: Hardware | None,
                configs: list[dict]) -> dict:
     binding, slug = image["binding"], image["name"]
@@ -124,6 +138,7 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
         entry.update(got)
         entry.setdefault("identity", identity_of(image, binding))
         L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__)), mod.PLANES)
+        fill_slots(L, entry, configs)
     entry["ic"] = st.image_config_id(entry["identity"])
     return entry
 

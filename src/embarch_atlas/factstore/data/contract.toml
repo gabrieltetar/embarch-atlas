@@ -1,4 +1,4 @@
-version = "2.3.0"
+version = "2.4.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -176,7 +176,7 @@ required = ["chip", "name", "number"]
 [kinds.clk]
 plane = "silicon"
 address = "clk:{n}:{n}"
-fields = { chip = "a:chip", name = "s", role = "s", frequency = "q?", sources = "a:clk[]" }
+fields = { chip = "a:chip", name = "s", role = "s", frequency = "q?", sources = "a:clk[]", enable = "a:field?" }
 required = ["chip", "name", "role"]
 
 [kinds.trait]
@@ -380,14 +380,14 @@ required = ["name", "mpn"]
 plane = "knowledge"
 address = "limit:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?" }
+fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "a:clk?" }
 required = ["of", "param"]
 
 [kinds.timing]
 plane = "knowledge"
 address = "timing:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?" }
+fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "a:clk?" }
 required = ["of", "param"]
 
 [kinds.tpin]

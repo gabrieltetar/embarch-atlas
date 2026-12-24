@@ -498,3 +498,109 @@ def test_a_types_name_and_mpns_come_from_its_translation_and_board_parts_join_it
     assert (prefix["v"]["type"], prefix["v"]["type_by"], prefix["prov"]) == ("type:lmx2210", "prefix", "proposed")
     assert "type" not in short["v"] and "type_by" not in short["v"]
     assert fact(store, "limit:lmx2210:lmx2210.abs.VDD")["v"]["of"] == exact["v"]["type"]
+
+
+def clocked(t: dict, enables: bool = True) -> None:
+    svd = t["atlas"] / "docs" / "stm32l432-svd"
+    peripherals = json.loads((svd / "peripherals.json").read_text())
+    peripherals["peripherals"]["CLOCK"] = {"base": "0x40000000", "derived_from": None, "desc": "clock", "group": "CLOCK", "irqs": [],
+                                           "registers": 2, "size": "0x1000", "slice": "s/CLOCK.md"}
+    peripherals["peripherals"]["TIM2"]["base"] = "0x40001000"
+    tl.put(svd / "peripherals.json", peripherals)
+    reg = lambda name, addr, **x: tl.record("stm32l432-svd", "register", f"stm32l432.reg.{name}", "deterministic", None, addr=addr,
+                                            name=name.split(".")[1], reset="0x00000000", width=32, src="svd", note=None, q=None, **x)
+    field = lambda rid, bits, desc, enum=None: tl.record("stm32l432-svd", "field", rid, "deterministic", None, reg=rid.rsplit(".", 1)[0],
+                                                         name=rid.rsplit(".", 1)[1], bits=bits, enum=enum, desc=desc, src="svd", note=None, q=None)
+    regs = [reg("TIM2.PSC", "0x40001028"), reg("RCC.CR", "0x40021000"), reg("CLOCK.LFCLKSRC", "0x40000518"),
+            reg("CLOCK.HFCLKSTAT", "0x4000040c")]
+    fields = [field("stm32l432.reg.TIM2.PSC.PSC", [15, 0], "prescaler value"),
+              field("stm32l432.reg.RCC.CR.HSION", [8, 8], "HSI16 clock enable"),
+              field("stm32l432.reg.RCC.CR.HSEON", [16, 16], "HSE clock enable"),
+              field("stm32l432.reg.RCC.CR.PLLON", [24, 24], "PLL enable"),
+              field("stm32l432.reg.RCC.CR.HSIKERON", [9, 9], "HSI16 always enable for peripheral kernels"),
+              field("stm32l432.reg.CLOCK.LFCLKSRC.SRC", [1, 0], "Clock source",
+                    {"0": "RC: 32.768 kHz RC oscillator (LFRC)", "1": "Xtal: 32.768 kHz crystal oscillator (LFXO)",
+                     "2": "Synth: 32.768 kHz synthesized from HFCLK (LFSYNT)"}),
+              field("stm32l432.reg.CLOCK.HFCLKSTAT.SRC", [0, 0], "Source of HFCLK",
+                    {"0": "RC: 64 MHz internal oscillator (HFINT)", "1": "Xtal: 64 MHz crystal oscillator (HFXO)"})]
+    if enables:
+        regs += [reg("RCC.APB1ENR1", "0x40021058"), reg("RCC.APB1SMENR1", "0x40021078")]
+        fields += [field("stm32l432.reg.RCC.APB1ENR1.TIM2EN", [0, 0], "timer 2 enable"),
+                   field("stm32l432.reg.RCC.APB1ENR1.FOOEN", [3, 3], "an enable bit of nothing"),
+                   field("stm32l432.reg.RCC.APB1SMENR1.TIM2SMEN", [0, 0], "timer 2 enable in sleep")]
+    tl.lines(svd / "records" / "register.jsonl", regs)
+    tl.lines(svd / "records" / "field.jsonl", fields)
+    ds = t["atlas"] / "docs" / "stm32l432kb@3"
+    digest = tl.document(t["hardware"], "datasheets/stm32l432kb.pdf", "mcu datasheet")
+    tl.put(ds / "doc.json", {"doc_id": "stm32l432kb@3", "file": "stm32l432kb.pdf", "kind": "datasheet", "part": "STM32L432xB", "rev": "3",
+                             "sha256": digest, "title": "mcu datasheet", "tool": tl.TOOL})
+    tl.lines(ds / "records" / "pin.jsonl", [
+        tl.record("stm32l432kb@3", "pin", "stm32l432kb.pin.PA0", name="PA0", pin=[1], dir="io", af={"AF1": "TIM2_CH1", "AF7": ["USART2_CTS", "USART2_NSS"]}),
+        tl.record("stm32l432kb@3", "pin", "stm32l432kb.pin.PB3", name="PB3", pin=[2], dir="io", af={"AF1": "TIM2_CH2", "XX": "JTDO"})])
+    tl.lines(ds / "records" / "limit.jsonl", [
+        tl.record("stm32l432kb@3", "limit", "stm32l432kb.ec.fOSC_IN", "llm-unverified", group="ec", sym="fOSC_IN",
+                  param="Oscillator frequency (HSE crystal)", min=4, typ=8, max=48, unit="MHz"),
+        tl.record("stm32l432kb@3", "limit", "stm32l432kb.ec.fHSI16", group="ec", sym="fHSI16", param="HSI16 frequency", min=15.88, max=16.08,
+                  unit="MHz"),
+        tl.record("stm32l432kb@3", "limit", "stm32l432kb.ec.both", group="ec", sym="fX", param="HSE or HFXO start-up current", max=1, unit="mA")])
+
+
+def test_the_svd_gives_gates_and_clock_sources_and_a_datasheet_gives_alternate_functions_and_clock_limits(tmp_path):
+    t = tl.make(tmp_path)
+    clocked(t)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    assert fact(store, "gate:stm32l432:TIM2")["v"] == {"periph": "periph:stm32l432:TIM2", "field": "field:stm32l432:RCC:APB1ENR1:TIM2EN"}
+    assert fact(store, "gate:stm32l432:TIM2")["cites"] == [{"src": "src:doc:stm32l432-svd", "key": "RCC.APB1ENR1.TIM2EN"}]
+    assert {f["a"] for f in store.select(kind="gate")} == {"gate:stm32l432:TIM2"}
+    hse, hsi = fact(store, "clk:stm32l432:HSE"), fact(store, "clk:stm32l432:HSI16")
+    assert hse["v"] == {"chip": CHIP, "name": "HSE", "role": "oscillator", "enable": "field:stm32l432:RCC:CR:HSEON"}
+    assert hsi["v"]["enable"] == "field:stm32l432:RCC:CR:HSION" and fact(store, "clk:stm32l432:PLL")["v"]["role"] == "pll"
+    assert store.get("clk:stm32l432:HSIKER") is None
+    lfclk = fact(store, "clk:stm32l432:LFCLK")
+    assert lfclk["v"]["sources"] == ["clk:stm32l432:LFRC", "clk:stm32l432:LFSYNT", "clk:stm32l432:LFXO"] and lfclk["v"]["role"] == "clock"
+    assert fact(store, "clk:stm32l432:HFXO")["v"]["frequency"] == st.quantity("64 MHz")
+    assert fact(store, "clk:stm32l432:LFSYNT")["v"]["role"] == "synthesized"
+    assert fact(store, "limit:stm32l432:stm32l432kb.ec.fOSC_IN")["v"]["clock"] == "clk:stm32l432:HSE"
+    assert fact(store, "limit:stm32l432:stm32l432kb.ec.fHSI16")["v"]["clock"] == "clk:stm32l432:HSI16"
+    assert "clock" not in fact(store, "limit:stm32l432:stm32l432kb.ec.both")["v"]
+    pa0 = [f["v"] for f in store.select(kind="pinfn") if f["v"]["pin"] == "pin:stm32l432:PA0"]
+    assert sorted((v["select"], v["signal"], v.get("periph")) for v in pa0) == [(1, "TIM2_CH1", "periph:stm32l432:TIM2"), (7, "USART2_CTS", None),
+                                                                                  (7, "USART2_NSS", None)]
+    assert fact(store, "pinfn:stm32l432:PA0:TIM2_CH1")["prov"] == "llm-verified"
+    imported = json.loads((tmp_path / "store" / readers.IMPORT).read_text())
+    assert unhomed(imported, "field (an enable bit that names no peripheral of the SVD)")[0]["example"] == "stm32l432.reg.RCC.APB1ENR1.FOOEN"
+    assert unhomed(imported, "af (a key that is no function number or an empty signal)")[0]["count"] == 1
+
+
+def test_a_chip_with_no_enable_register_gets_no_gate_a_trait_saying_so_and_a_full_coverage_row(tmp_path):
+    t = tl.make(tmp_path)
+    clocked(t, enables=False)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == [] and store.select(kind="gate") == []
+    trait = fact(store, "trait:stm32l432:no-peripheral-clock-gate")
+    assert trait["prov"] == "deterministic" and store.covered("gate", CHIP) is not None
+
+
+def test_a_built_image_gets_a_gap_for_every_gated_peripheral_slot_its_reader_left_unsaid(tmp_path):
+    t = tl.make(tmp_path)
+    clocked(t)
+    L = Ledger()
+    hw = hwimport.import_hardware(L, {**t["request"]["hardware"], "fw_path": str(t["fw"])})
+    configs = readers.hardware_configs(t["request"], hw)
+    entry = {"id": "img:probe", "name": "probe", "built": True, "chip": hw.chip, "part": hw.part, "outputs": [], "pairing": readers.pairing(hw, configs)}
+    readers.fill_slots(L, entry, configs)
+    gaps = {f["a"]: f for f in L.facts.values() if f["kind"] == "use"}
+    assert {"use:probe:periph:TIM2#enabled", "use:probe:periph:TIM2#clock"} <= set(gaps)
+    assert gaps["use:probe:periph:TIM2#clock"]["gap"]["reason"] == readers.UNSAID
+
+
+def test_an_oscillator_whose_enable_bit_describes_itself_by_its_own_name_takes_the_svd_stem(tmp_path):
+    t = tl.make(tmp_path)
+    clocked(t)
+    fields = t["atlas"] / "docs" / "stm32l432-svd" / "records" / "field.jsonl"
+    rows = [json.loads(x) for x in fields.read_text().splitlines()]
+    rows.append(dict(rows[1], id="stm32l432.reg.RCC.CR.HSI48ON", name="HSI48ON", bits=[22, 22], desc="HSI48ON"))
+    tl.lines(fields, rows)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert fact(store, "clk:stm32l432:HSI48")["v"]["enable"] == "field:stm32l432:RCC:CR:HSI48ON" and store.get("clk:stm32l432:HSI48ON") is None
