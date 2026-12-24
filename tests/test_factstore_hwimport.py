@@ -604,3 +604,116 @@ def test_an_oscillator_whose_enable_bit_describes_itself_by_its_own_name_takes_t
     tl.lines(fields, rows)
     store = readers.build(t["roots"], t["request"], tmp_path / "store")
     assert fact(store, "clk:stm32l432:HSI48")["v"]["enable"] == "field:stm32l432:RCC:CR:HSI48ON" and store.get("clk:stm32l432:HSI48ON") is None
+
+
+def test_a_reference_manual_section_file_gives_one_llm_verified_statement_a_line_not_held_as_a_record(tmp_path):
+    t = tl.make(tmp_path)
+    section = t["atlas"] / "docs" / "rm0394@1" / "s" / "28.1-28.3.md"
+    section.parent.mkdir(parents=True)
+    section.write_text("# TIM2 (rm0394@1 §28.1-§28.3)\n\naka: general-purpose timer\n\n## Counter [§28.3 p.900]\n"
+                       "- The counter clock is the prescaler input divided by PSC + 1 [§28.3.1 p.900].\n"
+                       "- Prescaler from 1 to 65536, changed on the fly [§28.3.1 p.901].\n"
+                       "- Prescaler from 1 to 65536, changed on the fly [§28.3.1 p.901].\n"
+                       "1. Write `PSC` then set `EGR.UG` to load it [§28.3.2 p.901] [§28.4 p.905].\n"
+                       "- Field names are SVD names [SVD].\n", encoding="utf-8")
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    said = {f["v"]["text"]: f for f in store.select(kind="says") if f["imported"]["src"].endswith("/s/28.1-28.3.md")}
+    assert sorted(said) == ["Prescaler from 1 to 65536, changed on the fly.", "Write `PSC` then set `EGR.UG` to load it."]
+    one = said["Prescaler from 1 to 65536, changed on the fly."]
+    assert one["prov"] == "llm-verified" and one["cites"] == [{"src": "src:doc:rm0394@1", "page": 901, "label": "§28.3.1"}]
+    assert one["v"]["about"] == [CHIP] and "src:tr:atlas:docs/rm0394@1/s/28.1-28.3.md" in one["deps"]
+    assert [c["page"] for c in said["Write `PSC` then set `EGR.UG` to load it."]["cites"]] == [901, 905]
+    assert store.sources["src:tr:atlas:docs/rm0394@1/s/28.1-28.3.md"]["role"] == "section"
+
+
+def declared(t: dict, rows: list[dict]) -> Path:
+    path = t["fw"].parent / "declarations" / "kelpmeter.jsonl"
+    tl.lines(path, rows)
+    t["request"]["hardware"]["declarations"] = str(path)
+    t["roots"]["declarations"] = path.parent
+    return path
+
+
+WHO = {"by": "the engineer", "on": "2031-05-07"}
+
+
+def test_engineer_declarations_replace_a_parts_mpn_confirm_a_fact_and_add_a_note_and_a_rework(tmp_path):
+    t = tl.make(tmp_path)
+    path = declared(t, [
+        {"id": "u2-mpn", "kind": "part", "part": "Top:U2", "field": "mpn", "value": "QX7781", "text": "printed under the symbol",
+         "cites": [{"page": 2}, {"doc": "qx7781.pdf", "page": 1}], **WHO},
+        {"id": "y1-fitted", "kind": "part", "part": "Top:Y1", "field": "fitted", "value": True, "text": "fitted on every board built", **WHO},
+        {"id": "pc14", "kind": "confirm", "fact": "pad:top:U1:5", "text": "PC14 checked on the board", **WHO},
+        {"id": "sense-note", "kind": "note", "board": "Top", "text": "SENSE is sampled once a minute", "about": ["part:top:U2"], **WHO},
+        {"id": "swap-u2", "kind": "rework", "board": "Top", "revision": "2", "ops": [{"op": "note", "text": "U2 swapped"}], "confirmed": True,
+         "text": "the swap on the bench boards", **WHO},
+        {"id": "u99", "kind": "part", "part": "Top:U99", "field": "mpn", "value": "X", "text": "a part not drawn", **WHO},
+        {"id": "bad", "kind": "part", "part": "Top:R1", "field": "colour", "value": "red", "text": "no such field", **WHO}])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    u2 = fact(store, "part:top:U2")
+    assert (u2["v"]["mpn"], u2["v"]["replaced"], u2["prov"]) == ("QX7781", {"mpn": tl.SENSOR_MPN}, "engineer-declared")
+    assert u2["v"]["type"] == "type:qx7781" and u2["v"]["type_by"] == "mpn"
+    assert u2["basis"] == {"by": "the engineer", "on": "2031-05-07", "text": "printed under the symbol", "src": "src:decl:declarations:kelpmeter.jsonl"}
+    assert {"src": "src:decl:declarations:kelpmeter.jsonl", "key": "u2-mpn"} in u2["cites"]
+    assert {"src": "src:doc:top.schematic", "page": 2} in u2["cites"] and {"src": "src:doc:qx7781@B", "page": 1} in u2["cites"]
+    assert fact(store, "part:top:Y1")["v"]["fitted"] is True and fact(store, "part:top:Y1")["v"]["replaced"] == {"fitted": False}
+    pad = fact(store, "pad:top:U1:5")
+    assert pad["prov"] == "engineer-confirmed" and pad["basis"]["text"] == "PC14 checked on the board"
+    assert fact(store, "note:top:sense-note")["v"] == {"text": "SENSE is sampled once a minute", "about": ["part:top:U2"]}
+    assert fact(store, "rw:top:swap-u2")["v"]["confirmed"] is True and fact(store, "rw:top:swap-u2")["prov"] == "engineer-declared"
+    source = store.sources["src:decl:declarations:kelpmeter.jsonl"]
+    assert (source["kind"], source["role"], source["root"], source["path"]) == ("declaration", "answer", "declarations", "kelpmeter.jsonl")
+    imported = json.loads((tmp_path / "store" / readers.IMPORT).read_text())
+    assert unhomed(imported, "declaration (names a part the import does not hold)")[0]["example"] == "u99"
+    assert unhomed(imported, "declaration (field is one of mpn, text, value, fitted, with a boolean for fitted and a string otherwise)")
+    seen = readers.versions(store, t["roots"])
+    assert "src:decl:declarations:kelpmeter.jsonl" not in seen["unseen"]
+    path.write_text(path.read_text().replace("printed under the symbol", "printed under the symbol, rechecked"))
+    marks = st.marks(store, readers.versions(store, t["roots"])["versions"])
+    assert marks["part:top:U2|*"]["mark"] == "stale" and marks["part:top:R1|*"]["mark"] == "fresh"
+
+
+def test_translated_notes_become_note_facts_on_their_board_or_statements_when_no_board_is_named(tmp_path):
+    t = tl.make(tmp_path)
+    tl.lines(t["atlas"] / "boards" / "Top" / "notes.jsonl", [
+        {"id": "n1", "kind": "note", "text": "Fit R1 only for the 3.3 V build", "p": 2, "prov": "llm-verified", "refs": ["R1", "R404"]}])
+    tl.lines(t["atlas"] / "docs" / "qx7781@B" / "records" / "note.jsonl", [
+        tl.record("qx7781@B", "note", "qx7781.note.top", board="Top", text="Keep OUT short", p=None, line=4),
+        tl.record("qx7781@B", "note", "qx7781.note.loose", text="Bypass VDD close to the pin", p=5)])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    board_note = fact(store, "note:top:n1")
+    assert board_note["v"] == {"text": "Fit R1 only for the 3.3 V build", "about": ["part:top:R1"]} and board_note["prov"] == "llm-verified"
+    assert board_note["cites"] == [{"src": "src:doc:top.schematic", "page": 2}]
+    on_top = fact(store, "note:top:qx7781.note.top")
+    assert on_top["cites"] == [{"src": "src:doc:qx7781@B", "line": 4}] and on_top["v"]["about"] == ["type:qx7781"]
+    assert fact(store, "says:qx7781:qx7781.note.loose")["v"]["text"] == "Bypass VDD close to the pin"
+
+
+def test_notes_from_a_notes_file_a_spreadsheet_and_a_boards_own_schematic_take_their_location_and_make_no_type(tmp_path):
+    t = tl.make(tmp_path)
+    notes = t["atlas"] / "docs" / "kelp-notes@norev"
+    digest = tl.document(t["hardware"], "KELP_NOTES.md", "# notes\n")
+    tl.put(notes / "doc.json", {"doc_id": "kelp-notes@norev", "kind": "notes", "file": "KELP_NOTES.md", "sha256": digest, "tool": tl.TOOL})
+    tl.lines(notes / "records" / "note.jsonl", [{"doc": "kelp-notes@norev", "id": "kelp-notes.note.one", "kind": "note", "line": [3, 5],
+                                                  "q": ["a", "b", "c"], "src": "text", "text": "The probe sleeps between samples", "topic": "power"}])
+    sheet = t["atlas"] / "docs" / "review@norev"
+    digest = tl.document(t["hardware"], "Review.xlsx", "sheet bytes")
+    tl.put(sheet / "doc.json", {"doc_id": "review@norev", "kind": "spreadsheet", "file": "Review.xlsx", "sha256": digest, "tool": tl.TOOL})
+    tl.lines(sheet / "records" / "note.jsonl", [{"doc": "review@norev", "id": "review.note.row2", "kind": "note", "sheet": "Sheet1", "cells": "A2:C2",
+                                                  "row": 2, "q": ["x"], "src": "text", "text": "Row 2: EN high, OUT on"}])
+    top = t["atlas"] / "docs" / "kelp-top@2"
+    tl.put(top / "doc.json", {"doc_id": "kelp-top@2", "kind": "schematic", "file": "Kelp Top Rev2.pdf",
+                              "sha256": tl.sha((t["hardware"] / "Kelp Top Rev2.pdf").read_bytes()), "tool": tl.TOOL})
+    tl.lines(top / "records" / "note.jsonl", [tl.record("kelp-top@2", "note", "kelp-top.note.fit", text="R1 fitted for 3.3 V only", p=2,
+                                                        prov="llm-verified")])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    assert fact(store, "says:kelp-notes:kelp-notes.note.one")["cites"] == [{"src": "src:doc:kelp-notes@norev", "line": 3, "end": 5}]
+    assert fact(store, "says:review:review.note.row2")["cites"] == [{"src": "src:doc:review@norev", "key": "Sheet1!A2:C2"}]
+    drawn = fact(store, "note:top:kelp-top.note.fit")
+    assert drawn["cites"] == [{"src": "src:doc:top.schematic", "page": 2}] and drawn["v"]["about"] == []
+    assert not any(s.startswith("src:doc:kelp-top") for s in store.sources)
+    assert {f["a"] for f in store.select(kind="type")} == {"type:qx7781"}

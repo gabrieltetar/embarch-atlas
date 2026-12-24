@@ -42,7 +42,7 @@
     },
     "root": {
       "type": "string",
-      "description": "file: the state root the path is under. document, translation: the folder the path is under, when it is not absolute. declaration of role bridge: bridges, the folder of the bridge file, which versions() is given as a root of that name."
+      "description": "file: the state root the path is under. document, translation: the folder the path is under, when it is not absolute. declaration of role bridge: bridges, the folder of the bridge file, which versions() is given as a root of that name. The engineer's declarations file: declarations, likewise."
     },
     "label": {
       "type": "string",

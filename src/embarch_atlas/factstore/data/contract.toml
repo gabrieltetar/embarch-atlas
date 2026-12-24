@@ -1,4 +1,4 @@
-version = "2.4.0"
+version = "2.5.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -66,7 +66,7 @@ set = ["devicetree", "config", "sources", "all"]
 slice = ["devicetree-property", "config-symbol", "macro", "initializer"]
 tool = ["compiler", "build-system", "ide"]
 declaration = ["answer", "rework", "pairing", "confirmation", "bridge"]
-translation = ["netlist", "pin-names", "bom", "records", "card", "svd-peripherals", "matches", "interfaces", "config"]
+translation = ["netlist", "pin-names", "bom", "records", "card", "svd-peripherals", "matches", "interfaces", "config", "section"]
 
 [board_documents]
 roles = ["schematic", "bom"]
@@ -195,7 +195,7 @@ required = ["name", "revision"]
 [kinds.part]
 plane = "board"
 address = "part:{b}:{n}"
-fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", type_by = "s?", chip = "a:chip?" }
+fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", type_by = "s?", chip = "a:chip?", replaced = "x?" }
 required = ["ref"]
 
 [kinds.bom]

@@ -31,7 +31,9 @@ PROV = {"deterministic": "deterministic", "deterministic+crosschecked": "determi
         "llm-unverified": "proposed", None: "proposed", "engineer-declared": "engineer-declared",
         "engineer-confirmed": "engineer-confirmed"}
 DOC_ROLES = {"datasheet": "datasheet", "reference-manual": "reference-manual", "svd": "svd", "prd": "prd", "appnote": "note",
-             "manual": "manual", "standard": "standard", "note": "note"}
+             "manual": "manual", "standard": "standard", "note": "note", "notes": "note", "spreadsheet": "note"}
+NOTE_DOCS = ("notes", "spreadsheet", "schematic")
+NOTE_KEYS = ("text", "board", "line", "topic", "sheet", "cells", "row", "section")
 CHIP_DOCS = ("svd", "reference-manual")
 GPIO = re.compile(r"^(P[A-Z][0-9]{1,2}|P[0-9]\.[0-9]{2})(?![0-9A-Za-z])")
 DESIGNATOR = re.compile(r"^[A-Za-z]+")
@@ -62,6 +64,16 @@ CLOCK_PINS = {"OSC_IN": "HSE", "OSC32_IN": "LSE"}
 NO_GATE = "no-peripheral-clock-gate"
 NO_GATE_TEXT = "the SVD holds no peripheral clock enable register: no peripheral of this chip is gated by an enable bit"
 AF_KEY = re.compile(r"^(?:AF)?(\d+)$")
+SECTIONS = "s"
+STATEMENT = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(.+?)\s*$")
+SECTION_CITE = re.compile(r"\[(§[^\]\s]*)?\s*p\.(\d+)(?:-\d+)?\]")
+ANY_CITE = re.compile(r"\[[^\]]*\]")
+SECTION_PROV = "llm-verified"
+MIN_HELD_TEXT = 20
+NOTES = "notes.jsonl"
+DECLARATION_KINDS = ("part", "confirm", "note", "rework")
+DECLARED_FIELDS = ("mpn", "text", "value", "fitted")
+DECLARATION_ROOT = "declarations"
 
 
 @dataclass
@@ -203,7 +215,30 @@ def cites_of(source: str, rec: Mapping[str, Any], label: str | None = None, key:
     pages = pages_of(rec)
     if pages:
         return [{"src": source, "page": n, **({"label": label} if label else {})} for n in pages]
+    lines = [x for x in (rec.get("line") if isinstance(rec.get("line"), list) else [rec.get("line")])
+             if isinstance(x, int) and not isinstance(x, bool) and x >= 1]
+    if lines:
+        return [{"src": source, "line": min(lines), **({"end": max(lines)} if max(lines) > min(lines) else {})}]
+    if rec.get("sheet") and rec.get("cells"):
+        return [{"src": source, "key": f"{rec['sheet']}!{rec['cells']}"}]
     return [{"src": source, "key": key or str(rec.get("id"))}]
+
+
+def plain_text(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def statements(text: str) -> list[tuple[str, list[tuple[int, str | None]]]]:
+    out = []
+    for line in text.splitlines():
+        m = STATEMENT.match(line)
+        if not m:
+            continue
+        cites = [(int(p), section or None) for section, p in SECTION_CITE.findall(m.group(1))]
+        said = re.sub(r"\s+([.,;:])", r"\1", " ".join(ANY_CITE.sub(" ", m.group(1)).split()))
+        if cites and said:
+            out.append((said, cites))
+    return out
 
 
 def basis_of(rec: Mapping[str, Any], prov: str) -> dict | None:
@@ -232,6 +267,16 @@ class Importer:
         self.type_base: dict[str, str] = {}
         self.enable_registers: set[str] = set()
         self.clock_names: dict[str, str] = {}
+        self.board_labels: dict[str, str] = {}
+        self.schematic_of: dict[str, str] = {}
+        self.applied: set[str] = set()
+        self.declaration_source: str | None = None
+        self.declarations = self.load_declarations()
+        self.part_rows: dict[tuple[str, str], list[dict]] = {}
+        for row in self.declarations:
+            if row["kind"] == "part":
+                label, _, ref = str(row["part"]).partition(":")
+                self.part_rows.setdefault((board_id(label), ref), []).append(row)
 
     def _inventory(self) -> dict[str, str]:
         p = self.atlas / INVENTORY
@@ -299,6 +344,8 @@ class Importer:
             schematics[label] = self.document(f"src:doc:{board_id(label)}.schematic", "schematic", src["sha256"], src["file"], None,
                                               board_id(label), self.revision(label))
         config_tr = self.translation("atlas", self.atlas, CONFIG, "config", schematics.values())
+        self.board_labels = {board_id(b): b for b in boards}
+        self.schematic_of = {board_id(b): s for b, s in schematics.items()}
         docs = self.load_docs(schematics)
         self.import_chip(docs, config_tr, schematics)
         self.import_types(docs)
@@ -307,11 +354,110 @@ class Importer:
         for label in boards:
             self.import_board(label, schematics[label])
         self.import_interfaces(boards, schematics)
+        self.apply_declarations()
         readers = self.register_readers()
         return Hardware(self.chip, self.mcu_part, {board_id(b): {"label": b, "revision": self.revision(b), "schematic": schematics[b]}
                                                   for b in boards},
                         sorted(s["id"] for s in self.L.sources.values() if s["kind"] == "document"), readers, config_tr,
                         list(self.L.hashes))
+
+    def load_declarations(self) -> list[dict]:
+        path = self.req.get("declarations")
+        if not path:
+            return []
+        path = Path(path)
+        self.declaration_source = self.L.source({"id": f"src:decl:declarations:{st.esc(path.name)}", "kind": "declaration", "role": "answer",
+                                                 "root": DECLARATION_ROOT, "path": path.name, "version": file_hash(path)})
+        rows, seen = [], set()
+        for n, line in enumerate(path.read_bytes().decode(st.UTF8).splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                self.L.unhome("declarations", path.name, "declaration (not JSON)", f"line {n}")
+                continue
+            reason = self.declaration_error(row, seen)
+            if reason:
+                self.L.unhome("declarations", path.name, f"declaration ({reason})", row.get("id") if isinstance(row, dict) else f"line {n}")
+                continue
+            seen.add(row["id"])
+            rows.append(row)
+        return rows
+
+    def declaration_error(self, row: Any, seen: set[str]) -> str | None:
+        if not isinstance(row, dict):
+            return "not an object"
+        if not isinstance(row.get("id"), str) or not row["id"] or row["id"] in seen:
+            return "no id, or an id an earlier row uses"
+        if row.get("kind") not in DECLARATION_KINDS:
+            return f"kind is one of {', '.join(DECLARATION_KINDS)}"
+        if not all(isinstance(row.get(k), str) and row[k] for k in ("by", "on", "text")):
+            return "by, on and text are non-empty strings"
+        need = {"part": ("part", "field", "value"), "confirm": ("fact",), "note": ("board",), "rework": ("board", "revision", "ops", "confirmed")}
+        missing = [k for k in need[row["kind"]] if k not in row]
+        if missing:
+            return f"a {row['kind']} row needs {', '.join(missing)}"
+        if row["kind"] == "part" and (row["field"] not in DECLARED_FIELDS or (row["field"] == "fitted") != isinstance(row["value"], bool)
+                                     or (row["field"] != "fitted" and not isinstance(row["value"], str))):
+            return f"field is one of {', '.join(DECLARED_FIELDS)}, with a boolean for fitted and a string otherwise"
+        if row["kind"] == "rework" and (not isinstance(row["ops"], list) or not isinstance(row["confirmed"], bool)):
+            return "ops is a list and confirmed a boolean"
+        if not isinstance(row.get("cites", []), list):
+            return "cites is a list"
+        return None
+
+    def declaration_cites(self, row: Mapping[str, Any], b: str) -> list[dict]:
+        out = [{"src": self.declaration_source, "key": row["id"]}]
+        for c in row.get("cites") or []:
+            if not isinstance(c, dict) or not isinstance(c.get("page"), int):
+                continue
+            if c.get("doc"):
+                src = next((s["id"] for s in self.L.sources.values() if s["kind"] == "document" and Path(str(s["path"])).name == c["doc"]), None)
+            else:
+                src = self.schematic_of.get(b)
+            if src is None:
+                self.L.unhome("declarations", str(self.req.get("declarations")), "declaration cite (no such document)", f"{row['id']} {c}")
+                continue
+            out.append({"src": src, "page": c["page"]})
+        return out
+
+    def declaration_basis(self, rows: list[Mapping[str, Any]]) -> dict:
+        return {"by": ", ".join(sorted({r["by"] for r in rows})), "on": max(r["on"] for r in rows), "text": "; ".join(r["text"] for r in rows),
+                "src": self.declaration_source}
+
+    def apply_declarations(self) -> None:
+        name = Path(str(self.req.get("declarations") or "")).name
+        for row in self.declarations:
+            kind = row["kind"]
+            if kind == "part":
+                if row["id"] not in self.applied:
+                    self.L.unhome("declarations", name, "declaration (names a part the import does not hold)", row["id"])
+                continue
+            if kind == "confirm":
+                fact = self.L.get(str(row["fact"]))
+                if fact is None or fact.get("status") != "held":
+                    self.L.unhome("declarations", name, "declaration (confirms a fact the import does not hold)", row["id"])
+                    continue
+                fact["prov"] = "engineer-confirmed"
+                fact["basis"] = self.declaration_basis([row])
+                fact["cites"] = fact["cites"] + [c for c in self.declaration_cites(row, str(fact["a"]).split(":")[1]) if c not in fact["cites"]]
+                fact["deps"] = sorted(set(fact.get("deps") or []) | {self.declaration_source})
+                continue
+            b = board_id(str(row["board"]))
+            if b not in self.board_labels:
+                self.L.unhome("declarations", name, "declaration (names a board the target does not have)", row["id"])
+                continue
+            cites = self.declaration_cites(row, b)
+            if kind == "note":
+                about = [a for a in row.get("about") or [] if self.L.get(str(a))]
+                if len(about) != len(row.get("about") or []):
+                    self.L.unhome("declarations", name, "declaration about (a fact the import does not hold)", row["id"])
+                self.L.fact(f"note:{b}:{st.esc(row['id'])}", {"text": row["text"], "about": about}, cites, "engineer-declared",
+                            deps=[self.declaration_source], basis=self.declaration_basis([row]))
+            else:
+                self.L.fact(f"rw:{b}:{st.esc(row['id'])}", {"revision": str(row["revision"]), "ops": row["ops"], "confirmed": row["confirmed"]},
+                            cites, "engineer-declared", deps=[self.declaration_source], basis=self.declaration_basis([row]))
 
     def target_boards(self) -> list[str]:
         if self.req.get("boards"):
@@ -329,6 +475,7 @@ class Importer:
         out = []
         folders = [("atlas", self.atlas, None)] + [(s["name"], Path(s["atlas"]), set(s["docs"])) for s in self.req.get("shared") or []]
         mine = {p.name for p in (self.atlas / "docs").glob("*") if (p / DOC).is_file()}
+        drawn = {self.L.sources[s]["version"]: (board_id(label), s) for label, s in schematics.items()}
         for root, folder, only in folders:
             for d in sorted((folder / "docs").glob("*")):
                 if not (d / DOC).is_file() or (only is not None and d.name not in only) or (only is None and d.name not in mine):
@@ -337,9 +484,14 @@ class Importer:
                     continue
                 meta = read_json(d / DOC)
                 role = DOC_ROLES.get(meta.get("kind"), "note")
+                if meta.get("kind") == "schematic" and meta.get("sha256") in drawn:
+                    b, sid = drawn[meta["sha256"]]
+                    out.append(Doc(d.name, d, root, meta, sid, f"board:{b}"))
+                    continue
                 sid = self.document(f"src:doc:{st.esc(d.name)}", role, meta["sha256"], meta.get("file") or d.name,
                                     str(meta.get("rev") or "") or None)
-                about = "chip" if self.is_chip_doc(meta) else ("product" if role == "prd" else "type")
+                about = ("chip" if self.is_chip_doc(meta) else "product" if role == "prd" else "notes" if meta.get("kind") in NOTE_DOCS
+                         else "type")
                 out.append(Doc(d.name, d, root, meta, sid, about))
         return out
 
@@ -479,8 +631,24 @@ class Importer:
         bom = self.bom_rows(label, schematic)
         for ref, comp in sorted(components.items()):
             self.import_part(b, label, ref, comp, schematic, tr, ref == mcu, names, bom)
+        self.import_board_notes(b, label, schematic)
         for kind in ("part", "pad", "net"):
             self.L.cover(kind, f"board:{b}", deps)
+
+    def import_board_notes(self, b: str, label: str, schematic: str) -> None:
+        path = self.atlas / "boards" / label / NOTES
+        if not path.is_file():
+            return
+        tr = self.translation("atlas", self.atlas, f"boards/{label}/{NOTES}", "records", [schematic])
+        for rec in read_records(path):
+            prov = PROV.get(rec.get("prov"))
+            if prov is None or not rec.get("text") or rec.get("kind", "note") != "note":
+                self.L.unhome("board", f"boards/*/{NOTES}", "note (no text, another kind, or an unknown provenance)", rec.get("id"))
+                continue
+            about = [f"part:{b}:{st.esc(str(r))}" for r in rec.get("refs") or []]
+            self.L.fact(f"note:{b}:{st.esc(str(rec.get('id')))}", {"text": rec["text"], "about": [a for a in about if self.L.get(a)]},
+                        cites_of(schematic, rec), prov, deps=[schematic, tr], imported={"src": tr, "key": str(rec.get("id"))},
+                        basis=basis_of(rec, prov))
 
     def import_part(self, b: str, label: str, ref: str, comp: Mapping[str, Any], schematic: str, tr: str, is_mcu: bool,
                     names: Mapping[tuple[str, str], tuple[str, dict]], bom: Mapping[str, tuple[str, dict]]) -> None:
@@ -494,21 +662,36 @@ class Importer:
             deps.append(line[0])
         elif line and line[1].get("comment") and line[1]["comment"] != text:
             self.L.unhome("board", f"boards/*/{BOM}", "comment (the netlist's value is the part's text)", line[1]["comment"])
-        mpn = comp.get("mpn")
+        mpn, fitted = comp.get("mpn"), not comp.get("dni")
+        rows = self.part_rows.get((b, ref)) or []
+        replaced: dict[str, Any] = {}
+        for row in rows:
+            replaced[row["field"]] = {"mpn": mpn, "text": text, "value": text, "fitted": fitted}[row["field"]]
+            if row["field"] == "mpn":
+                mpn = row["value"]
+            elif row["field"] == "fitted":
+                fitted = row["value"]
+            else:
+                text = row["value"]
+            self.applied.add(row["id"])
+            cites = cites + self.declaration_cites(row, b)
+        if rows:
+            deps.append(self.declaration_source)
         types, link = self.type_of(mpn)
         if is_mcu and link == LINK_PREFIX:
             types, link = [], None
-        v = {"ref": ref, "value": component_value(ref, text), "text": text, "mpn": mpn, "fitted": not comp.get("dni"),
+        v = {"ref": ref, "value": component_value(ref, text), "text": text, "mpn": mpn, "fitted": fitted,
              "type": types[0] if len(types) == 1 else None, "type_by": link if len(types) == 1 else None,
-             "chip": self.chip if is_mcu else None}
+             "chip": self.chip if is_mcu else None, "replaced": replaced or None}
         if v["type"]:
             deps += [self.L.facts[v["type"] + "|*"]["imported"]["src"]]
         if text and v["value"] is None and UNIT_BY_CLASS.get((DESIGNATOR.match(ref) or [""])[0].upper()):
             self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.value (not a plain quantity, kept as text)", text)
         if len(types) > 1:
             self.L.unhome("board", MATCHES, "matches (one MPN covered by several documents)", mpn)
-        self.L.fact(part, v, cites, "proposed" if v["type_by"] == LINK_PREFIX else "deterministic", deps=deps,
-                    imported={"src": tr, "key": f"components.{ref}"})
+        prov = "proposed" if v["type_by"] == LINK_PREFIX else "engineer-declared" if rows else "deterministic"
+        self.L.fact(part, v, cites, prov, deps=deps, imported={"src": tr, "key": f"components.{ref}"},
+                    basis=self.declaration_basis(rows) if prov == "engineer-declared" else None)
         if is_mcu:
             self.mcu_part = part
         for k in ("parts", "sheets", "dni_evidence"):
@@ -660,6 +843,32 @@ class Importer:
                     self.L.unhome("knowledge", f"docs/*/records/{fname}", "field (its register is not a held register record)", f.get("id"))
         if d.about == "chip" and any(r.get("kind") == "pin" for _, r in records):
             self.L.cover("pin", self.chip, [d.source] + [trs[n] for n, r in records if r.get("kind") == "pin"])
+        self.import_sections(d, records)
+
+    def import_sections(self, d: Doc, records: list[tuple[str, dict]]) -> None:
+        folder = d.folder / SECTIONS
+        if not folder.is_dir():
+            return
+        held: dict[int, set[str]] = {}
+        for _, r in records:
+            for k in ("text", "q"):
+                if len(plain_text(r.get(k))) >= MIN_HELD_TEXT:
+                    for p in pages_of(r):
+                        held.setdefault(p, set()).add(plain_text(r.get(k)))
+        of = self.of(d)
+        base = stem(d.doc_id) if d.about != "chip" else self.chip.split(":", 1)[1]
+        for path in sorted(folder.glob("*.md")):
+            found = statements(path.read_bytes().decode(st.UTF8, "replace"))
+            fresh = [(said, cites) for said, cites in found
+                     if not any(text in plain_text(said) for p, _ in cites for text in held.get(p, ()))]
+            if not fresh:
+                continue
+            tr = self.doc_translation(d, f"{SECTIONS}/{path.name}", "section")
+            for said, cites in fresh:
+                key = f"{path.stem}.{st.text_hash(said)}"
+                self.L.fact(f"says:{base}:{st.esc(key)}", {"text": said, "about": [of] if of else []},
+                            [{"src": d.source, "page": p, **({"label": s} if s else {})} for p, s in cites], SECTION_PROV,
+                            deps=[d.source, tr], imported={"src": tr, "key": f"{SECTIONS}/{path.name}#{st.text_hash(said)}"}, merge=True)
 
     def plane_reader(self, name: str) -> str:
         return "silicon" if name.startswith(("rule", "quirk")) else "knowledge"
@@ -736,6 +945,11 @@ class Importer:
         elif kind == "figure":
             put(f"says:{base}:{sub}", {"text": rec.get("what") or rec.get("caption"), "about": about}, label=rec.get("fig"),
                 keys=("what", "fig"))
+        elif kind == "note":
+            b = (board_id(str(rec["board"])) if rec.get("board") else d.about.partition(":")[2] if d.about.startswith("board:")
+                 else next(iter(self.board_labels)) if len(self.board_labels) == 1 else None)
+            put(f"note:{b}:{sub}" if b in self.board_labels else f"says:{base}:{sub}", {"text": rec.get("text"), "about": about},
+                keys=NOTE_KEYS)
         elif kind == "requirement" and d.about == "product":
             put(f"req:{st.esc(str(rec.get('rid') or rid))}", {"text": rec.get("text")}, keys=("text", "rid"))
         elif kind == "requirement":
