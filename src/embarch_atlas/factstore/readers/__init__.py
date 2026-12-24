@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ EXCLUDE = ("embarch/",)
 DEFAULT_VARIANT = "default"
 UNBUILT = "no build output was given for this image"
 PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
+GIT_ENV = {"GIT_ALLOW_PROTOCOL": "none"}
 
 
 @dataclass
@@ -48,7 +50,8 @@ def module(binding: str) -> ModuleType:
 
 def git(path: Path, *args: str) -> str | None:
     try:
-        done = subprocess.run(["git", "--no-optional-locks", "-C", str(path), *args], capture_output=True, check=True)
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(path), *args], capture_output=True, check=True,
+                              env={**os.environ, **GIT_ENV})
     except (OSError, subprocess.CalledProcessError):
         return None
     return done.stdout.decode(st.UTF8, "replace")
@@ -60,8 +63,8 @@ def tree_hash(path: Path, exclude: tuple[str, ...]) -> str:
     return st.digest(st.canon(rows))
 
 
-def state_root(name: str, path: Path, role: str, exclude: tuple[str, ...] = EXCLUDE) -> dict:
-    commit = (git(path, "rev-parse", "HEAD") or "").strip()
+def state_root(name: str, path: Path, role: str, exclude: tuple[str, ...] = EXCLUDE, use_git: bool = True) -> dict:
+    commit = (git(path, "rev-parse", "HEAD") or "").strip() if use_git else ""
     if not commit:
         return {"name": name, "role": role, "commit": None, "tree": tree_hash(path, exclude), "dirty": [], "untracked": []}
     dirty, untracked = [], []
@@ -129,7 +132,9 @@ def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -
     configs = hardware_configs(request, hw)
     images = [make_image(L, roots, request, i, hw, configs) for i in request.get("images") or []]
     exclude = tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
-    state_roots = [state_root(name, Path(roots[name]), role, exclude) for name, role in sorted((request.get("roots") or {}).items())]
+    no_git = set((request.get("state") or {}).get("no_git") or ())
+    state_roots = [state_root(name, Path(roots[name]), role, exclude, name not in no_git)
+                   for name, role in sorted((request.get("roots") or {}).items())]
     manifest = {"project": request.get("project"), "target": request.get("target"),
                 "state": {"id": st.state_id(state_roots, [i["ic"] for i in images]), "label": request.get("label"), "roots": state_roots},
                 "images": images, "hardware": configs, "readers": L.reader_rows() + [rules.reader()], "coverage": L.coverage_rows()}

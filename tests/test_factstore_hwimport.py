@@ -356,3 +356,36 @@ def test_the_update_command_takes_the_new_states_request(made, tmp_path):
     args = ["update", "--store", str(tmp_path / "store"), "--out", str(tmp_path / "cli"), "--request", str(request)]
     assert readers.main(args + [x for r in roots for x in ("--root", r)]) == 0
     assert st.Store.load(tmp_path / "cli").manifest["state"]["label"] == "next"
+
+
+def test_a_root_marked_no_git_is_hashed_as_a_tree_and_git_is_never_run_in_it(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    calls: list[list[str]] = []
+    real = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        calls.append([str(x) for x in cmd])
+        return real(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(readers.subprocess, "run", run)
+    request = dict(copy.deepcopy(t["request"]), state={"no_git": ["fw"]})
+    store = readers.build(t["roots"], request, tmp_path / "store")
+    root = store.manifest["state"]["roots"][0]
+    assert root["commit"] is None and root["tree"] == readers.tree_hash(t["fw"], readers.EXCLUDE)
+    assert not any(c[0] == "git" for c in calls) and st.check(store) == []
+    readers.update(store, t["roots"], tmp_path / "updated")
+    assert not any(c[0] == "git" for c in calls)
+
+
+def test_every_git_call_of_the_skeleton_refuses_every_transport(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    seen: list[dict] = []
+    real = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        seen.append(dict(kwargs.get("env") or {}))
+        return real(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(readers.subprocess, "run", run)
+    root = readers.state_root("fw", t["fw"], "firmware")
+    assert root["commit"] and len(seen) == 2 and all(e.get("GIT_ALLOW_PROTOCOL") == "none" for e in seen)
