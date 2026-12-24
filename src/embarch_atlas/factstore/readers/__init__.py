@@ -30,6 +30,7 @@ UNBUILT = "no build output was given for this image"
 PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
 GIT_ENV = {"GIT_ALLOW_PROTOCOL": "none"}
 GLOB = re.compile(r"[*?\[]")
+GLOBS = "globs"
 SKIPPED_DIRS = (".git",)
 
 
@@ -152,7 +153,10 @@ def build(roots: Mapping[str, Path], request: Mapping[str, Any], out: Path, ledg
         found = rules.run(st.Store(manifest, sources, facts))
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    st.write(out, manifest, sources, facts, found, L.cost, L.build_record())
+    record = L.build_record()
+    with L.timed("globs"):
+        record[GLOBS] = glob_matches([s for s in sources if s["kind"] == "set"], roots, request)
+    st.write(out, manifest, sources, facts, found, L.cost, record)
     st.write_text(out / REQUEST, json.dumps(request, sort_keys=True, indent=1, ensure_ascii=False, default=str) + "\n")
     if L.unhomed or L.hashes:
         st.write_text(out / IMPORT, json.dumps({"unhomed": L.unhomed_rows(), "documents": L.hashes}, sort_keys=True, indent=1,
@@ -233,32 +237,43 @@ def walked(root: Path, prefix: str, skip: set[str], exclude: tuple[str, ...]) ->
     return out
 
 
-def stored_exclude(store: st.Store) -> tuple[str, ...]:
+def stored_request(store: st.Store) -> dict:
     held = Path(store.root) / REQUEST if store.root is not None else None
-    request = json.loads(st.read_text(held)) if held is not None and held.is_file() else {}
-    return tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
+    return json.loads(st.read_text(held)) if held is not None and held.is_file() else {}
+
+
+def output_folders(request: Mapping[str, Any], roots: Mapping[str, Path]) -> list[Path]:
+    named = [str(i["outputs"]) for i in request.get("images") or [] if i.get("outputs") is not None]
+    return [Path(roots[x]) if x in roots else Path(x) for x in named]
+
+
+def glob_matches(sets: list[Mapping[str, Any]], roots: Mapping[str, Path], request: Mapping[str, Any]) -> dict[str, list[str]]:
+    exclude = tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
+    real = {name: os.path.realpath(path) for name, path in roots.items()}
+    builds = {os.path.realpath(p) for p in output_folders(request, roots)}
+    listed: dict[tuple[str, str], list[str]] = {}
+    out: dict[str, list[str]] = {}
+    for pattern in sorted({p for s in sets for p in s.get("roots") or []}):
+        name, _, inside = pattern.partition(":")
+        if name not in roots:
+            continue
+        prefix, globbed = literal_prefix(inside)
+        if not globbed:
+            out[pattern] = [inside] if (Path(roots[name]) / inside).is_file() else []
+            continue
+        skip = {p for p in real.values() if p != real[name]} | (builds - {real[name]})
+        files = listed.setdefault((name, prefix), walked(Path(roots[name]), prefix, skip, exclude))
+        out[pattern] = [rel for rel in files if fnmatch.fnmatchcase(f"{name}:{rel}", pattern)]
+    return out
 
 
 def new_files(store: st.Store, roots: Mapping[str, Path]) -> list[dict[str, str]]:
-    known = {(s["root"], s["path"]) for s in store.sources.values() if s.get("root") and s.get("path")}
-    exclude = stored_exclude(store)
-    real = {name: os.path.realpath(path) for name, path in roots.items()}
-    listed: dict[tuple[str, str], list[str]] = {}
+    then = store.build.get(GLOBS) or {}
+    sets = [s for s in store.sources.values() if s["kind"] == "set" and any(p in then for p in s.get("roots") or [])]
     found: set[tuple[str, str]] = set()
-    for s in store.sources.values():
-        if s["kind"] != "set":
-            continue
-        for pattern in s.get("roots") or []:
-            name, _, inside = pattern.partition(":")
-            if name not in roots:
-                continue
-            prefix, globbed = literal_prefix(inside)
-            if not globbed:
-                candidates = [inside] if (Path(roots[name]) / inside).is_file() else []
-            else:
-                skip = {p for n, p in real.items() if n != name and p != real[name]}
-                candidates = listed.setdefault((name, prefix), walked(Path(roots[name]), prefix, skip, exclude))
-            found |= {(name, rel) for rel in candidates if (name, rel) not in known and fnmatch.fnmatchcase(f"{name}:{rel}", pattern)}
+    for pattern, files in glob_matches(sets, roots, stored_request(store)).items():
+        if pattern in then:
+            found |= {(pattern.partition(":")[0], rel) for rel in set(files) - set(then[pattern])}
     return [{"root": name, "path": rel} for name, rel in sorted(found)]
 
 

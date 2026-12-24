@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "What the build left behind (build.json)",
-  "description": "Outside the content hash: the raw hash of each build output and the folder it was built in. check refuses a store whose hashed content holds that folder's path.",
+  "description": "Outside the content hash: the raw hash of each build output and the folder it was built in, and the files each input set's glob matched when the store was built. check refuses a store whose hashed content holds that folder's path.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,6 +25,16 @@
           "folder": {
             "type": "string"
           }
+        }
+      }
+    },
+    "globs": {
+      "type": "object",
+      "description": "Each glob a set names (<root>:<pattern>) to the paths under that root it matched at build time, the .git folders, the request's excluded prefixes, every other root given and every image's output folder left out. versions lists as new a file a glob matches now and did not match then.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
         }
       }
     }

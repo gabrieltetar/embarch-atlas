@@ -52,7 +52,7 @@ def test_a_hardware_only_store_meets_the_contract_and_its_schemas(made):
     assert {r["name"]: (r.get("imported") or {}).get("from") for r in store.manifest["readers"]} == {
         "board": str(t["atlas"]), "silicon": str(t["atlas"]), "knowledge": str(t["atlas"]), "product": str(t["atlas"]), "rules": None}
     assert {k: v["how"] for k, v in store.cost["build"].items()} == {
-        "board": "imported", "silicon": "imported", "knowledge": "imported", "product": "imported", "rules": "measured"}
+        "board": "imported", "silicon": "imported", "knowledge": "imported", "product": "imported", "rules": "measured", "globs": "measured"}
 
 
 def test_every_imported_fact_carries_its_document_its_translation_file_and_the_import_mark(made):
@@ -420,21 +420,42 @@ def image_with_sources(monkeypatch, fw: Path) -> None:
         (fw / p).write_text(f"/* {p} */")
 
 
-def test_versions_lists_a_new_file_under_a_sets_globs_and_nothing_a_source_or_another_root_holds(tmp_path, monkeypatch):
+def test_an_unedited_tree_gives_no_new_file_and_one_added_under_a_glob_gives_exactly_that_one(tmp_path, monkeypatch):
     t = tl.make(tmp_path)
     image_with_sources(monkeypatch, t["fw"])
+    for p in ("src/board/unused.h", "src/notes.txt", "src/build/gen.c", "README.md", "src/.git/x.c"):
+        (t["fw"] / p).parent.mkdir(parents=True, exist_ok=True)
+        (t["fw"] / p).write_text(p)
     request = copy.deepcopy(t["request"])
     request["images"][0].update(outputs=str(t["fw"] / "src" / "build"), unbuilt=None)
     store = readers.build(t["roots"], request, tmp_path / "store")
-    roots = dict(t["roots"], build=t["fw"] / "src" / "build")
-    assert readers.versions(store, roots)["new"] == []
-    for p in ("src/board/extra.h", "src/notes.txt", "src/build/gen.c", "probe.ld", "README.md", "src/.git/x.c"):
-        (t["fw"] / p).parent.mkdir(parents=True, exist_ok=True)
-        (t["fw"] / p).write_text(p)
-    seen = readers.versions(store, roots)
-    assert seen["new"] == [{"root": "fw", "path": p} for p in ("probe.ld", "src/board/extra.h", "src/notes.txt")]
-    assert readers.moved(store, seen)
+    assert store.build["globs"]["fw:src/*.h"] == ["src/board/pins.h", "src/board/unused.h"]
+    validator("build").validate(store.build)
+    assert readers.versions(store, t["roots"])["new"] == []
+    (t["fw"] / "src" / "build" / "more.c").write_text("generated")
+    (t["fw"] / "src" / "board" / "added.h").write_text("added")
+    seen = readers.versions(store, t["roots"])
+    assert seen["new"] == [{"root": "fw", "path": "src/board/added.h"}] and readers.moved(store, seen)
     validator("versions").validate(seen)
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert all(m["mark"] == "fresh" for m in marks.values())
+    (t["fw"] / "probe.ld").write_text("MEMORY {}")
+    assert [n["path"] for n in readers.versions(store, t["roots"])["new"]] == ["probe.ld", "src/board/added.h"]
+
+
+def test_a_second_build_in_another_folder_has_the_same_content_and_neither_lists_the_others_build_as_new(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    image_with_sources(monkeypatch, t["fw"])
+    stores = []
+    for side in ("a", "b"):
+        request = copy.deepcopy(t["request"])
+        request["images"][0].update(outputs=str(tmp_path / f"build-{side}"), unbuilt=None)
+        (tmp_path / f"build-{side}").mkdir()
+        (tmp_path / f"build-{side}" / "zephyr.c").write_text(side)
+        stores.append(readers.build(t["roots"], request, tmp_path / side))
+    a, b = stores
+    assert a.manifest["content"] == b.manifest["content"]
+    assert readers.versions(a, t["roots"])["new"] == [] and readers.versions(b, t["roots"])["new"] == []
 
 
 def test_versions_hashes_a_set_whose_member_is_a_set_from_that_members_version_now(tmp_path, monkeypatch):
