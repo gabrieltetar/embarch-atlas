@@ -159,6 +159,10 @@ def image_of(f: Mapping[str, Any]) -> str | None:
     return (f.get("scope") or {}).get("image")
 
 
+def rank(label: str) -> int:
+    return st.contract()["rank"].get(label, -1)
+
+
 def weakest(facts) -> str | None:
     provs = [f.get("prov") for f in facts if f.get("prov")]
     return st.weakest(provs) if provs else None

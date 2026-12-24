@@ -20,6 +20,9 @@ class Walk:
     rows: list[dict] = field(default_factory=list)
     path: list[str] = field(default_factory=list)
     fail: str | None = None
+    start: str | None = None
+    nets: list[str] = field(default_factory=list)
+    pins: list[str] = field(default_factory=list)
 
     def add(self, *facts: dict | None) -> None:
         seen = {id(x) for x in self.rows}
@@ -126,8 +129,8 @@ def tpin_for(ix: Index, pad: Mapping[str, Any]) -> dict | None:
 
 
 def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk("signal")
-    pads, nets, pins = [], [], []
+    w = Walk("signal", start=start.get("kind"))
+    pads, nets, pins = [], [], w.pins
     k = start["kind"]
     if k == "pin":
         pins.append(start["a"])
@@ -161,6 +164,7 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         if net in seen_nets:
             continue
         seen_nets.add(net)
+        w.nets.append(net)
         nf = ix.state.get(net)
         w.add(nf)
         w.hop(net)

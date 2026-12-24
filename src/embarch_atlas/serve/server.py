@@ -22,12 +22,14 @@ DEFAULT_ROWS = 12
 FOOTERS = ("full", "verdict")
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
+SWITCH_ENV = {"claim": "ATLAS_CLAIM", "ambig": "ATLAS_AMBIG", "absent": "ATLAS_ABSENT", "byhand": "ATLAS_BYHAND"}
+SWITCH_ON = ("1", "on", "yes", "true")
 
 
 class Server:
     def __init__(self, stores_dir: Path, repo: Path, roots: Mapping[str, str] | None = None, aliases: Mapping[str, str] | None = None,
                  build: Path | None = None, miss_log: str | None = MISS_LOG, index_dir: Path | None = None, rows: int = DEFAULT_ROWS,
-                 footer: str = "full", surface: str = "lookups", offered: str | None = None):
+                 footer: str = "full", surface: str = "lookups", offered: str | None = None, switches: frozenset = frozenset()):
         self.stores_dir = Path(stores_dir)
         self.repo = Path(repo)
         self.aliases = dict(aliases or {})
@@ -35,6 +37,7 @@ class Server:
         self.footer = footer if footer in FOOTERS else "full"
         self.surface = surface
         self.offered = [x.strip() for x in (offered or "").split(",") if x.strip()] or None
+        self.switches = frozenset(x for x in switches if x in tools.SWITCHES)
         self.miss_path = (self.stores_dir / miss_log) if miss_log else None
         self.fresh = Freshness(self.repo, roots, build)
         self.sql = index.Sql(self.stores_dir, index_dir)
@@ -73,7 +76,10 @@ class Server:
                 pass
 
     def definitions(self) -> list[dict]:
-        return frozen.definitions() if self.surface == frozen.SURFACE else tools.DEFINITIONS
+        return frozen.definitions() if self.surface == frozen.SURFACE else tools.definitions(self.switches)
+
+    def instructions(self) -> str:
+        return tools.instructions(self.switches)
 
     def state_text(self, state: stores_mod.State) -> str:
         head = (state.head or "no HEAD")[:7]
@@ -85,11 +91,18 @@ class Server:
         return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN])
 
     def run(self, lookup: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
+        board = args.get("board") if lookup == "about" else None
         if lookup == "query":
             return index.query(ix, self.sql, args.get("sql", ""))
         fn = lookups.LOOKUPS[lookup]
         accepted = set(inspect.signature(fn).parameters) - {"ix"}
-        return fn(ix, **{k: v for k, v in args.items() if k in accepted})
+        args = {k: v for k, v in args.items() if k in accepted}
+        if lookup == "about" and "ambig" in self.switches:
+            asked, args["thing"] = lookups.ambiguous(ix, args.get("thing", ""), board, args.get("image"))
+            if asked is not None:
+                return asked
+        a = fn(ix, **args)
+        return lookups.mark_absent(ix, a) if "absent" in self.switches else a
 
     def call(self, name: str, args: Mapping[str, Any]) -> tuple[str, bool]:
         args = dict(args or {})
@@ -120,7 +133,7 @@ class Server:
             primary = state.primary
             ctx = ans.Context(self.rows, self.footer, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(),
                               self.state_text(state), self.fresh.checker(primary).unchecked if primary is not None and a.rows else [],
-                              self.offered or offered, frozen.RENAME if self.surface == frozen.SURFACE else {})
+                              self.offered or offered, frozen.RENAME if self.surface == frozen.SURFACE else {}, self.switches)
             text = ans.format(a, ctx, offset)
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
             return text, False
@@ -144,7 +157,7 @@ def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:
     if method == "initialize":
         threading.Thread(target=server.warm, daemon=True).start()
         result = {"protocolVersion": params.get("protocolVersion") or PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
-                  "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION}, "instructions": tools.INSTRUCTIONS}
+                  "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION}, "instructions": server.instructions()}
     elif method == "tools/list":
         result = {"tools": server.definitions()}
     elif method == "tools/call":
@@ -194,7 +207,11 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 def from_args(a: argparse.Namespace) -> Server:
     return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log, a.index_dir,
                   int(os.environ.get("ATLAS_ROWS", DEFAULT_ROWS)), os.environ.get("ATLAS_FOOTER", "full"),
-                  os.environ.get("ATLAS_SURFACE", "lookups"), os.environ.get("ATLAS_OFFERED"))
+                  os.environ.get("ATLAS_SURFACE", "lookups"), os.environ.get("ATLAS_OFFERED"), switches_from(os.environ))
+
+
+def switches_from(env: Mapping[str, str]) -> frozenset:
+    return frozenset(name for name in tools.SWITCHES if env.get(SWITCH_ENV[name], "").strip().lower() in SWITCH_ON)
 
 
 def main(argv: list[str] | None = None) -> int:

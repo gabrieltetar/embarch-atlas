@@ -30,6 +30,8 @@ class Answer:
     next: str | None = None
     image: str | None = None
     extra: dict = field(default_factory=dict)
+    ran: list = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     def part(self, why: str) -> "Answer":
         if self.end == ANSWERED:
@@ -56,6 +58,39 @@ class Context:
     unchecked: list[str]
     offered: list[str] | None = None
     rename: dict = field(default_factory=dict)
+    switches: frozenset = frozenset()
+
+
+CLAIM = "claim"
+TIMES = "×"
+WALK_ROWS = "every hop a row"
+
+
+def label_counts(facts: list) -> str:
+    counts: dict[str, int] = {}
+    for f in facts:
+        p = render.prov(f)
+        counts[p] = counts.get(p, 0) + 1
+    if not counts:
+        return "none"
+    order = sorted(counts, key=lambda p: (-render.rank(p), p))
+    return ", ".join(f"{p} {TIMES}{counts[p]}" for p in order)
+
+
+def walk_label(a: Answer) -> str | None:
+    facts = [f for w in a.ran for f in w.rows if isinstance(f, Mapping)]
+    weakest = render.weakest(facts)
+    return f"{weakest} ({WALK_ROWS})" if weakest else None
+
+
+def label_foot(a: Answer, ctx: Context, facts: list, weakest: str) -> list[str]:
+    if CLAIM not in ctx.switches:
+        return [f"weakest: {weakest}"]
+    foot = [f"rows: {label_counts(facts)}"]
+    walked = walk_label(a)
+    if walked:
+        foot.append(f"walk: {walked}")
+    return foot
 
 
 def next_call(text: str, ctx: Context) -> str | None:
@@ -103,12 +138,13 @@ def format(a: Answer, ctx: Context, offset: int = 0) -> str:
     if not a.rows and offset:
         out.append(f"more: none past offset={offset}")
     out += [f"absent: {x}" for x in a.absent]
+    out += a.notes
     out += a.walks
     out.append(f"end: {a.end}" + (" (logged)" if a.missed else ""))
     weakest = render.weakest(facts) or "-"
     image = a.image or (ctx.images[0] if len(ctx.images) == 1 else (f"all {len(ctx.images)}" if ctx.images else "none"))
-    foot = [f"weakest: {weakest}", "stale: " + (",".join(sorted(set(stale))) if stale else "none"),
-            f"config {ctx.config or '-'}", f"image {image}", f"state {ctx.state_text}"]
+    foot = label_foot(a, ctx, facts, weakest) + ["stale: " + (",".join(sorted(set(stale))) if stale else "none"),
+                                                f"config {ctx.config or '-'}", f"image {image}", f"state {ctx.state_text}"]
     if ctx.unchecked:
         foot.append("unchecked: " + ",".join(ctx.unchecked))
     if ctx.footer == "verdict":

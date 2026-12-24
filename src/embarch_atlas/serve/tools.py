@@ -88,3 +88,40 @@ DEFINITIONS: list[dict] = [
 ]
 
 NAMES_ALL = [d["name"] for d in DEFINITIONS]
+
+SWITCHES = ("claim", "ambig", "absent", "byhand")
+HOLDS = INSTRUCTIONS.split(" Each row is ")[0]
+ENDS = ("`end: answered` means the rows answer the call, `in part` names the hop that failed, `not covered` means the store does not "
+        "hold it.")
+ROW_LABEL = ("Each row is address | value | cite | prov | fresh: cite the address; the weakest prov is the answer's label and fresh its "
+             "freshness. An answer resting on more than these rows is llm-unverified.")
+CLAIM_LABEL = ("Each row is address | value | cite | prov | fresh: cite the address; fresh is its freshness. The footer counts the "
+               "printed rows' prov (`rows:`) and gives the weakest prov of a walk the server ran (`walk:`). An answer takes a trusted "
+               "label, the weakest prov of what it cites, only when every claim in it is a printed row or a printed walk; a join "
+               "across calls, a value read from a file and what a part type is known to do are llm-unverified, and so is an answer "
+               "that rests on one.")
+BY_HAND = "A fact read with Bash, Grep or Read is llm-unverified unless a row states it; cite the row."
+BOARD_OF_NAME = {"type": "string", "description": "One board's id, for a name that more than one board holds."}
+
+
+def instructions(switches: frozenset = frozenset()) -> str:
+    if not {"claim", "byhand"} & set(switches):
+        return INSTRUCTIONS
+    parts = [HOLDS, CLAIM_LABEL if "claim" in switches else ROW_LABEL]
+    if "byhand" in switches:
+        parts.append(BY_HAND)
+    return " ".join(parts + [ENDS])
+
+
+def definitions(switches: frozenset = frozenset()) -> list[dict]:
+    if "ambig" not in switches:
+        return DEFINITIONS
+    out = []
+    for d in DEFINITIONS:
+        if d["name"] == "about":
+            props = dict(d["inputSchema"]["properties"])
+            props = {**{k: v for k, v in props.items() if k not in ("image", "offset")}, "board": BOARD_OF_NAME,
+                     **{k: props[k] for k in ("image", "offset")}}
+            d = {**d, "inputSchema": {**d["inputSchema"], "properties": props}}
+        out.append(d)
+    return out

@@ -149,6 +149,7 @@ def add_walk(ix: Index, a: Answer, w: walks.Walk) -> None:
     seen = {id(r) for r in a.rows if isinstance(r, Mapping)}
     a.rows += [f for f in w.rows if id(f) not in seen]
     a.walks.append(w.line())
+    a.ran.append(w)
     if w.fail:
         a.part(f"{w.name} walk: {w.fail}")
 
@@ -730,6 +731,7 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
             if dw:
                 w = walks.WALKS[dw](ix, f, image)
                 a.walks.append(w.line())
+                a.ran.append(w)
         elif k in ("pad", "net"):
             a.rows.append(f)
             add_walk(ix, a, walks.signal(ix, f, image))
@@ -786,6 +788,95 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
         a.next = f'about("{f["a"]}", via="{dw}")' if dw and not via else f'findings("{f["a"]}")'
     if f["kind"] in FIRMWARE_KINDS and not ix.state.matched:
         a.part("no store at HEAD; this firmware fact is not served")
+    return a
+
+
+BOARD_KINDS = ("part", "net", "pad", "bom", "mate", "grp", "note", "rw")
+NO_CONNECT_PIN = re.compile(r"(?i)^(nc|n\.c\.?|no[ _-]?connect)$")
+NO_CONNECT_TEXT = re.compile(r"(?i)\bno[ -]?connect|\bnot connected\b|\bunconnected\b")
+NO_MCU_PIN = "none"
+
+
+def board_of(f: Mapping[str, Any]) -> str | None:
+    return f["a"].split(":")[1] if f["kind"] in BOARD_KINDS else None
+
+
+def board_name(board: str) -> str:
+    return str(board).strip().lower().removeprefix("board:")
+
+
+def same_named(ix: Index, cands: list[dict], thing: str) -> list[dict]:
+    first, low = cands[0], thing.lower()
+    return [f for f in cands if f["kind"] == first["kind"] and low in {n.lower() for n in ix.names_for(f)}]
+
+
+def ambiguous(ix: Index, thing: str = "", board: str | None = None, image: str | None = None) -> tuple[Answer | None, str]:
+    t = str(thing or "").strip()
+    if not t:
+        return None, thing
+    cands = resolve(ix, t, image)
+    if not cands:
+        return None, thing
+    if board:
+        b = board_name(board)
+        on_board = [f for f in cands if board_of(f) == b]
+        if on_board:
+            return None, on_board[0]["a"]
+        if any(board_of(f) for f in cands):
+            a = nothing("about", {"thing": thing, "board": board}, t, f"fact on board {b}")
+            return a, thing
+        return None, thing
+    if board_of(cands[0]) is None:
+        return None, thing
+    same = same_named(ix, cands, t)
+    held = sorted({board_of(f) for f in same})
+    if len(held) < 2:
+        return None, thing
+    a = Answer("about", {"thing": thing})
+    a.rows = same
+    a.part(f"ambiguous: {len(same)} {cands[0]['kind']}s are named {t}, on boards {', '.join(held)}; call again with board")
+    return a, thing
+
+
+def no_connect(ix: Index, w: walks.Walk) -> list[str]:
+    out = []
+    pads = [f for f in w.rows if f["kind"] == "pad"]
+    for p in pads:
+        name = str((p.get("v") or {}).get("name") or "")
+        if NO_CONNECT_PIN.match(name):
+            out.append(f"no-connect: {p['a']} (pin named {name})")
+    for target in w.nets + [p["a"] for p in pads]:
+        for n in ix.referrers(target, "about", "note"):
+            text = str((n.get("v") or {}).get("text") or "")
+            line = f"no-connect: {n['a']} {render.short(text, 120)}"
+            if NO_CONNECT_TEXT.search(text) and line not in out:
+                out.append(line)
+    return out
+
+
+def reaches_mcu(ix: Index, w: walks.Walk) -> bool:
+    mcu = set(ix.mcu_parts())
+    return bool(w.pins) or any((f.get("v") or {}).get("part") in mcu for f in w.rows if f["kind"] == "pad")
+
+
+def pads_complete(ix: Index, board: str) -> bool:
+    return any(s.covered("pad", f"board:{board}") for s in ix.state.stores)
+
+
+def mark_absent(ix: Index, a: Answer) -> Answer:
+    if a.end != "answered":
+        return a
+    walked = [w for w in a.ran if w.name == "signal" and w.start != "pin" and w.nets and w.fail is None]
+    short = [w for w in walked if not reaches_mcu(ix, w)]
+    for w in short:
+        partial = sorted({n.split(":")[1] for n in w.nets if not pads_complete(ix, n.split(":")[1])})
+        if partial:
+            return a.part(f"no MCU pin found on {', '.join(w.nets)}; the pads of " + ", ".join(f"board:{b}" for b in partial) +
+                          " are not marked complete")
+        a.absent.append(f"MCU pin on {', '.join(w.nets)}, searched in full")
+        a.notes += [x for x in no_connect(ix, w) if x not in a.notes]
+    if short and len(short) == len(walked):
+        a.end = f"answered: {NO_MCU_PIN}"
     return a
 
 
