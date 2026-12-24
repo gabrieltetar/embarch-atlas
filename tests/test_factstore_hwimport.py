@@ -91,7 +91,7 @@ def test_the_chip_is_the_one_the_config_names_and_a_part_keeps_the_mpn_its_trans
     assert fact(store, "pad:top:U1:2")["v"]["chip_pin"] == "pin:stm32l432:PB3"
     assert fact(store, "pin:stm32l432:PB3")["cites"] == [{"page": 2, "src": "src:doc:top.schematic"}]
     assert fact(store, "part:top:U2")["v"]["type"] == "type:qx7781"
-    assert fact(store, "type:qx7781")["v"] == {"name": "QX7781", "mpn": [tl.SENSOR_MPN]}
+    assert fact(store, "type:qx7781")["v"] == {"name": "QX7781", "mpn": ["QX7781", tl.SENSOR_MPN]}
 
 
 def test_values_become_quantities_only_where_the_class_and_the_text_say_so():
@@ -471,3 +471,30 @@ def test_versions_hashes_a_set_whose_member_is_a_set_from_that_members_version_n
     assert seen["src:set:probe:sources"] == st.set_version(now, inner)
     assert seen["src:set:probe:all"] == st.set_version({"src:set:probe:sources": {"version": seen["src:set:probe:sources"]}},
                                                        {"members": ["src:set:probe:sources"]})
+
+
+def test_a_types_name_and_mpns_come_from_its_translation_and_board_parts_join_it_by_mpn_or_base_prefix(tmp_path):
+    t = tl.make(tmp_path)
+    netlist = t["atlas"] / "boards" / "Top" / "netlist.json"
+    held = json.loads(netlist.read_text())
+    held["components"]["U3"] = tl.component({"1": tl.pin("SDA", "SENSE")}, mpn="LMX2210ATR")
+    held["components"]["U4"] = tl.component({"1": tl.pin("SDA", "SENSE")}, mpn="LMX2210B-TR7")
+    held["components"]["U5"] = tl.component({"1": tl.pin("SDA", "SENSE")}, mpn="LMX221")
+    tl.put(netlist, held)
+    digest = tl.document(t["hardware"], "datasheets/LMX2210ATR.pdf", "lmx datasheet")
+    ds = t["atlas"] / "docs" / "lmx2210@C"
+    tl.put(ds / "doc.json", {"doc_id": "lmx2210@C", "file": "LMX2210ATR.pdf", "kind": "datasheet", "part": "X2210ATR", "rev": "C",
+                             "sha256": digest, "title": "LMX2210 low-noise bridge sensor", "tool": tl.TOOL})
+    (ds / "card.md").write_text("# LMX2210 card\n\naka: LMX2210, LMX2210ATR, LMX2210CTR, I2C, bridge sensor\n", encoding="utf-8")
+    tl.lines(ds / "records" / "limit.jsonl", [tl.record("lmx2210@C", "limit", "lmx2210.abs.VDD", group="abs", sym="VDD",
+                                                        param="Supply voltage", max=3.6, unit="V")])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    kind = fact(store, "type:lmx2210")
+    assert kind["v"] == {"name": "LMX2210", "mpn": ["LMX2210", "LMX2210ATR", "LMX2210CTR"]}
+    assert "src:tr:atlas:docs/lmx2210@C/card.md" in kind["deps"]
+    exact, prefix, short = (fact(store, f"part:top:{r}") for r in ("U3", "U4", "U5"))
+    assert (exact["v"]["type"], exact["v"]["type_by"], exact["prov"]) == ("type:lmx2210", "mpn", "deterministic")
+    assert (prefix["v"]["type"], prefix["v"]["type_by"], prefix["prov"]) == ("type:lmx2210", "prefix", "proposed")
+    assert "type" not in short["v"] and "type_by" not in short["v"]
+    assert fact(store, "limit:lmx2210:lmx2210.abs.VDD")["v"]["of"] == exact["v"]["type"]

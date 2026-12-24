@@ -1,4 +1,4 @@
-version = "2.2.0"
+version = "2.3.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -195,7 +195,7 @@ required = ["name", "revision"]
 [kinds.part]
 plane = "board"
 address = "part:{b}:{n}"
-fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", chip = "a:chip?" }
+fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", type_by = "s?", chip = "a:chip?" }
 required = ["ref"]
 
 [kinds.bom]

@@ -45,6 +45,13 @@ INT_TEXT = re.compile(r"^(0[xX][0-9A-Fa-f]+|0[bB][01]+|[0-9]+|[01]+b|[0-9A-Fa-f]
 ENUM_NAME = re.compile(r"^(\S+?):\s")
 LIMIT_KEYS = {"min": "min", "typ": "typ", "nom": "typ", "max": "max"}
 RECORD_COMMON = {"id", "kind", "doc", "p", "prov", "src"}
+CARD = "card.md"
+AKA = re.compile(r"^aka:\s*(.+)$", re.MULTILINE)
+TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9#._+/-]*")
+NOT_MPN = re.compile(r"[^A-Z0-9]")
+LINK_EXACT = "mpn"
+LINK_PREFIX = "prefix"
+MIN_BASE = 4
 
 
 @dataclass
@@ -75,6 +82,26 @@ def board_id(label: str) -> str:
 
 def stem(doc_id: str) -> str:
     return st.esc(doc_id.partition("@")[0].lower())
+
+
+def mpn_key(text: Any) -> str:
+    return NOT_MPN.sub("", str(text or "").upper())
+
+
+def aka_of(card: Path) -> list[str]:
+    if not card.is_file():
+        return []
+    m = AKA.search(card.read_bytes().decode(st.UTF8, "replace"))
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def named_like(base: str, texts: Iterable[str]) -> list[str]:
+    out: dict[str, str] = {}
+    for text in texts:
+        for token in TOKEN.findall(text):
+            if mpn_key(token).startswith(base):
+                out.setdefault(mpn_key(token), token)
+    return list(out.values())
 
 
 def read_json(path: Path) -> Any:
@@ -192,6 +219,7 @@ class Importer:
         self.mcu_part: str | None = None
         self.types: dict[str, str] = {}
         self.parts_by_mpn: dict[str, list[str]] = {}
+        self.type_base: dict[str, str] = {}
 
     def _inventory(self) -> dict[str, str]:
         p = self.atlas / INVENTORY
@@ -371,14 +399,35 @@ class Importer:
                                           [d.source for d in typed if by_sha.get(d.meta["sha256"])])
         for d in typed:
             address = f"type:{stem(d.doc_id)}"
-            mpns = sorted(by_sha.get(d.meta["sha256"]) or [])
+            covered = sorted(by_sha.get(d.meta["sha256"]) or [])
             doc_tr = self.doc_translation(d, DOC, "card")
-            deps = [d.source, doc_tr] + ([matches_tr] if mpns else [])
-            self.L.fact(address, {"name": d.meta.get("part") or d.doc_id, "mpn": mpns}, [{"src": d.source, "page": 1}], "deterministic",
+            deps = [d.source, doc_tr] + ([matches_tr] if covered else [])
+            base = mpn_key(d.doc_id.partition("@")[0])
+            aka = aka_of(d.folder / CARD)
+            said = [str(d.meta.get("part") or ""), Path(str(d.meta.get("file") or "")).stem, str(d.meta.get("title") or "")]
+            named = named_like(base, said + aka) if len(base) >= MIN_BASE else []
+            if named and set(named) - set(named_like(base, said)):
+                deps.append(self.doc_translation(d, CARD, "card"))
+            name = next((x for x in named if mpn_key(x) == base), None) or next((x for x in named), None) or d.meta.get("part") or d.doc_id
+            mpns = sorted({mpn_key(x): x for x in [*named, *covered]}.values())
+            self.L.fact(address, {"name": name, "mpn": mpns}, [{"src": d.source, "page": 1}], "deterministic",
                         deps=deps, imported={"src": doc_tr, "key": "part"})
             self.types[d.doc_id] = address
+            if len(base) >= MIN_BASE:
+                self.type_base[address] = base
             for mpn in mpns:
-                self.parts_by_mpn.setdefault(mpn, []).append(address)
+                self.parts_by_mpn.setdefault(mpn_key(mpn), []).append(address)
+
+    def type_of(self, mpn: str | None) -> tuple[list[str], str | None]:
+        key = mpn_key(mpn)
+        if not key:
+            return [], None
+        exact = sorted(set(self.parts_by_mpn.get(key) or []))
+        if exact:
+            return exact, LINK_EXACT
+        prefixed = sorted((len(base), t) for t, base in self.type_base.items() if key.startswith(base))
+        longest = [t for n, t in prefixed if n == prefixed[-1][0]] if prefixed else []
+        return longest, LINK_PREFIX if longest else None
 
     def mcu_ref(self, label: str, components: Mapping[str, Any]) -> str | None:
         mcu = self.config.get("mcu") or {}
@@ -434,16 +483,20 @@ class Importer:
         elif line and line[1].get("comment") and line[1]["comment"] != text:
             self.L.unhome("board", f"boards/*/{BOM}", "comment (the netlist's value is the part's text)", line[1]["comment"])
         mpn = comp.get("mpn")
-        types = sorted(set(self.parts_by_mpn.get(mpn) or [])) if mpn else []
+        types, link = self.type_of(mpn)
+        if is_mcu and link == LINK_PREFIX:
+            types, link = [], None
         v = {"ref": ref, "value": component_value(ref, text), "text": text, "mpn": mpn, "fitted": not comp.get("dni"),
-             "type": types[0] if len(types) == 1 else None, "chip": self.chip if is_mcu else None}
+             "type": types[0] if len(types) == 1 else None, "type_by": link if len(types) == 1 else None,
+             "chip": self.chip if is_mcu else None}
         if v["type"]:
             deps += [self.L.facts[v["type"] + "|*"]["imported"]["src"]]
         if text and v["value"] is None and UNIT_BY_CLASS.get((DESIGNATOR.match(ref) or [""])[0].upper()):
             self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.value (not a plain quantity, kept as text)", text)
         if len(types) > 1:
             self.L.unhome("board", MATCHES, "matches (one MPN covered by several documents)", mpn)
-        self.L.fact(part, v, cites, "deterministic", deps=deps, imported={"src": tr, "key": f"components.{ref}"})
+        self.L.fact(part, v, cites, "proposed" if v["type_by"] == LINK_PREFIX else "deterministic", deps=deps,
+                    imported={"src": tr, "key": f"components.{ref}"})
         if is_mcu:
             self.mcu_part = part
         for k in ("parts", "sheets", "dni_evidence"):
