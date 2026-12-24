@@ -1598,9 +1598,7 @@ class Reader:
                 address = self.use_address(aspect, subject, setting)
                 v = {"aspect": aspect, "subject": subject, "setting": setting, "basis": "inferred", "how": "init-code"}
                 if aspect == "pin" and not re.fullmatch(r"P[A-K]\d{1,2}", pin_name):
-                    row = {"a": address, "kind": "use", "plane": "binding", "v": v, "scope": {"image": self.img, "configs": None},
-                           "status": "na", "na": {"reason": "not a port pin: no GPIO port register configures it"}, "premises": [subject]}
-                    self.L.facts[st.fact_key(row)] = row
+                    self.L.na(address, v, "not a port pin: no GPIO port register configures it", [subject], self.img)
                 elif aspect == "periph" and setting == "clock":
                     self.L.gap(address, v, "the silicon plane holds no clock tree, so no clock fact can name what feeds this peripheral",
                                [self.all], self.img)
