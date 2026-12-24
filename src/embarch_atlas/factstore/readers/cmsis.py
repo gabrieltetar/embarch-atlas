@@ -352,7 +352,12 @@ COND_LINE = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b(.*)$"
 FUNC_DEF = re.compile(r"([A-Za-z_~][\w:~]*)\s*\(([^;{}()]*(?:\([^;{}()]*\)[^;{}()]*)*)\)\s*(?:const\s*)?(?:noexcept\s*)?(?::(?!:)[^;{]*)?\{")
 STRUCT = re.compile(r"\bstruct\s*(\w*)\s*\{([^{}]*)\}\s*(\w*)\s*;")
 ENUM = re.compile(r"\benum\s*(?:class\s+)?(\w*)\s*(?::\s*\w+\s*)?\{([^{}]*)\}")
-INITIALIZER = re.compile(r"\b(?:static\s+)?const\s+(\w+)\s*\*?\s*(\w+)\s*=\s*\{([^{};]*)\}\s*;")
+INITIALIZER = re.compile(r"\b(?:static\s+)?(?:const\s+)?(?:volatile\s+)?([A-Za-z_]\w*)\s*\*?\s*(?:const\s+)?([A-Za-z_]\w*)\s*(?:\[[^\]\n]*\])?\s*=\s*\{([^{};]*)\}\s*;")
+DECLARATION = re.compile(r"^(?:(?:const|static|volatile|unsigned|signed|struct|enum|register)\s+)*([A-Za-z_][\w:]*)(?:\s+|\s*[*&]+\s*)([A-Za-z_]\w*)\s*(\[[^\]]*\])?\s*=\s*(.+)$")
+ASSIGNMENT = re.compile(r"^([A-Za-z_*(][^=]*?)\s*(<<=|>>=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|(?<![=!<>])=(?!=))\s*(.+)$")
+BITWISE = ("|=", "&=", "^=", "<<=", ">>=")
+IF = re.compile(r"\bif\s*\(")
+EXTI_LINE = re.compile(r"^EXTI(\d+)$")
 CONTROL = re.compile(r"^(?:else\b\s*|do\b\s*|case\b[^:]*:\s*|default\s*:\s*|return\b\s*)+")
 GPIO_FIELDS = {"MODER": re.compile(r"^MODER?(\d+)$"), "OTYPER": re.compile(r"^OT(\d+)$"), "OSPEEDR": re.compile(r"^OSPEEDR?(\d+)$"),
                "PUPDR": re.compile(r"^PUPDR?(\d+)$"), "AFR": re.compile(r"^AFR?SEL(\d+)$|^AFR[LH](\d+)$"),
@@ -564,8 +569,10 @@ class Scope:
             self.cache = {}
         for f in files:
             for m in INITIALIZER.finditer(f.code):
+                if m.group(1) in KEYWORDS or m.group(1) == "return":
+                    continue
                 self.initializers[m.group(2)] = (m.group(1), split_top(m.group(3)))
-                self.initializer_at[m.group(2)] = (f.path, f.line_of(m.start(2)))
+                self.initializer_at[m.group(2)] = (f.path, f.line_of(m.start(2)), m.start(2))
         for name in (self.objects if base is None else added):
             m = self.objects.get(name)
             c = re.fullmatch(r"\(\s*\(\s*(\w+)\s*\*\s*\)\s*(.+)\)", m.body) if m else None
@@ -812,28 +819,35 @@ def functions_of(f: SourceFile) -> list[SourceFunction]:
     return out
 
 
-def statements_of(f: SourceFile, fn: SourceFunction) -> list[tuple[str, int, int]]:
-    body = f.code[fn.start + 1:fn.end]
-    out, cur, depth, start = [], [], 0, fn.start + 1
+def split_body(body: str, base: int = 0) -> list[tuple[str, int]]:
+    out, cur, depth, start = [], [], 0, base
     for k, ch in enumerate(body):
-        if ch == "(":
+        if ch == "{" and depth == 0 and collapse("".join(cur)).endswith(("=", ",", "(")):
             depth += 1
-        elif ch == ")":
+        elif ch in "({" and depth > 0 or ch == "(":
+            depth += 1
+        elif ch in ")}" and depth > 0:
             depth -= 1
+            cur.append(ch)
+            continue
         if depth == 0 and ch in ";{}":
             text = collapse("".join(cur))
             if text:
                 out.append((text, start))
-            cur, start = [], fn.start + 2 + k
+            cur, start = [], base + k + 1
             continue
         if not cur and ch.isspace():
-            start = fn.start + 2 + k
+            start = base + k + 1
             continue
         cur.append(ch)
     text = collapse("".join(cur))
     if text:
         out.append((text, start))
     return out
+
+
+def statements_of(f: SourceFile, fn: SourceFunction) -> list[tuple[str, int]]:
+    return split_body(f.code[fn.start + 1:fn.end], fn.start + 1)
 
 
 @dataclass
@@ -960,6 +974,7 @@ class Reader:
             unit = self.unit_of_obj.get(p.obj[2:])
             if unit:
                 rows.append((m.group(1), unit, None, p))
+        self.globals = {name for name, _, s, p in rows if (s and s.kind == "object") or (p and DATA_SECTION.match(p.name))}
         owners: dict[str, set] = {}
         for name, unit, _, _ in rows:
             owners.setdefault(name, set()).add(unit)
@@ -1110,7 +1125,10 @@ class Reader:
         for name, (path, line) in sorted(scope.enum_at.items()):
             if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
                 self.const(name, path, line, {"name": name, "value": scope.enums[name], "from": "enum"})
-        for name, (path, line) in sorted(scope.initializer_at.items()):
+        bodies = [(fn.start, fn.end) for fn in functions_of(f)] if f is not None else []
+        for name, (path, line, offset) in sorted(scope.initializer_at.items()):
+            if any(s < offset < e for s, e in bodies):
+                continue
             if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
                 kind, values = scope.initializers[name]
                 out = []
@@ -1226,10 +1244,16 @@ class Reader:
                 continue
             idiom = next((self.idioms[c] for c in chain if c in self.idioms), None)
             for k, sub in enumerate(split_statements(expanded)):
-                for op, lvalue, values in reg_ops(sub):
+                ops = reg_ops(sub)
+                for op, lvalue, values in ops:
                     items.append((line, k, "regop", (op, lvalue, values, text, idiom)))
+                found = self.assignment(scope, sub, ops)
+                if found:
+                    items.append((line, k, "assign", found))
                 for call, args in nvic_calls(sub):
                     items.append((line, k, "nvic", (call, args, text)))
+        for offset, cond, then, value in guards_in(f.code, fn.start, fn.end):
+            items.append((f.line_of(offset), -2, "guard", (collapse(cond), then, value)))
         calls = self.map_calls(f, fn, fn_addr)
         for c_line, c_col, pc in calls:
             items.append((c_line, -1 if c_col < 0 else c_col, "call", pc))
@@ -1242,10 +1266,71 @@ class Reader:
                 self.call_seq[(fn_addr, data)] = seq
             elif kind == "regop":
                 self.write_regop(u, f, scope, symb, rank, line, seq, seen, *data)
+            elif kind == "assign":
+                self.write_assign(u, f, symb, line, seq, seen, *data)
+            elif kind == "guard":
+                self.write_guard(u, f, symb, line, seq, seen, *data)
             else:
                 call, args, text = data
                 self.irq_calls.append(((rank, line, seq), call, scope.expand_object(args[0]) if args else "",
                                        scope.value(args[1]) if len(args) > 1 else None, u.src, f.path, line))
+
+    def assignment(self, scope: Scope, sub: str, ops: list[tuple[str, str, list[str]]]) -> tuple | None:
+        body, _ = strip_control(sub)
+        d = DECLARATION.match(body)
+        if d and d.group(1) not in KEYWORDS and d.group(1) != "return" and balanced_ok(d.group(4)):
+            rhs = d.group(4).strip()
+            if rhs.startswith("{") and rhs.endswith("}"):
+                return (d.group(2), "=", rhs, scope)
+            if scope.value(rhs) is not None:
+                return (d.group(2), "=", rhs, scope)
+            return None
+        a = ASSIGNMENT.match(body)
+        if not a or not balanced_ok(a.group(1)):
+            return None
+        target, op, rhs = collapse(a.group(1)), a.group(2), a.group(3).strip()
+        if "->" in target:
+            base, _, member = target.rpartition("->")
+            name = (IDENT.match(member.strip()) or [""])[0]
+            if scope.instance(base) is not None or name in self.register_members:
+                return None
+        root = (IDENT.search(target) or [""])[0]
+        if op in BITWISE or root in self.globals:
+            return (target, op, rhs, scope)
+        return None
+
+    def write_assign(self, u: Unit, f: SourceFile, symb: str, line: int, seq: int, seen: dict[str, int], target: str, op: str, rhs: str,
+                     scope: Scope) -> None:
+        refs = []
+        if rhs.startswith("{") and rhs.endswith("}"):
+            members = [x for x in split_top(rhs[1:-1]) if x]
+            value: Any = [scope.value(x) if scope.value(x) is not None else collapse(x) for x in members]
+            expr = None
+        else:
+            number = scope.value(rhs)
+            value = number if number is not None else collapse(rhs)
+            expr = collapse(rhs) if number is not None and collapse(rhs) != str(number) else None
+            inst = scope.instance(rhs) if IDENT.fullmatch(rhs) else None
+            if inst and self.L.get(f"periph:{self.chip_name}:{inst.name}"):
+                refs.append(f"periph:{self.chip_name}:{inst.name}")
+        if op != "=":
+            expr = f"{op} {collapse(rhs)}"
+        key = st.esc(target)
+        seen["assign>" + key] = seen.get("assign>" + key, 0) + 1
+        n = seen["assign>" + key]
+        address = self.a("assign", symb.split(":", 2)[2] + ">" + key + (f"!{n}" if n > 1 else ""))
+        v = {"in": symb, "target": target, "value": value, "expr": expr, "refs": refs, "seq": seq}
+        if isinstance(value, str) and NUMBER.match(value):
+            return
+        self.fact(address, v, [{"src": self.file_id[f.path], "line": line}], [self.unit_set[u.src]])
+
+    def write_guard(self, u: Unit, f: SourceFile, symb: str, line: int, seq: int, seen: dict[str, int], cond: str, then: str,
+                    value: Any) -> None:
+        seen["guard>" + then] = seen.get("guard>" + then, 0) + 1
+        n = seen["guard>" + then]
+        address = self.a("guard", symb.split(":", 2)[2] + ">" + then + (f"!{n}" if n > 1 else ""))
+        self.fact(address, {"in": symb, "cond": cond, "then": then, "value": value, "seq": seq},
+                  [{"src": self.file_id[f.path], "line": line}], [self.unit_set[u.src]])
 
     def map_calls(self, f: SourceFile, fn: SourceFunction, fn_addr: int | None) -> list[tuple[int, int, int]]:
         if fn_addr not in self.listing:
@@ -1338,6 +1423,14 @@ class Reader:
 
     def pins_of(self, periph: str | None, fields: Mapping[str, int]) -> list[str]:
         port = GPIO_PERIPH.match((periph or "").split(":")[-1])
+        if (periph or "").split(":")[-1] == "SYSCFG":
+            out = []
+            for fa, value in fields.items():
+                line = EXTI_LINE.match(fa.split(":")[-1])
+                pin = f"pin:{self.chip_name}:P{chr(ord('A') + value)}{line.group(1)}" if line and value < 26 else None
+                if pin and self.L.get(pin):
+                    out.append(pin)
+            return out
         if not port:
             return []
         out = []
@@ -1533,21 +1626,7 @@ def pin_number(name: str) -> int | None:
 
 
 def split_statements(text: str) -> list[str]:
-    out, cur, depth = [], [], 0
-    for ch in text:
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        if depth == 0 and ch in ";{}":
-            if collapse("".join(cur)):
-                out.append(collapse("".join(cur)))
-            cur = []
-            continue
-        cur.append(ch)
-    if collapse("".join(cur)):
-        out.append(collapse("".join(cur)))
-    return out
+    return [t for t, _ in split_body(text)]
 
 
 def strip_control(text: str) -> tuple[str, list[str]]:
@@ -1602,7 +1681,51 @@ def reg_ops(text: str) -> list[tuple[str, str, list[str]]]:
 
 
 def balanced_ok(text: str) -> bool:
-    return text.count("(") == text.count(")")
+    return text.count("(") == text.count(")") and text.count("{") == text.count("}")
+
+
+def guards_in(code: str, start: int, end: int) -> list[tuple[int, str, str, Any]]:
+    out = []
+    for m in IF.finditer(code, start, end):
+        close = balanced(code, m.end() - 1)
+        if close < 0 or close > end:
+            continue
+        cond = code[m.end():close]
+        k = close + 1
+        while k < end and code[k].isspace():
+            k += 1
+        if k < end and code[k] == "{":
+            inner_end = balanced(code, k)
+            if inner_end < 0:
+                continue
+            parts = [p for p in split_top(code[k + 1:inner_end], ";") if p]
+            if len(parts) != 1 or "{" in code[k + 1:inner_end]:
+                continue
+            stmt = collapse(parts[0])
+        else:
+            semi = k
+            depth = 0
+            while semi < end and not (code[semi] == ";" and depth == 0):
+                depth += code[semi] in "([{"
+                depth -= code[semi] in ")]}"
+                semi += 1
+            stmt = collapse(code[k:semi])
+            if "{" in stmt:
+                continue
+        r = re.fullmatch(r"return\b\s*(.*)", stmt)
+        if r:
+            text = r.group(1).strip()
+            value: Any = int(re.sub(r"[uUlL]+$", "", text), 0) if NUMBER.match(text) and not text.lower().startswith("0b") else (text or None)
+            out.append((m.start(), cond, "return", value))
+        elif stmt in ("break", "continue"):
+            out.append((m.start(), cond, stmt, None))
+        elif re.fullmatch(r"goto\s+\w+", stmt):
+            out.append((m.start(), cond, "goto", stmt.split()[1]))
+        else:
+            c = re.fullmatch(r"([A-Za-z_][\w:.]*(?:->\w+)*)\s*\((.*)\)", stmt)
+            if c and c.group(1) not in KEYWORDS:
+                out.append((m.start(), cond, "call", c.group(1)))
+    return out
 
 
 def nvic_calls(text: str) -> list[tuple[str, list[str]]]:

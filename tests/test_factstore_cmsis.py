@@ -186,3 +186,31 @@ def test_the_static_reader_pieces():
     assert cmsis.reg_ops("if (x) GPIOA->BSRR = 1U") == [("write", "GPIOA->BSRR", ["1U"])]
     assert cmsis.reg_ops("while(!(RCC->CR & 2))")[0] == ("read", "RCC->CR", [])
     assert cmsis.gpio_kind("AFSEL12") == ("AFR", 12) and cmsis.gpio_kind("CR1") == (None, None)
+
+
+def test_assignments_to_globals_local_aggregates_and_bit_building_are_assign_facts(made):
+    _, store = made
+    assigns = {f["v"]["target"]: f for f in store.select(kind="assign") if f["v"]["in"] == "symb:probe:cadence_setup"}
+    assert assigns["cadence.Prescaler"]["v"]["value"] == 47
+    assert assigns["cadence.Period"]["v"]["value"] == 9 and assigns["cadence.Period"]["v"]["expr"] == "10-1"
+    assert assigns["frame"]["v"]["value"] == ["level", 10, 4]
+    assert assigns["frame[0]"]["v"]["expr"] == "|= 0x80" and assigns["frame[0]"]["v"]["value"] == 128
+    assert "scratch" not in assigns
+    assert fact(store, "const:probe:steps")["v"]["value"] == [4, 2] and store.get("const:probe:frame") is None
+    seqs = [f["v"]["seq"] for f in store.select(kind="assign") + store.select(kind="guard") if f["v"]["in"] == "symb:probe:cadence_setup"]
+    assert len(seqs) == len(set(seqs))
+
+
+def test_a_conditional_return_is_a_guard(made):
+    _, store = made
+    guard = fact(store, "guard:probe:cadence_setup>return")
+    assert guard["v"] == {"in": "symb:probe:cadence_setup", "cond": "!level", "then": "return", "value": "LUMEN_BUSY",
+                          "seq": guard["v"]["seq"]}
+    assert guard["cites"] == [{"src": "src:file:fw:Core/Src/blink.c", "line": 17}]
+
+
+def test_an_exti_line_select_refers_to_the_pin_it_selects(made):
+    _, store = made
+    regop = fact(store, "regop:probe:board_init>SYSCFG.EXTICR1")
+    assert regop["v"]["field"] == "field:stm32l432:SYSCFG:EXTICR1:EXTI3" and regop["v"]["value"] == 1
+    assert "pin:stm32l432:PB3" in regop["v"]["refs"]

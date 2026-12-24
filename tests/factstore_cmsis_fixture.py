@@ -32,6 +32,12 @@ typedef struct {
   uint32_t RESERVED0[18];
   __IO uint32_t AHB2ENR;
 } RCC_TypeDef;
+typedef struct {
+  __IO uint32_t MEMRMP;
+  __IO uint32_t CFGR1;
+  __IO uint32_t EXTICR[4];
+} SYSCFG_TypeDef;
+#define SYSCFG ((SYSCFG_TypeDef *) 0x40010000UL)
 #define PERIPH_BASE (0x40000000UL)
 #define AHB2PERIPH_BASE (PERIPH_BASE + 0x08000000UL)
 #define GPIOA_BASE (AHB2PERIPH_BASE + 0x0000UL)
@@ -62,6 +68,7 @@ PADS_H = """#ifndef PADS_H
 #define BEACON_RATE_HZ 4u /* blink rate of the beacon pad */
 #define TICK_PRIORITY (BEACON_RATE_HZ + 1U)
 typedef enum { mode_in, mode_out, mode_alt, mode_analog } pad_mode_t;
+typedef enum { LUMEN_OK, LUMEN_BUSY } lumen_status_t;
 typedef struct { GPIO_TypeDef *port; uint8_t n; } pad_t;
 void board_init(void);
 void blink(void);
@@ -79,6 +86,7 @@ void board_init(void)
 \tpad_mode(A, 0, mode_analog, 0);
 \tpad_mode(B, 3, mode_out, 1);
 \tpad_high(B, 3);
+\tMODIFY_REG(SYSCFG->EXTICR[0], 0xFU << 12, 0x1U << 12);
 \tNVIC_SetPriority(TIM2_IRQn, TICK_PRIORITY);
 \tNVIC_EnableIRQ(TIM2_IRQn);
 }
@@ -97,9 +105,25 @@ void TIM2_IRQHandler(void)
 
 BLINK_C = """#include "pads.h"
 
+struct cadence_t { uint32_t Prescaler; uint32_t Period; };
+struct cadence_t cadence;
+uint8_t steps[] = {BEACON_RATE_HZ, 2};
+
 void blink(void)
 {
 \tGPIOB->ODR = 0;
+}
+
+uint8_t cadence_setup(uint8_t level)
+{
+\tuint8_t scratch = level;
+\tcadence.Prescaler = 47;
+\tcadence.Period = 10-1;
+\tif (!level) return LUMEN_BUSY;
+\tuint8_t frame[3] = {level, 0x0A, BEACON_RATE_HZ};
+\tframe[0] |= 0x80;
+\tscratch = 2;
+\treturn scratch;
 }
 
 void unused_helper(void)
@@ -109,7 +133,9 @@ void unused_helper(void)
 
 SOURCES = {"Core/Inc/device.h": DEVICE_H, "Core/Inc/pads.h": PADS_H, "Core/Src/main.c": MAIN_C, "Core/Src/blink.c": BLINK_C}
 UNITS = ["Core/Src/blink.c", "Core/Src/main.c"]
+OBJECTS = [("beacon", "Core/Src/main.c", ".rodata"), ("cadence", "Core/Src/blink.c", ".bss")]
 FUNCTIONS = [("Reset_Handler", "Core/Src/main.c", 0x10), ("main", "Core/Src/main.c", 0x10), ("board_init", "Core/Src/main.c", 0x40),
+             ("cadence_setup", "Core/Src/blink.c", 0x20),
              ("TIM2_IRQHandler", "Core/Src/main.c", 0x4), ("Default_Handler", "Core/Src/main.c", 0x4), ("blink", "Core/Src/blink.c", 0x10)]
 
 
@@ -118,13 +144,15 @@ def layout() -> dict[str, int]:
     for name, _, size in FUNCTIONS:
         out[name] = at
         at += size
-    out["beacon"] = at
+    for name, _, _ in OBJECTS:
+        out[name] = at
+        at += 8
     return out
 
 
 def elf_bytes(addrs: dict[str, int]) -> bytes:
     vectors = [0x20010000, addrs["Reset_Handler"] | 1] + [addrs["Default_Handler"] | 1] * (16 + 28 - 2) + [addrs["TIM2_IRQHandler"] | 1]
-    text = bytes(addrs["beacon"] + 8 - TEXT)
+    text = bytes(addrs[OBJECTS[-1][0]] + 8 - TEXT)
     sections = [("", 0, 0, 0, b""), (".isr_vector", 1, 2, FLASH, b"".join(struct.pack("<I", w) for w in vectors)),
                 (".text", 1, 6, TEXT, text)]
     strtab = b"\0"
@@ -132,8 +160,9 @@ def elf_bytes(addrs: dict[str, int]) -> bytes:
     for name, _, size in FUNCTIONS:
         symbols.append(struct.pack("<IIIBBH", len(strtab), addrs[name] | 1, size, 0x12, 0, 2))
         strtab += name.encode() + b"\0"
-    symbols.append(struct.pack("<IIIBBH", len(strtab), addrs["beacon"], 8, 0x11, 0, 2))
-    strtab += b"beacon\0"
+    for name, _, _ in OBJECTS:
+        symbols.append(struct.pack("<IIIBBH", len(strtab), addrs[name], 8, 0x11, 0, 2))
+        strtab += name.encode() + b"\0"
     sections += [(".symtab", 2, 0, 0, b"".join(symbols)), (".strtab", 3, 0, 0, strtab)]
     shstr = b"\0"
     names = []
@@ -165,7 +194,7 @@ def listing(addrs: dict[str, int]) -> str:
                 + call(addrs["main"] + 2, "board_init") + "\tblink();\n" + call(addrs["main"] + 6, "blink") + "\n")
     rows.append(f"{addrs['board_init']:08x} <board_init>:\nvoid board_init(void)\n{{\n {addrs['board_init']:x}:\tb480      \tpush\t{{r7}}\n"
                 "\tNVIC_EnableIRQ(TIM2_IRQn);\n" + call(addrs["board_init"] + 0x20, "TIM2_IRQHandler") + "\n")
-    for name in ("TIM2_IRQHandler", "Default_Handler", "blink"):
+    for name in ("TIM2_IRQHandler", "Default_Handler", "blink", "cadence_setup"):
         rows.append(f"{addrs[name]:08x} <{name}>:\n {addrs[name]:x}:\t4770      \tbx\tlr\n\n")
     return "".join(rows)
 
@@ -181,7 +210,8 @@ def link_map(addrs: dict[str, int], tool: str) -> str:
     for name, unit, size in FUNCTIONS:
         obj = "./" + unit.replace(".c", ".o")
         rows.append(f" .text.{name}\n                0x{addrs[name]:016x}     0x{size:x} {obj}\n                0x{addrs[name]:016x}                {name}\n")
-    rows.append(f" .rodata.beacon 0x{addrs['beacon']:016x}        0x8 ./Core/Src/main.o\n")
+    for name, unit, section in OBJECTS:
+        rows.append(f" {section}.{name} 0x{addrs[name]:016x}        0x8 ./{unit.replace('.c', '.o')}\n")
     return "".join(rows)
 
 
@@ -219,7 +249,7 @@ def make(root: Path) -> dict:
     (t["fw"] / "LUMEN_FLASH.ld").write_text("MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 256K }\n")
     svd = t["atlas"] / "docs" / "stm32l432-svd"
     peripherals = json.loads((svd / "peripherals.json").read_text())
-    for name, base in (("GPIOA", "0x48000000"), ("GPIOB", "0x48000400")):
+    for name, base in (("GPIOA", "0x48000000"), ("GPIOB", "0x48000400"), ("SYSCFG", "0x40010000")):
         peripherals["peripherals"][name] = {"base": base, "derived_from": None, "desc": "port", "group": "GPIO", "irqs": [], "registers": 4,
                                             "size": "0x400", "slice": f"s/{name}.md"}
     (svd / "peripherals.json").write_text(json.dumps(peripherals, indent=1, sort_keys=True) + "\n")
@@ -244,6 +274,10 @@ def make(root: Path) -> dict:
                           name="AHB2ENR", reset="0x0", width=32, src="svd", q=None))
     fields.append(tl.record("stm32l432-svd", "field", "stm32l432.reg.RCC.AHB2ENR.GPIOAEN", "deterministic", None,
                             reg="stm32l432.reg.RCC.AHB2ENR", name="GPIOAEN", bits=[0, 0], src="svd", q=None))
+    regs.append(tl.record("stm32l432-svd", "register", "stm32l432.reg.SYSCFG.EXTICR1", "deterministic", None, addr="0x40010008",
+                          name="EXTICR1", reset="0x0", width=32, src="svd", q=None))
+    fields += [tl.record("stm32l432-svd", "field", f"stm32l432.reg.SYSCFG.EXTICR1.EXTI{n}", "deterministic", None,
+                         reg="stm32l432.reg.SYSCFG.EXTICR1", name=f"EXTI{n}", bits=[4 * n + 3, 4 * n], src="svd", q=None) for n in range(4)]
     tl.lines(svd / "records" / "gpio.jsonl", regs + fields)
     build_a = write_build(root / "build-a", t["fw"], "C:\\Work\\lumen-a")
     build_b = write_build(root / "build-b", t["fw"], "D:\\Other\\Lumen-B")
