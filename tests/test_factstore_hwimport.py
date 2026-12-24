@@ -717,3 +717,20 @@ def test_notes_from_a_notes_file_a_spreadsheet_and_a_boards_own_schematic_take_t
     assert drawn["cites"] == [{"src": "src:doc:top.schematic", "page": 2}] and drawn["v"]["about"] == []
     assert not any(s.startswith("src:doc:kelp-top") for s in store.sources)
     assert {f["a"] for f in store.select(kind="type")} == {"type:qx7781"}
+
+
+def test_a_pad_name_the_engineer_confirmed_in_the_pin_name_overlay_is_engineer_confirmed_with_its_note(tmp_path):
+    t = tl.make(tmp_path)
+    netlist = t["atlas"] / "boards" / "Top" / "netlist.json"
+    held = json.loads(netlist.read_text())
+    held["components"]["U1"]["pins"]["5"]["name_source"] = "overlay:engineer-confirmed"
+    tl.put(netlist, held)
+    tl.put(t["atlas"] / "boards" / "Top" / "pin_names.json", {"board": "Top", "pins": {"U1": {
+        "5": {"name": "PC14", "prov": "engineer-confirmed", "note": "confirmed on the board by the engineer"},
+        "4": {"name": "VSS", "prov": "engineer-confirmed", "note": "read off the symbol and confirmed"}}}})
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    named, filled = fact(store, "pad:top:U1:5"), fact(store, "pad:top:U1:4")
+    assert named["prov"] == filled["prov"] == "engineer-confirmed"
+    assert named["basis"]["text"] == "confirmed on the board by the engineer" and filled["v"]["name"] == "VSS"
+    assert "src:tr:atlas:boards/Top/pin_names.json" in named["deps"]

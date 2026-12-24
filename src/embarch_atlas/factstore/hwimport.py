@@ -26,7 +26,7 @@ INVENTORY = "inventory/manifest.json"
 DEFAULT_SOURCES = "embarch/hardware"
 DEFAULT_REVISION = "A"
 MIRROR = "mirror"
-OVERLAY_LLM = "overlay:llm"
+OVERLAY = "overlay:"
 PROV = {"deterministic": "deterministic", "deterministic+crosschecked": "deterministic", "llm-verified": "llm-verified",
         "llm-unverified": "proposed", None: "proposed", "engineer-declared": "engineer-declared",
         "engineer-confirmed": "engineer-confirmed"}
@@ -674,7 +674,7 @@ class Importer:
             else:
                 text = row["value"]
             self.applied.add(row["id"])
-            cites = cites + self.declaration_cites(row, b)
+            cites = cites + [c for c in self.declaration_cites(row, b) if c not in cites]
         if rows:
             deps.append(self.declaration_source)
         types, link = self.type_of(mpn)
@@ -704,11 +704,12 @@ class Importer:
                 self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.pins.*.net (no such net in nets)", net)
                 net_address = None
             name = pin.get("name")
-            prov = "proposed" if str(pin.get("name_source") or "").startswith(OVERLAY_LLM) else "deterministic"
+            source = str(pin.get("name_source") or "")
+            prov = PROV.get(source.partition(":")[2], "proposed") if source.startswith(OVERLAY) else "deterministic"
             deps, mark = [schematic, tr], {"src": tr, "key": f"components.{ref}.pins.{number}"}
             overlay = names.get((ref, str(number)))
             if overlay and not name and overlay[1].get("name"):
-                name, prov = overlay[1]["name"], st.weakest([PROV.get(overlay[1].get("prov"), "proposed"), "deterministic"])
+                name, prov = overlay[1]["name"], PROV.get(overlay[1].get("prov"), "proposed")
                 deps.append(overlay[0])
             elif overlay and overlay[1].get("name") != name:
                 self.L.unhome("board", f"boards/*/{PIN_NAMES}", "pins (a name other than the netlist's, the netlist's kept)",
@@ -716,7 +717,10 @@ class Importer:
             v = {"part": part, "number": str(number), "name": name, "net": net_address}
             if is_mcu and name:
                 v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
-            self.L.fact(f"pad:{b}:{st.esc(ref)}:{st.esc(str(number))}", v, cites, prov, deps=deps, imported=mark)
+            basis = basis_of(overlay[1] if overlay else {}, prov)
+            if basis and overlay and overlay[0] not in deps:
+                deps.append(overlay[0])
+            self.L.fact(f"pad:{b}:{st.esc(ref)}:{st.esc(str(number))}", v, cites, prov, deps=deps, imported=mark, basis=basis)
             if pin.get("crosscheck") not in (None, "agree"):
                 self.L.unhome("board", f"boards/*/{NETLIST}", f"components.*.pins.*.crosscheck={pin['crosscheck']}", f"{ref}-{number}")
 
@@ -731,7 +735,7 @@ class Importer:
                               f"{ref}-{number}={name}")
             return found
         address = f"pin:{chip}:{st.esc(token)}"
-        self.L.fact(address, {"chip": self.chip, "name": token}, cites, prov, deps=[schematic, tr],
+        self.L.fact(address, {"chip": self.chip, "name": token}, cites, st.weakest([prov, "deterministic"]), deps=[schematic, tr],
                     imported={"src": tr, "key": f"components.{ref}.pins.{number}.name"}, merge=True)
         return address
 
