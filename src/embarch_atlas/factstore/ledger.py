@@ -112,10 +112,17 @@ class Ledger:
         self.cost.setdefault(phase or self.phase, {})[name] = {"how": how, **numbers}
 
     @contextmanager
-    def timed(self, name: str, phase: str | None = None) -> Iterator[None]:
+    def timed(self, name: str, phase: str | None = None, image: str | None = None) -> Iterator[None]:
         start = time.monotonic()
         yield
-        self.charge(name, "measured", phase, seconds=round(time.monotonic() - start, 3), tokens=0, llm_calls=0)
+        seconds = round(time.monotonic() - start, 3)
+        if image is None:
+            self.charge(name, "measured", phase, seconds=seconds, tokens=0, llm_calls=0)
+            return
+        row = self.cost.setdefault(phase or self.phase, {}).setdefault(name, {"how": "measured", "tokens": 0, "llm_calls": 0})
+        images = row.setdefault("images", {})
+        images[image] = {"seconds": seconds, "tokens": 0, "llm_calls": 0}
+        row["seconds"] = round(sum(x["seconds"] for x in images.values()), 3)
 
     def unhome(self, reader: str, where: str, field: str, example: Any = None) -> None:
         row = self.unhomed.setdefault((reader, where, field), {"reader": reader, "where": where, "field": field, "count": 0})

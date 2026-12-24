@@ -389,3 +389,16 @@ def test_every_git_call_of_the_skeleton_refuses_every_transport(tmp_path, monkey
     monkeypatch.setattr(readers.subprocess, "run", run)
     root = readers.state_root("fw", t["fw"], "firmware")
     assert root["commit"] and len(seen) == 2 and all(e.get("GIT_ALLOW_PROTOCOL") == "none" for e in seen)
+
+
+def test_a_bindings_cost_keeps_each_images_seconds_and_sums_them(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    built_image(monkeypatch, {})
+    request = copy.deepcopy(t["request"])
+    request["images"][0].update(outputs=str(tmp_path / "build"), unbuilt=None)
+    request["images"].append(dict(copy.deepcopy(request["images"][0]), name="bootloader", role="bootloader"))
+    store = readers.build(t["roots"], request, tmp_path / "store")
+    row = store.cost["build"]["binding.cmsis"]
+    assert set(row["images"]) == {"img:probe", "img:bootloader"} and row["how"] == "measured"
+    assert row["seconds"] == round(sum(x["seconds"] for x in row["images"].values()), 3)
+    validator("cost").validate(store.cost)

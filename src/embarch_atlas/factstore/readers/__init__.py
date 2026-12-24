@@ -114,7 +114,7 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
     else:
         mod = module(binding)
         ctx = Context(L, roots, request, image, entry["id"], slug, hw, configs, Path(folder))
-        with L.timed(f"binding.{binding}"):
+        with L.timed(f"binding.{binding}", image=entry["id"]):
             got = mod.read(ctx, image)
         entry.update(got)
         entry.setdefault("identity", identity_of(image, binding))
