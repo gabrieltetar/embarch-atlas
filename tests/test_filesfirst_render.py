@@ -105,6 +105,15 @@ def test_a_series_part_carries_the_power_walk_to_the_next_net():
     assert all(" > " in c for c in w.chain)
 
 
+def test_rail_names_start_a_power_walk():
+    rails = ["3V3", "+5V", "V_MAIN", "VDD_IO", "V3P3"]
+    plain = ["GND", "PUMP_EN", "VALVE_CTRL", "AGND", "SDA"]
+    def net(name):
+        return {"a": f"net:deck:{name}", "v": {"name": name, "named": True}}
+    assert all(wk.is_rail(None, net(n)) for n in rails)
+    assert not any(wk.is_rail(None, net(n)) for n in plain)
+
+
 def test_quantities_are_printed_with_a_prefix():
     from embarch_atlas.filesfirst.lines import quantity_text
     assert quantity_text(st.quantity("22uF")) == "22 uF"

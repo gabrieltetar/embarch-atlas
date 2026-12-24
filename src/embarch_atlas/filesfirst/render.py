@@ -17,7 +17,7 @@ from . import walks as wk
 from .lines import SEP, cites_text, fact_line, scalar_text, source_text, weakest
 from .view import HARDWARE_PLANES, View, label_of, parts
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 INDEX = "INDEX.txt"
 FINDINGS = "findings.txt"
 ABSENT = "absent.txt"
