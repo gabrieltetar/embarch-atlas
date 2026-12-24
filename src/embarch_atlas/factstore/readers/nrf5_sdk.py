@@ -4,6 +4,7 @@ import ast
 import bisect
 import glob
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -1287,7 +1288,7 @@ GPIO_NAME = re.compile(r"^P(\d)\.(\d{2})$")
 RELEASE_NOTES = "documentation/release_notes.txt"
 SDK_VERSION = re.compile(r"nRF5 SDK v?(\d+\.\d+\.\d+)")
 HOW = "init-code"
-GROUP_ROLE = {"macro": "macro", "const": "macro", "data": "initializer", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
+GROUP_ROLE = {"macro": "macro", "const": "macro", "data": "initializer", "clock": "initializer", "periph": "initializer", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
               "unit": "initializer", "link": "initializer"}
 
 
@@ -1306,6 +1307,7 @@ class Analysis:
     idioms: dict[str, dict] = field(default_factory=dict)
     data: dict[str, dict] = field(default_factory=dict)
     fn_table: dict[str, dict] = field(default_factory=dict)
+    config: dict[str, list] = field(default_factory=dict)
 
 
 def project_file(img: Image, path: str) -> bool:
@@ -1488,6 +1490,7 @@ def analyse(img: Image) -> Analysis:
                   dep_inputs(img), tool_text(img.bin) if img.bin else "no toolchain found", {})
     an.idioms = idioms
     an.data = data_objects(img, ex, symbols, an.sections)
+    an.config = config_writes(ex, events)
     an.groups = groups_of(an)
     return an
 
@@ -1549,6 +1552,8 @@ def groups_of(an: Analysis) -> dict[str, Any]:
         key = f"symbol:{s.name}" + (f"#{s.file}" if s.file else "")
         g[key] = {"name": s.name, "demangled": s.demangled, "type": s.type, "addr": s.addr, "size": s.size, "section": s.section,
                   "file": s.file}
+    for key, rows in an.config.items():
+        g[key] = rows
     for name, row in an.data.items():
         g[f"data:{name}"] = row
     for u in an.ex.units:
@@ -1980,6 +1985,7 @@ def read(ctx: Any, image: Mapping[str, Any]) -> dict:
     counts = {}
     if e.chip:
         counts.update(emit_pins(e))
+        counts.update(emit_clocks(e))
     counts.update(emit_macros(e))
     counts.update(emit_code(e))
     for kind, sources in (("sym", [e.config_set]), ("const", [e.sources_set]), ("unit", [e.sources_set]), ("symb", [e.elf]),
@@ -2037,12 +2043,7 @@ def address_of(e: Emitter, expr: str) -> tuple[int, list[str]] | None:
 def field_for(e: Emitter, reg_a: str, value: Any) -> str | None:
     if not isinstance(value, int) or value <= 0:
         return None
-    if not hasattr(e, "fields"):
-        e.fields = {}
-        for f in e.L.facts.values():
-            if f["kind"] == "field" and f["status"] == "held":
-                e.fields.setdefault(f["v"]["reg"], []).append(f)
-    hits = [f["a"] for f in e.fields.get(reg_a, [])
+    hits = [f["a"] for f in fields_of(e, reg_a)
             if value & ~(((1 << f["v"]["width"]) - 1) << f["v"]["lsb"]) & MASK32 == 0]
     return hits[0] if len(hits) == 1 else None
 
@@ -2135,3 +2136,165 @@ def row_ident(an: Analysis, r: Mapping[str, Any], seen: dict[str, int]) -> str:
         thing = r["callee"] if r["kind"] == "call" else r["target"]
     n = seen[thing] = seen.get(thing, 0) + 1
     return f"{r['kind']}:{thing}" + (f"!{n}" if n > 1 else "")
+
+
+CLOCK_TYPE = "NRF_CLOCK_Type"
+ENABLE = "ENABLE"
+TASK_START = re.compile(r"^Start (\w+)\b")
+ACRONYM = re.compile(r"\(([A-Za-z0-9_]+)\)\s*$")
+NO_GATE = "no-peripheral-clock-gate"
+NO_GATE_REASON = "the chip has no peripheral clock gate, by its silicon trait: no per-peripheral clock is selected or enabled"
+
+
+def config_writes(ex: Extract, events: list[Event]) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for ev in events:
+        d = ev.data
+        if ev.kind != "write" or d["value"] is None or d["op"] != "=":
+            continue
+        inst = instance_of(ex, d["type"], d["base"])
+        if d["type"] == CLOCK_TYPE:
+            key = f"clock:{inst}"
+        elif d["member"] == ENABLE:
+            key = f"periph:{inst}"
+        else:
+            continue
+        out.setdefault(key, []).append({"fn": ev.fn, "member": d["member"], "value": d["value"], "origin": list(ev.origins[-1])})
+    return out
+
+
+def last_per_function(rows: list[dict]) -> dict[tuple[str, str], dict]:
+    out: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        out[(r["fn"], r["member"])] = r
+    return out
+
+
+def record_of(e: Emitter, fact: Mapping[str, Any]) -> dict:
+    mark = fact.get("imported") or {}
+    src = e.L.sources.get(mark.get("src") or "")
+    if not src or not mark.get("key"):
+        return {}
+    if not hasattr(e, "records"):
+        e.records = {}
+    if src["id"] not in e.records:
+        base = e.ctx.roots.get(src.get("root") or "")
+        rows: dict[str, dict] = {}
+        path = Path(base) / src["path"] if base else None
+        if path is not None and path.is_file():
+            for line in path.read_bytes().decode(st.UTF8, "replace").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    rows[str(rec.get("id"))] = rec
+        e.records[src["id"]] = rows
+    return e.records[src["id"]].get(mark["key"]) or {}
+
+
+def clocks_of(e: Emitter) -> list[dict]:
+    return [f for f in e.L.facts.values() if f["kind"] == "clk" and f["status"] == "held" and f["v"].get("chip") == e.chip]
+
+
+def clock_choices(e: Emitter, inst: str, member: str, value: int) -> list[tuple[str, str, list[str]]]:
+    out = []
+    reg = member_reg(member)
+    reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{st.esc(reg)}"
+    parents = [c for c in clocks_of(e) if c["v"].get("role") == "clock"]
+    for f in fields_of(e, reg_a):
+        key = f"{inst}.{reg}.{f['v']['name']}"
+        for parent in parents:
+            if not any(c.get("key") == key for c in parent.get("cites") or []):
+                continue
+            selected = (value >> f["v"]["lsb"]) & ((1 << f["v"]["width"]) - 1)
+            text = str((record_of(e, f).get("enum") or {}).get(str(selected)) or "")
+            m = ACRONYM.search(text)
+            source = f"clk:{e.chip_name}:{st.esc(m.group(1))}" if m else None
+            if source in (parent["v"].get("sources") or []):
+                out.append((parent["a"], source, [f["a"], source]))
+    if member.startswith("TASKS_") and value == 1 and e.L.get(reg_a):
+        m = TASK_START.match(str(record_of(e, e.L.get(reg_a)).get("desc") or ""))
+        for parent in parents if m else []:
+            source = f"clk:{e.chip_name}:{st.esc(m.group(1))}"
+            if source in (parent["v"].get("sources") or []):
+                out.append((parent["a"], source, [reg_a, source]))
+    return out
+
+
+def decided(cands: list[tuple[Any, list, str]]) -> tuple[str, Any, list]:
+    values = sorted({c[0] for c in cands}, key=str)
+    origins = [o for c in cands for o in c[1]]
+    if len(values) > 1:
+        said = "; ".join(f"{v} in {', '.join(sorted({c[2].split('#')[-1] for c in cands if c[0] == v}))}" for v in values)
+        return "gap", f"set to {said}: the reader does not follow calls, so which one holds last is not read", origins
+    return "held", values[0], origins
+
+
+def emit_clocks(e: Emitter) -> dict[str, int]:
+    L, an = e.L, e.an
+    counts: dict[str, int] = {}
+    trait = f"trait:{e.chip_name}:{NO_GATE}"
+    for key in sorted(k for k in an.groups if k.startswith(("clock:", "periph:"))):
+        dep = e.slice(key)
+        inst = key.split(":", 1)[1]
+        rows = last_per_function(an.groups[key])
+        if key.startswith("clock:"):
+            chosen: dict[str, list] = {}
+            for (fn, member), r in sorted(rows.items()):
+                for parent, source, premises in clock_choices(e, inst, member, r["value"]):
+                    chosen.setdefault(parent, []).append((source, [r["origin"]], fn, premises))
+            for parent, cands in sorted(chosen.items()):
+                state, value, origins = decided([(c[0], c[1], c[2]) for c in cands])
+                name = parent.split(":", 2)[2]
+                fns = sorted({c[2] for c in cands})
+                premises = sorted({p for c in cands for p in c[3] if c[0] == value}) if state == "held" else []
+                for setting in ("source", "frequency"):
+                    a = f"use:{e.slug}:clock:{name}#{setting}"
+                    v = {"aspect": "clock", "subject": parent, "setting": setting, "basis": "read", "how": HOW}
+                    quantity = (L.get(value) or {}).get("v", {}).get("frequency") if state == "held" else None
+                    if state == "gap" or (setting == "frequency" and quantity is None):
+                        L.gap(a, v, value if state == "gap" else "the selected source has no frequency among the silicon facts", [dep],
+                              image=e.image_id)
+                        counts["clock-gap"] = counts.get("clock-gap", 0) + 1
+                        continue
+                    if setting == "source":
+                        v["value"] = value
+                    else:
+                        v["quantity"] = quantity
+                    L.fact(a, v, e.cites(origins, fns), "deterministic", image=e.image_id, deps=[dep], premises=premises)
+                    counts["clock"] = counts.get("clock", 0) + 1
+            continue
+        periph = f"periph:{e.chip_name}:{st.esc(inst)}"
+        reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{ENABLE}"
+        if L.get(periph) is None or L.get(reg_a) is None:
+            continue
+        fields = [f for f in fields_of(e, reg_a) if "Disabled" in (f["v"].get("values") or {})]
+        if len(fields) != 1:
+            continue
+        f = fields[0]
+        mask = ((1 << f["v"]["width"]) - 1)
+        cands = [((r["value"] >> f["v"]["lsb"]) & mask != f["v"]["values"]["Disabled"], [r["origin"]], fn)
+                 for (fn, member), r in sorted(rows.items())]
+        state, value, origins = decided(cands)
+        a = f"use:{e.slug}:periph:{st.esc(inst)}#enabled"
+        v = {"aspect": "periph", "subject": periph, "setting": "enabled", "basis": "read", "how": HOW}
+        if state == "gap":
+            L.gap(a, v, value, [dep], image=e.image_id)
+        else:
+            L.fact(a, {**v, "value": value}, e.cites(origins, sorted({c[2] for c in cands})), "deterministic", image=e.image_id,
+                   deps=[dep], premises=[f["a"]])
+        counts["periph"] = counts.get("periph", 0) + 1
+        a = f"use:{e.slug}:periph:{st.esc(inst)}#clock"
+        v = {"aspect": "periph", "subject": periph, "setting": "clock", "basis": "read", "how": HOW}
+        if L.get(trait) is not None:
+            L.na(a, v, NO_GATE_REASON, [trait], image=e.image_id, deps=[dep])
+        else:
+            L.gap(a, v, "no write the reader read selects this peripheral's clock", [dep], image=e.image_id)
+    return counts
+
+
+def fields_of(e: Emitter, reg_a: str) -> list[dict]:
+    if not hasattr(e, "fields"):
+        e.fields = {}
+        for f in e.L.facts.values():
+            if f["kind"] == "field" and f["status"] == "held":
+                e.fields.setdefault(f["v"]["reg"], []).append(f)
+    return e.fields.get(reg_a, [])
