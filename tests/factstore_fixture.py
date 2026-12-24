@@ -493,7 +493,7 @@ def knowledge() -> list[dict]:
              {"a": {"kind": "pad", "where": {"v.net": "net:hull:SENSE_INT", "v.part": "part:hull:U1"}, "bind": {"$pin": "v.chip_pin"},
                     "field": "v.chip_pin"},
               "b": {"kind": "use", "where": {"v.subject": {"var": "$pin"}, "v.setting": "function"}, "field": "v.value"},
-              "cmp": "exists", "by": "llm"}, [page(ds, 9, "Table 2")], prov="llm-verified"),
+              "cmp": "exists", "by": "llm", "verified_by": "llm-reviewer"}, [page(ds, 9, "Table 2")], prov="llm-verified"),
         fact("bridge:lamp-period-vs-requirement", {"a": {"kind": "sym", "a": "sym:app:CONFIG_BEACON_PERIOD_MS", "field": "v.quantity"},
                                                    "b": {"kind": "req", "a": "req:REQ-7", "field": "v.quantity"}, "cmp": "equals", "by": "llm"},
              [page("brinewatch-prd", 6)], prov="proposed"),

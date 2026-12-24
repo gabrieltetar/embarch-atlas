@@ -171,7 +171,8 @@ def cases(stores: Mapping[str, st.Store], routed: list[dict], tasks: list[dict],
             elif hit:
                 bridge = store.get("bridge:" + hit["rule"].partition(":")[2])
                 row.update(result="raised-bridge", finding=hit["key"])
-                bridges.append({"case": task["id"], "bridge": bridge["a"], "prov": bridge["prov"], "by": bridge["v"].get("by")})
+                bridges.append({"case": task["id"], "bridge": bridge["a"], "prov": bridge["prov"], "by": bridge["v"].get("by"),
+                                "verified_by": bridge["v"].get("verified_by")})
             elif len(held) == 2:
                 row["result"] = "comparable"
             else:

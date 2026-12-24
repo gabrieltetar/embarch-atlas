@@ -92,7 +92,8 @@ def test_cases_are_raised_by_a_rule_or_a_bridge_comparable_or_short_of_a_side(sc
     assert by["bw-C02"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|value|part:hull:R7"
     assert by["bw-C07"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|present|bom:hull:U9"
     assert by["bw-C03"]["result"] == "comparable" and by["bw-C04"]["result"] == "one-side" and by["bw-C05"]["result"] == "no-probe"
-    assert c["bridges"] == [{"case": "bw-C06", "bridge": "bridge:bus-speed-vs-device-limit", "prov": "engineer-declared", "by": "engineer"}]
+    assert c["bridges"] == [{"case": "bw-C06", "bridge": "bridge:bus-speed-vs-device-limit", "prov": "engineer-declared", "by": "engineer",
+                             "verified_by": None}]
     assert c["findings"] == {"raised": 16, "fixed": 1, "not-run": 2}
 
 

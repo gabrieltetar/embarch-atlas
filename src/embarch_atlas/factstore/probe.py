@@ -361,14 +361,14 @@ def evaluate_sides(store: st.Store, probe: Mapping[str, Any], image: str | None 
 MATCHERS = {"q", "tol", "re", "ci", "in", "has", "var", "not", "exists", "gt", "lt"}
 
 
-def pattern_errors(pattern: Any, bound: set[str]) -> list[str]:
+def pattern_errors(pattern: Any, bound: set[str], minted: bool = False) -> list[str]:
     c = st.contract()
     if not isinstance(pattern, dict) or pattern.get("kind") not in c["kinds"]:
         return ["a pattern names a kind of the contract"]
     out = [f"pattern key {k} is not in the probe format" for k in sorted(set(pattern) - PATTERN_KEYS)]
     kind = c["kinds"][pattern["kind"]]
     address = pattern.get("a")
-    if address is not None and kind.get("minted"):
+    if address is not None and kind.get("minted") and not minted:
         out.append(f"a {pattern['kind']} id is minted by its reader: match its fields, not its address")
     if isinstance(address, str) and kind.get("ordinal") and st.ORDINAL.search(address):
         out.append("an ordinal address moves with the code above it: match its fields")

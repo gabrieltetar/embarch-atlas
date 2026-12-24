@@ -65,7 +65,7 @@ output = ["compiled-devicetree", "resolved-config", "elf", "map", "preprocessed"
 set = ["devicetree", "config", "sources", "all"]
 slice = ["devicetree-property", "config-symbol", "macro", "initializer"]
 tool = ["compiler", "build-system", "ide"]
-declaration = ["answer", "rework", "pairing", "confirmation"]
+declaration = ["answer", "rework", "pairing", "confirmation", "bridge"]
 translation = ["netlist", "pin-names", "bom", "records", "card", "svd-peripherals", "matches", "interfaces", "config"]
 
 [board_documents]
@@ -444,5 +444,5 @@ required = ["text"]
 plane = "knowledge"
 address = "bridge:{n}"
 minted = true
-fields = { a = "x", b = "x", via = "x?", cmp = "s", tol = "s?", needs_fitted = "a:type?", by = "s?" }
+fields = { a = "x", b = "x", via = "x?", cmp = "s", tol = "s?", needs_fitted = "a:type?", by = "s?", verified_by = "s?", why = "s?" }
 required = ["a", "b", "cmp"]

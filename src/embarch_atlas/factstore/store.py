@@ -33,6 +33,7 @@ FINDING_STATES = ("raised", "fixed", "not-run")
 MALFORMED = (KeyError, IndexError, TypeError, AttributeError, ValueError, StopIteration)
 UTF8 = "utf-8"
 EMPTY = "%00"
+FACT_KEYS = ("a", "kind", "plane", "status", "prov", "scope", "cites", "deps", "premises", "gap", "absent", "na", "imported", "basis")
 
 
 @functools.lru_cache(maxsize=1)
@@ -445,7 +446,7 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
     if fact.get("kind") == "use":
         out += _use_errors(fact, store, premises)
     if fact.get("kind") == "bridge" and status == "held":
-        out += _bridge_errors(v)
+        out += _bridge_errors(v, fact.get("prov"))
     if status == "held":
         out += _shape_errors(fact)
     return out
@@ -549,11 +550,30 @@ def _order_errors(store: Store) -> list[str]:
     return out
 
 
-def _bridge_errors(v: Mapping[str, Any]) -> list[str]:
+def path_errors(kind: str, path: Any) -> list[str]:
+    fields = contract()["kinds"][kind]["fields"]
+    out = []
+    for alt in str(path).split("|"):
+        parts = alt.split(".")
+        if parts[0] == "v" and (len(parts) < 2 or parts[1] not in fields):
+            out.append(f"{alt} names no field of a {kind} fact")
+        elif parts[0] != "v" and parts[0] not in FACT_KEYS:
+            out.append(f"{alt} names no member of a fact")
+    return out
+
+
+def pattern_path_errors(p: Mapping[str, Any]) -> list[str]:
+    paths = list(p.get("where") or {}) + list((p.get("bind") or {}).values()) + ([p["field"]] if p.get("field") else [])
+    return [e for path in paths for e in path_errors(p["kind"], path)]
+
+
+def _bridge_errors(v: Mapping[str, Any], prov: str | None = None) -> list[str]:
     from . import probe
     out = []
     if v.get("cmp") not in contract()["comparators"]:
         out.append(f"comparator {v.get('cmp')!r} is not in the contract")
+    if prov == "llm-verified" and not v.get("verified_by"):
+        out.append("an llm-verified bridge names its verifier")
     patterns = [v.get("a"), *(v.get("via") or []), v.get("b")]
     if not all(isinstance(p, dict) and p.get("kind") in contract()["kinds"] for p in patterns):
         return out + ["a bridge side names no kind of the contract"]
@@ -562,6 +582,7 @@ def _bridge_errors(v: Mapping[str, Any]) -> list[str]:
         address = p.get("a")
         if isinstance(address, str) and ORDINAL.search(address):
             out.append("a bridge side names an ordinal address, which moves when the code above it does")
+        out += pattern_path_errors(p)
         literal = isinstance(address, str) and not probe.is_glob(address)
         if n and not literal and not (probe.variables_used(p) & bound):
             out.append("a bridge side is a pattern with no join to the side before it")
@@ -858,9 +879,20 @@ def _file_errors(store: Store) -> list[str]:
     return out
 
 
+def paired_documents(store: Store) -> set[str]:
+    return {d for i in store.manifest.get("images") or [] for d in (i.get("pairing") or {}).get("documents") or []}
+
+
+def fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
+    try:
+        return _fact_errors(fact, store, paired_documents(store))
+    except MALFORMED as e:
+        return [f"the fact is malformed: {type(e).__name__}: {e}"]
+
+
 def _checked(store: Store) -> list[str]:
     out = _manifest_errors(store) + _source_errors(store)
-    paired = {d for i in store.manifest.get("images") or [] for d in (i.get("pairing") or {}).get("documents") or []}
+    paired = paired_documents(store)
     keys: dict[str, int] = {}
     for f in store.facts:
         keys[fact_key(f)] = keys.get(fact_key(f), 0) + 1

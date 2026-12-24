@@ -454,7 +454,15 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "Who drafted the bridge."
+              },
+              "verified_by": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Who signed it llm-verified, if anyone did."
               }
             }
           }
