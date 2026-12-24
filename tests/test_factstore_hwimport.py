@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import jsonschema
@@ -301,3 +302,57 @@ def test_a_translated_document_missing_from_the_inventory_is_found_in_a_subfolde
     marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
     assert marks["limit:qx7781:qx7781.abs.VDD|*"]["mark"] == "fresh"
     assert all(d["same"] for d in json.loads((tmp_path / "store" / readers.IMPORT).read_text())["documents"])
+
+
+def built_image(monkeypatch, seen: dict) -> None:
+    def read(ctx, image):
+        seen.update(folder=ctx.folder)
+        return {"built": False, "outputs": [], "unbuilt": "the invented reader links nothing",
+                "identity": readers.identity_of(image, "cmsis") | {"project": "probe.ioc"}}
+
+    monkeypatch.setattr(readers.module("cmsis"), "read", read)
+
+
+def next_commit(fw: Path) -> None:
+    (fw / "main.c").write_text("int main;")
+    subprocess.run(["git", "-C", str(fw), "add", "main.c"], check=True)
+    subprocess.run(["git", "-C", str(fw), "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "next"], check=True)
+
+
+def test_an_update_to_a_new_commit_carries_the_new_requests_label_outputs_and_recipe(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    seen: dict = {}
+    built_image(monkeypatch, seen)
+    first = copy.deepcopy(t["request"])
+    first["images"][0].update(outputs=str(tmp_path / "build-head"), unbuilt=None, recipe={"by": "atlas", "steps": ["make head"]})
+    store = readers.build(t["roots"], first, tmp_path / "store")
+    next_commit(t["fw"])
+    second = copy.deepcopy(first)
+    second["label"] = "next"
+    second["images"][0].update(outputs=str(tmp_path / "build-next"), recipe={"by": "atlas", "steps": ["make next"]})
+    updated = readers.update(store, t["roots"], tmp_path / "updated", second)
+    assert seen["folder"] == tmp_path / "build-next"
+    assert updated.manifest["state"]["label"] == "next" and updated.manifest["state"]["id"] != store.manifest["state"]["id"]
+    assert updated.image("img:probe")["identity"]["recipe"]["steps"] == ["make next"]
+    assert json.loads((tmp_path / "updated" / readers.REQUEST).read_text())["label"] == "next"
+    assert st.check(updated) == []
+
+
+def test_an_update_with_an_equal_request_and_no_moved_source_copies_the_store_and_measures_the_update(made, tmp_path):
+    t, store, _ = made
+    same = readers.update(store, t["roots"], tmp_path / "same", copy.deepcopy(t["request"]))
+    assert same.manifest["content"] == store.manifest["content"]
+    assert same.cost["update"]["versions"]["how"] == "measured" and same.cost["build"] == store.cost["build"]
+    relabelled = dict(copy.deepcopy(t["request"]), label="tip")
+    moved = readers.update(store, t["roots"], tmp_path / "relabelled", relabelled)
+    assert moved.manifest["state"]["label"] == "tip" and moved.cost["update"]["rules"]["how"] == "measured"
+
+
+def test_the_update_command_takes_the_new_states_request(made, tmp_path):
+    t, _, _ = made
+    request = tmp_path / "next.json"
+    request.write_text(json.dumps(dict(t["request"], label="next")))
+    roots = [f"{k}={v}" for k, v in t["roots"].items()]
+    args = ["update", "--store", str(tmp_path / "store"), "--out", str(tmp_path / "cli"), "--request", str(request)]
+    assert readers.main(args + [x for r in roots for x in ("--root", r)]) == 0
+    assert st.Store.load(tmp_path / "cli").manifest["state"]["label"] == "next"

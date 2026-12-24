@@ -19,12 +19,13 @@ def code_hash(*paths: Path) -> str:
 
 
 class Ledger:
-    def __init__(self, by: str = "embarch_atlas.factstore.readers"):
+    def __init__(self, by: str = "embarch_atlas.factstore.readers", phase: str = "build"):
+        self.phase = phase
         self.sources: dict[str, dict] = {}
         self.facts: dict[str, dict] = {}
         self.coverage: dict[tuple[str, str], dict] = {}
         self.readers: dict[str, dict] = {}
-        self.cost: dict[str, Any] = {"by": by, "build": {}}
+        self.cost: dict[str, Any] = {"by": by, "build": {}, phase: {}}
         self.outputs: dict[str, dict] = {}
         self.unhomed: dict[tuple[str, str, str], dict] = {}
         self.hashes: list[dict] = []
@@ -107,11 +108,11 @@ class Ledger:
             row["imported"] = dict(imported)
         self.readers[name] = row
 
-    def charge(self, name: str, how: str, phase: str = "build", **numbers: Any) -> None:
-        self.cost.setdefault(phase, {})[name] = {"how": how, **numbers}
+    def charge(self, name: str, how: str, phase: str | None = None, **numbers: Any) -> None:
+        self.cost.setdefault(phase or self.phase, {})[name] = {"how": how, **numbers}
 
     @contextmanager
-    def timed(self, name: str, phase: str = "build") -> Iterator[None]:
+    def timed(self, name: str, phase: str | None = None) -> Iterator[None]:
         start = time.monotonic()
         yield
         self.charge(name, "measured", phase, seconds=round(time.monotonic() - start, 3), tokens=0, llm_calls=0)

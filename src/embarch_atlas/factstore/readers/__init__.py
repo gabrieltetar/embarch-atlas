@@ -185,15 +185,28 @@ def moved(store: st.Store, seen: Versions) -> bool:
     return bool(seen["new"] or seen["unseen"]) or any(store.sources[k]["version"] != v for k, v in seen["versions"].items())
 
 
-def update(store: st.Store, roots: Mapping[str, Path], out: Path) -> st.Store:
-    seen = versions(store, roots)
+def as_json(request: Mapping[str, Any]) -> dict:
+    return json.loads(json.dumps(request, sort_keys=True, ensure_ascii=False, default=str))
+
+
+def update(store: st.Store, roots: Mapping[str, Path], out: Path, request: Mapping[str, Any] | None = None) -> st.Store:
+    L = Ledger(phase="update")
+    with L.timed("versions"):
+        seen = versions(store, roots)
     out = Path(out)
-    if not moved(store, seen):
+    held = Path(store.root) / REQUEST
+    before = json.loads(st.read_text(held)) if held.is_file() else None
+    if request is None:
+        request = before
+    if not moved(store, seen) and (request is None or as_json(request) == before):
         if out.resolve() != Path(store.root).resolve():
             shutil.copytree(store.root, out, dirs_exist_ok=True)
+        cost = {"by": L.cost["by"], "build": {}, **store.cost, "update": L.cost["update"]}
+        st.write_text(out / st.COST, json.dumps(cost, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
         return st.Store.load(out)
-    request = json.loads(st.read_text(Path(store.root) / REQUEST))
-    return build(roots, request, out)
+    if request is None:
+        raise FileNotFoundError(held)
+    return build(roots, request, out, L)
 
 
 def parse_roots(items: list[str]) -> dict[str, Path]:
@@ -215,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(json.dumps(versions(st.Store.load(a.store), roots), indent=1, sort_keys=True) + "\n")
         return 0
     else:
-        made = update(st.Store.load(a.store), roots, a.out)
+        made = update(st.Store.load(a.store), roots, a.out, json.loads(st.read_text(a.request)) if a.request else None)
     errors = st.check(made)
     sys.stderr.write(f"{len(made.facts)} facts, {len(made.sources)} sources, {len(errors)} contract errors\n")
     for e in errors[:20]:
