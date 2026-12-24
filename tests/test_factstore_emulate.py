@@ -192,6 +192,7 @@ def test_the_emulator_log_is_a_reader_made_output_of_the_whole_input_set(made):
     a = made["a"]
     log = a.sources["src:out:emulator-log"]
     assert (log["kind"], log["role"], log["made_by"], log["from"]) == ("output", "emulator-log", "reader", "src:set:all")
+    assert "src:out:emulator-log" in a.manifest["images"][0]["outputs"]
     assert "emulate" in {r["name"] for r in a.manifest["readers"]}
     assert a.cost["build"]["emulate"]["how"] == "measured"
 
