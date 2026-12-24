@@ -12,7 +12,7 @@ import pytest
 import factstore_translation as tl
 from embarch_atlas.factstore import hwimport, readers
 from embarch_atlas.factstore import store as st
-from embarch_atlas.factstore.ledger import Ledger
+from embarch_atlas.factstore.ledger import Ledger, file_hash
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas" / "factstore"
 CHIP = "chip:stm32l432"
@@ -402,3 +402,51 @@ def test_a_bindings_cost_keeps_each_images_seconds_and_sums_them(tmp_path, monke
     assert set(row["images"]) == {"img:probe", "img:bootloader"} and row["how"] == "measured"
     assert row["seconds"] == round(sum(x["seconds"] for x in row["images"].values()), 3)
     validator("cost").validate(store.cost)
+
+
+def image_with_sources(monkeypatch, fw: Path) -> None:
+    def read(ctx, image):
+        L = ctx.ledger
+        files = [L.source({"id": f"src:fw:{p}", "kind": "file", "role": "tu", "path": p, "root": "fw", "version": file_hash(fw / p)})
+                 for p in ("src/main.c", "src/board/pins.h")]
+        inner = L.set_source("src:set:probe:sources", "sources", files, ["fw:src/*.c", "fw:src/*.h"])
+        L.set_source("src:set:probe:all", "all", [inner], ["fw:src/*", "fw:probe.ld"])
+        return {"built": False, "outputs": [], "unbuilt": "the invented reader links nothing",
+                "identity": readers.identity_of(image, "cmsis") | {"project": "probe.ioc"}}
+
+    monkeypatch.setattr(readers.module("cmsis"), "read", read)
+    for p in ("src/main.c", "src/board/pins.h"):
+        (fw / p).parent.mkdir(parents=True, exist_ok=True)
+        (fw / p).write_text(f"/* {p} */")
+
+
+def test_versions_lists_a_new_file_under_a_sets_globs_and_nothing_a_source_or_another_root_holds(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    image_with_sources(monkeypatch, t["fw"])
+    request = copy.deepcopy(t["request"])
+    request["images"][0].update(outputs=str(t["fw"] / "src" / "build"), unbuilt=None)
+    store = readers.build(t["roots"], request, tmp_path / "store")
+    roots = dict(t["roots"], build=t["fw"] / "src" / "build")
+    assert readers.versions(store, roots)["new"] == []
+    for p in ("src/board/extra.h", "src/notes.txt", "src/build/gen.c", "probe.ld", "README.md", "src/.git/x.c"):
+        (t["fw"] / p).parent.mkdir(parents=True, exist_ok=True)
+        (t["fw"] / p).write_text(p)
+    seen = readers.versions(store, roots)
+    assert seen["new"] == [{"root": "fw", "path": p} for p in ("probe.ld", "src/board/extra.h", "src/notes.txt")]
+    assert readers.moved(store, seen)
+    validator("versions").validate(seen)
+
+
+def test_versions_hashes_a_set_whose_member_is_a_set_from_that_members_version_now(tmp_path, monkeypatch):
+    t = tl.make(tmp_path)
+    image_with_sources(monkeypatch, t["fw"])
+    request = copy.deepcopy(t["request"])
+    request["images"][0].update(outputs=str(t["fw"] / "build"), unbuilt=None)
+    store = readers.build(t["roots"], request, tmp_path / "store")
+    (t["fw"] / "src" / "main.c").write_text("int edited;")
+    seen = readers.versions(store, t["roots"])["versions"]
+    inner = {"members": ["src:fw:src/board/pins.h", "src:fw:src/main.c"]}
+    now = {"src:fw:src/board/pins.h": store.sources["src:fw:src/board/pins.h"], "src:fw:src/main.c": {"version": seen["src:fw:src/main.c"]}}
+    assert seen["src:set:probe:sources"] == st.set_version(now, inner)
+    assert seen["src:set:probe:all"] == st.set_version({"src:set:probe:sources": {"version": seen["src:set:probe:sources"]}},
+                                                       {"members": ["src:set:probe:sources"]})

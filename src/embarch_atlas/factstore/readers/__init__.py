@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +29,8 @@ DEFAULT_VARIANT = "default"
 UNBUILT = "no build output was given for this image"
 PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
 GIT_ENV = {"GIT_ALLOW_PROTOCOL": "none"}
+GLOB = re.compile(r"[*?\[]")
+SKIPPED_DIRS = (".git",)
 
 
 @dataclass
@@ -176,14 +180,86 @@ def versions(store: st.Store, roots: Mapping[str, Path]) -> Versions:
             found[s["id"]] = next((v for v in (module(b).source_version(s, roots) for b in sorted(bindings)) if v), None)
         if s["kind"] not in ("set", "output") and found.get(s["id"]) is None:
             unseen.append(s["id"])
-    for s in sorted(store.sources.values(), key=lambda s: s["id"]):
-        if s["kind"] == "set":
-            members = {m: {"version": found.get(m) or store.sources[m]["version"]} for m in s.get("members") or [] if m in store.sources}
-            found[s["id"]] = st.set_version(members, s)
+    found.update(set_versions(store, found))
     for s in store.sources.values():
         if s["kind"] == "output":
             found[s["id"]] = st.output_version(s["role"], s["path"], found.get(s["from"]) or store.sources[s["from"]]["version"])
-    return {"versions": {k: v for k, v in sorted(found.items()) if v is not None}, "new": [], "unseen": sorted(unseen)}
+    return {"versions": {k: v for k, v in sorted(found.items()) if v is not None}, "new": new_files(store, roots),
+            "unseen": sorted(unseen)}
+
+
+def set_versions(store: st.Store, found: Mapping[str, str | None]) -> dict[str, str]:
+    done: dict[str, str] = {}
+
+    def version_of(sid: str, inside: frozenset[str]) -> str:
+        if sid not in done:
+            members = {}
+            for m in store.sources[sid].get("members") or []:
+                if m not in store.sources:
+                    continue
+                nested = store.sources[m]["kind"] == "set" and m not in inside
+                members[m] = {"version": version_of(m, inside | {sid}) if nested else found.get(m) or store.sources[m]["version"]}
+            done[sid] = st.set_version(members, store.sources[sid])
+        return done[sid]
+
+    for s in sorted(store.sources.values(), key=lambda s: s["id"]):
+        if s["kind"] == "set":
+            version_of(s["id"], frozenset())
+    return done
+
+
+def literal_prefix(pattern: str) -> tuple[str, bool]:
+    m = GLOB.search(pattern)
+    if m is None:
+        return pattern, False
+    return pattern[:m.start()].rpartition("/")[0], True
+
+
+def walked(root: Path, prefix: str, skip: set[str], exclude: tuple[str, ...]) -> list[str]:
+    start = root / prefix if prefix else root
+    out: list[str] = []
+    seen: set[str] = set()
+    for top, dirs, files in os.walk(start, followlinks=True):
+        real = os.path.realpath(top)
+        if real in seen or real in skip:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs[:] = sorted(d for d in dirs if d not in SKIPPED_DIRS)
+        for name in sorted(files):
+            rel = Path(top, name).relative_to(root).as_posix()
+            if not rel.startswith(exclude):
+                out.append(rel)
+    return out
+
+
+def stored_exclude(store: st.Store) -> tuple[str, ...]:
+    held = Path(store.root) / REQUEST if store.root is not None else None
+    request = json.loads(st.read_text(held)) if held is not None and held.is_file() else {}
+    return tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
+
+
+def new_files(store: st.Store, roots: Mapping[str, Path]) -> list[dict[str, str]]:
+    known = {(s["root"], s["path"]) for s in store.sources.values() if s.get("root") and s.get("path")}
+    exclude = stored_exclude(store)
+    real = {name: os.path.realpath(path) for name, path in roots.items()}
+    listed: dict[tuple[str, str], list[str]] = {}
+    found: set[tuple[str, str]] = set()
+    for s in store.sources.values():
+        if s["kind"] != "set":
+            continue
+        for pattern in s.get("roots") or []:
+            name, _, inside = pattern.partition(":")
+            if name not in roots:
+                continue
+            prefix, globbed = literal_prefix(inside)
+            if not globbed:
+                candidates = [inside] if (Path(roots[name]) / inside).is_file() else []
+            else:
+                skip = {p for n, p in real.items() if n != name and p != real[name]}
+                candidates = listed.setdefault((name, prefix), walked(Path(roots[name]), prefix, skip, exclude))
+            found |= {(name, rel) for rel in candidates if (name, rel) not in known and fnmatch.fnmatchcase(f"{name}:{rel}", pattern)}
+    return [{"root": name, "path": rel} for name, rel in sorted(found)]
 
 
 def moved(store: st.Store, seen: Versions) -> bool:
