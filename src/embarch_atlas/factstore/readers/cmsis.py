@@ -8,8 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from .. import emulate
 from .. import store as st
-from ..ledger import file_hash
+from ..ledger import code_hash, file_hash
 
 NAME = "cmsis"
 VERSION = "0.1.0"
@@ -371,6 +372,19 @@ IRQ_SUFFIX = "_IRQn"
 HANDLER_SUFFIX = "_IRQHandler"
 CORE_VECTORS = 16
 MAX_EXPAND = 12
+EMULATOR_LOG = "src:out:emulator-log"
+EMULATED = "emulated-init"
+NVIC_ISER = 0xE000E100
+NVIC_ICER = 0xE000E180
+NVIC_IPR = 0xE000E400
+NVIC_WORDS = 16
+NVIC_LINES = 32 * NVIC_WORDS
+PRIO_BITS = "__NVIC_PRIO_BITS"
+BYTE_BITS = 8
+PIN_REGISTERS = ("MODER", "OTYPER", "OSPEEDR", "PUPDR", "AFR")
+OUTPUT_FIELD = re.compile(r"^ODR?(\d+)$")
+VALUE_SETTINGS = {"PSC": "prescaler", "ARR": "period"}
+WRITTEN = "written"
 
 
 def strip_code(text: str) -> tuple[str, list[tuple[int, str]]]:
@@ -908,6 +922,8 @@ class Reader:
         self.source_plane()
         self.calls()
         self.chip_use()
+        if self.image.get("emulate"):
+            self.emulated()
         configuration = self.image.get("configuration") or self.ctx.folder.name
         project = self.project_name()
         identity = {"image": self.image["name"], "binding": NAME, "platform": self.platform, "toolchain": self.build.toolchain,
@@ -1677,6 +1693,207 @@ class Reader:
                 else:
                     self.L.gap(address, v, f"no statement the reader resolved sets this {aspect}'s {setting}: the writes found are "
                                "runtime-indexed, go through a pointer the source does not fix, or are absent", [self.all], self.img)
+
+    def emulated(self) -> None:
+        if not emulate.available() or not self.chip:
+            return
+        model = self.register_model()
+        options = self.image.get("emulate") if isinstance(self.image.get("emulate"), dict) else {}
+        with self.L.timed("emulate", image=self.img):
+            got = emulate.run(self.ctx.folder / f"{self.build.artifact}.elf", model.values(), self.periph_spans(),
+                              [(r["addr"], r["size"]) for r in self.map.regions], budget=int(options.get("budget", emulate.BUDGET)))
+        self.emulation = got
+        self.L.reader("emulate", emulate.VERSION, code_hash(Path(emulate.__file__)), ["binding"])
+        names = {a: r.name for a, r in model.items()}
+        self.L.output(EMULATOR_LOG, "emulator-log", f"{self.build.artifact}.emulated", self.all, st.digest(st.canon(emulate.log(got, names))),
+                      str(self.ctx.folder), "reader")
+        self.outputs.append(EMULATOR_LOG)
+        slots = self.emulated_slots(got, model, options.get("fields") == WRITTEN)
+        self.merge_emulated(slots)
+
+    def register_model(self) -> dict[int, emulate.Register]:
+        self.reg_addr = {reg: addr for addr, reg in self.reg_at.items()}
+        model = {}
+        for addr, reg in sorted(self.reg_at.items()):
+            v = self.L.facts[reg + "|*"]["v"]
+            periph = self.L.facts[v["periph"] + "|*"]["v"]
+            fields = [emulate.Field(fv["name"], fv["lsb"], fv["width"]) for fv in (self.L.facts[fa + "|*"]["v"] for fa in self.fields_of.get(reg, []))]
+            model[addr] = emulate.Register(addr, f"{periph['name']}.{v['name']}", int(str(v.get("reset") or "0x0"), 16), fields)
+        return model
+
+    def periph_spans(self) -> list[tuple[int, int]]:
+        spans: dict[int, int] = {}
+        for addr, reg in self.reg_at.items():
+            base = int(self.L.facts[self.L.facts[reg + "|*"]["v"]["periph"] + "|*"]["v"]["base"], 16)
+            spans[base] = max(spans.get(base, 0), addr - base + emulate.WORD)
+        return sorted(spans.items())
+
+    def emulated_slots(self, got: emulate.Run, model: Mapping[int, emulate.Register], written: bool = False) -> dict[str, dict]:
+        per_reg = got.by_register()
+        changed: dict[tuple[int, str], emulate.Write] = {}
+        for addr, writes in per_reg.items():
+            reg = model.get(addr)
+            before = reg.reset if reg else 0
+            for w in writes:
+                for f in reg.fields if reg else []:
+                    if emulate.field_of(before, f) != emulate.field_of(w.after, f):
+                        changed[(addr, f.name)] = w
+                before = w.after
+            if written and reg:
+                for f in reg.fields:
+                    changed.setdefault((addr, f.name), writes[-1])
+        out: dict[str, dict] = {}
+
+        def put(aspect: str, subject: str, setting: str, value: Any, w: emulate.Write, addr: int | None, extra: Iterable[str] = (),
+                key: str | None = None) -> None:
+            reg = self.reg_at.get(addr) if addr is not None else None
+            by = self.use_address("periph", self.L.facts[reg + "|*"]["v"]["periph"], "parameter." + self.L.facts[reg + "|*"]["v"]["name"]) \
+                if reg else None
+            out[self.use_address(aspect, subject, setting)] = {"aspect": aspect, "subject": subject, "setting": setting, "value": value,
+                                                               "write": w, "by": by, "extra": sorted(set(extra)),
+                                                               "key": key or (model[addr].name if addr in model else None)}
+
+        for addr, writes in sorted(per_reg.items()):
+            reg = self.reg_at.get(addr)
+            if reg is None:
+                continue
+            v = self.L.facts[reg + "|*"]["v"]
+            if st.esc(v["name"]) != v["name"]:
+                continue
+            put("periph", v["periph"], "parameter." + v["name"], got.values[addr], writes[-1], None, [v["periph"]], model[addr].name)
+            if v["name"] in VALUE_SETTINGS:
+                put("periph", v["periph"], VALUE_SETTINGS[v["name"]], got.values[addr], writes[-1], addr, [v["periph"]])
+        for field_addr, owner in sorted(list(self.gate_of.items()) + list(self.clock_of.items())):
+            fv = self.L.facts[field_addr + "|*"]["v"]
+            addr = self.reg_addr.get(fv["reg"])
+            w = changed.get((addr, fv["name"])) if addr is not None else None
+            if w is None:
+                continue
+            value = bool(emulate.field_of(got.values[addr], emulate.Field(fv["name"], fv["lsb"], fv["width"])))
+            if owner.startswith("periph:"):
+                put("periph", owner, "enabled", value, w, addr, [f"gate:{self.chip_name}:{owner.split(':', 2)[2]}"])
+            else:
+                put("clock", owner, "enabled", value, w, addr, [owner])
+        self.emulated_pins(got, model, per_reg, changed, put)
+        self.emulated_irqs(got, put)
+        return out
+
+    def emulated_pins(self, got: emulate.Run, model: Mapping[int, emulate.Register], per_reg: Mapping[int, list[emulate.Write]],
+                      changed: Mapping[tuple[int, str], emulate.Write], put: Any) -> None:
+        pins: dict[str, dict[str, tuple[int, emulate.Write | None, int]]] = {}
+        levels: dict[str, tuple[tuple[int, bool], str, emulate.Write, int]] = {}
+        where: dict[tuple[str, str], int] = {}
+        for addr, reg in sorted(model.items()):
+            port = GPIO_PERIPH.match(reg.name.split(".")[0])
+            if not port:
+                continue
+            writes = per_reg.get(addr, [])
+            for f in reg.fields:
+                kind, n = gpio_kind(f.name)
+                level_bit = OUTPUT_FIELD.match(f.name) if reg.name.split(".")[1] == "ODR" else None
+                if level_bit:
+                    kind, n = "OD", int(level_bit.group(1))
+                pin = f"pin:{self.chip_name}:P{port.group(1)}{n}" if kind else None
+                if pin is None or self.L.get(pin) is None:
+                    continue
+                if kind in ("BS", "BR", "OD"):
+                    for w in writes:
+                        bit = emulate.field_of(w.value << ((w.addr & 3) * BYTE_BITS), f)
+                        if kind == "OD" or bit:
+                            rank = (w.seq, kind == "BS")
+                            level = "high" if kind == "BS" or (kind == "OD" and bit) else "low"
+                            if pin not in levels or levels[pin][0] < rank:
+                                levels[pin] = (rank, level, w, addr)
+                    continue
+                if kind in PIN_REGISTERS:
+                    where[(pin, kind)] = addr
+                    pins.setdefault(pin, {})[kind] = (emulate.field_of(got.values[addr], f), changed.get((addr, f.name)) or (writes[-1] if writes else None),
+                                                      addr if (addr, f.name) in changed else -1)
+        for pin, got_fields in sorted(pins.items()):
+            if all(addr < 0 for _, _, addr in got_fields.values()) or "MODER" not in got_fields:
+                continue
+            mode, mode_w, _ = got_fields["MODER"]
+            if mode_w is None:
+                continue
+
+            def setting(kind: str) -> tuple[int, emulate.Write, int]:
+                value, w, _ = got_fields[kind]
+                return value, w or mode_w, where[(pin, kind)]
+
+            function, direction = MODE[mode]
+            m_addr = where[(pin, "MODER")]
+            put("pin", pin, "function", function, mode_w, m_addr)
+            if direction:
+                put("pin", pin, "direction", direction, mode_w, m_addr)
+            if mode in (0, 3):
+                put("pin", pin, "drive", "none", mode_w, m_addr)
+            elif "OTYPER" in got_fields and got_fields["OTYPER"][0] in DRIVE:
+                value, w, addr = setting("OTYPER")
+                put("pin", pin, "drive", DRIVE[value], w, addr)
+            if "PUPDR" in got_fields and got_fields["PUPDR"][0] in PULL:
+                value, w, addr = setting("PUPDR")
+                put("pin", pin, "pull", PULL[value], w, addr)
+            if mode in (1, 2) and "OSPEEDR" in got_fields:
+                value, w, addr = setting("OSPEEDR")
+                put("pin", pin, "speed", SPEED[value], w, addr)
+            if mode == 2 and "AFR" in got_fields:
+                value, w, addr = setting("AFR")
+                put("pin", pin, "signal", f"AF{value}", w, addr)
+            if mode == 1 and pin in levels:
+                _, level, w, addr = levels[pin]
+                put("pin", pin, "initial-level", level, w, addr)
+
+    def emulated_irqs(self, got: emulate.Run, put: Any) -> None:
+        by_number = {f["v"]["number"]: f["a"] for f in self.L.facts.values() if f["kind"] == "irq" and f["v"].get("chip") == self.chip}
+        bits = self.base.value(PRIO_BITS)
+        for w in got.writes:
+            word = w.addr & ~3
+            if NVIC_ISER <= word < NVIC_ISER + 4 * NVIC_WORDS or NVIC_ICER <= word < NVIC_ICER + 4 * NVIC_WORDS:
+                setting = NVIC_ISER <= word < NVIC_ISER + 4 * NVIC_WORDS
+                base = NVIC_ISER if setting else NVIC_ICER
+                value = w.value << ((w.addr & 3) * BYTE_BITS)
+                for b in range(32):
+                    irq = by_number.get(32 * ((word - base) // 4) + b)
+                    if value >> b & 1 and irq:
+                        put("irq", irq, "enabled", setting, w, None, [irq], f"NVIC.{'ISER' if setting else 'ICER'}{(word - base) // 4}")
+            elif NVIC_IPR <= w.addr < NVIC_IPR + NVIC_LINES and bits:
+                for k in range(w.size):
+                    irq = by_number.get(w.addr - NVIC_IPR + k)
+                    if irq:
+                        prio = ((w.value >> (BYTE_BITS * k)) & 0xFF) >> (BYTE_BITS - bits)
+                        put("irq", irq, "priority", prio, w, None, [irq], f"NVIC.IPR{(w.addr - NVIC_IPR + k) // 4}")
+
+    def emulated_cites(self, slot: Mapping[str, Any]) -> list[dict]:
+        w = slot["write"]
+        out = [{"src": EMULATOR_LOG, "key": slot["key"]}]
+        for path, line in ((w.file, w.line), (w.caller_file, w.caller_line)):
+            rel = self.tree.resolve(path) if path else None
+            if rel in self.file_id and line and {"src": self.file_id[rel], "line": line} not in out:
+                out.append({"src": self.file_id[rel], "line": line})
+        return out
+
+    def merge_emulated(self, slots: Mapping[str, Mapping[str, Any]]) -> None:
+        self.disagreements: list[dict] = []
+        for address, slot in sorted(slots.items()):
+            held = self.L.facts.get(address + "|*")
+            cites = self.emulated_cites(slot)
+            premises = sorted({x for x in [slot["by"], *slot["extra"]] if x and (x in slots or self.L.get(x))})
+            if held is None or held["status"] == "gap":
+                self.L.facts.pop(address + "|*", None)
+                v = {"aspect": slot["aspect"], "subject": slot["subject"], "setting": slot["setting"], "value": slot["value"], "basis": "inferred",
+                     "how": EMULATED}
+                self.L.fact(address, v, cites, "proposed", image=self.img, premises=premises or None)
+                continue
+            if held["status"] != "held" or held["v"].get("basis") != "inferred" or held["v"].get("how") == EMULATED:
+                continue
+            held["cites"] += [c for c in cites if c["src"] == EMULATOR_LOG and c not in held["cites"]]
+            if slot["by"] and slot["by"] in slots:
+                held["premises"] = sorted(set(held.get("premises") or []) | {slot["by"]})
+            static = held["v"].get("value", held["v"].get("quantity"))
+            if static != slot["value"]:
+                self.disagreements.append({"line": address, "static": static, "emulated": slot["value"]})
+                if slot["by"] and slot["by"] in slots:
+                    held["v"]["stated"] = [*(held["v"].get("stated") or []), {"by": slot["by"], "value": slot["value"]}]
 
 
 class Settled(dict):
