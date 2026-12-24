@@ -78,7 +78,7 @@ IOC_EDGE = {"GPIO_MODE_IT_RISING": "rising", "GPIO_MODE_IT_FALLING": "falling", 
 IOC_DRIVE = {"GPIO_MODE_OUTPUT_PP": "push-pull", "GPIO_MODE_OUTPUT_OD": "open-drain", "GPIO_MODE_AF_PP": "push-pull",
              "GPIO_MODE_AF_OD": "open-drain"}
 IOC_LEVEL = {"GPIO_PIN_SET": "high", "GPIO_PIN_RESET": "low"}
-NO_CLOCK = "the silicon plane holds no clock (clk) fact for this chip, so the clock that feeds a peripheral cannot be named"
+NO_CLOCK = "the reader reads no kernel-clock mux, and the silicon plane gives the muxes no values, so the clock that feeds a peripheral is not named"
 SOURCE_MACRO = "!source-macro"
 IOC_KEYS_FOR = {"function": ("Signal",), "direction": ("Signal",), "drive": ("GPIO_ModeDefaultOutputPP", "GPIO_Mode"),
                 "pull": ("GPIO_PuPd", "GPIO_Pu")}
@@ -2077,7 +2077,8 @@ class Image:
         return pairs
 
     def use(self, aspect: str, subject: str, setting: str, value: Any, cites: list[dict], deps: Iterable[str], basis: str = "read",
-            how: str = "init-code", prov: str = "deterministic", label: str | None = None, stated: list[dict] | None = None) -> None:
+            how: str = "init-code", prov: str = "deterministic", label: str | None = None, stated: list[dict] | None = None,
+            premises: list[str] | None = None) -> None:
         deps = set(deps)
         if SOURCE_MACRO in deps and basis == "read":
             basis, how, prov = "inferred", "macro", "proposed"
@@ -2091,7 +2092,7 @@ class Image:
         if stated:
             v["stated"] = stated
             deps |= {self.ioc_slice(st.unesc(row["by"].split(":", 2)[2])) for row in stated if row["by"].startswith("sym:")}
-        self.L.fact(self.use_address(aspect, subject, setting), v, cites, prov, image=self.img, deps=clean(deps))
+        self.L.fact(self.use_address(aspect, subject, setting), v, cites, prov, image=self.img, deps=clean(deps), premises=premises)
 
     def use_address(self, aspect: str, subject: str, setting: str) -> str:
         return f"use:{self.slug}:{aspect}:{subject.split(':', 2)[2]}#{st.esc(setting)}"
@@ -2289,13 +2290,17 @@ class Image:
                     else:
                         lines.setdefault(periph, {})[setting] = (rows[0][1], mdeps, cites)
             self.ioc_periph_names[periph] = ioc_name
+        gated = self.gated_enables()
+        for periph, (deps, cites, _) in sorted(gated.items()):
+            lines.setdefault(periph, {}).setdefault("enabled", (True, deps, cites))
         for periph, (deps, cites) in sorted(self.clock_on.items()):
             lines.setdefault(periph, {}).setdefault("enabled", (True, deps, cites))
         for periph, settings in sorted(lines.items()):
             subject = self.periph_names()[periph]
             for setting, (value, deps, cites) in sorted(settings.items()):
                 stated = self.periph_stated(periph, setting, value)
-                self.use("periph", subject, setting, value, cites, deps, stated=stated)
+                premises = [gated[periph][2]] if setting == "enabled" and periph in gated else None
+                self.use("periph", subject, setting, value, cites, deps, stated=stated, premises=premises)
             for setting, (reason, deps) in sorted(gaps.get(periph, {}).items()):
                 if setting not in settings:
                     self.use_gap("periph", subject, setting, reason, deps)
@@ -2337,6 +2342,24 @@ class Image:
                 else:
                     self.use_gap("periph", subject, "enabled", "no clock-enable macro and no HAL init call for this peripheral was found "
                                  "in the init code", sorted(self.gpio_deps) or [self.out_elf])
+
+    def gated_enables(self) -> dict[str, tuple[set[str], list[dict], str]]:
+        gates = {x["v"]["field"]: x for x in self.L.facts.values() if x["kind"] == "gate" and x["status"] == "held"}
+        out: dict[str, tuple[set[str], list[dict], str]] = {}
+        for x in sorted(self.L.facts.values(), key=lambda x: x["a"]):
+            v = x["v"]
+            if x["kind"] != "regop" or x["scope"]["image"] != self.img or v.get("field") not in gates:
+                continue
+            setting = v["op"] == "set" or (v["op"] == "modify" and isinstance(v.get("value"), int) and v["value"] != 0)
+            unit = (self.L.get(v["in"]) or {"v": {}})["v"].get("unit")
+            path = st.unesc(unit.split(":", 2)[2]) if unit else None
+            if not setting or not path or not self.project(path) or any(u.broken for u in self.units if u.path == path):
+                continue
+            gate = gates[v["field"]]
+            name = gate["v"]["periph"].split(":")[-1]
+            if name in self.periph_names() and name not in out:
+                out[name] = (set(x.get("deps") or []), list(x["cites"]), gate["a"])
+        return out
 
     def ioc_periphs(self) -> dict[str, dict[str, str]]:
         self.ioc_periph_names: dict[str, str] = {}
