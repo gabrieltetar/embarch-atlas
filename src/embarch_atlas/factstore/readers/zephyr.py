@@ -1954,9 +1954,7 @@ class Reader:
                 v = {"aspect": aspect, "subject": subject, "setting": setting, "basis": "read", "how": "devicetree-property"}
                 pin = self.pin_facts.get(subject)
                 if aspect == "pin" and pin and SUPPLY_PIN.match(str(pin["v"]["name"])):
-                    row = {"a": address, "kind": "use", "plane": "binding", "v": v, "scope": {"image": self.img, "configs": None}, "status": "na",
-                           "na": {"reason": "a supply pin has no pin configuration"}, "premises": [subject]}
-                    self.L.facts[st.fact_key(row)] = row
+                    self.L.na(address, v, "a supply pin has no pin configuration", [subject], image=self.img)
                 elif aspect == "pin" and not said:
                     self.L.absent(address, dict(v, how="build-output"), [self.dts_out], image=self.img)
                 elif aspect == "periph" and setting == "clock":
