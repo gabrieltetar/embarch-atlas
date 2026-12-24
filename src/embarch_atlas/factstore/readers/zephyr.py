@@ -79,6 +79,12 @@ DT_GEN = re.compile(r"^#define (DT_N(?:_S_\w+?)?)_(PATH|ORD) (.+)$")
 STT_FUNC, STT_OBJECT = 2, 1
 SHT_SYMTAB = 2
 SHF_ALLOC = 0x2
+BOARD_META = "board.yml"
+ENV_REF = re.compile(r"\$\(\w+\)")
+STRUCTURE_PROPS = ("compatible", "status", "reg")
+STRUCTURE_NODES = ("/chosen", "/aliases")
+PINCTRL_SETTING_PROPS = {"pull": ("bias-pull-up", "bias-pull-down", "bias-disable"), "drive": ("drive-open-drain", "drive-push-pull"),
+                         "speed": ("slew-rate",), "initial-level": ("output-high", "output-low")}
 LEAVE_OUT_PATH_MOVED = True
 MEMORY = re.compile(r"^(\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+\S+)?\s*$")
 
@@ -687,6 +693,8 @@ class ConfigModel:
         self.assign: dict[str, list[tuple[str, str, int]]] = {}
         self.blocks: dict[str, list[tuple[str, str]]] = {}
         self.reverse: dict[str, list[tuple[str, str]]] = {}
+        self.env: tuple[str, list[str]] = ("", [])
+        self.dt = ""
         for fid, path in fragments:
             for name, value, line in _fragment_file(stat_key(path)):
                 self.assign.setdefault(name, []).append((fid, value, line))
@@ -712,6 +720,12 @@ class ConfigModel:
                 "selected_by": sorted([s, f, [[g, v] for g, v, _ in self.assign.get(s, [])]] for s, f in self.reverse.get(name, []))}
         files = {f for f, _, _ in self.assign.get(name, [])} | {f for f, _ in self.blocks.get(name, [])}
         files |= {f for _, f in self.reverse.get(name, [])}
+        text = " ".join(t for _, t in self.blocks.get(name, []))
+        if not text or ENV_REF.search(text):
+            rows["env"] = self.env[0]
+            files |= set(self.env[1])
+        if not text or "$(dt_" in text:
+            rows["devicetree"] = self.dt
         return digest_of(rows), sorted(files)
 
 
@@ -1203,12 +1217,30 @@ def _config_inputs(folder: Path, roots: Mapping[str, Path]) -> tuple[list[tuple[
     return frags, kconfigs
 
 
+def board_files(folder: Path, roots: Mapping[str, Path]) -> list[tuple[str, str, Path]]:
+    meta = build_meta(folder)
+    dirs = meta.board.get("path") or []
+    dirs = dirs if isinstance(dirs, list) else [dirs]
+    return [x for x in located(meta, roots, [f"{d}/{BOARD_META}" for d in dirs]) if x[2].is_file()]
+
+
+def dt_structure(model: DtSource) -> str:
+    rows = sorted([p, k, sorted(t for _, t in texts)] for (p, k), texts in model.assign.items()
+                  if k in STRUCTURE_PROPS or p.startswith(STRUCTURE_NODES))
+    return digest_of({"assign": rows, "deleted": sorted(model.deleted)})
+
+
 def config_model(folder: Path, roots: Mapping[str, Path]) -> ConfigModel:
     frags, kconfigs = config_inputs(folder, roots)
-    key = ("config", str(folder), tuple(stat_key(p) for _, _, p in frags),
-           tuple(stat_key(p) for root, _, p in kconfigs if root == FW), roots_key(roots))
+    boards = board_files(folder, roots)
+    dt_files = [p for root, _, p in dt_inputs(folder, roots) if root == FW]
+    key = ("config", str(folder), tuple(stat_key(p) for _, _, p in frags + boards),
+           tuple(stat_key(p) for root, _, p in kconfigs if root == FW), tuple(stat_key(p) for p in dt_files), roots_key(roots))
     if key not in _MODELS:
-        _MODELS[key] = ConfigModel([(sid(r, rel), p) for r, rel, p in frags], [(sid(r, rel), p) for r, rel, p in kconfigs])
+        model = ConfigModel([(sid(r, rel), p) for r, rel, p in frags], [(sid(r, rel), p) for r, rel, p in kconfigs])
+        model.env = (digest_of(sorted([sid(r, rel), file_hash(p)] for r, rel, p in boards)), [sid(r, rel) for r, rel, _ in boards])
+        model.dt = dt_structure(dt_model(folder, roots)[0])
+        _MODELS[key] = model
     return _MODELS[key]
 
 
@@ -1358,7 +1390,9 @@ class Reader:
             dt_members |= {x for x in (self.abs_file(p.strip()) for p in read_text(used).splitlines() if p.strip()) if x}
         self.dt_bindings_listed = used.is_file()
         frags, kconfigs = config_inputs(f, self.roots)
-        config_members = {x for x in (self.file(r, rel) for r, rel, _ in frags + kconfigs) if x}
+        boards = {x for x in (self.file(r, rel) for r, rel, _ in board_files(f, self.roots)) if x}
+        dt_members |= boards
+        config_members = {x for x in (self.file(r, rel) for r, rel, _ in frags + kconfigs) if x} | boards
         self.fragments = [(sid(r, rel), p) for r, rel, p in frags]
         cc = json.loads(read_text(f / CC_OUT)) if (f / CC_OUT).is_file() else []
         self.compile_entries = cc
@@ -1460,9 +1494,6 @@ class Reader:
             status = (self.strings(path, "status") or ["okay"])[0]
             deps = [self.dt_slice(path, "status")] + ([self.dt_slice(path, "compatible")] if "compatible" in node.props else [])
             cites = [{"src": self.dts_out, "key": path}]
-            loc = self.where(node.where)
-            if loc:
-                cites.append(loc)
             self.L.fact(self.node_addr(path), {"path": path, "labels": sorted(node.labels), "compatible": compat, "status": status,
                                                "parent": self.node_addr(node.parent) if node.parent else None},
                         cites, image=self.img, deps=deps)
@@ -1473,9 +1504,6 @@ class Reader:
                 value, refs = self.fact_value(path, name)
                 slice_ = self.dt_slice(path, name)
                 cites = [{"src": slice_, "key": f"{path}:{name}"}, self.pkey(path, name)]
-                loc = self.where(p.where)
-                if loc:
-                    cites.append(loc)
                 v = {"node": self.node_addr(path), "name": name, "value": value, "quantity": prop_quantity(name, value), "refs": refs}
                 self.L.fact(self.prop_addr(path, name), v, cites, image=self.img, deps=[slice_])
 
@@ -1598,8 +1626,6 @@ class Reader:
             self.L.source({"id": slice_, "kind": "slice", "role": "config-symbol", "path": f"CONFIG_{name}", "key": f"CONFIG_{name}",
                            "of": self.set_config, "in": files or None, "version": version})
             cites = [{"src": slice_, "key": f"CONFIG_{name}"}, {"src": self.config_out, "key": f"CONFIG_{name}"}]
-            if name in assigned_in and assigned_in[name][0] in self.L.sources:
-                cites.append({"src": assigned_in[name][0], "line": assigned_in[name][1]})
             self.L.fact(f"sym:{self.slug}:{st.esc('CONFIG_' + name)}",
                         {"name": f"CONFIG_{name}", "value": value, "origin": "kconfig", "default": name not in assigned_in,
                          "quantity": name_quantity(name, value)}, cites, image=self.img, deps=[slice_])
@@ -1675,10 +1701,13 @@ class Reader:
             parent = self.nodes[parent].parent
         return bool(parent) and parent in self.instantiated
 
+    def device_cite(self, path: str) -> dict:
+        return {"src": self.elf_out, "key": f"__device_dts_ord_* of {path}"}
+
     def dev_cites(self, path: str) -> list[dict]:
         out = [{"src": self.dts_out, "key": path}]
         if path in self.instantiated:
-            out.append({"src": self.elf_out, "key": self.instantiated[path]})
+            out.append(self.device_cite(path))
         return out
 
     def read_devices(self) -> None:
@@ -1717,6 +1746,7 @@ class Reader:
             deps = [self.dt_slice(path, "status")] + [self.dt_slice(path, p) for p in ("compatible", "reg") if p in node.props]
             if parent:
                 deps.append(self.dt_slice(parent, "status"))
+            deps.append(self.set_config)
             self.L.fact(f"dev:{self.slug}:{st.esc(path)}",
                         {"name": node.name, "driver": compat[0] if compat else None, "bus": bus, "address": address, "select": select,
                          "interrupts": interrupts, "represents": represents},
@@ -1747,7 +1777,8 @@ class Reader:
                         self.gpio_entry(path, name, ctrl, cells)
 
     def pinctrl_group(self, owner: str, group: str) -> None:
-        deps = [self.dt_slice(owner, "pinctrl-0")] + [self.dt_slice(group, p) for p in sorted(self.nodes[group].props) if p != "phandle"]
+        base = [self.dt_slice(owner, "pinctrl-0"), self.dt_slice(group, "pinmux")]
+        deps = {setting: base + [self.dt_slice(group, p) for p in props] for setting, props in PINCTRL_SETTING_PROPS.items()}
         cite = {"src": self.dts_out, "key": group}
         gname = group.rsplit("/", 1)[-1]
         for mux in self.ints(group, "pinmux"):
@@ -1761,17 +1792,17 @@ class Reader:
             function = "analog" if mode == PINMUX_ANALOG else "gpio" if mode == PINMUX_GPIO else "alternate"
             signal = re.sub(rf"_p{port.lower()}{line_}$", "", gname).upper()
             props = self.nodes[group].props
-            args = dict(cites=[cite], deps=deps, label=gname)
-            self.line("pin", pin, "function", function, **args)
-            self.line("pin", pin, "signal", signal, **args)
+            args = lambda setting: dict(cites=[cite], deps=deps.get(setting, base), label=gname)
+            self.line("pin", pin, "function", function, **args("function"))
+            self.line("pin", pin, "signal", signal, **args("signal"))
             pull = "up" if "bias-pull-up" in props else "down" if "bias-pull-down" in props else "none"
-            self.line("pin", pin, "pull", pull, **args)
+            self.line("pin", pin, "pull", pull, **args("pull"))
             drive = "none" if function == "analog" else "open-drain" if "drive-open-drain" in props else "push-pull"
-            self.line("pin", pin, "drive", drive, **args)
+            self.line("pin", pin, "drive", drive, **args("drive"))
             if "slew-rate" in props:
-                self.line("pin", pin, "speed", (self.strings(group, "slew-rate") or [None])[0], **args)
+                self.line("pin", pin, "speed", (self.strings(group, "slew-rate") or [None])[0], **args("speed"))
             if "output-high" in props or "output-low" in props:
-                self.line("pin", pin, "initial-level", "high" if "output-high" in props else "low", **args)
+                self.line("pin", pin, "initial-level", "high" if "output-high" in props else "low", **args("initial-level"))
             direction = None
             if function == "analog":
                 direction = "out" if signal.startswith("DAC") else "in"
@@ -1780,7 +1811,7 @@ class Reader:
                 if direction is None and re.search(r"_CH\d+N?$", signal):
                     direction = "out"
             if direction:
-                self.line("pin", pin, "direction", direction, basis="inferred", **args)
+                self.line("pin", pin, "direction", direction, basis="inferred", **args("direction"))
 
     def gpio_entry(self, path: str, name: str, ctrl: str | None, cells: list[int]) -> None:
         if not cells:
@@ -1831,8 +1862,8 @@ class Reader:
                     if not self.okay(path):
                         self.line("periph", periph, "enabled", False, cites=cites, deps=[status_slice], label=node.name)
                     elif path in self.instantiated:
-                        self.line("periph", periph, "enabled", True, cites=cites + [{"src": self.elf_out, "key": self.instantiated[path]}],
-                                  deps=[status_slice], label=node.name)
+                        self.line("periph", periph, "enabled", True, cites=cites + [self.device_cite(path)],
+                                  deps=[status_slice, self.set_config], label=node.name)
                     elif self.strings(path, "compatible"):
                         self.line("periph", periph, "enabled", False, how="build-output",
                                   cites=cites + [{"src": self.elf_out, "key": f"__device_dts_ord of {path}"}], deps=[status_slice, self.elf_out],
@@ -2128,7 +2159,7 @@ class Reader:
                 seen_const.add(address)
                 value, expr = self.const_value(d.text)
                 self.L.fact(address, {"name": d.name, "value": value, "from": "macro", "expr": expr, "quantity": name_quantity(d.name, value)},
-                            [{"src": fid, "line": d.line}], image=self.img, deps=[self.macro_slice(d.name, key)])
+                            [{"src": self.macro_slice(d.name, key), "key": key}], image=self.img, deps=[self.macro_slice(d.name, key)])
             previous: int | None = -1
             for name, text, line in cf.enums:
                 if text is not None:
@@ -2157,7 +2188,7 @@ class Reader:
                 value, expr = self.const_value(init)
                 self.L.fact(address, {"name": name, "value": value, "from": "initializer", "expr": expr if expr != value else None,
                                       "quantity": name_quantity(name, value)},
-                            [{"src": fid, "line": line}], image=self.img, deps=[self.init_slice(name, key, fid)])
+                            [{"src": self.init_slice(name, key, fid), "key": key}], image=self.img, deps=[self.init_slice(name, key, fid)])
             for fn in cf.functions:
                 self.function_facts(fid, fn, cf)
             self.remarks(fid, unit, cf, path)

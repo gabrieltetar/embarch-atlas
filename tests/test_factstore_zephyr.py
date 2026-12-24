@@ -59,7 +59,7 @@ def test_nodes_and_properties_follow_the_contract_shapes(made):
     freq = fact(store, f"prop:kelp:{I2C}#clock-frequency")
     assert freq["v"]["value"] == 400000 and freq["v"]["quantity"] == st.quantity("400 kHz")
     assert freq["deps"] == [f"src:slice:kelp:{I2C}#clock-frequency"]
-    assert {"line": 16, "src": "src:fw:boards/acme/kelpboard/kelpboard.dts"} in freq["cites"]
+    assert not any("line" in c for c in freq["cites"] + fact(store, f"node:kelp:{I2C}")["cites"])
     lamp = fact(store, "prop:kelp:/leds/lamp#gpios")
     assert lamp["v"]["value"] == [["node:kelp:/soc/pin-controller@48000000/gpio@48000000", 0, 1]]
     assert lamp["v"]["refs"] == [f"pin:{CHIP}:PA0"]
@@ -74,7 +74,8 @@ def test_symbols_take_their_value_from_the_resolved_configuration(made):
     _, store = made
     sample = fact(store, "sym:kelp:CONFIG_KELP_SAMPLE_MS")
     assert sample["v"] == {"name": "CONFIG_KELP_SAMPLE_MS", "value": 500, "origin": "kconfig", "default": False, "quantity": st.quantity("0.5 s")}
-    assert {"line": 1, "src": "src:fw:apps/kelp/prj.conf"} in sample["cites"]
+    assert sample["cites"] == [{"key": "CONFIG_KELP_SAMPLE_MS", "src": "src:slice:kelp:CONFIG_KELP_SAMPLE_MS"},
+                               {"key": "CONFIG_KELP_SAMPLE_MS", "src": "src:out:kelp:zephyr/.config"}]
     assert fact(store, "sym:kelp:CONFIG_KELP_DEBUG")["v"]["value"] is False
     assert fact(store, "sym:kelp:CONFIG_KELP_NAME")["v"]["value"] == "kelp"
     assert fact(store, "sym:kelp:CONFIG_NUM_IRQS")["v"]["default"] is True
@@ -86,7 +87,8 @@ def test_devices_name_their_bus_address_and_interrupt_pin(made):
     gauge = fact(store, f"dev:kelp:{GAUGE}")
     assert gauge["v"] == {"name": "gauge@36", "driver": "acme,brine-gauge", "bus": f"periph:{CHIP}:I2C1", "address": "0x36",
                           "interrupts": [f"pin:{CHIP}:PC14"]}
-    assert {"key": "__device_dts_ord_6", "src": "src:out:kelp:zephyr/zephyr.elf"} in gauge["cites"]
+    assert {"key": f"__device_dts_ord_* of {GAUGE}", "src": "src:out:kelp:zephyr/zephyr.elf"} in gauge["cites"]
+    assert "src:set:kelp:config" in gauge["deps"]
 
 
 def test_chip_use_lines_are_read_from_the_devicetree_and_inferred_only_where_it_is_silent(made):
@@ -259,3 +261,61 @@ def test_with_the_switch_off_the_moved_addresses_are_kept_as_read_and_a_second_b
     assert st.check(store) == [] and fact(store, "symb:kelp:kelp_limits")["v"]["addr"] == "0x08001040"
     assert fact(store, "link:kelp:.rodata")["v"]["size"] > 0
     assert again.manifest["content"] != store.manifest["content"]
+
+
+def edited_tree(t: dict, tmp_path: Path) -> Path:
+    fw = tmp_path / "edited"
+    shutil.copytree(t["fw"], fw, ignore=shutil.ignore_patterns(".git"))
+    return fw
+
+
+def differing(before: st.Store, after: st.Store) -> set[str]:
+    now = {st.fact_key(f): st.canon(f) for f in after.facts}
+    return {st.fact_key(f).partition("|")[0] for f in before.facts if now.get(st.fact_key(f)) != st.canon(f)}
+
+
+def test_lines_inserted_above_a_property_leave_the_facts_read_from_its_slice_equal_and_fresh(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text("/* a new first line */\n" + board.read_text())
+    roots = {**t["roots"], "fw": fw, "build": zf.build(tmp_path / "build-shifted", shift=1)}
+    rebuilt = readers.build(roots, t["request"], tmp_path / "rebuilt")
+    marked = stale(store, roots)
+    changed = {a for a in differing(store, rebuilt) if a.split(":")[0] in ("node", "prop", "sym", "dev", "const")}
+    assert changed == set() and f"prop:kelp:{I2C}#clock-frequency" not in marked and f"node:kelp:{GAUGE}" not in marked
+
+
+def test_a_board_metadata_edit_stales_the_symbols_its_environment_sets(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    meta = fw / zf.BOARD_DIR / "board.yml"
+    meta.write_text(meta.read_text().replace("default: B", "default: A"))
+    roots = {**t["roots"], "fw": fw, "build": zf.build(tmp_path / "build-a-rev", revision="A")}
+    seen = readers.versions(store, roots)
+    marks = reader.stale_marks(store, seen)
+    revision = marks["sym:kelp:CONFIG_BOARD_REVISION|*"]
+    assert revision["mark"] == "stale" and f"{zf.BOARD_DIR}/board.yml" in revision["files"]
+    assert marks["sym:kelp:CONFIG_KELP_NAME|*"]["mark"] == "fresh"
+    rebuilt = readers.build(roots, t["request"], tmp_path / "rebuilt")
+    assert fact(rebuilt, "sym:kelp:CONFIG_BOARD_REVISION")["v"]["value"] == "A"
+
+
+def test_a_pin_control_property_added_by_an_overlay_stales_the_setting_it_decides_only(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text(board.read_text() + "\n&i2c1_sda_pb3 {\n\tbias-pull-down;\n};\n")
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "use:kelp:pin:PB3#pull" in marked
+    assert "use:kelp:pin:PB3#signal" not in marked and "use:kelp:pin:PB3#function" not in marked
+
+
+def test_a_symbol_whose_default_reads_the_devicetree_goes_stale_when_a_node_is_switched_off(made, tmp_path):
+    t, store = made
+    fw = edited_tree(t, tmp_path)
+    board = fw / zf.BOARD_DIR / "kelpboard.dts"
+    board.write_text(board.read_text().replace("\t\treg = <0x36>;", "\t\treg = <0x36>;\n\t\tstatus = \"disabled\";"))
+    marked = stale(store, {**t["roots"], "fw": fw})
+    assert "sym:kelp:CONFIG_KELP_HAS_GAUGE" in marked and f"node:kelp:{GAUGE}" in marked
+    assert "sym:kelp:CONFIG_KELP_NAME" not in marked and "sym:kelp:CONFIG_KELP_SAMPLE_MS" not in marked
