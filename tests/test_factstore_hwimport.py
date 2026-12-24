@@ -284,3 +284,20 @@ def test_mcu_pads_join_a_pin_table_by_name_or_port_pin_and_the_rest_are_listed(t
     listed = unhomed(json.loads((tmp_path / "store" / readers.IMPORT).read_text()),
                      "components.*.pins.*.name (no pin of that name in the chip's pin table)")
     assert listed[0]["count"] == 2 and listed[0]["example"] == "U1-3=VDD"
+
+
+def test_a_translated_document_missing_from_the_inventory_is_found_in_a_subfolder_of_the_sources(tmp_path):
+    t = tl.make(tmp_path)
+    inventory = t["atlas"] / "inventory" / "manifest.json"
+    listed = json.loads(inventory.read_text())
+    tl.put(inventory, {"documents": [d for d in listed["documents"] if not d["file"].startswith("datasheets/")]})
+    (t["hardware"] / "datasheets" / "vendor").mkdir()
+    (t["hardware"] / "datasheets" / "rm0394.pdf").rename(t["hardware"] / "datasheets" / "vendor" / "rm0394.pdf")
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert store.sources["src:doc:qx7781@B"]["path"] == "embarch/hardware/datasheets/qx7781.pdf"
+    assert store.sources["src:doc:rm0394@1"]["path"] == "embarch/hardware/datasheets/vendor/rm0394.pdf"
+    seen = readers.versions(store, t["roots"])
+    assert seen["unseen"] == []
+    marks = st.marks(store, seen["versions"], seen["unseen"], seen["new"])
+    assert marks["limit:qx7781:qx7781.abs.VDD|*"]["mark"] == "fresh"
+    assert all(d["same"] for d in json.loads((tmp_path / "store" / readers.IMPORT).read_text())["documents"])

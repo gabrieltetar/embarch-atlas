@@ -187,6 +187,7 @@ class Importer:
         self.notes = dict(request.get("tool_notes") or {})
         self.code = code_hash(CODE)
         self.inventory = self._inventory()
+        self.by_name: dict[str, list[str]] | None = None
         self.chip: str | None = None
         self.mcu_part: str | None = None
         self.types: dict[str, str] = {}
@@ -210,16 +211,40 @@ class Importer:
                        "label": tool})
         return sid
 
+    def supplied(self) -> dict[str, list[str]]:
+        if self.by_name is None:
+            folder = self.fw / self.sources_dir
+            self.by_name = {}
+            for p in sorted(folder.rglob("*")) if folder.is_dir() else []:
+                if p.is_file():
+                    self.by_name.setdefault(p.name, []).append(p.relative_to(folder).as_posix())
+        return self.by_name
+
+    def located(self, sha: str, file_name: str) -> str:
+        if self.inventory.get(sha):
+            return self.inventory[sha]
+        folder = self.fw / self.sources_dir
+        if file_hash(folder / file_name) == sha:
+            return file_name
+        named = self.supplied().get(Path(file_name).name, [])
+        same = [rel for rel in named if file_hash(folder / rel) == sha]
+        if same:
+            return same[0]
+        suffix = Path(file_name).suffix.lower()
+        moved = [rel for rels in self.supplied().values() for rel in rels
+                 if Path(rel).suffix.lower() == suffix and file_hash(folder / rel) == sha]
+        if moved:
+            return sorted(moved)[0]
+        if (folder / file_name).is_file() or len(named) != 1:
+            return file_name
+        return named[0]
+
     def document(self, sid: str, role: str, sha: str, file_name: str, label: str | None, board: str | None = None,
                  revision: str | None = None) -> str:
-        rel = self.inventory.get(sha)
-        if rel:
-            path, root = f"{self.sources_dir}/{rel}", self.fw_root
-            on_disk = file_hash(self.fw / path)
-        elif Path(file_name).is_absolute():
+        if Path(file_name).is_absolute() and not self.inventory.get(sha):
             path, root, on_disk = file_name, None, file_hash(Path(file_name))
         else:
-            path, root = f"{self.sources_dir}/{file_name}", self.fw_root
+            path, root = f"{self.sources_dir}/{self.located(sha, file_name)}", self.fw_root
             on_disk = file_hash(self.fw / path)
         self.L.hashes.append({"source": sid, "path": path, "recorded": sha, "on_disk": on_disk, "same": on_disk == sha})
         return self.L.source({"id": sid, "kind": "document", "role": role, "path": path, "root": root, "version": sha, "label": label,
