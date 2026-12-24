@@ -101,6 +101,10 @@ class Config:
             return []
         return [m for m in dict.fromkeys([*models, self.judge_model, self.second_model]) if m not in self.model_ids]
 
+    @property
+    def own_label_arms(self) -> frozenset[str]:
+        return frozenset(n for n, c in self.candidates.items() if c.own_label)
+
     def frozen_arm(self, arms: list[str] | None = None) -> str | None:
         names = arms if arms is not None else self.arms
         if self.frozen:
@@ -974,7 +978,8 @@ class Runner:
         else:
             rec.update(failure_fields(status, cause, detail, attempt))
         labels = set(m["labels_seen"])
-        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels, stream.final_text())
+        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels, stream.final_text(),
+                                     own_label=arm in self.cfg.own_label_arms)
         return rec
 
     def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:
@@ -1112,6 +1117,8 @@ def describe_candidate(c: arms_mod.Candidate, surface: arms_mod.Surface | None) 
         out.append("preload before each question: " + " ".join(c.preload))
     if c.miss_log:
         out.append(f"miss log: {c.miss_log}, read from the store's run layer")
+    if c.own_label:
+        out.append(f"labels from {c.labels_from}: D6 counts a wrong answer on its own trusted label, shown by a tool or not")
     return out
 
 

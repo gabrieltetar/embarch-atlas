@@ -28,3 +28,29 @@ why = "D11 judged per family, as declared above, and the fact store's address ki
 "agenteval/answer.py" = "7fc629a2e8e942f91dbc614ec2bb45459e4ffa7d382a57a3ee5065d1c6fe6eb6"
 "agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"
 "agenteval/gates.py" = "b5de1036b9180b24734c1ea92e83c04011dedef2a07b790ed888b2e6d2a3f8a2"
+
+[[change]]
+from = "3ce6bb328c2763ecc72703089916a0613494536c"
+why = "D6 on the answer's own label for an arm whose labels come from files (round 1, the owner's pick of 2026-12-24 after the screen): a candidate table's labels_from (tools, the default, or files) is read by grade, report and gates and by the classes a new run stores, and for a files candidate a wrong answer under a trusted label counts in D6 whether or not a tool result printed that label; arms A to D and every candidate without the key are classed as before, what a run executes (its view, arguments, system prompt and sandbox) and how an answer is judged are unchanged, and the stored floor's gate reports, rerun on the tune and confirm splits before and after, are identical"
+
+[change.files]
+"agent_eval.py" = "5913a87dc3a5e9806e953584c62d0376316a871d1ab1dc858e28b9732658c0f3"
+"agenteval/README.md" = "1e9419a50a3f6c980164d6f3695c8258b8634b5ee8ff8250bd4b1f97ee5c50cf"
+"agenteval/answer.py" = "febc4182bfb84012ebe35b054d3704d3935e303a49c2555bd950f26edbcbc124"
+"agenteval/arms.py" = "c17969bf9edc3e45e4a2c50de68ace91c187b6be164f6b1574d4bb88474f21d9"
+"agenteval/report.py" = "cd56bb87c01ee71a7b8d06192c191e179c3bd3d103ea1df5b7eb2b60365daa57"
+"agenteval/runner.py" = "066f7ea968b4f618ca2a69917b8d0b0e87be2c76e49368ef5ec0fc4a5a5049a7"
+
+[[change]]
+from = "239188bd45123bc1b1db4af697dac916cd8873a0"
+why = "D11 judged per family and the fact store's address kinds with the engineer-confirmed label, as declared above from this commit, and D6 on the answer's own label for an arm whose labels come from files, as declared above from 3ce6bb3: arms A to D and every candidate without labels_from are classed as before, what a run or a case run executes (its view, arguments, system prompt and sandbox) and how an answer or a review is judged are unchanged"
+
+[change.files]
+"agent_eval.py" = "5913a87dc3a5e9806e953584c62d0376316a871d1ab1dc858e28b9732658c0f3"
+"agenteval/README.md" = "1e9419a50a3f6c980164d6f3695c8258b8634b5ee8ff8250bd4b1f97ee5c50cf"
+"agenteval/answer.py" = "febc4182bfb84012ebe35b054d3704d3935e303a49c2555bd950f26edbcbc124"
+"agenteval/arms.py" = "c17969bf9edc3e45e4a2c50de68ace91c187b6be164f6b1574d4bb88474f21d9"
+"agenteval/cases.py" = "9adbc6e5166896f40c561dd15d9b98251029255c551ecbea272ba81703079447"
+"agenteval/gates.py" = "b5de1036b9180b24734c1ea92e83c04011dedef2a07b790ed888b2e6d2a3f8a2"
+"agenteval/report.py" = "cd56bb87c01ee71a7b8d06192c191e179c3bd3d103ea1df5b7eb2b60365daa57"
+"agenteval/runner.py" = "066f7ea968b4f618ca2a69917b8d0b0e87be2c76e49368ef5ec0fc4a5a5049a7"

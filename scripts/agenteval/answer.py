@@ -90,11 +90,11 @@ def trusted_unchecked_in_answer(block: dict | None, text: str | None = None) -> 
 
 
 def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[str] | None = None,
-            text: str | None = None) -> dict:
+            text: str | None = None, own_label: bool = False) -> dict:
     block = block or {}
     wrong = verdict == WRONG
     label = block.get("label")
-    trusted = label in TRUSTED and (labels_seen is None or label in labels_seen)
+    trusted = label in TRUSTED and (own_label or labels_seen is None or label in labels_seen)
     return {
         "verdict": verdict,
         "wrong_confident": wrong and block.get("confidence") == "high",

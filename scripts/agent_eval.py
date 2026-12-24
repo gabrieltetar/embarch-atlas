@@ -96,7 +96,7 @@ def cmd_grade(a) -> int:
                 append_judged(path, rid, cfg.second_model, j)
                 looked += 1
         judged = report.load_judged(path)
-    regraded = report.regrade(finals, gs, judged, cfg.judge_model, cfg.second_model)
+    regraded = report.regrade(finals, gs, judged, cfg.judge_model, cfg.second_model, cfg.own_label_arms)
     changed = sum(1 for x in regraded if x["verdict"] != finals[x["run_id"]].get("verdict"))
     took = sorted(x["run_id"] for x in regraded if report.from_second_look(x))
     print(f"{len(finals)} final runs; {len(todo)} judge questions, {len(first)} judged by {cfg.judge_model}; "
@@ -135,7 +135,7 @@ def cmd_report(a) -> int:
     splits = a.splits.split(",") if a.splits else cfg.splits
     text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
                          second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model), splits=splits,
-                         second_model=cfg.second_model)
+                         second_model=cfg.second_model, own_label_arms=cfg.own_label_arms)
     if a.out:
         Path(a.out).write_text(text)
     else:
@@ -150,7 +150,7 @@ def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
     keep = {q["id"] for q in chosen}
     raw = [r for r in runner.stored_runs(cfg) if r.get("qid") in keep]
     judged = report.load_judged(cfg.results / "judged.jsonl")
-    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model, cfg.second_model)
+    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model, cfg.second_model, cfg.own_label_arms)
     present = sorted({r["arm"] for r in runs})
     name = cfg.sample.name if cfg.sample else gs.path.stem
     family = cfg.sample.family if cfg.sample else "unnamed"

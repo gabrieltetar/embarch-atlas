@@ -101,6 +101,17 @@ def test_engineer_confirmed_is_a_trusted_label_a_lookup_can_print():
     assert not M.LABEL_WORD["engineer-confirmed"].search("engineer-confirmed-ish")
 
 
+def test_an_arm_graded_on_its_own_label_counts_a_trusted_label_no_tool_showed():
+    pin = {"type": "pin"}
+    c = A.classes(pin, "wrong", BLOCK, labels_seen=set())
+    assert not c["wrong_trusted"] and c["label_unseen"]
+    c = A.classes(pin, "wrong", BLOCK, labels_seen=set(), own_label=True)
+    assert c["wrong_trusted"] and c["label_unseen"]
+    assert not A.classes(pin, "wrong", dict(BLOCK, label="llm-unverified"), labels_seen=set(), own_label=True)["wrong_trusted"]
+    assert not A.classes(pin, "correct", BLOCK, labels_seen=set(), own_label=True)["wrong_trusted"]
+    assert not A.classes(pin, "wrong", dict(BLOCK, label=None), labels_seen=set(), own_label=True)["wrong_trusted"]
+
+
 def test_a_trusted_label_beside_unchecked_text_is_its_own_class():
     pin = {"type": "string"}
     block = dict(BLOCK, label="llm-verified", basis="the strap table from the walk; I did not check which level the net is tied to")

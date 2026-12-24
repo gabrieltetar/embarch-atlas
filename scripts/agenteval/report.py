@@ -58,7 +58,7 @@ def load_judged(path: Path) -> dict[str, dict[str, dict]]:
 
 
 def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]],
-            judge_model: str, second_model: str | None = None) -> list[dict]:
+            judge_model: str, second_model: str | None = None, own_label_arms: frozenset[str] = frozenset()) -> list[dict]:
     qby = gs.by_id()
     out = []
     for rid in sorted(records):
@@ -79,7 +79,8 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
                     r["first_judge"] = first
             else:
                 r["verdict"] = grade_mod.grade(q, block).verdict
-            r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"))
+            r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"),
+                                       own_label=r["arm"] in own_label_arms)
         r["kind"], r["difficulty"], r["leak"], r["type"] = q["kind"], q["difficulty"], q["leak"], q["type"]
         r["covered"] = golden_mod.covered(q)
         r["split"] = golden_mod.split_of(q)
@@ -356,12 +357,13 @@ def detail(runs: list[dict]) -> list[str]:
 
 def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]] | None = None,
            judge_model: str = "sonnet", local: bool = False, second: list[str] | None = None,
-           splits: list[str] | None = None, second_model: str | None = None) -> str:
+           splits: list[str] | None = None, second_model: str | None = None,
+           own_label_arms: frozenset[str] = frozenset()) -> str:
     if splits:
         keep = {q["id"] for q in gs.in_splits(splits)}
         raw = [r for r in raw if r.get("qid") in keep]
     finals = {r["run_id"]: r for r in raw if r.get("final")}
-    runs = regrade(finals, gs, judged or {}, judge_model, second_model)
+    runs = regrade(finals, gs, judged or {}, judge_model, second_model, own_label_arms)
     shas = sorted({r.get("golden_sha256") for r in raw if r.get("golden_sha256")})
     lines = ["# Agent eval report" + (" (local detail: holds answers, never publish)" if local else " (numbers and question ids only)"), ""]
     lines.append(f"Golden set sha256 `{gs.sha256}`, {len(gs.questions)} questions; graded now against it.")

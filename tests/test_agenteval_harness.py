@@ -233,6 +233,7 @@ def test_the_tool_proxy_offers_only_the_profile_with_short_descriptions(tmp_path
     ({"command": ["x"], "descriptions": "tiny"}, "descriptions is full, short"),
     ({"command": []}, "command is a non-empty list"),
     ({"command": ["x"], "toolz": ["a"]}, "no key toolz"),
+    ({"command": ["x"], "labels_from": "tool"}, "labels_from is tools or files"),
 ])
 def test_a_malformed_candidate_is_refused_by_name(raw, error):
     with pytest.raises(arms.CandidateError) as e:
@@ -240,6 +241,16 @@ def test_a_malformed_candidate_is_refused_by_name(raw, error):
     assert error in str(e.value)
     with pytest.raises(arms.CandidateError):
         arms.load_candidate("B", {"command": ["x"]})
+
+
+def test_the_dry_run_names_an_arm_whose_labels_come_from_files():
+    files = arms.load_candidate("lean", {"command": ["x"], "labels_from": "files"})
+    assert files.own_label and files.labels_from == "files"
+    assert ("labels from files: D6 counts a wrong answer on its own trusted label, shown by a tool or not"
+            in runner.describe_candidate(files, None))
+    plain = arms.load_candidate("lean", {"command": ["x"]})
+    assert not plain.own_label and plain.labels_from == "tools"
+    assert not any("labels from" in x for x in runner.describe_candidate(plain, None))
 
 
 def test_a_candidate_arm_comes_from_the_config_alone(tmp_path, monkeypatch):
@@ -502,6 +513,33 @@ def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, mon
         assert q["q"] not in text
     assert agent_eval.main(["gates", "--config", str(cfgp), "--splits", "tune"]) == 0
     assert "- set pl1-cube: 1 questions; multi-hop 0 (derived); outside 0 (derived); edited 0" in capsys.readouterr().out
+
+
+SAID_TRUSTED = block({"answer": "PB7", "items": ["PB7"]}, label="deterministic")
+
+
+@pytest.mark.parametrize("labels_from, counted", [(None, 0), ("tools", 0), ("files", 1)])
+def test_an_arm_whose_labels_come_from_files_counts_d6_on_the_answers_own_label(tmp_path, monkeypatch, capsys,
+                                                                                 labels_from, counted):
+    t = make_cube(tmp_path)
+    key = {} if labels_from is None else {"labels_from": labels_from}
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t, **key))
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(
+        t, {"A": lambda qid: {"answer": RIGHT[qid]},
+            "lean": lambda qid: {"answer": SAID_TRUSTED if qid == "cube-01" else RIGHT[qid]}},
+        markers={"lean": "# Candidate map"})))
+    assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
+    rec = finals(t["results"])["cube-01.lean.sonnet.r1"]
+    assert rec["verdict"] == "wrong" and rec["metrics"]["labels_seen"] == []
+    assert rec["classes"]["label_unseen"] and rec["classes"]["wrong_trusted"] is bool(counted)
+    capsys.readouterr()
+    assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert f"| D6 | reported | sonnet 3, opus 0 | {counted} | 0 | no wrong answer under a trusted label |" in text
+    assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
+    text = capsys.readouterr().out
+    assert f"| lean | sonnet | 3 | 3 | 2 | 66.7 | 1 | 1 | {counted} |" in text
+    assert "| A | sonnet | 3 | 3 | 3 | 100.0 | 0 | 0 | 0 |" in text
 
 
 overlay_ok, _ = S.overlay_works(Path("/tmp"))

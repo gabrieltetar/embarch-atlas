@@ -161,11 +161,13 @@ def allowed_tools(arm: Arm) -> list[str]:
 
 CANDIDATE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CANDIDATE_KEYS = {"label", "command", "env", "store", "tools", "descriptions", "instructions", "prompt", "hook",
-                  "preload", "server", "python", "miss_log"}
+                  "preload", "server", "python", "miss_log", "labels_from"}
 PROXY = Path(toolproxy.__file__).resolve()
 PLACEHOLDERS = ("{store}", "{fw}")
 LIST_TIMEOUT_S = 60
 PROTOCOL = "2025-06-18"
+LABELS_FROM_TOOLS, LABELS_FROM_FILES = "tools", "files"
+LABELS_FROM = (LABELS_FROM_TOOLS, LABELS_FROM_FILES)
 
 
 class CandidateError(ValueError):
@@ -188,6 +190,11 @@ class Candidate:
     server: str = SERVER
     python: Path = Path(sys.executable)
     miss_log: str | None = None
+    labels_from: str = LABELS_FROM_TOOLS
+
+    @property
+    def own_label(self) -> bool:
+        return self.labels_from == LABELS_FROM_FILES
 
     @property
     def profile(self) -> dict:
@@ -225,6 +232,9 @@ def load_candidate(name: str, raw: dict) -> Candidate:
     server = str(raw.get("server") or SERVER)
     if not CANDIDATE_NAME.match(server):
         raise CandidateError(f"candidate {name}: server is a name of letters, digits, - and _")
+    labels_from = raw.get("labels_from", LABELS_FROM_TOOLS)
+    if labels_from not in LABELS_FROM:
+        raise CandidateError(f"candidate {name}: labels_from is {' or '.join(LABELS_FROM)}")
     return Candidate(
         name=name, label=str(raw.get("label") or f"candidate {name}"), command=[_expand(x) for x in cmd],
         env={k: _expand(v) for k, v in env.items()}, store=Path(_expand(raw["store"])) if raw.get("store") else None,
@@ -232,7 +242,7 @@ def load_candidate(name: str, raw: dict) -> Candidate:
         prompt=[Path(_expand(p)) for p in raw.get("prompt", [])], hook=raw.get("hook"),
         preload=[_expand(x) for x in preload] if preload else None, server=server,
         python=Path(_expand(raw["python"])) if raw.get("python") else Path(sys.executable),
-        miss_log=raw.get("miss_log"))
+        miss_log=raw.get("miss_log"), labels_from=labels_from)
 
 
 def candidate_arm(c: Candidate) -> Arm:
