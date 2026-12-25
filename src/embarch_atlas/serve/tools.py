@@ -112,8 +112,8 @@ LABEL = {"name": "label",
          "inputSchema": schema({"cites": {"type": "array", "items": {"type": "string"},
                                           "description": "Every address the answer cites, as printed (kind:id)."}}, ["cites"])}
 CODE_ROWS = (" A write row is `#<order> <register> <op> <value>` with the register and field it writes (op: set, clear, modify, "
-             "write or toggle), or `#<order> <target> = <value>` for an assignment; when a later write to the same field or member "
-             "falls past the page, it is printed after the first. A guard row is `#<order> if (<condition>) <then> <value>`: what "
+             "write or toggle), or `#<order> <target> = <value>` for an assignment; when a later write to the same register field or "
+             "struct member falls past the page, it is printed after the first. A guard row is `#<order> if (<condition>) <then> <value>`: what "
              "runs when the condition holds, a return with its value or a call.")
 BOARD_OF_NAME = {"type": "string", "description": "One board's id, for a name that more than one board holds."}
 

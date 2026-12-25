@@ -83,6 +83,15 @@ def test_code_last_leaves_a_write_whose_last_is_on_the_page_or_unchanged_alone(k
     assert text(s, "about", {"thing": "kiln_start"}) == text(second, "about", {"thing": "kiln_start"})
 
 
+def test_code_last_leaves_a_plain_variable_alone(tmp_path):
+    status = [sc.kiln_statement("assign", "status", 0, {"target": "status", "value": 0}),
+              sc.kiln_statement("assign", "status!1", 15, {"target": "status", "value": -5})]
+    s = sc.t6(*sc.make(tmp_path, sc.kiln_facts() + status), ATLAS_BYHAND=ON, ATLAS_CODE_LAST=ON)
+    rows = addresses(text(s, "code", {"symbol": "kiln_start", "image": "img:app"}))
+    assert "assign:app:kiln_start>status" in rows and "assign:app:kiln_start>status!1" not in rows
+    assert rows[rows.index(DRAFT_FIRST) + 1] == DRAFT_LAST
+
+
 def test_code_last_says_what_a_guard_row_and_a_write_row_hold(kiln):
     s = sc.t6(*kiln, ATLAS_BYHAND=ON, ATLAS_CODE_LAST=ON)
     code = next(d for d in s.definitions() if d["name"] == "code")

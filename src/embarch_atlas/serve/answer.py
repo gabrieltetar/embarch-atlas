@@ -127,11 +127,8 @@ def write_key(f: Mapping[str, Any]) -> tuple | None:
     if f["kind"] == "regop":
         what = v.get("field") or v.get("reg") or (f"{v.get('periph') or v.get('via') or ''}.{v.get('on')}" if v.get("on") else None)
         return (v.get("in"), "regop", str(what)) if what else None
-    target = str(v.get("target") or "")
-    if not target:
-        return None
-    m = MEMBER.match(target)
-    return (v.get("in"), "assign", m.group(1) if m else target)
+    m = MEMBER.match(str(v.get("target") or ""))
+    return (v.get("in"), "assign", m.group(1)) if m else None
 
 
 def write_name(key: tuple) -> str:
