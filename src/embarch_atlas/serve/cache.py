@@ -33,6 +33,7 @@ CODE_SKIP = ("__pycache__",)
 SYSTEM_DIRS = ("/proc", "/sys", "/dev")
 CHUNK = 1 << 20
 FILE, DIR, LINK, MISSING = "f", "d", "l", "x"
+TARGET, SIZE, MODE, SHA = 1, 2, 5, 6
 LISTING_EVENTS = ("os.listdir", "os.scandir")
 STAT_FUNCS = ("stat", "lstat", "access", "readlink")
 ACTIVE: list["Tracer"] = []
@@ -182,11 +183,11 @@ def tree(root: Path, digest_under: str | None = None) -> dict[str, tuple]:
 
 
 def same_node(path: str, was: tuple, now: tuple) -> bool:
-    if was == now:
+    if was[:SHA] == now[:SHA]:
         return True
-    if was[0] != FILE or now[0] != FILE or was[6] is None or (was[1], was[2], was[5]) != (now[1], now[2], now[5]):
+    if was[0] != FILE or now[0] != FILE or was[SHA] is None or any(was[i] != now[i] for i in (TARGET, SIZE, MODE)):
         return False
-    return file_sha(path) == was[6]
+    return file_sha(path) == was[SHA]
 
 
 def tree_difference(root: str, was: Mapping[str, tuple], now: Mapping[str, tuple]) -> str | None:

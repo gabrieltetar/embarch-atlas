@@ -89,6 +89,15 @@ def test_without_the_variable_the_server_holds_no_cache(lantern):
     assert held(repo, stores, Path("/x")).held == Path("/x")
 
 
+def test_an_unchanged_tree_is_compared_by_stat_alone(lantern, monkeypatch):
+    repo, stores, folder = lantern
+    hashed = []
+    sha = cache.file_sha
+    monkeypatch.setattr(cache, "file_sha", lambda p: hashed.append(str(p)) or sha(p))
+    assert " | fresh" in text(held(repo, stores, folder), CODE)
+    assert not [p for p in hashed if p.startswith(str(repo))]
+
+
 def test_an_edit_after_the_cache_is_built_is_still_marked_stale(lantern, capsys):
     repo, stores, folder = lantern
     assert " | fresh" in text(held(repo, stores, folder), CODE)
