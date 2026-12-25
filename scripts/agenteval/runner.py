@@ -88,6 +88,15 @@ class Config:
     prices: dict[str, dict[str, float]] = field(default_factory=dict)
     source_problems: dict[str, str] = field(default_factory=dict)
     base_source: arms_mod.Source | None = None
+    pins: dict[str, grade_mod.PinNets] = field(default_factory=dict)
+
+    def pins_for(self, arm: str | None) -> grade_mod.PinNets | None:
+        src = self.sources.get(arm) or self.base_source if arm is not None else None
+        if src is None:
+            return None
+        if arm not in self.pins:
+            self.pins[arm] = grade_mod.PinNets(src.atlas_dir)
+        return self.pins[arm]
 
     @property
     def runs_path(self) -> Path:
@@ -530,7 +539,6 @@ class Runner:
         self.judging = judging
         self.meaning = (judge_mod.meaning_grader(cfg.judge_model, judge_caller, cfg.results / "judge-cache")
                         if judging and judge_caller is not None else None)
-        self.pins: dict[str, grade_mod.PinNets] = {}
         self.log = log
         self.lock = threading.Lock()
         self.setup_lock = threading.Lock()
@@ -917,12 +925,7 @@ class Runner:
                 return None, True, time.monotonic() - t0
 
     def pins_for(self, arm: str | None) -> grade_mod.PinNets | None:
-        src = self.cfg.sources.get(arm) or self.cfg.base_source if arm is not None else None
-        if src is None:
-            return None
-        if arm not in self.pins:
-            self.pins[arm] = grade_mod.PinNets(src.atlas_dir)
-        return self.pins[arm]
+        return self.cfg.pins_for(arm)
 
     def grade(self, q: dict, block: dict | None, final_text: str, arm: str | None = None) -> tuple[str, str, dict | None]:
         if block is None:

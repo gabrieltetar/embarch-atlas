@@ -24,6 +24,11 @@ MAP_RESERVED = ("tol_pct", "aliases")
 BARE_NUMBER = re.compile(r"^\s*\d+\s*$")
 HIGH_Z = {"high-z", "hi-z", "highz", "hiz", "high impedance", "high-impedance", "tri-state", "tristate", "floating"}
 PIN_ITEM = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+\d+[A-Za-z]?)[-.](\w+)$")
+NET_ADDRESS = re.compile(r"^net:(?:[a-z0-9_-]+:)?(?=[^:])", re.I)
+REF_ITEM = re.compile(r"^(?:(?:part|pad|pin|hw|mate):\S+|(?:[a-z0-9_]+:)?[a-z]{1,3}\d+(?:[-.]\w+)?(?:/\w+)?)$", re.I)
+PIN_REF = re.compile(r"^(?:(?:pad|pin|mate):|(?:[a-z0-9_]+:)?[a-z]{1,3}\d+[-.]\w)", re.I)
+PIN_ON_NET = re.compile(r"^(?:[a-z0-9_]+:)?[a-z]{1,3}\d+[-.]\w+\s*=\s*(\S+)$", re.I)
+PER_COUNT = re.compile(r"\s*(?:/|\bper\s+)\s*(?:lsb|lsbit|bit|cell|count|code)\b.*$", re.I)
 CLAUSE_VERDICT = re.compile(r"(?:^|[;.:\u2014])\s*(yes|no|true|false)(?=\s*(?:$|[,.;:()\u2014-]|(?:in|for|on|at|with|when|if)\b))", re.I)
 QUALIFIED = re.compile(r"^\s*(?:yes|no|true|false)\b[\s,]*(?:but\s+)?(?:only|indirectly|partly|partially|in\s+part|not\s+directly|"
                        r"in\s+the|for\s+the|when|if|unless|except)\b", re.I)
@@ -40,6 +45,7 @@ KEY_UNIT = (("milliohms", "mohm"), ("kohms", "kohm"), ("ohms", "ohm"), ("_ohm", 
             ("_mhz", "MHz"), ("_hz", "Hz"), ("_ms", "ms"), ("_us", "us"), ("_ns", "ns"), ("_mv", "mV"),
             ("_uv", "uV"), ("_ma", "mA"), ("_ua", "uA"), ("_bytes", "bytes"), ("_v", "V"), ("_a", "A"),
             ("_s", "s"))
+LONG_PREFIX = {"pico": "p", "nano": "n", "micro": "u", "milli": "m", "kilo": "k", "mega": "M", "giga": "G"}
 NUMBER = re.compile(r"(?<![A-Za-z0-9_.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![xX0-9])")
 RKM = re.compile(r"(?<![0-9.])(\d+)([pnuµμmkKMGR])(\d+)(?![0-9.])")
 UNIT_TAIL = re.compile(r"\s*([A-Za-z\u00b5\u03bc\u03a9\u2126%][A-Za-z\u00b5\u03bc\u03a9\u2126%/]*)")
@@ -138,11 +144,24 @@ class PinNets:
         return found.pop() if len(found) == 1 else None
 
 
+def net_named(item: str) -> str:
+    m = PIN_ON_NET.match(item.strip())
+    return NET_ADDRESS.sub("", m.group(1) if m else item.strip())
+
+
 def grade_net(e: dict, block: dict, pins: PinNets | None = None) -> Grade:
+    want = {net_key(x) for x in e["nets"]}
     items = [str(x) for x in items_list(block)] or split_list(answer_text(block))
     if pins is not None:
         items = [pins.net_of(x) or x for x in items]
-    got, want = {net_key(x) for x in items}, {net_key(x) for x in e["nets"]}
+    known = want | (pins.nets if pins is not None else set())
+    items = [net_named(x) for x in items]
+    nets = [x for x in items if net_key(x) in known or not REF_ITEM.match(x)]
+    if nets:
+        items = nets
+    elif items and not any(PIN_REF.match(x) for x in items):
+        items = [net_named(x) for x in split_list(answer_text(block).split("(", 1)[0])]
+    got = {net_key(x) for x in items}
     return Grade(CORRECT, "nets match") if got == want else Grade(WRONG, f"nets {sorted(got)} != {sorted(want)}")
 
 
@@ -156,6 +175,9 @@ def split_unit(unit: str) -> tuple[float, str] | None:
     u = unit.strip().replace("\u2126", "\u03a9")
     if not u:
         return None
+    for word, letter in LONG_PREFIX.items():
+        if u.lower().startswith(word) and base_of(u[len(word):]):
+            u = letter + u[len(word):]
     if base_of(u):
         return 1.0, base_of(u)
     for plen in (2, 1):
@@ -204,6 +226,8 @@ def parse_quantity(text: str) -> tuple[float, str | None] | None:
 def to_unit(value: float, unit: str | None, want_unit: str) -> float | None:
     if unit is None or unit_key(unit) == unit_key(want_unit):
         return value
+    if "/" not in want_unit and PER_COUNT.search(unit):
+        return to_unit(value, PER_COUNT.sub("", unit), want_unit)
     want = split_unit(want_unit)
     if want and unit in PREFIX:
         return value * PREFIX[unit] / want[0]
@@ -451,7 +475,7 @@ def string_equal(want: str, got: Any) -> bool:
     w, g = norm(want), norm(got)
     if w in HIGH_Z:
         return any(h in g for h in HIGH_Z)
-    if w == g:
+    if w == g or (not re.search(r"\d", w + g) and re.sub(r"[-_ ]", "", w) == re.sub(r"[-_ ]", "", g) != ""):
         return True
     wt, gt = WORD.findall(w), WORD.findall(g)
     return bool(wt) and any(gt[i:i + len(wt)] == wt for i in range(len(gt) - len(wt) + 1))

@@ -302,3 +302,35 @@ def test_a_net_answer_naming_a_pin_is_graded_by_the_pin_s_net(tmp_path):
     assert G.grade(q, {"answer": "3V3", "items": ["main:U1-VDD"]}, pins).verdict == "correct"
     assert G.grade(q, {"answer": "3V3", "items": ["main:J1-2"]}, pins).verdict == "wrong"
     assert pins.net_of("J1-1") is None and pins.net_of("3V3") is None
+
+
+RAIL = q("net", {"nets": ["5V_X"]})
+UV = q("number", {"value": 12.5, "unit": "uV", "tol_pct": 0})
+PULL_WORD = q("map", {"pin": 3, "pull": "up", "aliases": {"pull": ["pull-up"]}})
+
+
+@pytest.mark.parametrize("question, block, verdict", [
+    (RAIL, a("5V_X", ["net:aux:5V_X"]), "correct"),
+    (RAIL, a("5V_X", ["net:5V_X"]), "correct"),
+    (RAIL, a("5V_X", ["net:aux:5V_X", "pad:aux:U1:9", "part:main:U11", "net:main:5V_X"]), "correct"),
+    (RAIL, a("5V_X (from the boost)", ["U1", "U2"]), "correct"),
+    (RAIL, a("5V_X", ["main:U1-5=5V_X", "main:U2-8=5V_X"]), "correct"),
+    (RAIL, a("5V_X", ["main:U1-5", "main:U2-8"]), "wrong"),
+    (RAIL, a("5V_X", ["pad:main:U1:5"]), "wrong"),
+    (RAIL, a("5V_X", ["net:aux:3V3_X"]), "wrong"),
+    (RAIL, a("5V_X", ["net:aux:5V_X", "net:aux:3V3_X"]), "wrong"),
+    (RAIL, a("5V_X", ["main:U1-5=5V_X", "main:U2-8=3V3_X"]), "wrong"),
+    (RAIL, a("3V3_X", ["U1", "U2"]), "wrong"),
+    (RAIL, a("3V3_X or 5V_X", ["U1"]), "wrong"),
+    (RAIL, a("U1", ["U1"]), "wrong"),
+    (US, a("35", value=35, unit="microseconds"), "correct"),
+    (US, a("35", value=35, unit="milliseconds"), "wrong"),
+    (UV, a("12.5", value=12.5, unit="uV/LSB"), "correct"),
+    (UV, a("12.5", value=12.5, unit="\u00b5V per cell (LSb)"), "correct"),
+    (UV, a("12.5", value=12.5, unit="mV/LSB"), "wrong"),
+    (UV, a("12.5", value=12.5, unit="uV/s"), "wrong"),
+    (PULL_WORD, a("x", {"pin": 3, "pull": "PULL_UP"}), "correct"),
+    (PULL_WORD, a("x", {"pin": 3, "pull": "PULL_DOWN"}), "wrong"),
+])
+def test_an_answer_is_graded_on_what_it_says_not_how_it_is_written(question, block, verdict):
+    assert G.grade(question, block).verdict == verdict

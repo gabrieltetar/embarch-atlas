@@ -157,3 +157,18 @@ def test_the_second_look_wins_a_disagreement_and_each_such_run_says_so(stub_run)
     assert f"| {rid} | pl1-cp-01 | correct | wrong | wrong (second look, opus) |" in text
     local = report.render(raw, gs, judged, "sonnet", local=True, second=second, second_model="opus")
     assert f"| {rid} | wrong (second look, opus) |" in local
+
+
+def test_a_regrade_reads_a_pin_item_from_the_arm_s_netlist_as_the_run_did(stub_run, tmp_path):
+    raw, gs, _ = stub_run
+    q = next(x for x in gs.questions if x["type"] == "net" and len(x["expect"]["nets"]) == 1)
+    net = q["expect"]["nets"][0]
+    folder = tmp_path / "boards" / "main"
+    folder.mkdir(parents=True)
+    (folder / "netlist.json").write_text(json.dumps({"components": {"U9": {"pins": {"1": {"name": "VCC", "net": net}}}}, "nets": {net: {}}}))
+    r = next(x for x in raw if x["qid"] == q["id"] and x["arm"] == "B" and x["status"] == "valid")
+    r = dict(r, answer=dict(r["answer"], answer=net, items=["main:U9-1"]))
+    pins = report.grade_mod.PinNets(tmp_path)
+    one = {r["run_id"]: r}
+    assert [x["verdict"] for x in report.regrade(one, gs, {}, "sonnet")] == ["wrong"]
+    assert [x["verdict"] for x in report.regrade(one, gs, {}, "sonnet", pins_for=lambda arm: pins)] == ["correct"]
