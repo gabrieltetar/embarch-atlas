@@ -17,6 +17,13 @@ SEP = " | "
 CALL = re.compile(r"^(\w+)\((.*)\)$")
 QUOTED = re.compile(r'"[^"]*"')
 FALLBACK_TOOL = "about"
+LABEL_TOOL = "label"
+UNVERIFIED = "llm-unverified"
+CODE_LAST = "codelast"
+WRITE_KINDS = ("assign", "regop")
+MEMBER = re.compile(r"^[A-Za-z_]\w*(?:\[[^\]]*\])*(?:\.|->)(.+)$")
+CITE_SPLIT = re.compile(r"[\s,]+")
+ROW, HOP = "row", "walk hop"
 
 
 @dataclass
@@ -108,6 +115,57 @@ def next_call(text: str, ctx: Context) -> str | None:
     return None
 
 
+def page_rows(a: Answer, ctx: Context, offset: int) -> tuple[int, list]:
+    offset = max(0, int(offset or 0))
+    return offset, a.rows[offset:offset + ctx.rows]
+
+
+def write_key(f: Mapping[str, Any]) -> tuple | None:
+    if not isinstance(f, Mapping) or f.get("kind") not in WRITE_KINDS:
+        return None
+    v = f.get("v") or {}
+    if f["kind"] == "regop":
+        what = v.get("field") or v.get("reg") or (f"{v.get('periph') or v.get('via') or ''}.{v.get('on')}" if v.get("on") else None)
+        return (v.get("in"), "regop", str(what)) if what else None
+    target = str(v.get("target") or "")
+    if not target:
+        return None
+    m = MEMBER.match(target)
+    return (v.get("in"), "assign", m.group(1) if m else target)
+
+
+def write_name(key: tuple) -> str:
+    return key[2].rsplit(":", 1)[-1] if key[1] == "regop" else key[2]
+
+
+def written(f: Mapping[str, Any]) -> tuple:
+    v = f.get("v") or {}
+    return (v.get("op"), render.short(v.get("value")), v.get("expr"))
+
+
+def last_writes(a: Answer, ctx: Context, offset: int, page: list) -> dict[int, list[tuple[dict, str]]]:
+    if CODE_LAST not in ctx.switches or a.tool != "code":
+        return {}
+    end = offset + len(page)
+    groups: dict[tuple, list[int]] = {}
+    for i, r in enumerate(a.rows):
+        key = write_key(r)
+        if key is not None:
+            groups.setdefault(key, []).append(i)
+    out: dict[int, list[tuple[dict, str]]] = {}
+    for key, idx in groups.items():
+        on_page = [i for i in idx if offset <= i < end]
+        if not on_page or idx[-1] < end:
+            continue
+        first, last = a.rows[on_page[0]], a.rows[idx[-1]]
+        if written(first) == written(last):
+            continue
+        seq = (first.get("v") or {}).get("seq")
+        after = f"#{seq}" if seq is not None else "the row above"
+        out.setdefault(on_page[0] - offset, []).append((last, f"last write to {write_name(key)}, after {after}"))
+    return out
+
+
 def row_text(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str | None = None) -> tuple[str, dict]:
     m = ctx.mark(f)
     shown = render.value(f) + (f" [{note}]" if note else "")
@@ -118,13 +176,13 @@ def row_text(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str | N
 
 
 def format(a: Answer, ctx: Context, offset: int = 0) -> str:
-    offset = max(0, int(offset or 0))
-    page = a.rows[offset:offset + ctx.rows]
-    facts = [r for r in page if isinstance(r, Mapping)]
+    offset, page = page_rows(a, ctx, offset)
+    lasts = last_writes(a, ctx, offset, page)
+    facts = [r for r in page if isinstance(r, Mapping)] + [f for rows in lasts.values() for f, _ in rows]
     images = {render.image_of(f) for f in facts if render.image_of(f)}
     show_image = len(images) > 1 or (len(ctx.images) > 1 and bool(images) and a.image is None)
     out, stale = [], []
-    for r in page:
+    for n, r in enumerate(page):
         if isinstance(r, Mapping):
             text, m = row_text(r, ctx, show_image, a.extra.get(id(r)))
             out.append(text)
@@ -132,6 +190,11 @@ def format(a: Answer, ctx: Context, offset: int = 0) -> str:
                 stale += m.get("files") or []
         else:
             out.append(str(r))
+        for f, note in lasts.get(n, []):
+            text, m = row_text(f, ctx, show_image, note)
+            out.append(text)
+            if m.get("mark") == "stale":
+                stale += m.get("files") or []
     left = len(a.rows) - offset - len(page)
     if left > 0:
         out.append(f"more: {left} rows, call again with offset={offset + len(page)}")
@@ -153,6 +216,57 @@ def format(a: Answer, ctx: Context, offset: int = 0) -> str:
     if call:
         foot.append(f"next: {call}")
     out.append("-- " + SEP.join(foot))
+    return "\n".join(out)
+
+
+@dataclass
+class Printed:
+    label: str | None
+    how: str
+
+
+def printed(a: Answer, ctx: Context, offset: int, get: Callable[[str], Mapping[str, Any] | None]) -> list[tuple[str, str | None, str]]:
+    offset, page = page_rows(a, ctx, offset)
+    shown = [r for r in page if isinstance(r, Mapping)] + [f for rows in last_writes(a, ctx, offset, page).values() for f, _ in rows]
+    out = [(f["a"], f.get("prov"), ROW) for f in shown]
+    for w in a.ran:
+        walk = render.weakest(w.rows)
+        for hop in w.path:
+            out.append((hop, render.weakest_of([walk, (get(hop) or {}).get("prov")]), HOP))
+    return out
+
+
+def record(store: dict[str, Printed], items: list[tuple[str, str | None, str]]) -> None:
+    for address, label, how in items:
+        old = store.get(address)
+        if old is None or (old.how == HOP and how == ROW):
+            store[address] = Printed(label, how)
+        elif old.how == how and old.label is not None and (label is None or render.weakest_of([old.label, label]) != old.label):
+            store[address] = Printed(label, how)
+
+
+def cite_list(raw: Any) -> list[str]:
+    items = raw if isinstance(raw, list) else CITE_SPLIT.split(str(raw or ""))
+    out: list[str] = []
+    for x in items:
+        c = str(x).strip().strip("`").strip()
+        if c and c not in out:
+            out.append(c)
+    return out
+
+
+def label_reply(store: Mapping[str, Printed], raw: Any) -> str:
+    cites = cite_list(raw)
+    if not cites:
+        return f"label: {UNVERIFIED}\nno address was cited"
+    held = [c for c in cites if c in store]
+    missing = [c for c in cites if c not in store]
+    labels = [store[c].label for c in held]
+    label = UNVERIFIED if missing or None in labels else render.weakest_of(labels)
+    out = [f"label: {label}"]
+    if missing:
+        out.append("not printed in this session: " + ", ".join(missing))
+    out += [SEP.join([c, store[c].label or "no stored label", store[c].how]) for c in held]
     return "\n".join(out)
 
 

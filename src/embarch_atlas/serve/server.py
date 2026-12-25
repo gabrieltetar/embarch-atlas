@@ -22,7 +22,8 @@ DEFAULT_ROWS = 12
 FOOTERS = ("full", "verdict")
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
-SWITCH_ENV = {"claim": "ATLAS_CLAIM", "ambig": "ATLAS_AMBIG", "absent": "ATLAS_ABSENT", "byhand": "ATLAS_BYHAND"}
+SWITCH_ENV = {"claim": "ATLAS_CLAIM", "ambig": "ATLAS_AMBIG", "absent": "ATLAS_ABSENT", "byhand": "ATLAS_BYHAND", "stamp": "ATLAS_STAMP",
+              "codelast": "ATLAS_CODE_LAST"}
 SWITCH_ON = ("1", "on", "yes", "true")
 
 
@@ -45,6 +46,7 @@ class Server:
         self._stores: dict | None = None
         self._views: dict[str, tuple[stores_mod.State, Index]] = {}
         self._head: tuple[str | None, str] | None = None
+        self.printed: dict[str, ans.Printed] = {}
 
     def stores(self) -> dict:
         if self._stores is None:
@@ -110,6 +112,8 @@ class Server:
             offered = [d["name"] for d in self.definitions()]
             if name not in offered:
                 return f"unknown tool {name!r}", True
+            if name == ans.LABEL_TOOL and "stamp" in self.switches:
+                return ans.label_reply(self.printed, args.get("cites")), False
             state, ix = self.view()
             if state is None or ix is None:
                 a = ans.Answer(name, args).miss(f"no fact store under {self.stores_dir}")
@@ -135,6 +139,8 @@ class Server:
                               self.state_text(state), self.fresh.checker(primary).unchecked if primary is not None and a.rows else [],
                               self.offered or offered, frozen.RENAME if self.surface == frozen.SURFACE else {}, self.switches)
             text = ans.format(a, ctx, offset)
+            if "stamp" in self.switches:
+                ans.record(self.printed, ans.printed(a, ctx, offset, ix.state.get))
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
             return text, False
 

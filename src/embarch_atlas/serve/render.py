@@ -166,3 +166,8 @@ def rank(label: str) -> int:
 def weakest(facts) -> str | None:
     provs = [f.get("prov") for f in facts if f.get("prov")]
     return st.weakest(provs) if provs else None
+
+
+def weakest_of(labels) -> str | None:
+    known = [x for x in labels if x]
+    return st.weakest(known) if known else None

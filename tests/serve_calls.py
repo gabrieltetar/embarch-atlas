@@ -22,7 +22,7 @@ WHEN = "2031-03-04T05:06:07+00:00"
 GIT_ENV = {"GIT_AUTHOR_DATE": WHEN, "GIT_COMMITTER_DATE": WHEN, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 T6_ENV = {"ATLAS_ROWS": "12", "ATLAS_FOOTER": "full", "ATLAS_OFFERED": "about,net,fw,code,search,findings"}
-SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND")
+SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST")
 G0 = fx.G0
 CALLS: list[tuple[str, dict]] = [
     ("about", {"thing": "R7"}),
@@ -67,6 +67,46 @@ CALLS: list[tuple[str, dict]] = [
     ("part", {"refs": "R6-R7", "board": "hull"}),
     ("nope", {}),
 ]
+
+KILN = "symb:app:kiln_start"
+KILN_SRC = "src:fw:app/src/beacon.c"
+KILN_ENABLE = {"periph": f"periph:{G0}:RCC", "reg": f"reg:{G0}:RCC:APBENR1", "field": f"field:{G0}:RCC:APBENR1:TIM3EN", "on": "APBENR1"}
+KILN_CALLS: list[tuple[str, dict]] = [
+    ("code", {"symbol": "kiln_start"}),
+    ("code", {"symbol": "kiln_start", "offset": 12}),
+    ("code", {"symbol": "kiln_start", "image": "img:app"}),
+    ("about", {"thing": "kiln_start"}),
+    ("net", {"net": "SENSE_INT"}),
+    ("search", {"text": "DraftSelect", "plane": "code"}),
+    ("label", {"cites": [KILN]}),
+]
+
+
+def kiln_statement(kind: str, name: str, seq: int, v: dict, prov: str = "deterministic") -> dict:
+    owner = "caller" if kind == "call" else "in"
+    return fx.fact(f"{kind}:app:kiln_start>{name}", {owner: KILN, **v, "seq": seq}, [fx.line(KILN_SRC, 50 + seq)], prov=prov)
+
+
+def kiln_facts() -> list[dict]:
+    return [
+        fx.fact(KILN, {"name": "kiln_start", "type": "function", "unit": "unit:app:app/src/beacon.c"}, [fx.line(KILN_SRC, 48)]),
+        kiln_statement("assign", "FlueCfg.DraftSelect", 0, {"target": "FlueCfg.DraftSelect", "value": 3, "expr": "KILN_DRAFT_WOOD"}),
+        kiln_statement("assign", "FlueCfg.Vents", 1, {"target": "FlueCfg.Vents", "value": 2}),
+        kiln_statement("call", "kiln_flue_apply", 2, {"callee": "kiln_flue_apply", "args": ["&FlueCfg"]}),
+        kiln_statement("regop", "RCC.APBENR1", 3, {**KILN_ENABLE, "op": "set", "value": 2}),
+        kiln_statement("guard", "return", 4, {"cond": "kiln_flue_apply(&FlueCfg) != 0", "then": "return", "value": "-EIO"}),
+        kiln_statement("assign", "EmberCfg.Glow", 5, {"target": "EmberCfg.Glow", "value": 7}),
+        kiln_statement("assign", "EmberCfg.Hold", 6, {"target": "EmberCfg.Hold", "value": 1}),
+        kiln_statement("assign", "FlueCfg.Vents!1", 7, {"target": "FlueCfg.Vents", "value": 5}),
+        kiln_statement("call", "kiln_ember_apply", 8, {"callee": "kiln_ember_apply", "args": ["&EmberCfg"]}),
+        kiln_statement("assign", "SootCfg.Level", 9, {"target": "SootCfg.Level", "value": 4}, prov="llm-verified"),
+        kiln_statement("call", "kiln_soot_apply", 10, {"callee": "kiln_soot_apply", "args": ["&SootCfg"]}),
+        kiln_statement("assign", "AshCfg.DraftSelect", 11, {"target": "AshCfg.DraftSelect", "value": 0, "expr": "KILN_DRAFT_COAL"}),
+        kiln_statement("regop", "RCC.APBENR1!1", 12, {**KILN_ENABLE, "op": "clear", "value": 2}),
+        kiln_statement("assign", "EmberCfg.Hold!1", 13, {"target": "EmberCfg.Hold", "value": 1}),
+        kiln_statement("call", "kiln_flue_apply!1", 14, {"callee": "kiln_flue_apply", "args": ["&AshCfg"]}),
+        kiln_statement("guard", "return!1", 15, {"cond": "kiln_flue_apply(&AshCfg) != 0", "then": "return", "value": "-EIO"}),
+    ]
 
 
 def git(repo: Path, *args: str) -> str:

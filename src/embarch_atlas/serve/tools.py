@@ -89,7 +89,7 @@ DEFINITIONS: list[dict] = [
 
 NAMES_ALL = [d["name"] for d in DEFINITIONS]
 
-SWITCHES = ("claim", "ambig", "absent", "byhand")
+SWITCHES = ("claim", "ambig", "absent", "byhand", "stamp", "codelast")
 HOLDS = INSTRUCTIONS.split(" Each row is ")[0]
 ENDS = ("`end: answered` means the rows answer the call, `in part` names the hop that failed, `not covered` means the store does not "
         "hold it.")
@@ -101,27 +101,49 @@ CLAIM_LABEL = ("Each row is address | value | cite | prov | fresh: cite the addr
                "across calls, a value read from a file and what a part type is known to do are llm-unverified, and so is an answer "
                "that rests on one.")
 BY_HAND = "A fact read with Bash, Grep or Read is llm-unverified unless a row states it; cite the row."
+STAMP_LABEL = ("Each row is address | value | cite | prov | fresh: cite the address; fresh is its freshness. When the answer is "
+               "written, call `label` with every address it cites: the answer's label is that lookup's reply.")
+LABEL = {"name": "label",
+         "description": "The answer's label, from the addresses it cites. Give every address the answer cites, once it is written. When "
+                        "each is an address a reply printed in this session, as a row or as a hop of a walk line, the reply is the "
+                        "weakest stored label among them (a row's is its prov; an address printed only as a hop takes the weakest "
+                        "prov of its walk's rows); "
+                        "otherwise it is llm-unverified and names each cite no reply printed.",
+         "inputSchema": schema({"cites": {"type": "array", "items": {"type": "string"},
+                                          "description": "Every address the answer cites, as printed (kind:id)."}}, ["cites"])}
+CODE_ROWS = (" A write row is `#<order> <register> <op> <value>` with the register and field it writes (op: set, clear, modify, "
+             "write or toggle), or `#<order> <target> = <value>` for an assignment; when a later write to the same field or member "
+             "falls past the page, it is printed after the first. A guard row is `#<order> if (<condition>) <then> <value>`: what "
+             "runs when the condition holds, a return with its value or a call.")
 BOARD_OF_NAME = {"type": "string", "description": "One board's id, for a name that more than one board holds."}
 
 
+def label_sentence(switches: frozenset) -> str:
+    if "stamp" in switches:
+        return STAMP_LABEL
+    return CLAIM_LABEL if "claim" in switches else ROW_LABEL
+
+
 def instructions(switches: frozenset = frozenset()) -> str:
-    if not {"claim", "byhand"} & set(switches):
+    if not {"claim", "byhand", "stamp"} & set(switches):
         return INSTRUCTIONS
-    parts = [HOLDS, CLAIM_LABEL if "claim" in switches else ROW_LABEL]
+    parts = [HOLDS, label_sentence(switches)]
     if "byhand" in switches:
         parts.append(BY_HAND)
     return " ".join(parts + [ENDS])
 
 
 def definitions(switches: frozenset = frozenset()) -> list[dict]:
-    if "ambig" not in switches:
+    if not {"ambig", "stamp", "codelast"} & set(switches):
         return DEFINITIONS
     out = []
     for d in DEFINITIONS:
-        if d["name"] == "about":
+        if d["name"] == "code" and "codelast" in switches:
+            d = {**d, "description": d["description"] + CODE_ROWS}
+        if d["name"] == "about" and "ambig" in switches:
             props = dict(d["inputSchema"]["properties"])
             props = {**{k: v for k, v in props.items() if k not in ("image", "offset")}, "board": BOARD_OF_NAME,
                      **{k: props[k] for k in ("image", "offset")}}
             d = {**d, "inputSchema": {**d["inputSchema"], "properties": props}}
         out.append(d)
-    return out
+    return out + ([LABEL] if "stamp" in switches else [])

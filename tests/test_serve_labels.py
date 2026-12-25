@@ -57,7 +57,7 @@ def test_every_switch_off_renders_round_one_t6_byte_for_byte(tmp_path):
 def test_switches_are_read_from_the_environment_and_default_off(tmp_path):
     repo, stores = sc.make(tmp_path)
     assert sc.t6(repo, stores).switches == frozenset()
-    on = sc.t6(repo, stores, ATLAS_CLAIM=ON, ATLAS_AMBIG="1", ATLAS_ABSENT="yes", ATLAS_BYHAND="true")
+    on = sc.t6(repo, stores, ATLAS_CLAIM=ON, ATLAS_AMBIG="1", ATLAS_ABSENT="yes", ATLAS_BYHAND="true", ATLAS_STAMP="On", ATLAS_CODE_LAST="YES")
     assert on.switches == frozenset(tools.SWITCHES)
     assert sc.t6(repo, stores, ATLAS_CLAIM="off", ATLAS_AMBIG="").switches == frozenset()
 
