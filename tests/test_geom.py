@@ -115,6 +115,14 @@ class Sheet:
         self.page.draw_polyline(pts, color=self.h.port_stroke, fill=self.h.port_fill, width=0.24, closePath=True)
         self.page.insert_text((x + 3, y + 2), name, fontname="helv", fontsize=FS, color=self.h.port_stroke)
 
+    def supply(self, at, name: str | None):
+        x, y = at
+        c, w = self.h.power, 0.72
+        self.page.draw_line((x, y), (x, y - 5), color=c, width=w)
+        self.page.draw_line((x - 6, y - 5), (x + 6, y - 5), color=c, width=w)
+        if name:
+            self.page.insert_text((x - 8, y - 8), name, fontname="helv", fontsize=FS, color=c)
+
 
 def draw_main(S: Sheet, wires: bool = True, bridge: bool = False) -> None:
     pg = S.page
@@ -390,6 +398,74 @@ def test_geometry_missing_is_not_a_disagreement(tmp_path):
     g = nl["counts"]["geometry"]
     assert g["pages_traced"] == 0 and g["sheet_nets_disagree"] == 0 and g["sheet_nets_geometry_missing"] == 13
     assert nl["method"] == "smartpdf-outline"
+
+
+RAIL_SHEETS = {
+    "Rails": {"page": 1, "components": {r: [f"{r}-1", f"{r}-2"] for r in ("R11", "R12", "R13")}, "nets": {
+        "VRAW": {"pins": ["R11-1", "R12-1", "R13-1"]},
+        "NetR11_2": {"pins": ["R11-2"]},
+        "NetR12_2": {"pins": ["R12-2"]},
+        "NetR13_2": {"pins": ["R13-2"]},
+    }},
+    "Load": {"page": 2, "components": {"C21": ["C21-1", "C21-2"]}, "nets": {
+        "+VREG": {"pins": ["C21-1"]},
+        "GND": {"pins": ["C21-2"]},
+    }},
+}
+
+
+def build_rails(path: Path, *, raw_named: bool = True, sense_label: bool = False) -> Path:
+    doc = pymupdf.open()
+    for _ in range(2):
+        doc.new_page(width=600, height=400)
+    S = Sheet(doc[0], ALT, set(), set())
+    S.supply((100, 60), "VRAW" if raw_named else None)
+    S.wire((100, 60), (100, 100), (140, 100))
+    S.resistor("R11", (140, 100))
+    for top in (60, 180):
+        S.supply((300, top), "+VREG")
+        S.wire((300, top), (300, top + 40), (340, top + 40))
+        S.resistor("R12" if top == 60 else "R13", (340, top + 40))
+    if sense_label:
+        S.label("VSENSE", (310, 100))
+    L = Sheet(doc[1], ALT, set(), set())
+    L.resistor("C21", (100, 60), vertical=True)
+    L.wire((100, 60), (100, 40))
+    L.supply((100, 40), "+VREG")
+    L.wire((100, 100), (100, 120))
+    L.ground((100, 120))
+    doc.set_toc(toc(RAIL_SHEETS))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_a_wire_group_drawn_on_another_power_port_takes_that_net(tmp_path):
+    nl, _ = sp.parse(build_rails(tmp_path / "rails.pdf"), "T")
+    for ref in ("R12", "R13"):
+        P = nl["components"][ref]["pins"]["1"]
+        assert (P["net"], P["outline_net"], P["crosscheck"]) == ("+VREG", "VRAW", "agree")
+    assert nl["components"]["R11"]["pins"]["1"]["net"] == "VRAW"
+    assert "outline_net" not in nl["components"]["R11"]["pins"]["1"]
+    assert nl["nets"]["+VREG"]["pins"] == ["C21-1", "R12-1", "R13-1"]
+    assert nl["nets"]["+VREG"]["sheets"] == ["Load", "Rails"]
+    assert nl["nets"]["VRAW"]["pins"] == ["R11-1"] and nl["nets"]["VRAW"]["crosscheck"] == "agree"
+    iss = [i for i in nl["issues"] if i.startswith("geometry power port +VREG")]
+    assert len(iss) == 1 and "R12-1, R13-1" in iss[0] and "net VRAW" in iss[0] and "page 1" in iss[0]
+    assert sp.classify_issue(iss[0], nl["sheets"])["kind"] == "geometry-power-port"
+    assert not any(i.startswith("geometry disagrees") for i in nl["issues"])
+
+
+def test_the_outline_stays_without_geometry_or_without_a_plain_power_port_conflict(tmp_path):
+    nl, _ = sp.parse(build_rails(tmp_path / "rails.pdf"), "T", geometry=False)
+    assert nl["components"]["R12"]["pins"]["1"]["net"] == "VRAW" and nl["nets"]["VRAW"]["pins"] == ["R11-1", "R12-1", "R13-1"]
+    for case, kw in (("unnamed", {"raw_named": False}), ("labelled", {"sense_label": True})):
+        nl, _ = sp.parse(build_rails(tmp_path / f"{case}.pdf", **kw), "T")
+        assert nl["nets"]["VRAW"]["pins"] == ["R11-1", "R12-1", "R13-1"], case
+        assert nl["nets"]["+VREG"]["pins"] == ["C21-1"], case
+        assert "outline_net" not in nl["components"]["R12"]["pins"]["1"], case
+        assert nl["nets"]["VRAW"]["crosscheck"] == "disagree", case
+        assert not any(i.startswith("geometry power port") for i in nl["issues"]), case
 
 
 def test_cli_writes_geometry_json_deterministically(pdf, tmp_path):

@@ -2,8 +2,7 @@
 
 Today this rung is the independent cross-check of rung 2 (the embedded Smart-PDF
 netlist, `smartpdf.py`): `schematic` runs both and marks every net and pin
-`crosscheck: agree | disagree | geometry-missing`. The embedded netlist stays
-the source of truth; geometry never changes it. Later this rung is the
+`crosscheck: agree | disagree | geometry-missing`. Later this rung is the
 fallback for a PDF that has no embedded netlist.
 
 What connects, and why. Each rule is the EDA tool's own connectivity rule as it
@@ -931,6 +930,54 @@ def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[s
               "sheet_nets_named", "pairs", "geometry_pairs", "false_pairs", "missed_pairs"):
         counts.setdefault(k, 0)
     return {"sheet_nets": sheet_rows, "nets": net_status, "pins": pin_status, "counts": counts, "issues": issues}
+
+
+def power_port_moves(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> list[dict[str, Any]]:
+    moves: list[dict[str, Any]] = []
+    by_page: dict[int, list[str]] = defaultdict(list)
+    for s, pg in tr["sheets"].items():
+        by_page[pg].append(s)
+    for pg in sorted(by_page):
+        T = tr["pages"].get(pg) or tr["pages"].get(str(pg))
+        if T is None or not T["traced"]:
+            continue
+        g_of = {p: gi for gi, n in enumerate(T["nets"]) for p in n["pins"]}
+        t_of = {p: net for s in by_page[pg] for net, N in outline[s]["nets"].items() for p in N["pins"]}
+        for s in sorted(by_page[pg], key=sp.natural_key):
+            for net in sorted(outline[s]["nets"], key=sp.natural_key):
+                groups: dict[int, list[str]] = defaultdict(list)
+                for p in outline[s]["nets"][net]["pins"]:
+                    if p in g_of:
+                        groups[g_of[p]].append(p)
+                if len(groups) < 2 or not any(net in T["nets"][g]["power"] for g in groups):
+                    continue
+                for g in sorted(groups):
+                    G = T["nets"][g]
+                    if len(G["power"]) != 1 or G["power"][0] == net or G["labels"] or G["ports"]:
+                        continue
+                    drawn = G["power"][0]
+                    if {t_of[q] for q in G["pins"] if q in t_of} - {net, drawn}:
+                        continue
+                    moves.append({"sheet": s, "page": pg, "outline_net": net, "net": drawn,
+                                  "pins": sorted(groups[g], key=sp.natural_key)})
+    return moves
+
+
+def move_pins(outline: dict[str, dict[str, Any]], moves: Iterable[dict[str, Any]]) -> dict[str, str]:
+    moved: dict[str, str] = {}
+    for m in moves:
+        nets = outline[m["sheet"]]["nets"]
+        nets[m["outline_net"]]["pins"] = [p for p in nets[m["outline_net"]]["pins"] if p not in m["pins"]]
+        nets.setdefault(m["net"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})["pins"] += m["pins"]
+        moved.update({p: m["outline_net"] for p in m["pins"]})
+    return moved
+
+
+def move_issue(m: dict[str, Any]) -> str:
+    return (f"geometry power port {m['net']} on net {m['outline_net']}, sheet {m['sheet']} page {m['page']}: "
+            f"the outline lists {', '.join(m['pins'])} on net {m['outline_net']}, the drawing wires them to power port "
+            f"{m['net']} apart from {m['outline_net']}'s own power port; they are on {m['net']} "
+            f"(outline_net {m['outline_net']})")
 
 
 def apply(nl: dict[str, Any], xc: dict[str, Any], tr: dict[str, Any]) -> None:

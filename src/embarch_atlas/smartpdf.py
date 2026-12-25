@@ -33,8 +33,7 @@ Derived here, with the rule stated where it is applied:
 Rung 3 (`geom.py`, geometry traced from the drawing) runs after this one as its
 independent cross-check: every net and pin gets `crosscheck`, disagreements go
 to `issues`, and `method` gains `+geometry` when a net agrees and none
-disagrees. The embedded netlist stays the source of truth; geometry never
-changes it.
+disagrees.
 
 A PDF without net bookmarks is refused: the geometric rung does not yet run on
 its own (it names pins from the anchors and the outline's pin list), the vision
@@ -898,6 +897,16 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
             for _, pin in pins:
                 P["pins"].setdefault(pin, {"name": None, "net": None})
 
+    tr = None
+    moved: dict[str, str] = {}
+    if geometry:
+        from . import geom
+
+        tr = geom.trace(doc, sheets)
+        moves = geom.power_port_moves(sheets, tr)
+        moved = geom.move_pins(sheets, moves)
+        issues += [geom.move_issue(m) for m in moves]
+
     # board nets: one per name, then nets that meet through the same off-sheet port are one net
     refs = set(phys)
     channels = read_channels(sheets, sheet_repeats(doc, sheets), issues)
@@ -915,6 +924,8 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
                     issues.append(f"pin {ref}-{pin} is on two nets: {cur}, {net}")
                     continue
                 phys[ref]["pins"][pin]["net"] = net
+                if pid in moved:
+                    phys[ref]["pins"][pin]["outline_net"] = moved[pid]
             else:
                 issues.append(f"net {net} lists pin {pid}, which no component lists")
 
@@ -1065,10 +1076,7 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
         "issues": sorted(set(issues), key=natural_key),
     }
     geo = None
-    if geometry:
-        from . import geom
-
-        tr = geom.trace(doc, sheets)
+    if tr is not None:
         xc = geom.crosscheck(sheets, tr)
         geom.apply(netlist, xc, tr)
         geo = geom.report(tr, xc, board, netlist["source"])
@@ -1160,6 +1168,7 @@ def render_parts_md(nl: dict[str, Any], bom: list[dict[str, Any]]) -> str:
 
 _ISSUE_PATTERNS = (   # (kind, regex with optional net / sheets / page groups), first match wins
     ("geometry-disagrees", re.compile(r"^geometry disagrees on net (?P<net>.+?), sheet (?P<sheets>.+?) page (?P<page>\d+): ")),
+    ("geometry-power-port", re.compile(r"^geometry power port .+? on net (?P<net>.+?), sheet (?P<sheets>.+?) page (?P<page>\d+): ")),
     ("geometry-unanchored", re.compile(r"^geometry: \d+ pin\(s\) on page (?P<page>\d+) have no anchor word")),
     ("port-no-partner", re.compile(r"^port .+? on sheet (?P<sheets>.+?) \(net (?P<net>.+?)\) has no partner")),
     ("label-only-join", re.compile(r"^net (?P<net>.+?) reaches sheet\(s\) (?P<sheets>.+?) only through a net label")),
