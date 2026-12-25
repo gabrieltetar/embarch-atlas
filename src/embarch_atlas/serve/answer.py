@@ -21,6 +21,7 @@ LABEL_TOOL = "label"
 UNVERIFIED = "llm-unverified"
 CODE_LAST = "codelast"
 WRITE_KINDS = ("assign", "regop")
+WRITE_OPS = ("set", "clear", "modify", "write", "toggle")
 MEMBER = re.compile(r"^[A-Za-z_]\w*(?:\[[^\]]*\])*(?:\.|->)(.+)$")
 CITE_SPLIT = re.compile(r"[\s,]+")
 ROW, HOP = "row", "walk hop"
@@ -125,6 +126,8 @@ def write_key(f: Mapping[str, Any]) -> tuple | None:
         return None
     v = f.get("v") or {}
     if f["kind"] == "regop":
+        if v.get("op") not in WRITE_OPS:
+            return None
         what = v.get("field") or v.get("reg") or (f"{v.get('periph') or v.get('via') or ''}.{v.get('on')}" if v.get("on") else None)
         return (v.get("in"), "regop", str(what)) if what else None
     m = MEMBER.match(str(v.get("target") or ""))

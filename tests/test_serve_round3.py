@@ -92,6 +92,13 @@ def test_code_last_leaves_a_plain_variable_alone(tmp_path):
     assert rows[rows.index(DRAFT_FIRST) + 1] == DRAFT_LAST
 
 
+def test_code_last_takes_no_register_read_for_a_write(tmp_path):
+    read = [sc.kiln_statement("regop", "RCC.APBENR1!2", 16, {**sc.KILN_ENABLE, "op": "read"})]
+    s = sc.t6(*sc.make(tmp_path, sc.kiln_facts() + read), ATLAS_BYHAND=ON, ATLAS_CODE_LAST=ON)
+    rows = addresses(text(s, "code", {"symbol": "kiln_start", "image": "img:app"}))
+    assert rows[rows.index(ENABLE_FIRST) + 1] == ENABLE_LAST and "regop:app:kiln_start>RCC.APBENR1!2" not in rows
+
+
 def test_code_last_says_what_a_guard_row_and_a_write_row_hold(kiln):
     s = sc.t6(*kiln, ATLAS_BYHAND=ON, ATLAS_CODE_LAST=ON)
     code = next(d for d in s.definitions() if d["name"] == "code")
