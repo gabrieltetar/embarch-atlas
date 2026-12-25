@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, TextIO
 
 from . import answer as ans
+from . import cache as cache_mod
 from . import frozen, index, lookups, tools
 from . import stores as stores_mod
 from .fresh import Freshness
@@ -30,7 +31,8 @@ SWITCH_ON = ("1", "on", "yes", "true")
 class Server:
     def __init__(self, stores_dir: Path, repo: Path, roots: Mapping[str, str] | None = None, aliases: Mapping[str, str] | None = None,
                  build: Path | None = None, miss_log: str | None = MISS_LOG, index_dir: Path | None = None, rows: int = DEFAULT_ROWS,
-                 footer: str = "full", surface: str = "lookups", offered: str | None = None, switches: frozenset = frozenset()):
+                 footer: str = "full", surface: str = "lookups", offered: str | None = None, switches: frozenset = frozenset(),
+                 held: Path | None = None):
         self.stores_dir = Path(stores_dir)
         self.repo = Path(repo)
         self.aliases = dict(aliases or {})
@@ -40,7 +42,8 @@ class Server:
         self.offered = [x.strip() for x in (offered or "").split(",") if x.strip()] or None
         self.switches = frozenset(x for x in switches if x in tools.SWITCHES)
         self.miss_path = (self.stores_dir / miss_log) if miss_log else None
-        self.fresh = Freshness(self.repo, roots, build)
+        self.held = Path(held) if held else None
+        self.fresh = Freshness(self.repo, roots, build, self.held)
         self.sql = index.Sql(self.stores_dir, index_dir)
         self.lock = threading.RLock()
         self._stores: dict | None = None
@@ -57,14 +60,27 @@ class Server:
         head = stores_mod.head_of(self.repo)
         if self._head is not None and self._head[0] == head and self._head[1] in self._views:
             return self._views[self._head[1]]
-        state = stores_mod.select(self.stores(), self.repo, self.aliases)
-        if state is None:
-            return None, None
+        found = self.held_view() if self.held is not None and self._stores is None else None
+        if found is not None:
+            state, ix = found
+            self._views.setdefault(state.content(), found)
+        else:
+            state = stores_mod.select(self.stores(), self.repo, self.aliases)
+            if state is None:
+                return None, None
         key = state.content()
         if key not in self._views:
             self._views[key] = (state, Index(state))
         self._head = (head, key)
         return self._views[key]
+
+    def held_view(self) -> tuple[stores_mod.State, Index] | None:
+        manifests = stores_mod.load_manifests(self.stores_dir)
+        p = stores_mod.pick(manifests, self.repo, self.aliases)
+        if p is None:
+            return None
+        known = self._views.get(stores_mod.content_key([manifests[n] for n in p.names], p.matched))
+        return known if known is not None else cache_mod.load_view(self.held, p, manifests)
 
     def warm(self) -> None:
         with self.lock:
@@ -213,7 +229,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 def from_args(a: argparse.Namespace) -> Server:
     return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log, a.index_dir,
                   int(os.environ.get("ATLAS_ROWS", DEFAULT_ROWS)), os.environ.get("ATLAS_FOOTER", "full"),
-                  os.environ.get("ATLAS_SURFACE", "lookups"), os.environ.get("ATLAS_OFFERED"), switches_from(os.environ))
+                  os.environ.get("ATLAS_SURFACE", "lookups"), os.environ.get("ATLAS_OFFERED"), switches_from(os.environ),
+                  os.environ.get(cache_mod.ENV) or None)
 
 
 def switches_from(env: Mapping[str, str]) -> frozenset:

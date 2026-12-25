@@ -7,6 +7,7 @@ from typing import Any, Callable, Mapping
 
 from ..factstore import readers
 from ..factstore import store as st
+from . import cache as cache_mod
 from . import stores as stores_mod
 
 FILE_KINDS = ("file", "document", "translation", "declaration")
@@ -92,6 +93,10 @@ def check(store: st.Store, repo: Path, extra: Mapping[str, str], build: Path | N
         seen = readers.versions(store, roots)
     except Exception as e:
         return Check(lambda f: dict(UNKNOWN, why=f"{type(e).__name__}"), ["all: the reader's versions() failed"], roots)
+    return checked(store, roots, seen)
+
+
+def checked(store: st.Store, roots: dict[str, Path], seen: Mapping[str, Any]) -> Check:
     versions = dict(seen["versions"])
     unseen, unchecked = [], set()
     for sid in seen["unseen"]:
@@ -105,12 +110,13 @@ def check(store: st.Store, repo: Path, extra: Mapping[str, str], build: Path | N
 
 
 class Freshness:
-    def __init__(self, repo: Path, extra: Mapping[str, str] | None = None, build: Path | None = None):
+    def __init__(self, repo: Path, extra: Mapping[str, str] | None = None, build: Path | None = None, held: Path | None = None):
         self.repo = Path(repo)
         self.extra = dict(extra or {})
         self.build = build
         self.cache: dict[tuple[str, str], Check] = {}
         self.stamp: str | None = None
+        self.held = cache_mod.Fresh(held) if held is not None else None
 
     def refresh(self) -> str:
         self.stamp = stores_mod.tree_stamp(self.repo)
@@ -121,8 +127,19 @@ class Freshness:
         key = (str(store.manifest.get("content")), stamp)
         if key not in self.cache:
             self.cache = {k: v for k, v in self.cache.items() if k[1] == stamp}
-            self.cache[key] = check(store, self.repo, self.extra, self.build)
+            self.cache[key] = self.computed(store, stamp)
         return self.cache[key]
+
+    def roots(self, store: st.Store) -> dict[str, Path]:
+        return roots_for(store, self.repo, self.extra, self.build)
+
+    def computed(self, store: st.Store, stamp: str) -> Check:
+        if self.held is not None:
+            roots = self.roots(store)
+            entry = self.held.lookup(store, roots, stamp)
+            if entry is not None and entry["error"] is None:
+                return checked(store, roots, entry["seen"])
+        return check(store, self.repo, self.extra, self.build)
 
     def mark(self, store: st.Store | None, fact: Mapping[str, Any]) -> dict:
         if store is None:

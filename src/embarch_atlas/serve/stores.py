@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -49,14 +50,22 @@ def tree_stamp(repo: Path) -> str:
     return st.digest(st.canon([head_of(repo), rows]))
 
 
-def load_all(folder: Path) -> dict[str, st.Store]:
+def store_dirs(folder: Path) -> dict[str, Path]:
     folder = Path(folder)
     found = {}
     if (folder / st.MANIFEST).is_file():
-        found[folder.name] = st.Store.load(folder)
+        found[folder.name] = folder
     for p in sorted(folder.glob("*/" + st.MANIFEST)):
-        found[p.parent.name] = st.Store.load(p.parent)
+        found[p.parent.name] = p.parent
     return found
+
+
+def load_all(folder: Path) -> dict[str, st.Store]:
+    return {name: st.Store.load(root) for name, root in store_dirs(folder).items()}
+
+
+def load_manifests(folder: Path) -> dict[str, st.Store]:
+    return {name: st.Store(json.loads(st.read_text(root / st.MANIFEST)), [], [], root=root) for name, root in store_dirs(folder).items()}
 
 
 def firmware_commit(store: st.Store) -> str | None:
@@ -175,10 +184,23 @@ class State:
         return self.origin.get(id(fact))
 
     def content(self) -> str:
-        return st.digest(st.canon(sorted(str(s.manifest.get("content")) for s in self.stores)) + str(self.matched))
+        return content_key(self.stores, self.matched)
 
 
-def select(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str] | None = None) -> State | None:
+def content_key(stores: Iterable[st.Store], matched: bool) -> str:
+    return st.digest(st.canon(sorted(str(s.manifest.get("content")) for s in stores)) + str(matched))
+
+
+@dataclass
+class Pick:
+    names: list[str]
+    head: str | None
+    label: str
+    matched: bool
+    held_labels: list[str]
+
+
+def pick(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str] | None = None) -> Pick | None:
     if not stores:
         return None
     aliases = dict(aliases or {})
@@ -186,9 +208,16 @@ def select(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str
     held = sorted({label_of(s) for s in stores.values()})
     at = sorted(n for n, s in stores.items() if resolves_to(repo, label_of(s), head or "", aliases))
     if at:
-        return State(at, [stores[n] for n in at], head, label_of(stores[at[0]]), True, held)
+        return Pick(at, head, label_of(stores[at[0]]), True, held)
     names = newest(stores)
-    return State(names, [stores[n] for n in names], head, label_of(stores[names[0]]), False, held)
+    return Pick(names, head, label_of(stores[names[0]]), False, held)
+
+
+def select(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str] | None = None) -> State | None:
+    p = pick(stores, repo, aliases)
+    if p is None:
+        return None
+    return State(p.names, [stores[n] for n in p.names], p.head, p.label, p.matched, p.held_labels)
 
 
 def parse_pairs(items: Iterable[str]) -> dict[str, str]:
