@@ -395,6 +395,70 @@ def test_a_circle_around_a_crossing_is_no_hop(tmp_path):
     assert net_of(T, "U1-2")["pins"] == ["R4-1", "U1-2"] and net_of(T, "R5-2")["pins"] == ["R5-2"]
 
 
+def build_unnamed(path: Path, *, joined: bool = False, mark: bool = False) -> Path:
+    """C51-2 and C52-2 on named grounds, C53-2 by a short wire on a sideways ground symbol with no name. `joined` wires
+    R51-1, on a net of its own, to C53-2; `mark` puts a no-connect marker on C54-2, the only pin of its net and right
+    on another unnamed symbol."""
+    doc = pymupdf.open()
+    S = Sheet(doc.new_page(width=600, height=400), ALT, set(), set())
+
+    def sideways(x: float, y: float) -> None:
+        S.page.draw_line((x, y), (x + 5, y), color=ALT.power, width=0.72)
+        for i, half in enumerate((6, 4, 2)):
+            S.page.draw_line((x + 5 + 2 * i, y - half), (x + 5 + 2 * i, y + half), color=ALT.power, width=0.72)
+
+    for ref, x in (("C51", 100), ("C52", 160)):
+        S.resistor(ref, (x, 100), vertical=True)
+        S.wire((x, 140), (x, 160))
+        S.ground((x, 160))
+    S.resistor("C53", (260, 100))
+    S.wire((300, 100), (312, 100))
+    sideways(312, 100)
+    nets = {"GND": ["C51-2", "C52-2", "C53-2"], **{f"Net{r}_1": [f"{r}-1"] for r in ("C51", "C52", "C53")}}
+    refs = ["C51", "C52", "C53"]
+    if joined:
+        S.resistor("R51", (300, 60), vertical=False)
+        S.wire((300, 60), (300, 100))
+        nets |= {"NetR51_1": ["R51-1"], "NetR51_2": ["R51-2"]}
+        refs.append("R51")
+    if mark:
+        S.resistor("C54", (260, 200))
+        sideways(300, 200)
+        for d in (-2.9, 2.9):
+            S.page.draw_line((297.1, 200 - d), (302.9, 200 + d), color=(1.0, 0.0, 0.0), width=0.24)
+        nets |= {"NetC54_1": ["C54-1"], "NetC54_2": ["C54-2"]}
+        refs.append("C54")
+    doc.set_toc(toc({"Gnd": {"page": 1, "components": {r: [f"{r}-1", f"{r}-2"] for r in refs},
+                             "nets": {n: {"pins": ps} for n, ps in nets.items()}}}))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_a_pad_on_an_unnamed_power_symbol_is_an_unknown_connection_and_no_split(tmp_path):
+    p = build_unnamed(tmp_path / "g.pdf")
+    T = geom.trace(p, outline_of(p))["pages"][1]
+    assert net_of(T, "C53-2") == {"pins": ["C53-2"], "labels": [], "ports": [], "power": [], "power_unnamed": True}
+    assert T["counts"]["power_ports_unnamed"] == 1
+    nl, _ = sp.parse(p, "T")
+    marks = {f"{r}-{n}": P["crosscheck"] for r, C in nl["components"].items() for n, P in C["pins"].items()}
+    assert marks.pop("C53-2") == "geometry-missing" and set(marks.values()) == {"agree"}
+    assert nl["nets"]["GND"]["crosscheck"] == "geometry-missing" and disputed(nl) == []
+    assert not any(i.startswith("geometry disagrees") for i in nl["issues"])
+
+
+def test_a_pin_of_another_net_on_the_unnamed_symbol_is_still_a_conflict(tmp_path):
+    nl, _ = sp.parse(build_unnamed(tmp_path / "g.pdf", joined=True), "T")
+    assert nl["components"]["C53"]["pins"]["2"]["crosscheck"] == nl["components"]["R51"]["pins"]["1"]["crosscheck"] == "disagree"
+    assert disputed(nl) == ["C53-2"] and nl["nets"]["GND"]["crosscheck"] == "disagree"
+
+
+def test_a_marker_on_a_pin_that_meets_an_unnamed_power_symbol_is_no_no_connect(tmp_path):
+    nl, _ = sp.parse(build_unnamed(tmp_path / "g.pdf", mark=True), "T")
+    assert not any("no_connect" in P for C in nl["components"].values() for P in C["pins"].values())
+    assert any("no-connect marker on net NetC54_2" in i and i.endswith("connects to a power symbol with no name") for i in nl["issues"])
+
+
 def test_hot_ends_and_pin_confidence(pdf):
     T = geom.trace(pdf, outline_of(pdf))["pages"][1]
     P = T["pins"]

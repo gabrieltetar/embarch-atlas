@@ -851,11 +851,13 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
     clusters: dict[Any, list[str]] = defaultdict(list)
     for pid in pins:
         clusters[uf.f(("p", pid))].append(pid)
+    unnamed = {uf.f(P["hits"][0]) for P in power if not P["name"]}
     nets = []
     for root, ps in clusters.items():
         nm = by_root.get(root, {"label": set(), "port": set(), "power": set()})
         nets.append({"pins": sorted(ps, key=sp.natural_key), "labels": sorted(nm["label"]),
-                     "ports": sorted(nm["port"]), "power": sorted(nm["power"])})
+                     "ports": sorted(nm["port"]), "power": sorted(nm["power"]),
+                     **({"power_unnamed": True} if root in unnamed else {})})
     nets.sort(key=lambda n: sp.natural_key(n["pins"][0]))
 
     # ---- no-connect markers: on a pin's hot end, else on a wire end that meets nothing
@@ -944,6 +946,30 @@ def placed_pins(T: dict[str, Any], t_of: dict[str, str]) -> set[str]:
     return {p for p, P in T["pins"].items() if P["conf"] != "low" and len(nets[spot[p]]) == 1}
 
 
+def unknown_groups(T: dict[str, Any], t_of: dict[str, str], g_of: dict[str, int]) -> set[int]:
+    """The traced nets that show an unknown connection and not a split.
+
+    Such a traced net touches a power symbol whose name the page does not give, so what else it joins is not known. It
+    counts as one when its pins are part of one outline net that has other pins elsewhere, and nothing names it (a power
+    port, or the outline net's own name on a label or port). It stays evidence with pins of two outline nets, a conflict,
+    and where the net's other pins are on a power port of another name only: there the outline net itself is in doubt.
+    """
+    here: dict[int, set[str]] = defaultdict(set)
+    spread: dict[str, set[int]] = defaultdict(set)
+    for p, g in g_of.items():
+        if p in t_of:
+            here[g].add(t_of[p])
+            spread[t_of[p]].add(g)
+    out = set()
+    for g, nets in here.items():
+        G, net = T["nets"][g], next(iter(nets))
+        others = {x for h in spread[net] - {g} for x in T["nets"][h]["power"]}
+        if G.get("power_unnamed") and not G["power"] and len(nets) == 1 and len(spread[net]) > 1 \
+                and net not in G["labels"] + G["ports"] and (not others or net in others):
+            out.add(g)
+    return out
+
+
 def disputed_pins(t_of: dict[str, str], g_of: dict[str, int], spot: dict[str, tuple]) -> set[str]:
     """The pins a disagreement is about, among those the outline (`t_of`: pin -> net) and the drawing (`g_of`: pin ->
     traced net) both place. Groups are sized by points (`spot`), not pins: a stack of pads is drawn once, so it is
@@ -984,14 +1010,15 @@ def disputed_pins(t_of: dict[str, str], g_of: dict[str, int], spot: dict[str, tu
 def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[str, Any]:
     """Per sheet net and per pin pair: does the geometry partition the located pins as the outline does?
 
-    A pin is located when the trace gives it a position that is evidence (`placed_pins`).
+    A pin is located when the trace gives it a position that is evidence (`placed_pins`) and
+    does not leave its connection unknown (`unknown_groups`).
 
     A sheet net (the outline's net on one sheet, with at least one pin there):
     - `agree`: every pin located, all in one geometry net that holds no other pin;
     - `disagree`: its located pins are split over several geometry nets, or their
       geometry net also holds pins of another outline net (a false pin pair);
     - `geometry-missing`: no disagreement, but a pin was not located (no anchor, or a
-      position that is no evidence), or the page has no wires to trace.
+      position that is no evidence, or a power symbol with no name), or the page has no wires to trace.
     A board net rolls up its sheet nets: any disagree -> disagree, else any missing -> missing.
     Pairs count pins both located on one page: `false_pairs` joined by geometry but not by
     the outline, `missed_pairs` the reverse. A pin's own mark covers its whole sheet net;
@@ -1026,6 +1053,8 @@ def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[s
                 for p in n["pins"]:
                     if p in placed:
                         g_of[p] = gi
+            unknown = unknown_groups(T, t_of, g_of)
+            g_of = {p: g for p, g in g_of.items() if g not in unknown}
         located = {p for p in t_of if p in g_of}
         disputed |= disputed_pins(t_of, {p: g_of[p] for p in located}, pin_spots(T))
         cell: Counter = Counter((t_of[p], g_of[p]) for p in located)
@@ -1183,8 +1212,8 @@ def apply(nl: dict[str, Any], xc: dict[str, Any], tr: dict[str, Any]) -> None:
 def no_connects(nl: dict[str, Any], tr: dict[str, Any]) -> tuple[list[str], list[str]]:
     """The pins a no-connect marker leaves open, and an issue for each marker on a pin that does connect.
 
-    A pin counts when it has a position of its own, is alone on its traced net with no port or power port there, and the
-    netlist gives it no net or a net of one pin. A marker nothing can be said about (on no pin, or on one with no
+    A pin counts when it has a position of its own, is alone on its traced net with no port or power port there, named or
+    not, and the netlist gives it no net or a net of one pin. A marker nothing can be said about (on no pin, or on one with no
     position) is neither.
     """
     comps, nets = nl["components"], nl["nets"]
@@ -1204,9 +1233,10 @@ def no_connects(nl: dict[str, Any], tr: dict[str, Any]) -> tuple[list[str], list
             listed = [p for p in (nets.get(net) or {"pins": []})["pins"] if p != pid]
             G = next(n for n in T["nets"] if pid in n["pins"])
             drawn = [p for p in G["pins"] if p != pid]
-            if listed or G["ports"] or G["power"] or any(p in placed for p in drawn):
+            if listed or G["ports"] or G["power"] or G.get("power_unnamed") or any(p in placed for p in drawn):
                 others = sorted({*listed, *drawn}, key=sp.natural_key)
-                to = others[:4] + (["..."] if len(others) > 4 else []) + [f"port {x}" for x in G["ports"] + G["power"]]
+                to = others[:4] + (["..."] if len(others) > 4 else []) + [f"port {x}" for x in G["ports"] + G["power"]] \
+                    + ["a power symbol with no name"] * G.get("power_unnamed", False)
                 issues.append(f"geometry no-connect marker on net {net or '-'}, sheet {sheet} page {pg}: the marker at "
                               f"{_fmt_at(M['at'])} is on {pid}{chr(39) + 's wire' if M['on'] == 'wire' else ''}, which connects to "
                               + ", ".join(to))

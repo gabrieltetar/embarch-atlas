@@ -1088,6 +1088,8 @@ First match wins; each rung cross-checks the one above.
    each keeps the outline's net as `outline_net`, and a `geometry power port` issue says so.
    A pin with `low` confidence, or traced to the same point as a pin of its part on another net, never moves, and is no
    evidence in the cross-check (`geometry-missing`). Pads of one net stacked on one point are ordinary evidence.
+   Neither is a wire group on a power symbol whose name the sheet does not print, when it would only split its net: what
+   else it joins is unknown, so its pins read `geometry-missing`. With pins of two nets it is still a conflict.
    A no-connect marker (a small thin red cross; another tool's style goes undetected) on a pin's hot end or on the free
    end of its wire sets `no_connect: true` on the pin, only when the pin is alone on its traced net and the netlist gives
    it no net or a one-pin net; on a pin that connects it is an `issues` line (`no-connect-on-net`). The field is never
