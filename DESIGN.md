@@ -63,8 +63,8 @@ All four call the `embarch-atlas` CLI for every deterministic step, and a sessio
 atlas" said in a session starts `atlas-update` rather than the session following its steps by hand. The flag is
 all-or-nothing, so a session may also start one on its own judgement, a trade-off the owner accepted. Most bumps
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
-loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the hand-read
-hook and the hand-build rule; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
+loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the
+blocking hook and its hand-build rules; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
 
 `atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
@@ -4092,6 +4092,36 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### The surface (`serve/`)
+
+The server lists six lookups: `about`, `net`, `fw`, `code`, `search`, `findings`. `about` takes any address, so every fact the state holds
+can be reached. `tools.py` holds what the agent reads on every turn, and `tests/test_serve_budget.py` holds its size: it may only shrink.
+`tests/test_serve_golden.py` compares the replies on synthetic stores with those of the variant that won the design search, and gives a
+reason for each line that differs.
+
+**A reply** is its rows, twelve a page; `absent:` lines; its walks and signal crossings; one end (`answered`, `in part: <the hop that
+failed>`, `not covered`); and one footer line. An end that is not `answered` goes in the miss log.
+
+**A walk** is a row of `serve/data/walks.toml`: a question, and the steps its answer may take, each a predicate or the inverse of one.
+`walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
+hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
+`switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
+supply role or voltage for. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
+
+**A pad and its datasheet pin** are joined in one place, `pins.record_of`, for every lookup, walk and crossing. The names must agree, case
+and the usual marks aside (`nCS`, `CS#`, `SDO` of `SDO/SA0`), and so must the number where the record gives one: the store holds no
+package, so another number may be another pin's. A pad without a name goes by number only when the records number one package. The
+datasheet's words are a row of their own, never part of the pad's row. A row that does carry text from other facts takes the weakest
+provenance of all of them.
+
+**An argument the lookup does not take** is refused in one line that names those it takes. **`unchecked:`** in the footer says how many
+roots could not be compared and the two that most of the printed facts rest on; it is left out when none does.
+
+**The printed record.** Nobody asks the agent for a label. The server writes what each reply printed to `session/printed/<id>.json` beside
+the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names
+is a `hop`, with the weaker of its own provenance and the line's. When the record cannot be written, the footer says `no record` and the
+reply still comes. Nothing removes old records.
+
 ### Firmware states (`states.py`)
 
 `<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or
@@ -4179,6 +4209,39 @@ engineer sees it, the agent does not, and it starts no turn.
 A stored run has its label from `label.transcript(lines, atlas_dir)`, or None when its last turn made no atlas call. A reply without a
 record is read back from its text, so runs stored before the records can be graded. The session file Claude Code keeps leaves out what
 subagents did; the output of `--output-format stream-json` has it.
+
+### The blocking hook (`steer.py`)
+
+The plugin runs `embarch-atlas hand-read-hook` before every read, search, shell command, web fetch, edit and lookup. A call the atlas
+answers is denied once, with the one lookup that answers it: `embarch-atlas: denied once; fw("CONFIG_X") answers this. A repeat passes.` The
+same call again passes and is logged as an override. Same means the same command, URL or arguments, by the same agent.
+
+| Denied | When |
+|---|---|
+| a schematic or datasheet PDF, read by hand or by script | a held fact cites it, and the file has the version the store read |
+| any document fetched from the web | a held fact cites it, and the URL ends in its file's or its part's name |
+| devicetree, `.conf` files, `.ioc` and init code, read or searched | the commit has a store, every file that states the fact is as built, and every name searched is held |
+| the compiled devicetree, `.config` and the ELF | the file is the build the store was made from; disassembly passes |
+| a firmware build or flash by hand | always, unless `EMBARCH_HAND_BUILD=1` is in the command, which is logged |
+
+- **Init code** is C where at least one line in ten of what is read states a binding fact: `pins.h` is, a driver is not. A search of a
+  folder counts only when its filter, or the folder, holds binding sources alone.
+- **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
+- **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
+- **After a miss**, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
+  the subject, or when the miss was the last lookup made and the file is of the kind it asked about. An older miss opens nothing else.
+- **Builds by hand**: the two rule files in `plugin/rules/` hold the pattern and the words. The hook reads them itself; the plugin calls no other program's
+  hook, because one that is missing would block every shell command. The suite's engine can read the same files. nRF5 SDK, STM32Cube and CMSIS builds are known by the `build`
+  command of the target in `atlas.toml`. It needs an atlas folder, not a store. The flash rule does not name the override, because the
+  suite's own bench rule refuses it.
+
+**What it costs.** It loads no store. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
+their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
+boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
+70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
+
+**The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a miss`, `not held`
+(a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
 
 ### The harness (`scripts/agenteval/`)
 
