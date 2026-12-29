@@ -4034,10 +4034,36 @@ from, so neither a rename nor a rework moves a key.
 A reader counts the records a source held before it drops any, as `read` rows of `store.json`:
 `{"kind":"pad","of":"board:hull","records":17}`. `of` is an image, a board, a chip or a source. The check fails when `records` is not 0
 and the store holds no such fact, and when a `coverage` row has no count beside it. A source that truly holds none says 0 and
-passes. A partial loss passes: the reader withholds the kind's coverage instead. The check cannot judge a kind its reader does not
-count: today the statements (`assign`, `regop`, `call`, `guard`) of all four readers, `const` and `remark` where a reader claims no
-coverage of them, derived kinds (`clk`, `type`), and `use`, whose slots the frame check holds. `idiom` counts the macros its reader
-recognised, not those it missed.
+passes. A partial loss passes: the reader withholds the kind's coverage instead, and `import.json` says why. Statements (`assign`,
+`regop`, `call`, `guard`) are counted and never covered. The check cannot judge a kind its reader does not count: derived kinds (`clk`,
+`type`), and `use`, whose slots the frame check holds. `idiom` counts the macros its reader recognised, not those it missed.
+
+### The readers
+
+`Ledger.cover(kind, of, sources, records, left)` is the only claim that a kind is whole, and a lookup answers "there is none" on it. `left`
+counts, by reason, what the reader saw and did not hold; any count withholds the claim and goes to `withheld` in `import.json`. That
+file also holds `unhomed` (single things no fact could take) and `account` (what the hardware import held or left).
+
+What each reader does not cover, always or when the build shows it:
+
+| Reader | Not covered |
+|---|---|
+| `zephyr` | `unit` when a compiled file lies in no tree or module of the build; a device object with no devicetree node is a `dev` gap |
+| `nrf5` | `const` (macros with arguments, the SDK's, enumerators); `sym` when a unit does not preprocess or a config macro lies outside the tree; `link` without a map |
+| `stm32cube` | `unit` when a linked source lies outside the trees; `unit` and `sym` without compile commands; the regions in `link` without a map |
+| `cmsis` | `const`, `remark` and `idiom` when something was left; `unit` and `sym` when a linked object has no source in the tree |
+
+A `-D` with two values in one image is a gap. A Zephyr application that is not itself a module takes its files from the `fw` tree all the same.
+
+**A freshness check** asks a binding once: `source_versions(sources, roots, request)` gives the version of every slice and tool, with
+each file read once and an nRF5 image analysed once, under the make settings of the stored request. None means "cannot say".
+
+**Emulated init code** (`cmsis`, `emulate.py`, needs `unicorn`). The image runs from reset to its main loop on a model of the registers, and
+the last values fill the slots the source leaves open (`how: emulated-init`). A value is proposed as soon as one step was not modelled, and
+its `basis` names the steps: a poll answered with a guess, a status register read, a write with the clock off or unknown, a reset, a stop
+before the main loop. Interrupts are never delivered. The contract lists `emulated-init` as inferred only, so all are proposed until it
+does not. `emulate: false` on the image switches it off; without `unicorn` the gaps say it did not run, so that store differs from one
+made with it.
 
 ### The hardware import
 
@@ -4075,7 +4101,8 @@ none does. One with neither reads "nothing reads this record". Files derived fro
 **A disputed pad** (`padlook.py`): the PDF's netlist and its drawing name different nets. It is `proposed` until a second look read the
 net off the sheet: a frozen `cache/llm/sl-<key>.json` with `kind: "pad"`, `verdict: "confirmed"`, `value` the pad's net and `p` a page of
 the part makes it `llm-verified`. The key covers the schematic's bytes, the pad, and the members of its nets, so a change of any lapses the
-verdict. `disputed_pads(atlas)` gives the queue rows; `second-look queue` does not ask for them yet.
+verdict. `second-look queue` asks for each such pad: the reader sees the page and the pin and is told neither net. The exact net name
+confirms, another name is a conflict that leaves the pad `proposed`, and a name that differs in spelling alone settles nothing.
 
 ### Files beside the stores
 
@@ -4143,7 +4170,7 @@ P1 file is a contract change and goes in alone.
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
 | P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
-| P3 readers | `factstore/readers/`, `factstore/{reader,ledger}.py` |
+| P3 readers | `factstore/readers/`, `factstore/{reader,ledger,emulate}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
 | P6 label | `label.py`, `labelhook.py` |
