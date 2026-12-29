@@ -11,13 +11,14 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple
 
 from . import store as st
-from . import straps
+from . import firmwarechecks, straps
 from .circuit import View, as_int, fitted, ohms, plain, tokens, view
 from .evaluation import absent_side, evaluation, named, not_run, side
 
 RULES: list[Callable] = []
 
 CLOCK_LIMIT = re.compile(r"(scl|sck|sclk|spc|serial.clock).*(freq|rate|speed)|(freq|rate|speed).*(scl|sck|sclk|serial.clock)|^f_?\(?(scl|sck|sclk)\)?$", re.I)
+OTHER_BUS = {"SPI": re.compile(r"scl(?!k)|i2c", re.I), "I2C": re.compile(r"sclk|sck|spc|spi", re.I)}
 SUPPLY_LIMIT = re.compile(r"(supply|operating|input).voltage|voltage.supply|^V_?(DD|CC|IN|S)\w*$", re.I)
 NOT_SUPPLY = re.compile(r"level|high|low|logic|offset|common|hold|thresh|dropout|ripple|output|refer|differ|digital input|pin", re.I)
 OPERATING = re.compile(r"operating.*temperature|temperature.*operating|^T_?A(MB)?$", re.I)
@@ -145,13 +146,23 @@ def pin_not_connected(name: str, c: View) -> Iterator[dict]:
     for image, uses in images(c):
         given = {p for d in c.store.select(kind="dev", image=image["id"], held=True)
                  for p in [d["v"].get("select"), *(d["v"].get("interrupts") or [])] if p}
+        header = firmwarechecks.header_labels(c, image, uses)
+        named_by = {(r.pin, plain(r.label)) for r in header}
         for use in pins(uses, "function"):
             v, pads = use["v"], c.chip_pads(use["v"]["subject"], image["part"])
+            if (v["subject"], plain(v.get("label"))) in named_by:
+                continue
             named = v.get("label") and not UNUSED.match(plain(v["label"]))
             if v["value"] == "gpio" and (named or v["subject"] in given) and pads:
                 raised = all(p["v"].get("no_connect") is True for p in pads)
                 yield evaluation(name, "pin", [use["a"]], [side(use, v.get("label") or v["value"]),
                                  side(pads[0], "no connect" if raised else pads[0]["v"].get("net"))], raised, image["id"], [use, *pads])
+        for row in header:
+            pads = c.chip_pads(row.pin, image["part"])
+            if pads and not UNUSED.match(plain(row.label)):
+                raised = all(p["v"].get("no_connect") is True for p in pads)
+                yield evaluation(name, "pin", [row.fact["a"]], [side(row.fact, row.label), side(pads[0], "no connect" if raised else pads[0]["v"].get("net"))],
+                                 raised, image["id"], [row.fact, *row.also, *pads])
 
 
 @rule("signal-vs-pad", "schematic-firmware", "a pin given an I2C or SPI signal, on a net with a named pad of that bus")
@@ -339,6 +350,21 @@ def output_vs_output(name: str, c: View) -> Iterator[dict]:
                 yield evaluation(name, "direction", [use["a"]], [side(use, "out"), side(pads[0], "drives nothing")], False, image["id"], [use, at[0], *pads])
 
 
+@rule("clock-vs-crystal", "schematic-firmware", "an oscillator the firmware starts or a slow clock it selects, and a chip pad named after an oscillator")
+def clock_vs_crystal(name: str, c: View) -> Iterator[dict]:
+    yield from firmwarechecks.clock_vs_crystal(name, c, images)
+
+
+@rule("supply-vs-inductor", "schematic-firmware", "whether the firmware turns the chip's DC/DC converter on, and a pad for its inductor")
+def supply_vs_inductor(name: str, c: View) -> Iterator[dict]:
+    yield from firmwarechecks.supply_vs_inductor(name, c, images)
+
+
+@rule("input-undriven", "schematic-reference", "a pad whose datasheet says its input must not float")
+def input_undriven(name: str, c: View) -> Iterator[dict]:
+    yield from firmwarechecks.input_undriven(name, c, images, straps.tied)
+
+
 @rule("device-vs-fitted", "schematic-firmware", "a device that represents a part of the board")
 def device_vs_fitted(name: str, c: View) -> Iterator[dict]:
     for image, _ in images(c):
@@ -456,16 +482,41 @@ def feature_no_code(name: str, c: View) -> Iterator[dict]:
 
 @rule("bus-speed-vs-limit", "firmware-reference", "a bus speed, and a device on it whose part has a clock limit")
 def bus_speed(name: str, c: View) -> Iterator[dict]:
+    """By the device the firmware names, and by the board: a part whose clock pad the bus's own clock pin reaches is on the bus."""
     for image, uses in images(c):
+        done = set()
         for dev, part, rep in devices(c, image):
-            own = next((p for p in c.shared.props.get("node:" + dev["a"].partition(":")[2], []) if p["v"]["name"] == "spi-max-frequency"), None)
+            own = next((p for p in c.shared.props.get("node:" + dev["a"].partition(":")[2], []) if p["v"]["name"] in ("spi-max-frequency", "mipi-max-frequency")), None)
             speed = own or uses.get((dev["v"].get("bus"), "speed"))
             q = speed["v"].get("quantity") if held(speed) else None
             if q is None and own and type(own["v"].get("value")) is int:
                 q = st.quantity(f"{own['v']['value']} Hz")
-            limits = [f for k in ("limit", "timing") for f in c.documents(k, part) if CLOCK_LIMIT.search(f["v"]["param"]) ]
             if fitted(part):
-                yield from against(name, image, speed, q, limits, [dev, rep, part], top_only=True)
+                done.add(part["a"])
+                yield from against(name, image, speed, q, clock_limits(c, part, str(dev["v"].get("bus"))), [dev, rep, part], True, firmwarechecks.slack(speed))
+        speeds = [(subject, use) for (subject, setting), use in sorted(uses.items()) if setting == "speed" and use["v"]["aspect"] == "periph"]
+        for subject, speed in speeds:
+            for line, role in bus_lines(subject, uses):
+                at = c.chip_net(line["v"]["subject"], image["part"]) if role in ("SCK", "SCL") else None
+                reach = c.trace(at[1]) if at else None
+                for pad in reach.pads if reach else ():
+                    part = c.facts[pad["v"]["part"]]
+                    if part["a"] in done or part["a"] == image["part"] or not c.names(pad) & BUS[role]:
+                        continue
+                    done.add(part["a"])
+                    limits, q = clock_limits(c, part, subject), speed["v"].get("quantity") if held(speed) else None
+                    if q and limits:
+                        yield from against(name, image, speed, q, limits, [part, line, at[0], pad, *reach.through], True,
+                                           firmwarechecks.slack(speed))
+                    elif part["v"].get("type"):
+                        why = f"what {subject} runs at is not held" if not q else f"no limit or timing record of {part['v']['type']} gives its clock's highest rate"
+                        yield not_run(name, [speed["a"], part["a"]], why, image["id"], "frequency")
+
+
+def clock_limits(c: View, part: Mapping[str, Any], bus: str) -> list[dict]:
+    """A part of both buses has a limit for each: the other bus's says nothing here."""
+    other = OTHER_BUS["SPI" if "SPI" in bus else "I2C"]
+    return [f for k in ("limit", "timing") for f in c.documents(k, part) if CLOCK_LIMIT.search(f["v"]["param"]) and not other.search(f["v"]["param"])]
 
 
 @rule("clock-vs-limit", "firmware-reference", "a clock's frequency, and a limit of the chip's datasheet on that clock")
@@ -479,9 +530,11 @@ def clock_vs_limit(name: str, c: View) -> Iterator[dict]:
                 yield from against(name, image, use, use["v"].get("quantity"), limits.get(subject, []), [])
 
 
-def against(name: str, image: Mapping[str, Any], fact: dict | None, q: Any, limits: list[dict], also: list[dict], top_only: bool = False) -> Iterator[dict]:
+def against(name: str, image: Mapping[str, Any], fact: dict | None, q: Any, limits: list[dict], also: list[dict], top_only: bool = False,
+            slack: Any = 1) -> Iterator[dict]:
     if r := ranged(limits, "Hz", [q], top_only):
-        yield evaluation(name, "frequency", [f["a"] for f in [fact, *also[:1]]], [side(fact, q), side(r.row, r.stated)], r.broken, image["id"],
+        raised = r.broken and not (r.over and st.amount(q) <= st.amount(r.high) * slack)
+        yield evaluation(name, "frequency", [f["a"] for f in [fact, *also[:1]]], [side(fact, q), side(r.row, r.stated)], raised, image["id"],
                          [fact, *also, *r.rows])
 
 

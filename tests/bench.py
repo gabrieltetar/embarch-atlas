@@ -11,7 +11,7 @@ Q = st.quantity
 BASE, OTHER = "hwc:kit", "hwc:kit-b"
 CHIP, SENSOR = "mk77", "type:qz310"
 SHEET, SOURCE, SHEET_OF_SENSOR, PRD = "src:doc:kit-sheet", "src:fw:board.dts", "src:doc:qz310-datasheet", "src:doc:kit-prd"
-CITES = {"board": SHEET, "binding": SOURCE, "code": SOURCE, "knowledge": SHEET_OF_SENSOR, "product": PRD}
+CITES = {"silicon": SHEET_OF_SENSOR, "board": SHEET, "binding": SOURCE, "code": SOURCE, "knowledge": SHEET_OF_SENSOR, "product": PRD}
 
 
 class Bench:

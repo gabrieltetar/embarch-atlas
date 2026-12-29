@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from ...dt import Elf
+from .. import clockmath
 from .. import store as st
 from ..hwimport import gpio_token
 from ..ledger import file_hash
@@ -79,6 +80,10 @@ IOC_EDGE = {"GPIO_MODE_IT_RISING": "rising", "GPIO_MODE_IT_FALLING": "falling", 
 IOC_DRIVE = {"GPIO_MODE_OUTPUT_PP": "push-pull", "GPIO_MODE_OUTPUT_OD": "open-drain", "GPIO_MODE_AF_PP": "push-pull",
              "GPIO_MODE_AF_OD": "open-drain"}
 IOC_LEVEL = {"GPIO_PIN_SET": "high", "GPIO_PIN_RESET": "low"}
+CLOCK_STRUCT = re.compile(r"\bRCC_(?:Osc|Clk|PeriphCLK)InitTypeDef\s+([A-Za-z_]\w*)")
+SUPPLY_CALLS = ("HAL_PWREx_ConfigSupply", "HAL_PWREx_SMPS_SetMode", "LL_PWR_ConfigSupply")
+CLOCK_OVERRIDES = ("LL_RCC_SetSysClkSource", "HAL_RCC_DeInit", "LL_RCC_DeInit")         # the clock tree is not the one the structures give
+NO_RATE = "the clock that feeds it is not worked out: the init code does not state every term, or the reader has no formula for this family"
 NO_CLOCK = "the reader reads no kernel-clock mux, and the silicon plane gives the muxes no values, so the clock that feeds a peripheral is not named"
 SOURCE_MACRO = "!source-macro"
 IOC_KEYS_FOR = {"function": ("Signal",), "direction": ("Signal",), "drive": ("GPIO_ModeDefaultOutputPP", "GPIO_Mode"),
@@ -861,6 +866,7 @@ class Image:
         self.unresolved: list[str] = []
         self.calls: dict[str, list[tuple[str, list[str], set[str], Unit]]] = {}
         self.handles: dict[str, dict] = {}
+        self.clock_init: dict[tuple[str, str], dict[str, list[tuple[str, Any, set[str], Unit]]]] = {}
         self.clock_on: dict[str, tuple[set[str], list[dict]]] = {}
         self.nvic: dict[str, dict[str, tuple[Any, set[str], list[dict]]]] = {}
         self.symb_of: dict[str, str] = {}
@@ -1779,6 +1785,7 @@ class Image:
         params.update({m.group(3): m.group(1) for m in TYPEDEF_PTR.finditer(text[open_at:close])})
         events = statements(text, masked, open_at + 1, close)
         struct: dict[str, dict[str, tuple[str, int, str]]] = {}
+        clock_structs = set(CLOCK_STRUCT.findall(masked[open_at:close]))
 
         def part(target: str) -> tuple[str, list[dict]]:
             sid = self.part_slice(rel, f.name, target) or fslice
@@ -1820,6 +1827,7 @@ class Image:
                     if member and member.group(2) in GPIO_MEMBERS:
                         struct.setdefault(member.group(1), {})[member.group(2)] = (rhs, a, sid)
                     self.handle_assign(f, lhs, rhs, sid)
+                    self.clock_assign(f, clock_structs, lhs, rhs, sid)
                 continue
             for name, args, pos in calls_in(e.text, emasked):
                 sid, cites = part("call:" + name)
@@ -1934,6 +1942,13 @@ class Image:
         else:
             member = re.sub(r"\s+", "", m.group(2))[len("Init."):]
             h["init"].setdefault(member, []).append((rhs, self.evaluate(rhs, f.unit), deps, f.unit))
+
+    def clock_assign(self, f: Func, structs: set[str], lhs: str, rhs: str, fslice: str) -> None:
+        """A member of a structure HAL_RCC_OscConfig, HAL_RCC_ClockConfig or HAL_RCCEx_PeriphCLKConfig is given."""
+        var, _, member = re.sub(r"\s+", "", lhs).partition(".")
+        if var in structs and member:
+            self.clock_init.setdefault((f.name, var), {}).setdefault(member, []).append(
+                (strip_parens(rhs), self.evaluate(rhs, f.unit), {fslice} | self.used_macros(rhs, f.unit), f.unit))
 
     def regop(self, f: Func, fn: str, lhs: str, op: str, rhs: str, source: str, params: Mapping[str, str], cites: list[dict],
               fslice: str) -> bool:
@@ -2123,6 +2138,7 @@ class Image:
     def binding_plane(self) -> None:
         self.ioc = self.read_symbols()
         self.pin_lines()
+        self.clock_lines()
         self.periph_lines()
         self.irq_lines()
 
@@ -2413,6 +2429,140 @@ class Image:
                 else:
                     self.use_gap("periph", subject, "enabled", "no clock-enable macro and no HAL init call for this peripheral was found "
                                  "in the init code", sorted(self.gpio_deps) or [self.out_elf])
+
+    # ---------------------------------------------------------------- clocks, bus rates, supply
+
+    def clock_said(self, member: str) -> tuple[str | None, Any, set[str]]:
+        """The one value the init code gives a member of its RCC structures, as text and number; `?` where two places differ. An
+        oscillator structure sets only the oscillators its type names, and its PLL only when it switches it."""
+        rows = []
+        for given in self.clock_init.values():
+            if member.startswith("PLL.") and any(r[0].endswith("_NONE") for r in given.get("PLL.PLLState", [])):
+                continue
+            kind, types = re.match(r"^(HSE|LSE|HSI48|HSI|LSI)(State|Div)$", member), given.get("OscillatorType")
+            if kind and types and not any(re.search(rf"OSCILLATORTYPE_{kind[1]}\b", r[0]) for r in types):
+                continue
+            rows += given.get(member, [])
+        deps = set().union(*(r[2] for r in rows)) if rows else set()
+        if not rows:
+            return None, None, deps
+        return (rows[0][0], rows[0][1], deps) if len({(r[0], r[1]) for r in rows}) == 1 else ("?", None, deps)
+
+    def oscillator(self, name: str, deps: set[str]) -> int | None:
+        """An oscillator's frequency, as the macro the HAL itself computes with gives it."""
+        found = {}
+        for unit in {id(r[3]): r[3] for given in self.clock_init.values() for rows in given.values() for r in rows}.values():
+            value = self.evaluate(f"{name}_VALUE", unit)
+            if type(value) is int and value > 0:
+                found.setdefault(value, set()).update(self.used_macros(f"{name}_VALUE", unit))
+        if len(found) != 1:
+            return None
+        value, used = found.popitem()
+        deps |= used
+        return value
+
+    def clock_lines(self) -> None:
+        clks = {f["v"]["name"]: f["a"] for f in self.L.facts.values() if f["kind"] == "clk" and f["v"].get("chip") == self.chip}
+        cites = [{"src": self.out_elf, "key": fn} for fn in sorted({fn for fn, _ in self.clock_init})]
+        for name in ("HSE", "LSE"):
+            state, _, deps = self.clock_said(name + "State")
+            subject = clks.get(name)
+            if subject is None or not deps:
+                continue
+            m = re.search(r"_(ON|OFF|BYPASS(?:_DIGITAL)?(?:_RTC_ONLY|_PWR)?|ON_RTC_ONLY)$", state or "")
+            if m is None:
+                self.use_gap("clock", subject, "enabled", "the init code gives it more than one state, or one the reader does not know", deps)
+                continue
+            self.use("clock", subject, "enabled", m[1] != "OFF", cites, deps)
+            self.L.na(self.use_address("clock", subject, "source"), {"aspect": "clock", "subject": subject, "setting": "source", "basis": "read",
+                      "how": "init-code"}, "an oscillator is a root of the clock tree: no clock feeds it", [subject], self.img)
+            if m[1] != "OFF":
+                self.use("clock", subject, "mode", "bypass" if m[1].startswith("BYPASS") else "crystal", cites, deps)
+                of: set[str] = set()
+                if value := self.oscillator(name, of):
+                    self.use("clock", subject, "frequency", st.quantity(f"{value} Hz"), cites, of or deps)
+        source, _, deps = self.clock_said("RTCClockSelection")
+        m = re.match(r"^RCC_RTCCLKSOURCE_(HSE|LSE|LSI)", source or "")
+        if m and m[1] in clks and "RTC" in self.periph_names():
+            self.use("periph", self.periph_names()["RTC"], "clock", clks[m[1]], cites, deps)
+        self.supply_line()
+        for var, h in sorted(self.handles.items()):
+            stem = HANDLE_TYPE.match(h["type"]).group(1)
+            periph = h["instance"][1] if h.get("instance") else None
+            if stem not in ("SPI", "I2C", "FMPI2C") or periph is None:
+                continue
+            if stem == "SPI" and any(r[0] != "SPI_MODE_MASTER" for r in h["init"].get("Mode", [("", )])):
+                continue                    # a slave's clock comes in on its pin
+            deps = set(h["instance"][2])
+            rate, why = self.spi_rate(h, periph, deps) if stem == "SPI" else self.i2c_rate(h, periph, deps)
+            subject = self.periph_names()[periph]
+            if rate:
+                self.use("periph", subject, "speed", st.quantity(clockmath.hertz(rate)), [{"src": self.out_elf, "key": var}, *cites], deps)
+            else:
+                self.use_gap("periph", subject, "speed", why, deps)
+
+    def supply_line(self) -> None:
+        rows = [(strip_parens(args[-1]), fn, deps) for name in SUPPLY_CALLS for fn, args, deps, _ in self.calls.get(name, [])
+                if args and strip_parens(args[-1]).startswith("PWR_")]
+        subject, said = self.periph_names().get("PWR"), {r[0] for r in rows}
+        if not rows or subject is None:
+            return
+        deps = set().union(*(r[2] for r in rows))
+        modes = {"ldo" if x in ("PWR_LDO_SUPPLY", "PWR_SMPS_BYPASS") else "dc-dc" if "SMPS" in x else None for x in said}
+        if len(modes) == 1 and None not in modes:
+            self.use("periph", subject, "mode", modes.pop(), [{"src": self.out_elf, "key": st.unesc(fn.split(":", 2)[2])} for _, fn, _ in rows], deps)
+        else:
+            self.use_gap("periph", subject, "mode", "the init code sets the supply to " + ", ".join(sorted(said)), deps)
+
+    def pclk(self, periph: str, deps: set[str]) -> Any:
+        """The APB clock of a peripheral, from the structures given to the HAL's clock calls."""
+        if any(self.calls.get(name) for name in CLOCK_OVERRIDES):
+            return None
+        gate = next((f["v"]["field"] for f in self.L.facts.values() if f["kind"] == "gate" and f["status"] == "held"
+                     and f["v"]["periph"] == self.periph_names()[periph]), "")
+
+        def said(member: str) -> tuple[str | None, Any]:
+            text, value, used = self.clock_said(member)
+            deps.update(used)
+            return text, value
+        f = clockmath.hal_sysclk(self.family(), said, lambda name: self.oscillator(name, deps))
+        ahb = clockmath.divider(*said("AHBCLKDivider"))
+        bus = "APB2CLKDivider" if ":APB2ENR" in gate else "APB1CLKDivider" if re.search(r":APB1?ENR\d?:|:APB1L?ENR", gate) else None
+        apb = clockmath.divider(*said(bus)) if bus else None
+        return f / ahb / apb if f and ahb and apb else None
+
+    def family(self) -> str:
+        return self.chip_name.upper()
+
+    def spi_rate(self, h: Mapping[str, Any], periph: str, deps: set[str]) -> tuple[Any, str]:
+        rows = h["init"].get("BaudRatePrescaler", [])
+        deps |= set().union(*(r[2] for r in rows)) if rows else set()
+        by = {m[1] if (m := re.match(r"^SPI_BAUDRATEPRESCALER_(\d+)$", strip_parens(r[0]))) else None for r in rows}
+        if len(by) != 1 or None in by:
+            return None, "the init code gives its prescaler no single value the reader knows"
+        clock = self.pclk(periph, deps) if self.family().startswith(clockmath.SPI_ON_APB) else None
+        return (clock / int(by.pop()), "") if clock else (None, NO_RATE)
+
+    def i2c_rate(self, h: Mapping[str, Any], periph: str, deps: set[str]) -> tuple[Any, str]:
+        for member in ("ClockSpeed", "Timing"):
+            rows = h["init"].get(member, [])
+            if not rows:
+                continue
+            deps |= set().union(*(r[2] for r in rows))
+            values = {r[1] for r in rows}
+            if len(values) != 1 or None in values:
+                return None, f"the init code gives {member} no single value the reader knows"
+            if member == "ClockSpeed":
+                return values.pop(), ""
+            selected, _, used = self.clock_said(f"{periph.capitalize()}ClockSelection")
+            deps |= used
+            m = re.match(rf"^RCC_{periph}CLKSOURCE_(HSI|D?\d?PCLK1?)$", selected or "")
+            if selected is None and not self.family().startswith(clockmath.I2C_ON_APB):
+                return None, NO_RATE
+            kernel = self.oscillator("HSI", deps) if m and m[1] == "HSI" else self.pclk(periph, deps) if m or selected is None else None
+            loud = not any("I2C_ANALOGFILTER_DISABLE" in " ".join(a) for _, a, _, _ in self.calls.get("HAL_I2CEx_ConfigAnalogFilter", []))
+            return (clockmath.i2c_rate(values.pop(), kernel, loud), "") if kernel else (None, NO_RATE)
+        return None, "the init code states neither its clock speed nor its timing register"
 
     def gated_enables(self) -> dict[str, tuple[set[str], list[dict], str]]:
         gates = {x["v"]["field"]: x for x in self.L.facts.values() if x["kind"] == "gate" and x["status"] == "held"}

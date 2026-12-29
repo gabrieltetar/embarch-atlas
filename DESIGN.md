@@ -4316,7 +4316,7 @@ P1 file is a contract change and goes in alone.
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 | P11 build and update | `renew.py`, `translate.py`, `plugin/skills/{atlas-build,atlas-update,atlas-translate-docs}/` |
 
-### Mismatch (`factstore/rules.py`, `crosschecks.py`)
+### Mismatch (`factstore/rules.py`, `crosschecks.py`, `firmwarechecks.py`)
 
 A rule compares two cited facts, or one and an absence with its search, in one hardware configuration. `crosschecks.py` holds one function
 a rule, each with its pair and what it needs; `circuit.py` holds what they share: a net's reach through series parts of up to 1 kΩ and
@@ -4325,9 +4325,9 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 | Pair | Rules |
 |---|---|
 | design, schematic | `requirement-vs-part` (operating temperature), `feature-vs-fitted` |
-| schematic, firmware | `pin-label-vs-net`, `pin-not-connected`, `signal-vs-pad`, `device-pin-vs-net`, `pull-vs-pull`, `bus-no-pull`, `address-vs-strap`, `active-level-vs-datasheet`, `output-vs-output`, `device-vs-fitted` |
+| schematic, firmware | `pin-label-vs-net`, `pin-not-connected`, `signal-vs-pad`, `device-pin-vs-net`, `pull-vs-pull`, `bus-no-pull`, `address-vs-strap`, `active-level-vs-datasheet`, `output-vs-output`, `device-vs-fitted`, `clock-vs-crystal`, `supply-vs-inductor` |
 | design, firmware | `feature-no-code`; a configured value against a standard is a bridge, since the store holds a standard as text |
-| a side, its reference | `bus-speed-vs-limit`, `clock-vs-limit`, `register-vs-datasheet`, `rail-vs-limit` |
+| a side, its reference | `bus-speed-vs-limit`, `clock-vs-limit`, `register-vs-datasheet`, `rail-vs-limit`, `input-undriven` |
 | two of one side | `bom-vs-schematic`, `mate-vs-rail`, `use-vs-stated` |
 
 - **Silent when in doubt.** A value is outside a limit only when it is outside every row of it, since a row's mode or supply is not told
@@ -4338,6 +4338,14 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 - **A `proposed` link** of a feature or a circuit speaks against a finding and never for one.
 - **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
 
+- **A bus rate** is what the firmware's own clock settings give (`clockmath.py`): an SPI prescaler over the bus clock, an I2C timing register, an nRF
+  `FREQUENCY` value. Each formula is a reference manual's; a family with none, or a term the code does not state, is a gap. The rate of an I2C timing register leaves out the
+  line's own edges, so it counts as over a limit only by half. A device needs no link to a part: the part whose clock pad the bus's clock pin reaches is on the bus.
+- **`clock-vs-crystal`**: a started oscillator with no crystal fitted, one of another frequency, one bypassed with a crystal on it, or a slow clock run from an RC
+  with its crystal fitted. **`supply-vs-inductor`**: the chip's converter on without an inductor back to the chip, or that inductor fitted and the converter never on.
+- **`input-undriven`**: an input whose datasheet record asks for a level in every mode, on a pad with no tie and no pull, that no application drives.
+- **Names in a header**: a constant that holds one port and pin, or a `<NAME>_PORT` and `<NAME>_PIN` pair, names a pin as a label does, once the firmware sets that pin
+  up. It is read before a label that is only `proposed`. A pin number that may as well be a mask names nothing.
 - **An ordered list** (`ordered.py`, `bom-vs-schematic:ordered-*`): value, part number, fitted, drawn and not ordered, ordered and not drawn. Parts that
   differ alike are one finding. Over 12 differences on a board are one, `bom-vs-schematic:ordered`, with the counts, the parts that are no resistor, capacitor or inductor by name, and the likely cause; asking
   for it lists them. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number

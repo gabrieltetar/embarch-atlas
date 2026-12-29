@@ -295,6 +295,7 @@ def test_a_bus_faster_than_its_slowest_reader(b):
 
 def test_a_spi_device_with_its_own_limit(b):
     b.fact("limit:qz310:sck", of=SENSOR, param="SCK frequency", max=Q("8 MHz"))
+    b.edit("dev:app:/i2c/qz310@48", bus=f"periph:{CHIP}:SPI1")
     b.fact("prop:app:/i2c/qz310@48#spi-max-frequency", node=NODE, name="spi-max-frequency", value=8000000)
     assert b.raised() == []
     b.edit("prop:app:/i2c/qz310@48#spi-max-frequency", value=10000000)
