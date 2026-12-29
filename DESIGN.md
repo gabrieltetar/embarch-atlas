@@ -1579,6 +1579,8 @@ cubemx_db = "/abs/path/to/db/mcu"    # optional, the engineer's local install
 label = "B"
 pdf = "<file in sources>"
 placement = "<file in sources>"     # optional: the board's pick-and-place (centroid) export; the card's board side
+bom = "<file in sources>"           # optional: the .xlsx or .csv the board is ordered from, when the atlas cannot tell which
+bom_sheet = "<sheet>"               # optional: the sheet of it, when it holds several lists
 
 [[targets]]                          # one per firmware build an atlas can be pinned to
 name = "core"
@@ -4096,6 +4098,16 @@ where a datasheet's supply pin takes from it or feeds it, `ground` where the gro
 is neither. A rail has the voltage its name prints. A requirement has a `quantity` when its words give exactly one; whether that is a floor
 or a ceiling is not read. A pin's `active` level is its record's, or the only one its description names.
 
+**The list a board is ordered from** (`bomfile.py`, `hwbom.py`). `bomfile.py` reads each supplied `.xlsx`, `.xlsm` and `.csv` as it is, at each load.
+The board's list is the one its `[[boards]]` entry names (`bom`, `bom_sheet`); else the only one that fits: half of its references are
+drawn, it has half of the board's bought parts, and its part numbers are this board's. Of several, one that fits far better, or alone is
+of the revision `atlas.toml` or `revs.json` declares, is taken; otherwise none is, and the gap `bom:<board>:file@ordered` holds the question. Only
+the latest revision is looked for; an earlier one needs its own `bom`. A line gives one `bom:<board>:<ref>@ordered` a reference, beside the
+`bom:<board>:<ref>` of the drawing's own part data. Its cite is the file, the sheet and the row; its value is what the description states, else the value
+column, else the library reference. `note:<board>:bill` says which list was read and why, `bill.not-read` names the others, and `bill.row-<n>` a line whose
+quantity is not its number of references, that states two values, or that was not taken at its word. `bom` is covered for the board when every
+reference was read and the list has half of its bought parts.
+
 **What an engineer settled** (`settled.py`). The next store reads `engineer/answers.jsonl`, and for an answer to a draft the draft on
 `worklist.jsonl`, with the answer's name, day and words as `basis`. A confirmed claim goes into the field that states it, before
 anything is worked out from it; else it is a `rel` fact. A refused one is taken out of the facts that proposed it, and what rested on it goes too.
@@ -4276,13 +4288,13 @@ P1 file is a contract change and goes in alone.
 | Package | Files |
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
-| P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,settled,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P2 hardware import | `bomfile.py`, `factstore/{hwimport,hwbom,hwconfigs,hwproduct,hwaccount,padlook,settled,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
 | P3 readers | `factstore/readers/`, `factstore/{reader,ledger,emulate,devparts,straps}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
 | P6 label | `label.py`, `labelhook.py` |
 | P7 blocking hook | `steer.py`, `plugin/rules/` |
-| P8 mismatch | `factstore/{rules,crosschecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/findings.py`, `waivers.py` (0.x), `relay.py` |
+| P8 mismatch | `factstore/{rules,ordered,crosschecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/findings.py`, `waivers.py` (0.x), `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 | P11 build and update | `renew.py`, `translate.py`, `plugin/skills/{atlas-build,atlas-update,atlas-translate-docs}/` |
 
@@ -4307,6 +4319,13 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 - **One fault, one row.** Evaluations of one rule and subject join, and a generic rule is silent where a bridge raises on two facts it read.
 - **A `proposed` link** of a feature or a circuit speaks against a finding and never for one.
 - **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
+
+- **An ordered list** (`ordered.py`, `bom-vs-schematic:ordered-*`): value, part number, fitted, drawn and not ordered, ordered and not drawn. Parts that
+  differ alike are one finding. Over 12 differences on a board are one, `bom-vs-schematic:ordered`, with the counts and the likely cause; asking
+  for it lists them. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number
+  on, are one finding a board (`-mpn-form`): not taken as the same part, nor listed one by one. The sheet as drawn is compared, so a rework or a variant raises
+  nothing, and a rework can fix one. A part that is `proposed` for its datasheet is stated by the drawing's own part data.
+- **What could not be judged** keeps its two sides, and its reason ends with what they would give if the fact held.
 
 **Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's printed id or its key with `by`, `on` and `text`, and is refused without them. It
 covers the hash of each fact under the finding, holds in one configuration, and reads `lapsed` with what changed. Its `verdict` is `accepted`, or `wrong` when the

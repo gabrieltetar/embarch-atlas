@@ -248,9 +248,13 @@ def place(ad: Path, state: str, make: Callable[[Path], None]) -> Path:
 
 
 def hardware_key(ad: Path) -> str:
-    """The boards' and documents' translations, and the code that reads them, by content."""
+    """The boards' and documents' translations, the ordered lists and the code that reads them, by content."""
+    from .bomfile import files
+    from .project import configured_fw
     from .serve.cache import code_key, file_sha
-    rows = []
+    cfg = config_of(ad)
+    sheets = files(configured_fw(ad, cfg) / ((cfg.get("project") or {}).get("sources") or "embarch/hardware"))     # read as they are, not translated
+    rows = [[p.name, file_sha(p)] for p in sheets]
     for name in HARDWARE_INPUTS:
         top = Path(ad) / name
         rows += [[p.relative_to(ad).as_posix(), file_sha(p)] for p in (sorted(top.rglob("*")) if top.is_dir() else [top]) if p.is_file() and p.name not in NOT_READ]

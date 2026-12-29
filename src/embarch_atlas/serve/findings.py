@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..factstore import formats, waivers
+from ..factstore import formats, ordered, waivers
 from ..factstore import store as st
 from ..factstore.waivers import identity
 from . import render
@@ -15,6 +15,8 @@ from .view import Index
 ORDER = ("raised", "lapsed", "fixed", "waived", "not-run")
 SEVERITIES = ("error", "warning", "unscored", "info")
 SIDE_CHARS = 48
+COUNT_CHARS = 160      # of a side that counts what many parts state
+PARTS_SHOWN = 6
 
 
 def cite_of(store: st.Store, side: Mapping[str, Any], config: str) -> list[dict]:
@@ -26,11 +28,11 @@ def cite_of(store: st.Store, side: Mapping[str, Any], config: str) -> list[dict]
     return sorted(cites, key=render.cite_rank)[:1]
 
 
-def side_text(side: Mapping[str, Any]) -> str:
+def side_text(side: Mapping[str, Any], chars: int = SIDE_CHARS) -> str:
     if "absent" in side:
         return f"no {side['absent']['kind']} of {side['absent'].get('of') or side.get('fact') or 'the store'}, searched"
     x = side.get("value")
-    return f"{side['fact']} = {render.short(', '.join(x) if isinstance(x, list) and all(isinstance(y, str) for y in x) else x, SIDE_CHARS)}"
+    return f"{side['fact']} = {render.short(', '.join(x) if isinstance(x, list) and all(isinstance(y, str) for y in x) else x, chars)}"
 
 
 def finding_row(store: st.Store, g: Mapping[str, Any], held: list[dict], severity: str, also: list[str], active: str | None) -> dict:
@@ -41,14 +43,41 @@ def finding_row(store: st.Store, g: Mapping[str, Any], held: list[dict], severit
     configs = {g["config"], *also}
     everywhere = configs == {c["id"] for c in store.manifest["hardware"]}
     v: dict[str, Any] = {state: g["rule"] + (f" ({severity})" if state in ("raised", "lapsed") else "")}
-    v.update({k: side_text(s) for k, s in zip(("a", "b"), sides)})
-    v.update(why=g.get("reason"), of=None, about=",".join(g["subject"]) if not sides else None, by=",".join(g.get("fixed_by") or []),
+    v.update({k: side_text(s, COUNT_CHARS if counts(g) else SIDE_CHARS) for k, s in zip(("a", "b"), sides)})
+    why = g.get("reason")
+    if state == "not-run" and sides:        # a value of 120 letters is cut short: what they would give comes first
+        rests, _, outcome = why.partition("; if it holds, ")
+        why = f"not judged, {outcome} if it holds: {rests}"
+    parts = [ordered.tail(ordered.tail(x)) for x in g["subject"]] if sides and all(st.kind_of(x) in ("part", "bom") for x in g["subject"]) else []
+    more = f" (+{len(parts) - PARTS_SHOWN})" if len(parts) > PARTS_SHOWN else ""
+    v.update(parts=",".join(p.removesuffix(ordered.ORDERED) for p in parts[:PARTS_SHOWN]) + more if len(parts) > 1 else None,
+             why=why, of=None, about=",".join(g["subject"]) if not sides else None, by=",".join(g.get("fixed_by") or []),
              waiver=by and f"{by.waiver['by']} {by.waiver['on']}: {by.waiver['text']}", since=by and by.lapsed, config=None if everywhere else ",".join(sorted(configs)))
     row = {"a": identity(g), "key": g["key"], "kind": "finding", "v": v, "status": "not-run" if state == "not-run" else "held", "prov": g.get("prov"), "state": state,
-           "cites": [c for s in sides for c in cite_of(store, s, g["config"])], "scope": {"image": g.get("image"), "configs": None},
+           "cites": [c for s in sides for c in cite_of(store, s, g["config"])] if state != "not-run" else [], "scope": {"image": g.get("image"), "configs": None},
            "premises": sorted({*(s["fact"] for s in sides if s["fact"]), *(g.get("premises") or [])}), "severity": severity, "here": active in configs}
     searched = sorted({x for s in sides for x in (s.get("absent") or {}).get("searched", [])})
     return {**row, "absent": {"searched": searched}} if searched else row
+
+
+def counts(g: Mapping[str, Any]) -> bool:
+    """Whether a finding counts the differences of a whole ordered list, whose rows are listed under it."""
+    return g["rule"] in (ordered.RULE, f"{ordered.RULE}-{ordered.FORM}") and g["state"] == "raised"
+
+
+def listed(store: st.Store, g: Mapping[str, Any], targets: set[str]) -> list[str]:
+    """The differences a counting finding stands for, those of the parts asked for when it was found by one of them."""
+    b = ordered.Board(store, g["config"], g["subject"][0].partition(":")[2])
+    out = []
+    for d in b.differences():
+        about = {f["a"] for f in [*d.parts, *d.drawn, *d.lines]}
+        if (d.kind == ordered.FORM) != g["rule"].endswith(ordered.FORM) or targets and not targets & about:
+            continue
+        refs = ",".join(d.refs[:PARTS_SHOWN]) + (f" (+{len(d.refs) - PARTS_SHOWN})" if len(d.refs) > PARTS_SHOWN else "")
+        sides = [f"{f['a']} = {render.short(x, SIDE_CHARS)}" for f, x in ((next(iter(d.drawn), None), d.a), (next(iter(d.lines), None), d.b)) if f]
+        cite = render.cites(d.lines[0]) if d.lines else "-"
+        out.append(f"  {refs}: {ordered.KINDS[d.kind]} | {' | '.join(sides)} | {cite}")
+    return out
 
 
 def merged(rows: list[Mapping[str, Any]], active: str | None) -> list[tuple[Mapping[str, Any], list[str]]]:
@@ -86,6 +115,19 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     a.rows = [r for r in made if r not in idle] if len(idle) > 1 else made
     if len(idle) > 1:
         a.notes.append("not run, nothing to judge: " + ", ".join(sorted({r["v"]["not-run"] for r in idle})))
+    unjudged = sum(1 for r in made if r["state"] == "not-run" and "b" in r["v"])
+    if unjudged:
+        a.notes.append(f"{unjudged} not-run row(s) show two values the atlas could not judge: check them yourself, they are not passes")
+    a.notes += sorted({f"for the engineer: {g['reason']}" for g, _ in found if g["rule"] == ordered.RULE and g["state"] == "not-run"})
+    seen = set()
+    for g, _ in found:
+        if counts(g) and (g["rule"], *g["subject"]) not in seen:
+            seen.add((g["rule"], *g["subject"]))
+            if s:
+                parts = {x for x in targets if st.kind_of(x) in ("part", "bom")}
+                a.rows += listed(ix.state.store_of(g), g, parts)
+            else:
+                a.notes.append(f'the differences {identity(g)} counts, one by one: findings("{identity(g)}")')
     first = next((x["fact"] for g, _ in found if g["state"] != "not-run" for x in g["sides"] if x["fact"]), None)
     fact = s and first and ix.state.get(first)
     if fact:

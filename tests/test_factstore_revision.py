@@ -330,9 +330,9 @@ def test_redteam_17_a_proposed_fact_a_rule_read_never_reaches_a_raised_finding()
         by(f, "net:hull:LAMP_EN")["prov"] = "proposed"
         by(f, "type:lps22hb")["prov"] = "proposed"
     rows = {x["rule"]: x for x in findings_after(weak) if x["config"] == fx.BASE}
-    assert rows["bridge:bus-speed-vs-device-limit"]["reason"] == "rests on a proposed fact: part:hull:U4"
-    assert rows["bridge:temperature-floor"]["reason"] == "rests on a proposed fact: part:hull:U4, type:lps22hb"
-    assert rows["pin-label-vs-net"]["reason"] == "rests on a proposed fact: net:hull:LAMP_EN"
+    assert rows["bridge:bus-speed-vs-device-limit"]["reason"] == "rests on a proposed fact: part:hull:U4; if it holds, the two disagree"
+    assert rows["bridge:temperature-floor"]["reason"] == "rests on a proposed fact: part:hull:U4, type:lps22hb; if it holds, the two disagree"
+    assert rows["pin-label-vs-net"]["reason"] == "rests on a proposed fact: net:hull:LAMP_EN; if it holds, the two disagree"
     def weak_pad(m, s, f):
         by(f, "pad:hull:U1:56", fx.BASE)["prov"] = "proposed"
     assert [x["state"] for x in findings_after(weak_pad) if x["rule"] == "pin-label-vs-net" and x["config"] == fx.BASE] == ["not-run"]

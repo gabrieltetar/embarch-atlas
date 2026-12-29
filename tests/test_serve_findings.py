@@ -75,3 +75,10 @@ def test_the_next_call_of_a_reply_is_one_that_answers(hull):
         assert then == ("R7" if scope == "R7" else "part:hull:R7") and "end: answered" in reply
     reply, _ = sc.t6(*hull).call("about", {"thing": ident})
     assert "end: answered" in reply and any(x.startswith(f"{ident} | ") for x in reply.splitlines())
+
+
+def test_a_finding_that_could_not_be_judged_shows_both_values_and_says_it_is_no_pass(hull):
+    [r] = [x for x in rows(hull, "feature-vs-fitted") if "part:hull:R7" in x[1]]
+    assert r[1].startswith("not-run=feature-vs-fitted a=feat:beacon = Beacon lamp b=part:hull:R7 = fitted why=not judged, the two agree if it holds: rests on")
+    assert (r[2], r[3]) == ("-", "not-run")
+    assert "show two values the atlas could not judge" in sc.t6(*hull).call("findings", {"scope": "feature-vs-fitted"})[0]
