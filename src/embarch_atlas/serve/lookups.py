@@ -132,8 +132,7 @@ def nothing(tool: str, args: dict, thing: str, kinds: str = "fact") -> Answer:
 def fw_guard(ix: Index, a: Answer) -> bool:
     if ix.state.matched:
         return True
-    held = ", ".join(ix.state.held_labels)
-    a.miss(f"no store at {str(ix.state.head or 'HEAD')[:12]}; stores are held at {held}")
+    a.miss(f"no store at {str(ix.state.head or 'HEAD')[:12]}: {ix.state.why}")
     return False
 
 

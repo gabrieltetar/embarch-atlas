@@ -42,40 +42,53 @@ class Server:
         self.held = Path(held) if held else None
         self.fresh = Freshness(self.repo, roots, build, self.held)
         self.lock = threading.RLock()
-        self._stores: dict | None = None
+        self._stores: stores_mod.Stores | None = None
         self._views: dict[str, tuple[stores_mod.State, Index]] = {}
-        self._head: tuple[str | None, str] | None = None
+        self._now: tuple[str, stores_mod.State | None, Index | None] | None = None
 
-    def stores(self) -> dict:
+    def stores(self) -> stores_mod.Stores:
         if self._stores is None:
             self._stores = stores_mod.load_all(self.stores_dir)
         return self._stores
 
     def view(self) -> tuple[stores_mod.State | None, Index | None]:
-        head = stores_mod.head_of(self.repo)
-        if self._head is not None and self._head[0] == head and self._head[1] in self._views:
-            return self._views[self._head[1]]
-        found = self.held_view() if self.held is not None and self._stores is None else None
-        if found is not None:
-            state, ix = found
-            self._views.setdefault(state.content(), found)
-        else:
-            state = stores_mod.select(self.stores(), self.repo, self.aliases)
-            if state is None:
-                return None, None
-        key = state.content()
-        if key not in self._views:
-            self._views[key] = (state, Index(state))
-        self._head = (head, key)
-        return self._views[key]
+        """The state the repository is in now and its index. The pick runs again when the tree was edited or a store was loaded or removed; an
+        index is built once for a store's content."""
+        now = stores_mod.now(self.stores_dir, self.repo)
+        if self._now is None or self._now[0] != now:
+            self._now = (now, *self.picked())
+        return self._now[1:]
 
-    def held_view(self) -> tuple[stores_mod.State, Index] | None:
+    def picked(self) -> tuple[stores_mod.State | None, Index | None]:
         manifests = stores_mod.load_manifests(self.stores_dir)
         p = stores_mod.pick(manifests, self.repo, self.aliases)
         if p is None:
-            return None
-        known = self._views.get(stores_mod.content_key([manifests[n] for n in p.names], p.matched))
-        return known if known is not None else cache_mod.load_view(self.held, p, manifests)
+            return None, None
+        key = stores_mod.content_key([manifests[n] for n in p.names], p.matched)
+        found = self._views.get(key) or (cache_mod.load_view(self.held, p, manifests) if self.held is not None else None)
+        if found is None:
+            p = stores_mod.select(self.stores(), self.repo, self.aliases)       # it checks the store, and passes over one its check refuses
+            if p is None:
+                return None, None
+            key = p.content()
+            found = self._views.get(key) or (p, Index(p))
+        state = found[0]
+        state.names, state.head, state.label, state.held_labels, state.why = list(p.names), p.head, p.label, list(p.held_labels), p.why
+        self._views = {**dict(list(self._views.items())[-1:]), key: found}      # the last two: a build and the edit after it take turns
+        return found
+
+    def unusable(self) -> str:
+        """Why no store answers: the check's reason for the store of this state, or for the last one loaded; else why the last load failed."""
+        held = stores_mod.load_manifests(self.stores_dir)
+        if held:
+            at = stores_mod.at_state(held, self.repo, stores_mod.commit_of(self.repo) or "", self.aliases)
+            [name] = stores_mod.newest({n: held[n] for n in at} or held)
+            return f"the check refuses the store {name}: {cache_mod.refusal(held[name].root, lambda: self.stores()[name])}"
+        why = f"no fact store under {self.stores_dir}"
+        try:
+            return f"{why}: the last load failed: {json.loads(stores_mod.failure_of(self.stores_dir).read_text(encoding='utf-8'))['why']}"
+        except (OSError, ValueError, KeyError, TypeError):
+            return why
 
     def warm(self) -> None:
         with self.lock:
@@ -111,7 +124,7 @@ class Server:
         with self.lock:
             state, ix = self.view()
             if state is None or ix is None:
-                a = ans.Answer(name, args).miss(f"no fact store under {self.stores_dir}")
+                a = ans.Answer(name, args).miss(self.unusable())
                 ans.log_miss(self.miss_path, a, {})
                 return f"end: {a.end} (logged)\n-- {self.record(name, None, None, None, [])}", False
             self.fresh.refresh()
@@ -204,7 +217,7 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 
 def from_args(a: argparse.Namespace) -> Server:
     return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log,
-                  held=os.environ.get(cache_mod.ENV) or None)
+                  held=os.environ.get(cache_mod.ENV) or cache_mod.beside(a.stores))
 
 
 def main(argv: list[str] | None = None) -> int:

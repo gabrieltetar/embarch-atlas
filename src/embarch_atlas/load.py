@@ -56,6 +56,11 @@ def image_dir(bdir: Path) -> Path:
         return Path(bdir)
 
 
+def zephyr_folder(bdir: Path) -> bool:
+    zdir = image_dir(bdir)
+    return (zdir / "CMakeCache.txt").is_file() and (zdir / "zephyr").is_dir()
+
+
 def _rel(path: str, fw: Path) -> str:
     try:
         return os.path.relpath(os.path.realpath(path), os.path.realpath(str(fw)))
@@ -317,18 +322,25 @@ def cmd_load(args) -> int:
     from . import project
     ad = common.atlas_dir(args.atlas_dir)
     fw = project.fw_dir(ad, project.load_config(ad))
+    from . import states
     try:
-        r = load(ad, Path(args.build_dir), fw)
+        r = load(ad, Path(args.build_dir), fw) if zephyr_folder(Path(args.build_dir)) else {}
+        store = states.load(ad, Path(args.build_dir), fw)
     except Refused as e:
         print(f"load: refused: {e}")
+        states.not_loaded(ad, fw, str(e))
         return 2
-    print(json.dumps(r, indent=1))
-    return 0 if r["state"] in ("loaded", "loaded already", "running") else 1
+    except (OSError, ValueError, LookupError) as e:
+        print(f"load: failed: {type(e).__name__}: {e}")
+        states.not_loaded(ad, fw, f"{type(e).__name__}: {e}")
+        return 1
+    print(json.dumps({**r, "store": store.name, "check": states.after_load(ad, store, fw)}, indent=1))
+    return 0
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("load", help="load a bench build of the working tree into the atlas (devicetree, configuration, "
-                                    "input ledger); bench builds only, idempotent, one at a time per configuration")
+    p = sub.add_parser("load", help="make the fact store of a finished build of the working tree (and, for Zephyr, the 0.x "
+                                    "layer); builds of the EmbArch build tool only, idempotent, one at a time")
     p.add_argument("--build-dir", required=True)
     p.set_defaults(func=cmd_load)
 
