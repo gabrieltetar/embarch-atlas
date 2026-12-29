@@ -1,0 +1,922 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The reply to one lookup (`structuredContent` of a tools/call to `serve --data`)",
+  "description": "The text of the reply is printed from this object. For the Atlas tab only: the agent's server never sends it. A refused call has none.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "args",
+    "total",
+    "offset",
+    "images",
+    "rows",
+    "walks",
+    "absent",
+    "notes",
+    "end",
+    "next",
+    "foot"
+  ],
+  "properties": {
+    "tool": {
+      "enum": [
+        "about",
+        "net",
+        "fw",
+        "code",
+        "search",
+        "findings"
+      ]
+    },
+    "args": {
+      "type": "object",
+      "description": "As asked; `image` as the store spells it."
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Rows on every page."
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The images the rows on every page are of."
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/fact"
+          },
+          {
+            "$ref": "#/$defs/finding"
+          },
+          {
+            "$ref": "#/$defs/said"
+          }
+        ]
+      },
+      "description": "One page."
+    },
+    "walks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/walk"
+      },
+      "description": "One the text prints no line for has fewer than two hops, and its `fail` is the end's reason."
+    },
+    "absent": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Searches in full that found nothing."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "why"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "answered",
+            "in part",
+            "not covered"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "next": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A call that may lead on."
+    },
+    "foot": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "weakest",
+        "stale",
+        "unchecked",
+        "config",
+        "configs",
+        "image",
+        "images",
+        "state"
+      ],
+      "properties": {
+        "weakest": {
+          "enum": [
+            "proposed",
+            "llm-verified",
+            "deterministic",
+            "engineer-confirmed",
+            "engineer-declared",
+            null
+          ],
+          "description": "The weakest source of the page's rows. Not a label: that belongs to an agent's answer."
+        },
+        "stale": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unchecked": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "facts"
+            ],
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "facts": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many printed facts rest on it."
+              }
+            }
+          },
+          "description": "The roots whose files could not be compared, those the reply rests on most first."
+        },
+        "config": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The hardware configuration the reply is of. null: several, in `configs`."
+        },
+        "configs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The image the reply is of. null: all of `images`."
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The images of this state."
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "commit",
+            "label",
+            "changed",
+            "matched",
+            "not_covered"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^fs-[0-9a-f]{12}$"
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The working tree's."
+            },
+            "label": {
+              "type": "string",
+              "description": "The state the store was built of."
+            },
+            "changed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The tracked files that differ from the commit."
+            },
+            "matched": {
+              "type": "boolean",
+              "description": "false: no store at this state, so the reply holds hardware only."
+            },
+            "not_covered": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The targets this state has no store of, each with the reason in brackets."
+            }
+          }
+        }
+      },
+      "description": "null where no store answers."
+    }
+  },
+  "$defs": {
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "a",
+        "kind",
+        "value",
+        "prov",
+        "status",
+        "mark",
+        "files",
+        "image",
+        "names",
+        "cites",
+        "searched"
+      ],
+      "properties": {
+        "a": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "As the text prints it."
+        },
+        "prov": {
+          "enum": [
+            "proposed",
+            "llm-verified",
+            "deterministic",
+            "engineer-confirmed",
+            "engineer-declared",
+            null
+          ],
+          "description": "The weaker of the fact's and that of any text another fact adds to the row. null: a gap, or a rule that did not run."
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "held, gap, absent, na; not-run on a finding. The text prints it where there is no provenance."
+        },
+        "mark": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ],
+          "description": "unknown: not compared, never to be shown as fresh."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What moved, on a stale row."
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          },
+          "description": "The other addresses the value names that the store holds."
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cite"
+          },
+          "description": "The cites the text prints, best first."
+        },
+        "searched": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was searched, where a fact has no cite."
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "a",
+        "kind",
+        "value",
+        "prov",
+        "status",
+        "mark",
+        "files",
+        "image",
+        "names",
+        "cites",
+        "searched",
+        "key",
+        "rule",
+        "state",
+        "severity",
+        "configs",
+        "reason",
+        "fixed_by",
+        "sides",
+        "waiver"
+      ],
+      "properties": {
+        "a": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "As the text prints it."
+        },
+        "prov": {
+          "enum": [
+            "proposed",
+            "llm-verified",
+            "deterministic",
+            "engineer-confirmed",
+            "engineer-declared",
+            null
+          ],
+          "description": "The weaker of the fact's and that of any text another fact adds to the row. null: a gap, or a rule that did not run."
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "held, gap, absent, na; not-run on a finding. The text prints it where there is no provenance."
+        },
+        "mark": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ],
+          "description": "unknown: not compared, never to be shown as fresh."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What moved, on a stale row."
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          },
+          "description": "The other addresses the value names that the store holds."
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cite"
+          },
+          "description": "The cites the text prints, best first."
+        },
+        "searched": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was searched, where a fact has no cite."
+        },
+        "key": {
+          "type": "string",
+          "description": "What `relay waive` takes."
+        },
+        "rule": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "raised",
+            "lapsed",
+            "fixed",
+            "waived",
+            "not-run"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "unscored",
+            "info"
+          ]
+        },
+        "configs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^hwc:"
+          },
+          "description": "The hardware configurations it holds in."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the rule did not run."
+        },
+        "fixed_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The reworks that fix it."
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/side"
+          }
+        },
+        "waiver": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "verdict",
+            "by",
+            "on",
+            "text",
+            "lapsed"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "accepted",
+                "wrong"
+              ]
+            },
+            "by": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "lapsed": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What changed since. null: it holds."
+            }
+          }
+        }
+      }
+    },
+    "said": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "names"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          }
+        }
+      },
+      "description": "A row that is no fact: a count, a list of images, other things of that name."
+    },
+    "side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "side",
+        "fact",
+        "text",
+        "absent",
+        "cites"
+      ],
+      "properties": {
+        "side": {
+          "enum": [
+            "design",
+            "schematic",
+            "firmware",
+            "reference"
+          ]
+        },
+        "fact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "What this side states, or that it states nothing."
+        },
+        "absent": {
+          "type": "boolean"
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cite"
+          }
+        }
+      }
+    },
+    "cite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "src",
+        "text",
+        "file"
+      ],
+      "properties": {
+        "src": {
+          "type": "string",
+          "pattern": "^src:"
+        },
+        "page": {
+          "type": "integer"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "end": {
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "As the text prints it."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the document or source file lies on this machine; null for an output of the build, and where the root is not known. It may be gone."
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pad",
+        "number",
+        "name",
+        "net"
+      ],
+      "properties": {
+        "pad": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        },
+        "number": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "net": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "walk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "asks",
+        "path",
+        "past",
+        "steps",
+        "when",
+        "fail",
+        "weakest",
+        "under",
+        "edges",
+        "crossed",
+        "stops"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "signal, power, clock, irq, bus, applies; relations: what the claims say of one thing in one step."
+        },
+        "asks": {
+          "type": "string"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          },
+          "description": "The hops the text prints, in the order the walk met them. Neighbours in it need not be related: draw `edges`."
+        },
+        "past": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many more hops it met."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The predicates and inverses the walk took. Each has an edge."
+        },
+        "when": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The conditions on the crossings."
+        },
+        "fail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the walk stopped short."
+        },
+        "weakest": {
+          "enum": [
+            "proposed",
+            "llm-verified",
+            "deterministic",
+            "engineer-confirmed",
+            "engineer-declared",
+            null
+          ]
+        },
+        "under": {
+          "type": "boolean",
+          "description": "The walk was put under an answer that ran none: its facts are no rows of the reply, and the text leaves its crossings and stops out."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step",
+              "to",
+              "count"
+            ],
+            "properties": {
+              "step": {
+                "type": "string"
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z]+:\\S+$"
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Of `relations` only: each step, the addresses the text names and how many there are. None named: the reply has printed them all."
+        },
+        "edges": {
+          "type": "array",
+          "description": "What to draw: the edges that lead to each hop of `path`, the others between those addresses, one at least for each step. Subject, relation, object. The relation is a predicate of the contract, and the edge a claim of the store; or `rests-on`, a fact and its premise; or `names`, a fact whose value holds the other's name.",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$"
+              }
+            ],
+            "items": false,
+            "minItems": 3
+          }
+        },
+        "crossed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "near",
+              "far",
+              "when",
+              "record",
+              "cites",
+              "prov"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$"
+              },
+              "near": {
+                "$ref": "#/$defs/end"
+              },
+              "far": {
+                "$ref": "#/$defs/end"
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$",
+                "description": "The datasheet's record that pairs the two pads."
+              },
+              "cites": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/cite"
+                }
+              },
+              "prov": {
+                "enum": [
+                  "proposed",
+                  "llm-verified",
+                  "deterministic",
+                  "engineer-confirmed",
+                  "engineer-declared",
+                  null
+                ]
+              }
+            }
+          },
+          "description": "Parts the signal goes through."
+        },
+        "stops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "pad",
+              "number",
+              "name",
+              "why",
+              "record",
+              "cites",
+              "prov"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$"
+              },
+              "pad": {
+                "type": "string",
+                "pattern": "^[a-z]+:\\S+$"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "why": {
+                "type": "string"
+              },
+              "record": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The pairing record that was not followed. null: none names the pad."
+              },
+              "cites": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/cite"
+                }
+              },
+              "prov": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "description": "Parts it does not go through, each with the reason. Draw nothing past one."
+        }
+      }
+    }
+  }
+}

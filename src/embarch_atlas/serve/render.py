@@ -149,12 +149,17 @@ def cites_shown(f: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return ([c for c in rows if cite_rank(c) < SLICE_RANK] or rows)[:CITES_SHOWN]
 
 
-def cites(f: Mapping[str, Any]) -> str:
-    if not f.get("cites"):
-        detail = f.get(f.get("status")) if f.get("status") in ("gap", "absent") else None
-        searched = (detail or {}).get("searched") or []
-        return ("searched " + ", ".join(src_short(s) for s in searched[:CITES_SHOWN])) if searched else "-"
-    return "; ".join(cite_text(c) for c in cites_shown(f))
+def searched(f: Mapping[str, Any]) -> list[str]:
+    """What was searched for a fact that has no cite."""
+    detail = f.get(f.get("status")) if f.get("status") in ("gap", "absent") and not f.get("cites") else None
+    return [src_short(s) for s in (detail or {}).get("searched") or []]
+
+
+def cited(d: Mapping[str, Any]) -> str:
+    """The cites of a reply's row, crossing or stop, as its line prints them."""
+    if d.get("searched"):
+        return "searched " + ", ".join(d["searched"][:CITES_SHOWN])
+    return "; ".join(c["text"] for c in d["cites"]) or "-"
 
 
 def prov(f: Mapping[str, Any]) -> str:

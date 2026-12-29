@@ -56,6 +56,9 @@ def finding_row(store: st.Store, g: Mapping[str, Any], held: list[dict], severit
     row = {"a": identity(g), "key": g["key"], "kind": "finding", "v": v, "status": "not-run" if state == "not-run" else "held", "prov": g.get("prov"), "state": state,
            "cites": [c for s in sides for c in cite_of(store, s, g["config"])] if state != "not-run" else [], "scope": {"image": g.get("image"), "configs": None},
            "premises": sorted({*(s["fact"] for s in sides if s["fact"]), *(g.get("premises") or [])}), "severity": severity, "here": active in configs}
+    sided = [{**s, "text": side_text(s), "cites": s.get("cites") or cite_of(store, s, g["config"])} for s in sides]
+    row["finding"] = {"rule": g["rule"], "sides": sided, "configs": sorted(configs), "reason": g.get("reason"),
+                      "fixed_by": g.get("fixed_by") or [], "waiver": by and {**by.waiver, "lapsed": by.lapsed}}
     searched = sorted({x for s in sides for x in (s.get("absent") or {}).get("searched", [])})
     return {**row, "absent": {"searched": searched}} if searched else row
 
@@ -75,7 +78,7 @@ def listed(store: st.Store, g: Mapping[str, Any], targets: set[str]) -> list[str
             continue
         refs = ",".join(d.refs[:PARTS_SHOWN]) + (f" (+{len(d.refs) - PARTS_SHOWN})" if len(d.refs) > PARTS_SHOWN else "")
         sides = [f"{f['a']} = {render.short(x, SIDE_CHARS)}" for f, x in ((next(iter(d.drawn), None), d.a), (next(iter(d.lines), None), d.b)) if f]
-        cite = render.cites(d.lines[0]) if d.lines else "-"
+        cite = "; ".join(render.cite_text(c) for c in render.cites_shown(d.lines[0])) if d.lines else "-"
         out.append(f"  {refs}: {ordered.KINDS[d.kind]} | {' | '.join(sides)} | {cite}")
     return out
 
@@ -132,7 +135,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     fact = s and first and ix.state.get(first)
     if fact:
         under = walk_under(ix, Answer("findings", {}, rows=[fact]), image)
-        a.walks, a.ran = under.walks, under.ran
+        a.walks = under.walks
     if not made:
         what = f"for {s!r}" if s else ""
         a.absent.append(f"finding {what} searched in the store's mismatch ledger for {', '.join(ix.state.image_ids()) or 'the state'}, none")

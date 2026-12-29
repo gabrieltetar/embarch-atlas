@@ -12,7 +12,7 @@ from typing import Any, Mapping, TextIO
 
 from . import answer as ans
 from . import cache as cache_mod
-from . import lookups, printed, tools
+from . import data, lookups, printed, tools
 from . import stores as stores_mod
 from .fresh import BUILD_KINDS, Freshness
 from .view import Index
@@ -22,9 +22,7 @@ SERVER_VERSION = "1.0.0"
 PROTOCOL = "2025-06-18"
 DEFAULT_ROWS = 12
 MISS_LOG = "misses.jsonl"
-CHANGED_SHOWN = 3
-ROOTS_SHOWN = 2
-CONFIGS_SHOWN = 2
+TAB = "tab-"        # before its name: the misses of `serve --data`, which no hook may take for the agent's
 
 
 def root_of(source: Mapping[str, Any]) -> str:
@@ -34,12 +32,16 @@ def root_of(source: Mapping[str, Any]) -> str:
 
 class Server:
     def __init__(self, stores_dir: Path, repo: Path, roots: Mapping[str, str] | None = None, aliases: Mapping[str, str] | None = None,
-                 build: Path | None = None, miss_log: str | None = MISS_LOG, rows: int = DEFAULT_ROWS, held: Path | None = None):
+                 build: Path | None = None, miss_log: str | None = MISS_LOG, rows: int = DEFAULT_ROWS, held: Path | None = None,
+                 data: bool = False):
         self.stores_dir = Path(stores_dir)
         self.repo = Path(repo)
         self.aliases = dict(aliases or {})
         self.rows = max(1, int(rows))
+        self.data = data
         self.miss_path = (self.stores_dir / miss_log) if miss_log else None
+        if self.miss_path and data:
+            self.miss_path = self.miss_path.with_name(TAB + self.miss_path.name)
         self.held = Path(held) if held else None
         self.fresh = Freshness(self.repo, roots, build, self.held)
         self.lock = threading.RLock()
@@ -102,46 +104,38 @@ class Server:
             except Exception:
                 pass
 
-    def state_text(self, state: stores_mod.State) -> str:
-        head = (state.head or "no HEAD")[:7]
-        if not state.matched:
-            return f"{head}: no store at this commit; hardware from {state.label}"
-        changed = stores_mod.tracked_changes(self.repo)
-        if not changed:
-            return f"{head}, clean{self.missing(state)}"
-        return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN]) + self.missing(state)
-
-    @staticmethod
-    def configs_text(state: stores_mod.State, image: str | None) -> str | None:
-        held = state.configs(image)
-        return f"all {len(held)}" if len(held) > CONFIGS_SHOWN else ", ".join(held) or None
-
-    def missing(self, state: stores_mod.State) -> str:
-        """The targets this state does not cover: without them named, a name only they hold reads as one that does not exist."""
-        return f"; not covered: {', '.join(state.without)}" if state.without else ""
+    def state_data(self, state: stores_mod.State, store: stores_mod.st.Store) -> dict:
+        return {"id": store.manifest["state"]["id"], "commit": state.head, "label": state.label, "matched": state.matched,
+                "changed": stores_mod.tracked_changes(self.repo), "not_covered": state.without}
 
     def run(self, name: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
         return lookups.walk_under(ix, lookups.LOOKUPS[name](ix, **{k: v for k, v in args.items() if k != "offset"}), args.get("image"))
 
     def call(self, name: str, args: Mapping[str, Any]) -> tuple[str, bool]:
+        text, _, error = self.ask(name, args)
+        return text, error
+
+    def ask(self, name: str, args: Mapping[str, Any]) -> tuple[str, dict | None, bool]:
+        """A lookup's reply as text and as the object the text is printed from, and whether the call was refused."""
         args = dict(args or {})
         if name not in lookups.LOOKUPS:
-            return f"unknown tool {name!r}", True
+            return f"unknown tool {name!r}", None, True
         takes = next(d["inputSchema"]["properties"] for d in tools.DEFINITIONS if d["name"] == name)
         wrong = [k for k in args if k not in takes]
         if wrong:
-            return f"unknown argument {', '.join(wrong)}: {name} takes {', '.join(takes)}", True
+            return f"unknown argument {', '.join(wrong)}: {name} takes {', '.join(takes)}", None, True
         with self.lock:
             state, ix = self.view()
             if state is None or ix is None:
                 a = ans.Answer(name, args).miss(self.unusable())
                 ans.log_miss(self.miss_path, a, {})
-                return f"end: {a.end} (logged)\n-- {self.record(name, None, None, None, [])}", False
+                reply, entries = data.reply(a, None)
+                return ans.text(reply, self.record(name, None, None, None, entries)), reply, False
             self.fresh.refresh()
             given = str(args.get("image") or "").strip()
             image = state.image_named(given) if given else None
             if given and state.matched and image is None:
-                return f"no image {given!r} at this state: it holds {', '.join(state.image_ids())}{self.missing(state)}", True
+                return f"no image {given!r} at this state: it holds {', '.join(state.image_ids())}{ans.missing(state.without)}", None, True
             if image:
                 args["image"] = image
             try:
@@ -149,36 +143,33 @@ class Server:
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args
-            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), self.configs_text(state, image), state.image_ids(), self.state_text(state))
-            lines = ans.lines(a, ctx, args.get("offset", 0))
-            entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
-            image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
-            record = self.record(name, state, image, state.config(image), entries, ans.uncrossed(a))
-            stale = {p for e in entries for p in e["files"]}
-            text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, self.unchecked(state, entries), record)])
+            images = state.image_ids()
+            one = a.image or (images[0] if len(images) == 1 else None)
+            store = next((s for s in state.stores if one in stores_mod.built_images(s)), state.primary)
+            ctx = data.Context(self.rows, ix.state.get, lambda f: self.fresh.mark(state.store_of(f), f), state.store_of,
+                               lambda s: self.fresh.checker(s).roots, lambda entries: self.unchecked(state, entries), state.configs(image), images,
+                               self.state_data(state, store))
+            reply, entries = data.reply(a, ctx, args.get("offset", 0))
+            record = self.record(name, ctx.state["id"], one, state.config(one), entries, ans.uncrossed(a))
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
-            return text, False
+            return ans.text(reply, record), reply, False
 
-    def unchecked(self, state: stores_mod.State, entries: list[dict]) -> str:
-        """The roots whose files could not be compared, when what this reply printed rests on one: how many there are, and the two most of
-        it rests on."""
+    def unchecked(self, state: stores_mod.State, entries: list[dict]) -> list[dict]:
+        """The roots whose files could not be compared under the stores a reply printed from, and how many printed facts rest on each, most
+        first."""
         facts = [f for e in entries if (f := state.get(e["a"]))]
         roots = {r for s in {id(s): s for s in map(state.store_of, facts)}.values() for r in self.fresh.checker(s).unchecked}
-        failed = sorted(r for r in roots if r.startswith("all: "))
-        if failed:
-            return failed[0]
         under: collections.Counter[str] = collections.Counter()
         for f in facts:
             s = state.store_of(f)
             under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
-        return f"{len(roots)} roots, here " + ", ".join(sorted(under, key=lambda r: (-under[r], r))[:ROOTS_SHOWN]) if under else ""
+        return [{"root": r, "facts": under[r]} for r in sorted(roots, key=lambda r: (-under[r], r))]
 
-    def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict],
+    def record(self, tool: str, held: str | None, image: str | None, config: str | None, entries: list[dict],
                uncrossed: list[dict] | None = None) -> str:
-        """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries."""
-        store = next((s for s in state.stores if image in stores_mod.built_images(s)), state.primary) if state is not None else None
-        held = store.manifest["state"]["id"] if store is not None else None
-        return printed.write(self.stores_dir.parent, tool, held, image, config, entries, uncrossed)
+        """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries. No agent's answer
+        rests on a reply sent as data, so it leaves none."""
+        return printed.NONE if self.data else printed.write(self.stores_dir.parent, tool, held, image, config, entries, uncrossed)
 
 
 def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:
@@ -193,8 +184,10 @@ def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:
     elif method == "tools/list":
         result = {"tools": tools.DEFINITIONS}
     elif method == "tools/call":
-        text, error = server.call(str(params.get("name")), params.get("arguments") or {})
+        text, reply, error = server.ask(str(params.get("name")), params.get("arguments") or {})
         result = {"content": [{"type": "text", "text": text}], "isError": error}
+        if server.data and reply is not None:
+            result["structuredContent"] = reply
     elif method == "ping":
         result = {}
     elif method == "resources/list":
@@ -231,11 +224,13 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--alias", action="append", default=[], help="label=commit, for a store label the repository cannot resolve")
     p.add_argument("--build", type=Path, help="the build folder of a Zephyr image, when it is not found under the repository")
     p.add_argument("--miss-log", default=os.environ.get("ATLAS_MISS_LOG", MISS_LOG), help="file under --stores that misses append to")
+    p.add_argument("--data", action="store_true", help="for the Atlas tab, never for an agent: each result also carries the reply as an object, "
+                                                       "no record of it is written, and misses go to a log of their own")
 
 
 def from_args(a: argparse.Namespace) -> Server:
     return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log,
-                  held=os.environ.get(cache_mod.ENV) or cache_mod.beside(a.stores))
+                  held=os.environ.get(cache_mod.ENV) or cache_mod.beside(a.stores), data=a.data)
 
 
 def main(argv: list[str] | None = None) -> int:
