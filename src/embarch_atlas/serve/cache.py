@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import functools
 import hashlib
 import importlib.metadata
@@ -23,6 +24,8 @@ ENV = "ATLAS_INDEX_CACHE"
 FORMAT = 1
 VIEW_DIR = "view"
 FRESH_DIR = "fresh"
+CHECK_DIR = "checked"
+HELD_DIR = ".cache"            # beside the stores: what a load leaves for the next server
 SUFFIX = ".pickle"
 KEY_CHARS = 24
 PART_CHARS = 16
@@ -30,6 +33,8 @@ STORE_FILES = (st.MANIFEST, *st.contract()["fact_files"], *st.contract()["conten
                readers.REQUEST)
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE_SKIP = ("__pycache__",)
+ATLAS_CONFIG = "atlas.toml"     # beside it, what the atlas writes and no source of a store is read from
+ATLAS_OWN = ("states", ".work", "session", "worktrees", "cache", "atlases", "worklist.jsonl", "refused.jsonl", "current.json")
 SYSTEM_DIRS = ("/proc", "/sys", "/dev")
 CHUNK = 1 << 20
 FILE, DIR, LINK, MISSING = "f", "d", "l", "x"
@@ -88,8 +93,38 @@ def atomic_write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def view_key(names: list[str], stores: list[st.Store], matched: bool) -> str:
-    return st.digest(st.canon([code_key(), matched, [[n, store_key(s.root)] for n, s in zip(names, stores)]]))
+@functools.lru_cache(maxsize=1)
+def check_key() -> str:
+    folder = PACKAGE / "factstore"
+    return st.digest(st.canon([[p.name, file_sha(p)] for p in [*sorted(folder.glob("*.py")), st.DATA]]))
+
+
+def refusal(root: Path, load: Callable[[], st.Store]) -> str | None:
+    """Why the check refuses a store, or None. The check runs once for the bytes of a store and the code that judges them."""
+    root = Path(root)
+    name = f"{st.digest(store_key(root) + check_key())[:KEY_CHARS]}.json"
+    folders = [Path(f) for f in (os.environ.get(ENV), root.parent / HELD_DIR) if f]
+    for folder in folders:
+        try:
+            return json.loads((folder / CHECK_DIR / name).read_text())["refused"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    try:
+        errors = st.check(load())
+    except Exception as e:
+        errors = [f"it cannot be read: {type(e).__name__}: {e}"]
+    reason = errors[0] + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else "") if errors else None
+    for folder in folders:
+        try:
+            atomic_write(folder / CHECK_DIR / name, (json.dumps({"refused": reason}) + "\n").encode())
+            break
+        except OSError:
+            continue
+    return reason
+
+
+def view_key(store: st.Store, matched: bool) -> str:
+    return st.digest(st.canon([code_key(), matched, store_key(store.root)]))
 
 
 def view_path(folder: Path, key: str) -> Path:
@@ -97,25 +132,28 @@ def view_path(folder: Path, key: str) -> Path:
 
 
 def save_view(folder: Path, state: stores_mod.State, ix: Index) -> Path:
-    key = view_key(state.names, state.stores, state.matched)
-    order = {id(s): i for i, s in enumerate(state.stores)}
-    origin, state.origin = state.origin, {}
-    try:
-        data = pickle.dumps({"key": key, "state": state, "index": ix, "origin": [order[id(origin[id(f)])] for f in state.facts]},
-                            protocol=pickle.HIGHEST_PROTOCOL)
-    finally:
-        state.origin = origin
+    """The state and its index, the same bytes for the same store: names and sets are written sorted, and what the pick says is left out."""
+    key = view_key(state.primary, state.matched)
+    sets = {name: {k: sorted(x[k]) for k in sorted(x)} for name, x in vars(ix).items()
+            if isinstance(x, dict) and any(isinstance(v, set) for v in x.values())}
+    bare_store = copy.copy(state.primary)
+    bare_store.root, bare_store.cost, bare_store.build = None, {}, {}
+    bare, plain = copy.copy(state), copy.copy(ix)
+    bare.names, bare.stores, bare.head, bare.label, bare.held_labels, bare.why = [], [bare_store], None, "", [], None
+    plain.state = bare
+    vars(plain).update({name: None for name in sets})
     path = view_path(folder, key)
-    atomic_write(path, data)
+    atomic_write(path, pickle.dumps({"key": key, "index": plain, "sets": sets}, protocol=pickle.HIGHEST_PROTOCOL))
     return path
 
 
 def load_view(folder: Path, p: stores_mod.Pick, held: Mapping[str, st.Store]) -> tuple[stores_mod.State, Index] | None:
-    stores = [held[n] for n in p.names]
-    key = view_key(p.names, stores, p.matched)
+    """A saved view. One is saved only of a store that passed its check, and its key holds the store's bytes and the check's code."""
+    store = held[p.names[0]]
+    key = view_key(store, p.matched)
     path = view_path(folder, key)
     if not path.is_file():
-        warn(f"no view entry {path.name} for the stores {', '.join(p.names)} as they are now; building the index in memory")
+        warn(f"no view entry {path.name} for the store {p.names[0]} as it is now; building the index in memory")
         return None
     try:
         got = pickle.loads(path.read_bytes())
@@ -125,11 +163,11 @@ def load_view(folder: Path, p: stores_mod.Pick, held: Mapping[str, st.Store]) ->
     if got.get("key") != key:
         warn(f"the view entry {path.name} holds another key; building the index in memory")
         return None
-    state, ix = got["state"], got["index"]
-    state.origin = {id(f): state.stores[i] for f, i in zip(state.facts, got["origin"])}
-    for s, now in zip(state.stores, stores):
-        s.root = now.root
-    state.names, state.head, state.label, state.held_labels = list(p.names), p.head, p.label, list(p.held_labels)
+    ix = got["index"]
+    vars(ix).update({name: {k: set(v) for k, v in x.items()} for name, x in got["sets"].items()})
+    state = ix.state
+    state.primary.root, state.primary.build = store.root, st.read_json(Path(store.root) / st.BUILD)
+    state.names, state.head, state.label, state.held_labels, state.why = list(p.names), p.head, p.label, list(p.held_labels), p.why
     return state, ix
 
 
@@ -173,7 +211,9 @@ def tree(root: Path, digest_under: str | None = None) -> dict[str, tuple]:
             dirs[:] = []
             continue
         seen.add(real)
-        dirs[:] = sorted(d for d in dirs if d not in readers.SKIPPED_DIRS)
+        skipped = readers.SKIPPED_DIRS + (ATLAS_OWN if ATLAS_CONFIG in files else ())
+        dirs[:] = sorted(d for d in dirs if d not in skipped)
+        files = [f for f in files if f not in skipped]
         rel_top = os.path.relpath(top, top_s)
         for name in [*dirs, *sorted(files)]:
             p = os.path.join(top, name)
@@ -389,14 +429,21 @@ def build(a: argparse.Namespace) -> dict:
     srv = from_args(a)
     state = stores_mod.select(srv.stores(), srv.repo, srv.aliases)
     if state is None:
-        raise SystemExit(f"no fact store under {srv.stores_dir}")
+        raise SystemExit(f"no fact store the check passes under {srv.stores_dir}")
     out = {"view": str(save_view(a.out, state, Index(state)))}
-    pairs = [(s, srv.fresh.roots(s)) for s in state.stores]
+    [(path, entry)] = build_fresh(a.out, [(state.primary, srv.fresh.roots(state.primary))])
     out["fresh"] = [{"entry": str(path), "files": sum(len(t) for t in entry["trees"].values()),
-                     "outside": {k: len(v) for k, v in entry["outside"].items()}, "error": entry["error"]}
-                    for path, entry in build_fresh(a.out, pairs)]
+                     "outside": {k: len(v) for k, v in entry["outside"].items()}, "error": entry["error"]}]
     out["build_s"], out["build_cpu_s"] = round(time.monotonic() - t0, 2), round(time.process_time() - c0, 2)
     return out
+
+
+def prune(folder: Path, keep: int, verdicts: int) -> None:
+    """Keep the newest entries of each kind: an entry holds nothing a server cannot make again."""
+    for kind, keep in ((VIEW_DIR, keep), (FRESH_DIR, keep), (CHECK_DIR, verdicts)):
+        entries = sorted((Path(folder) / kind).glob("*"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for path in entries[keep:]:
+            path.unlink(missing_ok=True)
 
 
 def verify(a: argparse.Namespace) -> dict:
@@ -421,15 +468,19 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--verify", action="store_true", help="build nothing: say whether a server started now would use the entries")
 
 
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m embarch_atlas.serve.cache")
+    add_arguments(p)
+    return p
+
+
 def run(a: argparse.Namespace) -> int:
     print(json.dumps(verify(a) if a.verify else {**build(a), **verify(a)}))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="python -m embarch_atlas.serve.cache")
-    add_arguments(p)
-    return run(p.parse_args(argv))
+    return run(parser().parse_args(argv))
 
 
 if __name__ == "__main__":

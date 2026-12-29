@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Iterator, Mapping
 
 import factstore_fixture as fx
+from states_fixture import rehash
 from embarch_atlas.factstore.ledger import file_hash
 from embarch_atlas.serve import server
 
@@ -132,7 +133,7 @@ def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
         if src["kind"] == "file" and src.get("root") == "fw" and src["path"] in FILES:
             src["version"] = file_hash(repo / src["path"])
     stores = root / "stores"
-    fx.written(stores / fx.STORE_NAME, m, s, facts + list(more or []))
+    fx.written(stores / fx.STORE_NAME, m, rehash(s), facts + list(more or []))
     return repo, stores
 
 
