@@ -400,17 +400,23 @@ def feature_vs_fitted(name: str, c: View) -> Iterator[dict]:
 
 
 def features(c: View) -> Iterator[tuple[dict, list[dict], list[dict], list[dict]]]:
-    """Each feature with its circuits, their parts, and the parts a link weaker than the circuit gives it: they only speak against a finding."""
-    links: dict[str, list[str]] = {}
+    """Each feature with what puts its circuits in it, their parts, and the parts a proposed link gives it: they only speak against a finding."""
+    links: dict[str, list[dict]] = {}
     for f in [*c.claims.get("contains", []), *c.claims.get("implemented-by", [])]:
-        links.setdefault(f["v"]["subject"], []).append(f["v"]["object"])
+        links.setdefault(f["v"]["subject"], []).append(f)
+    known = lambda a: held(c.store.get(a, c.config))
     for feat in c.store.select(kind="feat", held=True):
-        groups = [g for a in feat["v"].get("groups") or [] if held(g := c.store.get(a, c.config))]
-        parts = [c.facts[a] for g in groups for a in g["v"]["members"] if a in c.facts]
-        more = [g for a in links.get(feat["a"], []) if held(g := c.store.get(a, c.config))]
-        weak = [a for g in more for a in g["v"]["members"]] + [a for g in [*groups, *more] for a in links.get(g["a"], [])]
+        said = links.get(feat["a"], [])
+        sure = [f for f in said if f["prov"] != "proposed" and known(f["v"]["object"])]
+        groups = [c.store.get(a, c.config) for a in dict.fromkeys([*(feat["v"].get("groups") or []), *(f["v"]["object"] for f in sure)]) if known(a)]
+        more = [c.store.get(f["v"]["object"], c.config) for f in said if f not in sure and known(f["v"]["object"])]
+        inside = [f for g in groups for f in links.get(g["a"], [])]
+        firm = [f for f in inside if f["prov"] != "proposed"]
+        parts = [c.facts[a] for a in [*(a for g in groups for a in g["v"]["members"]), *(f["v"]["object"] for f in firm)] if a in c.facts]
+        weak = [a for g in more for a in [*g["v"]["members"], *(f["v"]["object"] for f in links.get(g["a"], []))]]
+        weak += [f["v"]["object"] for f in inside if f not in firm]
         if parts:
-            yield feat, groups, parts, [c.facts[a] for a in weak if a in c.facts]
+            yield feat, [*groups, *sure, *firm], parts, [c.facts[a] for a in weak if a in c.facts]
 
 
 # ---------------------------------------------------------------- design, firmware
@@ -422,7 +428,8 @@ def feature_no_code(name: str, c: View) -> Iterator[dict]:
     set up, so its absence says nothing."""
     built = [(i, uses) for i, uses in images(c) if i["role"] == "application"]
     chips = {i["part"] for i, _ in built}
-    for feat, groups, parts, weak in [x for x in features(c) if x[0]["v"].get("requirements")] if built else []:
+    meets = {f["v"]["subject"]: f for f in c.claims.get("meets", []) if f["prov"] != "proposed"}
+    for feat, groups, parts, weak in [x for x in features(c) if x[0]["v"].get("requirements") or x[0]["a"] in meets] if built else []:
         nets = {p["v"]["net"] for part in [*parts, *weak] if fitted(part) and part["a"] not in chips for p in c.pads_of.get(part["a"], [])
                 if p["v"].get("net") and not c.is_rail(p["v"]["net"])}
         pads = {p["a"]: p for n in sorted(nets) for p in c.reach(n).pads if p["v"].get("chip_pin") and p["v"]["part"] in chips
@@ -434,7 +441,7 @@ def feature_no_code(name: str, c: View) -> Iterator[dict]:
         used = next((u for _, u in lines if held(u)), None)
         alone = [p for p in pads.values() if any(UNCONFIGURED.search(n) for n in c.names(p) | {plain(c.net(p["v"]["net"])["v"]["name"])})]
         unknown = next((pin for pin, u in lines if u is None or u["status"] != "absent"), alone[0]["v"]["chip_pin"] if alone else None)
-        read = [feat, *groups, *pads.values()]
+        read = [feat, *groups, *pads.values(), *([] if feat["v"].get("requirements") else [meets[feat["a"]]])]
         if used:
             yield evaluation(name, "code", subject, [left, side(used, used["v"]["value"])], False, image, [*read, used])
         elif unknown:

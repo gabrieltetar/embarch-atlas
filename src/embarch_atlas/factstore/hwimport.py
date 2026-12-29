@@ -224,6 +224,12 @@ def stated_quantity(text: Any) -> dict | None:
     return quantity_of(*found[0]) if len(found) == 1 else None
 
 
+def stated_level(text: Any) -> str | None:
+    """The one active level a pin's description gives. A level that can be programmed is none."""
+    found = {x.lower() for x in re.findall(r"\bactive[- ](low|high)\b", str(text or ""), re.I)}
+    return found.pop() if len(found) == 1 and not re.search(r"program|configur|select|default|polarity", str(text), re.I) else None
+
+
 def int_of(text: Any) -> int | None:
     if isinstance(text, bool):
         return None
@@ -1347,7 +1353,7 @@ class Importer:
         elif kind == "pin" and of:
             numbers = rec.get("pin") if isinstance(rec.get("pin"), list) else [rec.get("pin")]
             put(f"tpin:{base}:{sub}", {"of": of, "name": rec.get("name"), "numbers": [str(n) for n in numbers if n is not None],
-                                       "function": rec.get("desc") or rec.get("name"), "direction": rec.get("dir"), "active": rec.get("active")},
+                                       "function": rec.get("desc") or rec.get("name"), "direction": rec.get("dir"), "active": rec.get("active") or stated_level(rec.get("desc"))},
                 keys=("name", "pin", "desc", "dir", "active"))
             self.pin_says(d, rec, f"tpin:{base}:{sub}", tr, prov)
         elif kind == "register" and of and d.about != "chip":

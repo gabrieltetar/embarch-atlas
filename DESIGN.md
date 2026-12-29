@@ -4014,7 +4014,8 @@ refuses the others. `formats.py` checks and writes the files beside the stores. 
 A claim is (subject, predicate, object). A row of `[predicates]` gives its domain, range, inverse and writers. A typed field states
 it: `net = "p:on-net?"` on a pad is the claim (pad, on-net, net), and `p:refers-to:pin|node` takes less than the whole range.
 `a:part|net` is an address that states nothing. The subject is the fact itself, or the fact its kind's `subject` field names (a call
-fact speaks of the function that calls). A predicate no field states, such as `decouples`, is a `rel` fact. `vocab.claims(fact)` lists
+fact speaks of the function that calls). A predicate no field states, such as `decouples`, is a `rel` fact. So is a claim of the list `links`
+(`contains`, `implemented-by`, `meets`, `about`) held apart from the item whose field would state it: it is `proposed`, or an engineer's. `vocab.claims(fact)` lists
 what a fact claims.
 
 `Ledger.fact` drops a claim outside the vocabulary and logs it in the store's `refused.jsonl`; the whole fact goes when it cannot
@@ -4080,7 +4081,28 @@ lets a finding read `fixed`. A proposed rework, or one whose base changed since 
 
 **The engineer's files** (`hwproduct.py`). `groups.json` gives `grp`, `features.json` `feat`, `story.json` `ifc`, `mode` and its answers,
 `hw_issues.json`, `power_feeds` and `answers.toml` notes. A proposed item is `proposed`, a confirmed one keeps the engineer's provenance
-and basis. These files name no person, so the signer reads "engineer". A link weaker than its item is listed, not held.
+and basis. These files name no person, so the signer reads "engineer". A link weaker than its item, or one whose part changed since it was
+confirmed, is a `rel` fact, `proposed`.
+
+**What the rules read, from an atlas that holds it.** `bom.json` gives `bom` facts: the number and what the description states, `CAP CER 0.1UF`
+being a value the sheet's own may differ from. It is a list drawn from the sheet, so a part it leaves out is no finding. A net is a `rail`
+where a datasheet's supply pin takes from it or feeds it, `ground` where the ground pins of two parts are; a net two records disagree on
+is neither. A rail has the voltage its name prints. A requirement has a `quantity` when its words give exactly one; whether that is a floor
+or a ceiling is not read. A pin's `active` level is its record's, or the only one its description names.
+
+**What an engineer settled** (`settled.py`). The next store reads `engineer/answers.jsonl`, and for an answer to a draft the draft on
+`worklist.jsonl`, with the answer's name, day and words as `basis`. A confirmed claim goes into the field that states it, before
+anything is worked out from it; else it is a `rel` fact. A refused one is taken out of the facts that proposed it, and what rested on it goes too.
+`represents` is for `devparts.py`; a confirmed bridge is checked against the whole store and joins it. A claim about the firmware, of another configuration
+or of a fact that is gone is listed in `import.json` with why.
+
+**Which part a device is** (`devparts.py`, for every binding). `rep:<image>:<device>` states it, with what shows it as premises and no better
+than the weakest of them. The compatible names the type, by its own number or its family's (`abc7xx`). Of several such parts the evidence
+is the bus, whose chip pins reach the part's pads through series parts, mated contacts and switches with a `tpass` record; the address
+its straps select (`straps.py`, which `address-vs-strap` uses too); its select pin; or a designator in the node's label or name. A part is
+taken when bus and address both show it, or when one of them does and every other part is shown not to be it. A family's number alone never does.
+Two devices never share a part, and a nested function is the part of its parent. Else the fact is a gap that names the parts left and what would settle it.
+The only part of a type is the device whatever its bus and address say, so that the rules can say they differ.
 
 **Circuit claims**, never from a net's, a pin's or a part's name:
 
@@ -4116,7 +4138,7 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `worklist` | `worklist.jsonl` | `{"id":"dr-0123456789ab","claim":{"subject":"part:top:C4","predicate":"decouples","object":"net:top:VDD"},"cites":[…],"why":"…"}`, or `bridge` in place of `claim` |
 | `answers` | `engineer/answers.jsonl` | `{"id":"a-1","kind":"draft","draft":"dr-0123456789ab","verdict":"confirmed","by":"Ada","on":"2031-05-06","text":"yes"}`; also `part`, `confirm`, `note`, `rework` |
 | `corrections` | `engineer/corrections.jsonl` | `{"answer":"a-1","predicate":"on-net","fact":"pad:top:U1:2","was":"net:top:A","now":"net:top:B","prov":"llm-verified","on":"2031-05-06"}` |
-| `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
+| `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","verdict":"accepted","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
 ### The surface (`serve/`)
@@ -4133,7 +4155,7 @@ failed>`, `not covered`); and one footer line. An end that is not `answered` goe
 `walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
 hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
 `switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
-supply role or voltage for. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
+supply role or voltage for. From a circuit (`grp:`) it goes through the members that have a datasheet or a claim that powers them. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
 
 **A pad and its datasheet pin** are joined in one place, `pins.record_of`, for every lookup, walk and crossing. The names must agree, case
 and the usual marks aside (`nCS`, `CS#`, `SDO` of `SDO/SA0`), and so must the number where the record gives one: the store holds no
@@ -4199,8 +4221,8 @@ P1 file is a contract change and goes in alone.
 | Package | Files |
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
-| P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
-| P3 readers | `factstore/readers/`, `factstore/{reader,ledger,emulate}.py` |
+| P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,settled,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P3 readers | `factstore/readers/`, `factstore/{reader,ledger,emulate,devparts,straps}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
 | P6 label | `label.py`, `labelhook.py` |
@@ -4227,11 +4249,12 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
   is not run.
 - **Not run, never passed**: a rule that judged nothing says what it needs; one whose fact is `proposed` or has no cite names the fact.
 - **One fault, one row.** Evaluations of one rule and subject join, and a generic rule is silent where a bridge raises on two facts it read.
+- **A `proposed` link** of a feature or a circuit speaks against a finding and never for one.
 - **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
 
 **Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's key with `by`, `on` and `text`, and is refused without them. It
-covers the hash of each fact under the finding, holds in one configuration, and reads `lapsed` with what changed. With `"wrong": true` the
-engineer says the finding is false; the id then begins `wrong-`.
+covers the hash of each fact under the finding, holds in one configuration, and reads `lapsed` with what changed. Its `verdict` is `accepted`, or `wrong` when the
+engineer says the finding is false.
 
 **Severity** is the share of a rule's findings that were right: cases caught in the scored run (`data/severity.toml`) and findings
 accepted, against those judged wrong. From 0.9 `error`, from 0.5 `warning`, else `info`; under three judged, `unscored`. None is scored yet.
@@ -4242,7 +4265,12 @@ it rests on. Its row is in the printed record, and the addresses it names are ho
 **Relay** (`relay.py`): `relay draft|answer|waive '<row as JSON>'`, `relay open`, `relay rates`. A draft with no cite, a source or address the
 store lacks, or a claim the store states already is refused; a refused claim is logged in `refused.jsonl`. An answer that changes a
 part's field or a predicate's one value, or refuses a claim the store proposed, adds a correction. The rate of a predicate is its corrected
-claims of those the newest store states. A confirmed draft is not read back by the import yet.
+claims of those the newest store states. The next store reads the answers (`settled.py`).
+
+**Idle on a Zephyr project**, for want of a record that states the input: `clock-vs-limit` (the reader holds no clock tree), `use-vs-stated` (only
+CubeMX states a value twice), `output-vs-output` but for the pins whose driver fixes the direction (`gpio-leds`, `gpio-keys`,
+`regulator-fixed`, a controller's `cs-gpios`). A part whose datasheet is linked by the start of its number alone stays `proposed`, and so does every
+finding on it, until `answers.toml` or a confirmed `is-a` draft says the document is its own.
 
 ### The label (`label.py`, `labelhook.py`)
 
@@ -4253,7 +4281,7 @@ engineer sees it, the agent does not, and it starts no turn.
 
 - **The label** is the weakest provenance among the cited rows when every cite was printed, else `llm-unverified`. It is also
   `llm-unverified`, with the reason, when nothing is cited, a row has no provenance, or a record or a ledger line is missing or damaged.
-- **A cite** is an address, a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
+- **A cite** is an address, a finding's printed id (`finding:0a1b2c3d`), a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
   line is only mentioned. In an answer that is a JSON object, every entry of `cites` counts, also one that reads as nothing, and so do the
   addresses in its other strings. Each member of a list or a range (`R11..R14`, `p8-9,16`, `lamp.c:14-20`) must have been printed.
 - **A document's name** may differ in case, punctuation, extension and folder, leave out its revision mark, or be shortened

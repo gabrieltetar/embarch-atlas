@@ -932,3 +932,9 @@ def test_a_rails_name_gives_a_voltage_only_when_it_prints_one(name, want):
                                        ("Between 2 V and 3.6 V", None), ("Meets IEC 61000-4-2", None), ("One sample every 60 s", "60 s")])
 def test_a_requirement_gives_its_quantity_only_when_its_words_hold_just_one(text, want):
     assert hwimport.stated_quantity(text) == (st.quantity(want) if want else None)
+
+
+@pytest.mark.parametrize("text,want", [("Interrupt output, open drain, active low", "low"), ("Enable, active-high", "high"), ("Active low by default, polarity programmable", None),
+                                       ("Active high or active low", None), ("Reset input", None), (None, None)])
+def test_a_pins_description_gives_its_active_level_only_when_it_says_one(text, want):
+    assert hwimport.stated_level(text) == want

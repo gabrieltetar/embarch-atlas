@@ -103,7 +103,10 @@ def test_chip_use_lines_are_read_from_the_devicetree_and_inferred_only_where_it_
     assert direction["v"]["basis"] == "inferred" and direction["prov"] == "proposed" and direction["v"]["value"] == "bidirectional"
     lamp = use("pin:PA0#active-level")
     assert lamp["v"]["value"] == "low" and lamp["prov"] == "deterministic" and lamp["v"]["label"] == "lamp"
-    assert use("pin:PA0#direction")["v"]["value"] == "out"
+    driven = use("pin:PA0#direction")       # the LED driver makes its pin an output, whatever the board
+    assert (driven["v"]["value"], driven["v"]["basis"], driven["prov"]) == ("out", "read", "deterministic")
+    assert {"key": "__device_dts_ord_* of /leds", "src": "src:out:kelp:zephyr/zephyr.elf"} in driven["cites"]
+    assert use("pin:PA0#drive")["prov"] == "deterministic" and use("pin:PC14#direction")["prov"] == "proposed"
     assert use("pin:PC14#pull")["v"]["value"] == "up" and use("pin:PC14#direction")["v"]["value"] == "in"
     assert use("pin:VDD#function")["status"] == "na"
     assert use("periph:I2C1#enabled")["v"]["value"] is True

@@ -60,3 +60,16 @@ def test_a_link_that_is_only_proposed_speaks_against_a_finding_and_never_for_one
         unread(by)
         next(f for f in by.values() if f["kind"] == "rel" and f["v"]["predicate"] == "implemented-by")["v"]["object"] = "grp:main:swd"
     assert raised(store, confirmed_but_for_a_link) == {}
+
+
+def test_a_link_the_engineer_confirmed_counts_as_one_of_the_feature(store):
+    """The fault of the feature with no code, told by three links of their own instead of the feature's fields."""
+    def linked(by):
+        unread(by)
+        amplifier = by["feat:ph-measurement"]["v"]["groups"].pop()
+        by["feat:ph-measurement"]["v"]["requirements"] = []
+        for f in by.values():
+            if f["kind"] == "rel" and f["v"]["subject"] == "feat:ph-measurement":
+                f["prov"] = "engineer-confirmed"
+                f["v"]["object"] = amplifier if f["v"]["predicate"] == "implemented-by" else f["v"]["object"]
+    assert raised(store, linked) == {"feature-no-code": ["feat:ph-measurement"]}

@@ -60,6 +60,8 @@ SIGNAL_DIRECTION = (("_TX", "out"), ("_RX", "in"), ("_SDA", "bidirectional"), ("
                     ("_MOSI", "out"), ("_MISO", "in"), ("_NSS", "out"), ("_CTS", "in"), ("_RTS", "out"), ("_DP", "bidirectional"),
                     ("_DM", "bidirectional"), ("_CC1", "bidirectional"), ("_CC2", "bidirectional"), ("_DBCC1", "bidirectional"),
                     ("_DBCC2", "bidirectional"), ("_SWDIO", "bidirectional"), ("_SWCLK", "in"), ("_MCO", "out"))
+# what the driver of a compatible does with a property's pin, whatever the board: a device the image holds states the direction
+DRIVER_DIRECTION = {("gpio-leds", "gpios"): "out", ("regulator-fixed", "enable-gpios"): "out", ("gpio-keys", "gpios"): "in"}
 GPIO_IN_WORDS = ("int", "irq", "alert", "detect", "det", "sense", "status", "fault", "ready", "rdy", "attach", "wake", "presence",
                  "button", "key", "pg", "pgood", "chg", "stat", "busy", "intn", "input", "in", "ok", "good", "prochot",
                  "vbus", "detect")
@@ -1946,12 +1948,13 @@ class Reader:
             self.line("pin", pin, "pull", "up" if flags & GPIO_PULL_UP else "down", **args)
         else:
             self.line("pin", pin, "pull", "none", basis="inferred", **args)
-        parent_compat = self.strings(self.nodes[path].parent or "", "compatible")
+        owners = [*self.strings(path, "compatible"), *self.strings(self.nodes[path].parent or "", "compatible")]
+        known = next((d for c in owners if (d := DRIVER_DIRECTION.get((c, name)))), "out" if name == "cs-gpios" and any("spi" in c for c in owners) else None)
         words = set(re.split(r"[-_]", name.removesuffix("gpios").strip("-").lower())) - {""}
-        if "gpio-leds" in parent_compat or "pwm-leds" in parent_compat:
-            direction = "out"
-        elif "gpio-keys" in parent_compat:
-            direction = "in"
+        basis = "read" if known else "inferred"
+        if known:
+            direction = known
+            args["cites"].append(self.device_cite(path if path in self.instantiated else str(self.nodes[path].parent)))
         elif words & set(GPIO_IN_WORDS):
             direction = "in"
         elif words & set(GPIO_OUT_WORDS):
@@ -1959,11 +1962,11 @@ class Reader:
         else:
             direction = None
         if direction:
-            self.line("pin", pin, "direction", direction, basis="inferred", **args)
+            self.line("pin", pin, "direction", direction, basis=basis, **args)
         if flags & GPIO_SINGLE_ENDED:
             self.line("pin", pin, "drive", "open-drain" if flags & GPIO_LINE_OPEN_DRAIN else "open-source", **args)
         else:
-            self.line("pin", pin, "drive", "none" if direction == "in" else "push-pull", basis="inferred", **args)
+            self.line("pin", pin, "drive", "none" if direction == "in" else "push-pull", basis=basis, **args)
 
     def read_irqs(self) -> None:
         nvic = next((p for p, n in self.nodes.items() if any("nvic" in c for c in self.strings(p, "compatible"))), None)

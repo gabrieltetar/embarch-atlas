@@ -79,7 +79,7 @@ def severity(rule: str, waivers: Iterable[Mapping[str, Any]]) -> str:
     """By how often the rule was right: the cases it caught on the scored set and the findings engineers accepted, against those they
     judged wrong. Too few to tell is `unscored`, never a guess."""
     family = _family(rule)
-    judged = [w["verdict"] == "wrong" for w in {w["finding"]: w for w in waivers}.values() if _family(w["finding"].partition("|")[0]) == family]
+    judged = [w.get("verdict") == "wrong" for w in {w["finding"]: w for w in waivers}.values() if _family(w["finding"].partition("|")[0]) == family]
     right, wrong = scores().get("caught", {}).get(family, 0) + judged.count(False), judged.count(True)
     s = scores()
     if right + wrong < s["least"]:
