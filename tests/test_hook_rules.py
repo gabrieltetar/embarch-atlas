@@ -10,9 +10,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-
-from agenteval.lumen import make
 from embarch_atlas import steer
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,23 +27,6 @@ def rule(name: str) -> dict:
         out[k.strip()] = v.strip()
     out["message"] = text.split("---", 2)[2]
     return out
-
-
-@pytest.fixture(scope="module")
-def built(tmp_path_factory):
-    return make.build(tmp_path_factory.mktemp("lumen") / "root", pdfs=False)
-
-
-@pytest.fixture()
-def lumen(built, tmp_path):
-    root = tmp_path / "copy"
-    shutil.copytree(built["root"], root, symlinks=True)
-    fw = root / "ws" / "lumen-fw"
-    ad = fw / "embarch" / "atlas"
-    toml = ad / "atlas.toml"
-    toml.write_text(toml.read_text().replace(str(built["root"]), str(root)))
-    steer.write_boundary(ad, ad / "atlases" / built["atlas"], fw)
-    return {"fw": fw, "ad": ad}
 
 
 def pre_tool_use(program: str) -> dict:
@@ -78,44 +58,35 @@ def test_the_plugin_runs_the_hand_read_hook_from_path_on_every_tool_it_watches()
         assert not tools.fullmatch(name), name
 
 
-def test_the_hand_read_rule_denies_a_habit_read_once_and_labels_the_rest(lumen):
-    ev = {"session_id": "r1", "cwd": str(lumen["fw"]), "hook_event_name": "PreToolUse", "tool_name": "Read",
-          "tool_input": {"file_path": str(lumen["fw"] / "app/prj.conf")}}
-    d = run_hook(ev)["hookSpecificOutput"]
-    assert d["permissionDecision"] == "deny" and "`config CONFIG_" in d["permissionDecisionReason"]
-    assert run_hook(ev) is None
-    edit = dict(ev, tool_name="Edit", tool_input={"file_path": str(lumen["fw"] / "app/boards/lumen.overlay"),
-                                                  "old_string": "a", "new_string": "b"})
-    assert run_hook(edit) is None
-    assert run_hook(dict(ev, tool_input={"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")})) is None
-    rows = [json.loads(x) for x in (lumen["ad"] / "usage.jsonl").read_text().splitlines()]
-    assert [r["label"] for r in rows] == ["habit", "habit, repeated", "edited"]
-
-
 def denies(name: str, command: str) -> bool:
     return bool(re.compile(rule(name)["pattern"], re.IGNORECASE).search(command))
 
 
-CASES = json.loads((RULES / "block-hand-firmware-build.cases.json").read_text())
+NAMES = ("block-hand-firmware-build", "block-hand-firmware-flash")
+CASES = [(name, c) for name in NAMES for c in json.loads((RULES / f"{name}.cases.json").read_text())]
 
 
-@pytest.mark.parametrize("case", CASES, ids=[c["command"][:40] for c in CASES])
-def test_the_build_redirect_catches_hand_builds_and_lets_host_runs_through(case):
-    assert denies("block-hand-firmware-build", case["command"]) == (case["expect"] == "block"), case["command"]
+@pytest.mark.parametrize("name,case", CASES, ids=[c["command"][:40] for _, c in CASES])
+def test_the_rules_catch_hand_builds_and_flashes_and_let_host_runs_through(name, case):
+    assert denies(name, case["command"]) == (case["expect"] == "block"), case["command"]
+    if case["expect"] == "block":
+        assert steer.hand_build(PLUGIN, PLUGIN, case["command"], "/work") == (rule(name)["message"].strip(), False)
 
 
-def test_the_build_redirect_cases_cover_both_sides_and_the_marked_repeat():
-    expects = {c["expect"] for c in CASES}
-    assert expects == {"block", "allow"} and any("EMBARCH_HAND_BUILD=1" in c["command"] for c in CASES if c["expect"] == "allow")
-    assert any("twister" in c["command"] for c in CASES if c["expect"] == "allow")
-    assert any("native_sim" in c["command"] for c in CASES if c["expect"] == "allow")
+@pytest.mark.parametrize("name", NAMES)
+def test_a_rules_cases_cover_both_sides_and_the_marked_command(name):
+    mine = [c for n, c in CASES if n == name]
+    assert {c["expect"] for c in mine} == {"block", "allow"}
+    assert any(steer.MARK in c["command"] for c in mine if c["expect"] == "allow")
+    assert any("native_sim" in c["command"] for c in mine if c["expect"] == "allow")
 
 
-def test_the_build_redirect_names_the_tool_to_use_and_how_to_repeat():
-    r = rule("block-hand-firmware-build")
-    assert r["action"] == "block" and r["event"] == "bash" and r["enabled"] == "true"
-    assert "`build`" in r["message"] and "`build_and_flash`" in r["message"] and "EMBARCH_HAND_BUILD=1" in r["message"]
-    assert "twister" in r["message"]
+@pytest.mark.parametrize("name", NAMES)
+def test_the_hook_denies_with_the_rules_own_words(name):
+    r = rule(name)
+    assert r["action"] == "block" and r["event"] == "bash" and r["enabled"] == "true" and "`build_and_flash`" in r["message"]
+    blocked = next(c["command"] for n, c in CASES if n == name and c["expect"] == "block")
+    assert steer.rule_for(blocked) == r["message"].strip()
 
 
 def test_the_build_redirect_is_matched_by_hookify_when_it_is_installed():
@@ -128,10 +99,10 @@ def test_the_build_redirect_is_matched_by_hookify_when_it_is_installed():
         from core.rule_engine import RuleEngine
     finally:
         sys.path.pop(0)
-    r = load_rule_file(str(RULES / "block-hand-firmware-build.md"))
-    for case in CASES:
+    rules = {name: load_rule_file(str(RULES / f"{name}.md")) for name in NAMES}
+    for name, case in CASES:
         ev = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": case["command"]}}
-        out = RuleEngine().evaluate_rules([r], ev)
+        out = RuleEngine().evaluate_rules([rules[name]], ev)
         blocked = (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"
         assert blocked == (case["expect"] == "block"), case["command"]
 

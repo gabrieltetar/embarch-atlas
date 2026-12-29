@@ -1,875 +1,994 @@
+"""The hook that sends a call the atlas answers to the lookup that answers it. Package P7.
+
+`embarch-atlas hand-read-hook` runs before every read, search, shell command, web fetch, edit and lookup. It denies a call once, naming
+the lookup; the same call again passes and is logged. A firmware build by hand is denied every time (`plugin/rules/`). It never loads a
+store: `boundary.json` beside one, made once in the background, holds the verdict of its check and the names a call can be about. With
+no such file, or on any error, the call passes."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any, Iterable, Iterator, Mapping, NamedTuple
 
+STORES = "states"
 BOUNDARY = "boundary.json"
-SESSIONS = "hook"
-USAGE = "usage.jsonl"
-DENIED = "embarch-atlas: denied once"
-READ_TOOLS = ("Read", "Grep", "Glob", "Bash")
+SESSIONS = "session/hook"
+MISSES = "misses.jsonl"
+RULES = Path(__file__).resolve().parents[2] / "plugin" / "rules"
+MARK = "EMBARCH_HAND_BUILD=1"           # in front of a command: build by hand all the same
+SERVER = "mcp__embarch-atlas__"
+DENIED = "embarch-atlas: denied once"   # the harness counts denials by it
+
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-ATLAS_PREFIX = "mcp__embarch-atlas__"
-RECENT = 6
-HASH_LIMIT = 8 << 20
-MODES = ("deny-once", "log-only")
-MODE_ENV = "EMBARCH_ATLAS_HOOK_MODE"
-GAP_TAIL_BYTES = 16384
-SOURCE_EXT = (".pdf", ".dts", ".dtsi", ".overlay", ".conf", ".kicad_sch", ".sch", ".net")
-WRITERS = re.compile(r"^(tee|touch|truncate|cp|mv|install|patch)$")
-INPLACE = {"sed": ("-i", "--in-place"), "perl": ("-i", "-pi", "-pi.bak"), "ruby": ("-i",)}
-READERS = re.compile(r"^(cat|head|tail|sed|awk|grep|egrep|fgrep|rg|less|more|strings|xxd|od|nl|cut|sort|uniq|wc|diff|python3?|"
-                     r"pdftotext|pdftoppm|pdfinfo|mutool|jq|yq)$")
-GIT_READS = ("show", "diff", "log", "grep", "blame", "cat-file")
-SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "\n"}
-DT_EXT = (".dts", ".dtsi", ".overlay")
-DOC_EXT = (".pdf",)
-REDIRECT = {
-    "devicetree": "`dt_node <node>` gives a node's properties, the file and line that set each one, and whether an edit "
-                  "changed it",
-    "kconfig": "`config <SYMBOL>` gives a symbol's value, where it is assigned and whether an edit changed it",
-    "document": "`part_card <part>`, `find_fact <words>` or `doc_section <doc> <section>` give the document's facts with "
-                "their page",
-    "internal": "`dt_node <node>` and `config <SYMBOL>` answer from this build, and from the newest build of the working tree "
-                "the atlas has loaded, with what an uncommitted edit changed",
-}
+SAME_CALL = {"Bash": ("command",), "WebFetch": ("url",)}    # what makes two calls one; for other tools, every argument
+ASKED = ("thing", "name", "net", "symbol", "text", "scope")
+ROLES = {"dts": "devicetree", "conf": "config", "kconfig": "config", "ioc": "ioc", "tu": "init", "header": "init"}
+OUTPUTS = {"compiled-devicetree": "devicetree", "resolved-config": "config", "elf": "elf"}
+WHOLE = {"devicetree": 'search("node:", plane="binding")', "config": 'search("CONFIG_", plane="binding")',
+         "elf": 'search("symb:", plane="code")', "sections": 'search("link:", plane="code")'}
+LOCAL_DOCUMENTS = ("schematic", "datasheet")
+BINDING_FILES = (".dts", ".dtsi", ".overlay", ".conf", ".ioc", ".config", "_defconfig")
+SEARCH_KINDS = ("dts", "dtsi", "overlay", "conf", "ioc")
+SHOWN = 6               # names in one lookup
+INIT_DENSITY = 10       # C code is init code where at least one line in so many states what the binding plane holds
+SCANNED = 200           # files looked at to tell that a folder holds binding sources only
+TAIL = 1 << 16
+BIG = 8 << 20
+PREPARE_S = 600         # a background preparation older than this is taken for dead
 
-
-NODE_HEAD = re.compile(r"^\s*(?:([A-Za-z_]\w*)\s*:\s*)?(/[\w,.+@/-]*|[\w,.+-]+(?:@[\w,.]+)?)\s*\{")
-REF_HEAD = re.compile(r"^\s*&([A-Za-z_]\w*)\s*\{")
-PROP_LINE = re.compile(r"^\s*([A-Za-z#][\w,.#+-]*)\s*[=;]")
-CONF_LINE = re.compile(r"\bCONFIG_([A-Z0-9_]+)\b")
-TERM = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_,.+-]*[A-Za-z0-9_]|[A-Za-z0-9_]")
-REGEX_JUNK = re.compile(r"\\[A-Za-z]|\[[^\]]*\]|[(){}^$*?]")
-GREP_LIKE = ("grep", "egrep", "fgrep", "rg")
-GREP_ARG_OPTS = {"-e", "-A", "-B", "-C", "-m", "-f", "--max-count", "--regexp", "-g", "--glob", "-t", "--type"}
+WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_,.@+-]*[A-Za-z0-9_]|[A-Za-z0-9_]")
+NOT_WORDS = re.compile(r"\\[A-Za-z]|\[[^\]]*\]|[(){}^$*?\\]")
+PATH = re.compile(r"[^\s'\"`=,;()\[\]<>|&]+")
 SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
-SUGGEST_MAX = 4
-PLAIN_PROPS = {"compatible", "status", "phandle"}
-READ_DEFAULT_LINES = 2000
-WHOLE_FILE = (1, 1 << 30)
-MIN_TERM = 3
+ASSIGNMENT = re.compile(r"^\w+=")
+SCRIPT_WRITES = re.compile(r"(?<!stdout)\.write|['\"][wa]b?\+?['\"]")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2$", re.M | re.S)
+SEPARATORS = re.compile(r"[;&|(`\n]")
+WRAPPERS = ("sudo", "env", "nohup", "setsid", "exec", "time", "command", "stdbuf", "timeout")
+GREPS = ("grep", "egrep", "fgrep", "rg", "pdfgrep")
+GREP_VALUES = ("-A", "-B", "-C", "-m", "-f", "-g", "-t", "--glob", "--type", "--include", "--max-count")
+READERS = GREPS + ("cat", "head", "tail", "sed", "awk", "less", "more", "bat", "strings", "nl", "cut", "sort", "uniq", "tac",
+                   "pdftotext", "pdftoppm", "pdftocairo", "pdfimages", "mutool")
+SCRIPTS = ("python", "python3", "perl", "ruby", "node", "bash", "sh")
+ELF_READERS = ("nm", "readelf", "objdump", "strings", "size")
+DISASSEMBLY = ("-d", "-D", "-S", "--disassemble", "--disassemble-all", "--source")
+BUILD_WORDS = re.compile(r"\b(west|make|ninja|cmake|nrfjprog|nrfutil|pyocd|openocd|probe-rs|JLink\w*|STM32_Programmer_CLI|stm32cubeide\w*)\b", re.I)
+RUNNERS = ("make", "gmake", "ninja", "cmake")
+PRODUCT_TARGETS = ("all", "flash")
 
 
-def nodes_of(atlas: Path) -> list[dict]:
-    try:
-        dt = json.loads((Path(atlas) / "dt.json").read_text())
-    except (OSError, ValueError):
-        return []
-    return [{"path": p, "labels": list(n.get("labels") or []), "compats": list(n.get("compats") or []),
-             "props": sorted((n.get("props") or {}).keys())} for p, n in sorted((dt.get("nodes") or {}).items())]
+# ---------------------------------------------------------------- the project, its commit and its store
 
-
-def symbols_of(atlas: Path) -> list[str]:
-    try:
-        return sorted((json.loads((Path(atlas) / "kconfig.json").read_text()).get("symbols") or {}).keys())
-    except (OSError, ValueError):
-        return []
-
-
-def sources_of(ad: Path, atlas: Path) -> dict[str, list[list]]:
-    from . import claims
-    try:
-        con = claims.connect(claims.ensure(ad, atlas))
-    except (OSError, RuntimeError, ValueError):
-        return {}
-    out: dict[str, set] = {}
-    try:
-        for row in con.execute("SELECT s, src FROM claims WHERE s LIKE 'dt:%' OR s LIKE 'cfg:%'"):
-            for s in json.loads(row["src"] or "[]"):
-                path = str(s.get("path") or "")
-                if s.get("kind") == "file" and path.startswith("fw:") and s.get("line"):
-                    out.setdefault(path[3:], set()).add((int(s["line"]), row["s"]))
-    except (ValueError, KeyError):
-        return {}
-    finally:
-        con.close()
-    return {k: [list(x) for x in sorted(v)] for k, v in sorted(out.items())}
-
-
-def doc_parts_of(ad: Path) -> dict[str, str]:
-    out = {}
-    for d in sorted((Path(ad) / "docs").glob("*/doc.json")):
-        try:
-            meta = json.loads(d.read_text())
-        except (OSError, ValueError):
-            continue
-        if meta.get("file") and meta.get("part"):
-            out[os.path.basename(str(meta["file"]))] = str(meta["part"])
-    return out
-
-
-def _split_terms(patterns: list[str]) -> list[str]:
-    out: list[str] = []
-    for p in patterns:
-        for alt in re.split(r"\\?\|", p):
-            for t in TERM.findall(REGEX_JUNK.sub(" ", alt)):
-                t = t.strip(".,-+")
-                if len(t) >= MIN_TERM and t.lower() not in {x.lower() for x in out}:
-                    out.append(t)
-    return out
-
-
-def bash_terms(cmd: str) -> tuple[list[str], tuple[int, int] | None]:
-    pats: list[str] = []
-    rng = None
-    seg: list[str] = []
-    for t in _tokens(cmd) + [";"]:
-        if t not in SEPARATORS and not set(t) <= set(";&|()"):
-            seg.append(t)
-            continue
-        if seg:
-            name = os.path.basename(seg[0])
-            args = seg[1:]
-            if name in GREP_LIKE:
-                given, free, i = [], [], 0
-                while i < len(args):
-                    a = args[i]
-                    if a in ("-e", "--regexp") and i + 1 < len(args):
-                        given.append(args[i + 1])
-                        i += 2
-                        continue
-                    if a in GREP_ARG_OPTS:
-                        i += 2
-                        continue
-                    if not a.startswith("-"):
-                        free.append(a)
-                    i += 1
-                pats += given or free[:1]
-            elif name == "sed":
-                ranges = [m for m in (SED_RANGE.match(a.strip("'\"")) for a in args) if m]
-                files = [a for a in args if not a.startswith("-") and not SED_RANGE.match(a.strip("'\""))]
-                if ranges and files:
-                    rng = (int(ranges[0].group(1)), int(ranges[0].group(2) or ranges[0].group(1)))
-            elif name == "head":
-                count, files, i = None, [], 0
-                while i < len(args):
-                    a = args[i]
-                    if a == "-n" and i + 1 < len(args):
-                        count, i = args[i + 1], i + 2
-                        continue
-                    if re.match(r"^-\d+$", a):
-                        count = a[1:]
-                    elif not a.startswith("-"):
-                        files.append(a)
-                    i += 1
-                if count and count.isdigit() and files:
-                    rng = (1, int(count))
-        seg = []
-    return pats, rng
-
-
-def call_terms(tool: str, inp: dict) -> tuple[list[str], tuple[int, int] | None]:
-    if tool == "Grep":
-        return _split_terms([str(inp.get("pattern") or "")]), None
-    if tool == "Read":
-        off, lim = int(inp.get("offset") or 0), int(inp.get("limit") or 0)
-        if not (off or lim):
-            return [], None
-        start = max(1, off)
-        return [], (start, start + (lim or READ_DEFAULT_LINES) - 1)
-    if tool == "Bash":
-        pats, rng = bash_terms(str(inp.get("command") or ""))
-        return _split_terms(pats), rng
-    return [], None
-
-
-def node_text(n: dict, props: list[str] | None = None) -> str:
-    about = ", ".join(x for x in ((n["labels"] or [""])[0], (n["compats"] or [""])[0]) if x)
-    shown = [p for p in props or [] if p not in PLAIN_PROPS][:SUGGEST_MAX]
-    return (f"`dt_node {n['path']}`" + (f" ({about})" if about else "")
-            + (f", propert{'y' if len(shown) == 1 else 'ies'} " + ", ".join(f"`{p}`" for p in shown) if shown else ""))
-
-
-def node_hits(b: "Boundary", terms: list[str]) -> list[tuple]:
-    out = []
-    for ti, term in enumerate(terms):
-        t = term.lower().lstrip("&").rstrip("@")
-        for n in b.nodes:
-            name = n["path"].rsplit("/", 1)[-1].lower()
-            base = name.split("@")[0]
-            labels = [x.lower() for x in n["labels"]]
-            compats = [c.lower() for c in n["compats"]]
-            props = [p for p in n["props"] if p.lower() == t or (len(t) >= 5 and t in p.lower())]
-            if t in labels:
-                score = 0
-            elif t in (name, base) or any(t in (c, c.split(",")[-1]) for c in compats):
-                score = 1
-            elif any(t in x for x in labels + [base] + compats):
-                score = 2
-            elif props:
-                score = 3
-            else:
-                continue
-            out.append((score, ti, n, props[0] if props and score == 3 else None))
-    return out
-
-
-def symbol_hits(b: "Boundary", terms: list[str]) -> list[tuple]:
-    out = []
-    for ti, term in enumerate(terms):
-        t = term.upper().removeprefix("CONFIG_")
-        for s in b.symbols:
-            if s == t:
-                out.append((0, ti, None, f"`config CONFIG_{s}`"))
-            elif len(t) >= 4 and t in s:
-                out.append((2, ti, None, f"`config CONFIG_{s}`"))
-    return out
-
-
-def _lines(path: str) -> list[str]:
-    try:
-        if os.path.getsize(path) > HASH_LIMIT:
-            return []
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read().splitlines()
-    except OSError:
-        return []
-
-
-def _node_by(b: "Boundary", key: str) -> dict | None:
-    for n in b.nodes:
-        if key in n["labels"] or n["path"] == key:
-            return n
-    for n in b.nodes:
-        if n["path"].rsplit("/", 1)[-1] == key:
-            return n
+def project(event: Mapping[str, Any]) -> tuple[Path, Path] | None:
+    """The repository the lookups answer for, and its atlas folder: from where the session started, else from where the agent is."""
+    for start in (os.environ.get("CLAUDE_PROJECT_DIR"), event.get("cwd")):
+        for d in (Path(start), *Path(start).parents) if start else ():
+            tops = [d]
+            if (d / ".git").is_file():          # a linked worktree: the atlas may be in the main clone only
+                tops.append(git_dir(d).parents[2])
+            for top in tops:
+                if (top / "embarch" / "atlas" / "atlas.toml").is_file():
+                    return d, top / "embarch" / "atlas"
     return None
 
 
-def range_hits(b: "Boundary", target: str, rng: tuple[int, int]) -> list[tuple]:
-    rel = os.path.relpath(target, b.fw) if b.fw and under(target, b.fw) else None
-    out = []
-    if rel in b.sources:
-        for line, subject in b.sources[rel]:
-            if rng[0] <= line <= rng[1]:
-                if subject.startswith("cfg:"):
-                    out.append((1, line, None, f"`config CONFIG_{subject[4:]}`"))
-                    continue
-                node, _, prop = subject[3:].partition("#")
-                n = _node_by(b, node)
-                if n:
-                    out.append((1, line, n, prop or None))
-        return out
-    stack: list[str] = []
-    for i, ln in enumerate(_lines(target), 1):
-        if i > rng[1]:
-            break
-        head = REF_HEAD.match(ln) or NODE_HEAD.match(ln)
-        if head:
-            stack.append((head.group(1) or head.group(2)) if head.re is NODE_HEAD else head.group(1))
-        elif "}" in ln and stack:
-            stack.pop()
-        if i >= rng[0]:
-            for m in CONF_LINE.finditer(ln):
-                if m.group(1) in b.symbol_set:
-                    out.append((1, i, None, f"`config CONFIG_{m.group(1)}`"))
-            prop = PROP_LINE.match(ln)
-            n = _node_by(b, stack[-1]) if stack else None
-            if n and (head or prop):
-                out.append((1, i, n, prop.group(1) if prop and not head else None))
-    return out
+def git_dir(repo: Path) -> Path:
+    git = repo / ".git"
+    return Path(os.path.normpath(repo / git.read_text().partition("gitdir:")[2].strip())) if git.is_file() else git
 
 
-def doc_hits(b: "Boundary", target: str, terms: list[str]) -> list[tuple]:
-    part = b.doc_parts.get(os.path.basename(target))
-    if not part:
-        return []
-    return [(0, 0, None, f"`part_card {part}`")] + ([(1, 0, None, f"`find_fact {' '.join(terms[:4])}` with part={part}")]
-                                                    if terms else [])
-
-
-def wants(kind: str, target: str) -> str:
-    if kind != "internal":
-        return kind
-    name = os.path.basename(target)
-    if name.endswith(DT_EXT) or name.startswith("zephyr.dts"):
-        return "devicetree"
-    if name == ".config" or name.endswith(".conf"):
-        return "kconfig"
-    return "both"
-
-
-def suggest(b: "Boundary", kind: str, target: str, tool: str, inp: dict) -> tuple[list[str], list[str]]:
-    terms, rng = call_terms(tool, inp)
-    want = wants(kind, target)
-    if not terms and not rng and kind in ("devicetree", "kconfig") and tool != "Glob":
-        rng = WHOLE_FILE
-    hits: list[tuple] = []
-    if want == "document":
-        hits += doc_hits(b, target, terms)
-    if want in ("devicetree", "both"):
-        hits += node_hits(b, terms)
-    if want in ("kconfig", "both"):
-        hits += symbol_hits(b, terms)
-    if rng and want != "document" and os.path.isfile(target):
-        hits += range_hits(b, target, rng)
-    order: list[str] = []
-    nodes: dict[str, tuple[dict, list[str]]] = {}
-    for _, _, n, x in sorted(hits, key=lambda h: (h[0], h[1])):
-        key = n["path"] if n else x
-        if key not in order:
-            order.append(key)
-        if n:
-            props = nodes.setdefault(key, (n, []))[1]
-            if x and x not in props:
-                props.append(x)
-    return [node_text(*nodes[k]) if k in nodes else k for k in order[:SUGGEST_MAX]], terms
-
-
-def blob(data: bytes) -> str:
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-
-
-def generate(ad: Path, atlas: Path, fw: Path) -> dict:
-    from . import usedfiles as UF
-    files: dict[str, str] = {}
-    blobs: dict[str, str] = {}
-    for r in UF.read(atlas / UF.FW_FILE):
-        if r.get("project") != UF.FW_PROJECT:
-            continue
-        kind = {"dts": "devicetree", "conf": "kconfig", "kconfig": "kconfig"}.get(r.get("role"), "code")
-        if files.get(r["path"]) not in ("devicetree", "kconfig"):
-            files[r["path"]] = kind
-        if r.get("blob") and kind in ("devicetree", "kconfig"):
-            blobs[r["path"]] = r["blob"]
-    docs = []
-    for d in sorted((ad / "docs").glob("*/doc.json")):
-        try:
-            meta = json.loads(d.read_text())
-        except (OSError, ValueError):
-            continue
-        if meta.get("file"):
-            docs.append(str(meta["file"]))
-    for nl in sorted((ad / "boards").glob("*/netlist.json")):
-        try:
-            src = (json.loads(nl.read_text()).get("source") or {}).get("file")
-        except (OSError, ValueError):
-            src = None
-        if src:
-            docs.append(str(src))
-    internal, sizes = {}, set()
-    bdir = atlas / "build"
-    for name in (".config", "zephyr.dts", "compile_commands.json"):
-        p = bdir / name
-        if p.is_file() and p.stat().st_size <= HASH_LIMIT:
-            internal[blob(p.read_bytes())] = name
-            sizes.add(p.stat().st_size)
-    stamp = {}
+def head_of(repo: Path) -> str | None:
+    """The commit checked out, read from git's files: a git process costs more than all the rest."""
     try:
-        stamp = json.loads((atlas / "atlas.json").read_text())
-    except (OSError, ValueError):
+        own = git_dir(repo)
+        head = (own / "HEAD").read_text().strip()
+        if not head.startswith("ref:"):
+            return head
+        name = head[4:].strip()
+        shared = own / "commondir"
+        common = own / shared.read_text().strip() if shared.is_file() else own
+        for folder in (own, common):
+            if (folder / name).is_file():
+                return (folder / name).read_text().strip()
+        for line in (common / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + name):
+                return line.split()[0]
+    except (OSError, IndexError):
         pass
-    dirs = []
-    d = (stamp.get("build") or {}).get("dir")
-    if d:
-        dirs.append(os.path.normpath(str(ad / d)))
-    return {"atlas": atlas.name, "fw": str(fw), "files": dict(sorted(files.items())), "blobs": dict(sorted(blobs.items())),
-            "documents": sorted(set(docs)),
-            "internal_blobs": internal, "internal_sizes": sorted(sizes), "internal_dirs": dirs,
-            "nodes": nodes_of(atlas), "symbols": symbols_of(atlas), "sources": sources_of(ad, atlas),
-            "doc_parts": doc_parts_of(ad), "generated": time.time()}
+    return None
 
 
-def boundary_path(atlas: Path) -> Path:
-    return Path(atlas) / BOUNDARY
+def commit_of(store: Path) -> str | None:
+    named = re.search(r"@([0-9a-f]{12})(?:\+[0-9a-f]+)?$", store.name)
+    if named:
+        return named.group(1)
+    state = json.loads((store / "store.json").read_bytes()).get("state") or {}
+    return next((r.get("commit") for r in state.get("roots") or [] if r.get("role") == "firmware"), None) or state.get("label")
 
 
-def write_boundary(ad: Path, atlas: Path, fw: Path) -> Path:
-    b = generate(ad, atlas, fw)
-    p = boundary_path(atlas)
-    p.write_text(json.dumps(b, indent=1) + "\n")
-    return p
+def pick(stores: Path, repo: Path) -> tuple[Path, bool] | None:
+    """The store loaded last for the commit checked out, else the store loaded last: its hardware still holds."""
+    held = sorted((p.parent for p in stores.glob("*/store.json") if not p.parent.name.startswith(".")),
+                  key=lambda s: ((s / "store.json").stat().st_mtime_ns, s.name), reverse=True)
+    head = head_of(repo) if held else None
+    for store in held if head else ():
+        commit = commit_of(store)
+        if commit and head.startswith(commit):
+            return store, True
+    return (held[0], False) if held else None
 
 
-def loaded_blobs(ad: Path, rel: str) -> set[str]:
-    from . import usedfiles as UF
-    out = set()
-    for led in sorted(Path(ad).glob(f"worktrees/*/builds/*/{UF.FW_FILE}")):
-        try:
-            out |= {r["blob"] for r in UF.read(led) if r.get("path") == rel and r.get("blob")}
-        except (OSError, ValueError, KeyError):
-            continue
-    return out
+# ---------------------------------------------------------------- the boundary: what one store answers for
 
-
-def loaded_build_dirs(ad: Path, fw: str = "") -> list[str]:
-    out = []
-    for st in sorted(Path(ad).glob("worktrees/*/builds/*/atlas.json")):
-        try:
-            d = json.loads(st.read_text()).get("build_dir")
-        except (OSError, ValueError):
-            d = None
-        if d:
-            out.append(os.path.normpath(d if os.path.isabs(d) else os.path.join(fw or os.getcwd(), d)))
-    return out
-
-
-def under(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip("/") + "/")
-
-
-def file_blob(path: str, sizes: set[int] | None = None) -> str | None:
+def stamp(path: str | Path) -> list[int] | None:
     try:
-        n = os.path.getsize(path)
-        if n > HASH_LIMIT or (sizes is not None and n not in sizes):
-            return None
-        with open(path, "rb") as fh:
-            return blob(fh.read())
+        s = os.stat(path)
+        return [s.st_size, s.st_mtime_ns]
     except OSError:
         return None
 
 
-def holds_internal(path: str, blobs: dict, sizes: set[int]) -> bool:
-    if not blobs:
-        return False
-    if os.path.isfile(path):
-        return file_blob(path, sizes) in blobs
-    if not os.path.isdir(path):
-        return False
+def signature(store: Path) -> list:
+    """The files of a store and the code that judges them, by size and time: another store or another check, another boundary."""
+    here = Path(__file__).resolve().parent
+    names = ["store.json", "sources.jsonl", "findings.jsonl", *(f"facts/{p}.jsonl" for p in ("silicon", "board", "binding", "code",
+                                                                                              "product", "knowledge"))]
+    return [stamp(store / n) for n in names] + [stamp(p) for p in (here / "steer.py", here / "factstore" / "store.py",
+                                                                  here / "factstore" / "data" / "contract.toml")]
+
+
+def digest(path: str | Path) -> str | None:
     try:
-        names = os.listdir(path)
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
     except OSError:
-        return False
-    return any(os.path.isfile(os.path.join(path, n)) and file_blob(os.path.join(path, n), sizes) in blobs for n in names)
+        return None
+
+
+def call_text(lookup: str, *names: str) -> str:
+    one = names[0] if len(names) == 1 else list(names)
+    return f"{lookup}({json.dumps(one, ensure_ascii=False)})"
+
+
+def generate(store: Path, repo: Path) -> list[dict]:
+    """Three rows: what a decision needs of files, the names of the hardware and the binding, the names of the code."""
+    from .factstore import readers
+    from .factstore import store as st
+    from .serve import fresh
+    held = st.Store.load(store)
+    errors = st.check(held)
+    if errors:
+        return [{"signature": signature(store), "refused": errors[0]}]
+    try:
+        roots = fresh.roots_for(held, repo, {}, None)
+    except Exception:                   # a tree the build used is gone: what is in the repository can still be told
+        roots = {"fw": repo}
+    args: dict[str, int] = {}
+    names: dict[str, set[int]] = {}
+    props: dict[str, set[int]] = {}
+    files: dict[str, dict] = {}
+    code: dict[str, str] = {}
+
+    def last(address: str) -> str:
+        return st.unesc(address.rsplit(":", 1)[-1])
+
+    def known(arg: str, *tokens: str | None) -> int:
+        n = args.setdefault(arg, len(args))
+        for t in tokens:
+            if t:
+                names.setdefault(t.lower(), set()).add(n)
+        return n
+
+    def node(address: str, v: Mapping[str, Any]) -> int:
+        path, labels = str(v["path"]), v.get("labels") or []
+        name = path.rsplit("/", 1)[-1]
+        return known("fw " + (labels[0] if labels else path), path, *labels, name, name.partition("@")[0], *(v.get("compatible") or []))
+
+    def about(f: Mapping[str, Any]) -> int | None:
+        v, kind = f["v"], f["kind"]
+        if kind in ("sym", "idiom"):
+            return known(f"fw {v['name']}", v["name"], v["name"].removeprefix("CONFIG_"))
+        if kind == "node":
+            return node(f["a"], v)
+        if kind == "prop":
+            owner = held.get(v["node"])
+            n = node(owner["a"], owner["v"]) if owner else None
+            if n is not None:
+                props.setdefault(v["name"].lower(), set()).add(n)
+            return n
+        if kind == "use":
+            name = last(v["subject"])
+            return known(("fw " if v["aspect"] == "periph" else "about ") + name, name)
+        return None
+
+    for f in held.facts:
+        if f["status"] != "held":
+            continue
+        if f["plane"] == "binding":
+            n = about(f)
+            for c in (f.get("cites") or []) if n is not None else ():
+                src = held.sources.get(c["src"]) or {}
+                for s in [src] if src.get("kind") == "file" else [held.sources[i] for i in src.get("in") or [] if i in held.sources]:
+                    if s.get("role") not in ROLES:
+                        continue
+                    path = readers.resolve(s, roots)
+                    key = s["path"] if s.get("root") == "fw" else str(path) if path else None
+                    if key:
+                        row = files.setdefault(key, {"version": s["version"], "kind": ROLES[s["role"]], "args": set(), "lines": set()})
+                        row["args"].add(n)
+                        if s is src and c.get("line"):
+                            row["lines"].add((c["line"], n))
+        elif f["kind"] in ("symb", "const"):
+            code.setdefault(f["v"]["name"].lower(), f["v"]["name"])
+        elif f["kind"] == "net" and f["v"]["named"]:
+            known(f"net {f['v']['name']}", f["v"]["name"])
+        elif f["kind"] == "part":
+            known(f"about {f['v']['ref']}", f["v"]["ref"])
+    folders = {k: Path(o["folder"]) for k, o in (held.build.get("outputs") or {}).items() if o.get("folder")}
+    outputs = [{"kind": OUTPUTS[s["role"]], "path": str(folders[s["id"]] / s["path"]), "name": s["path"],
+                **seen(folders[s["id"]] / s["path"], held.build["outputs"][s["id"]]["raw"])}
+               for s in held.sources.values() if s["kind"] == "output" and s["role"] in OUTPUTS and s["id"] in folders]
+    return [{"signature": signature(store), "refused": None, "outputs": outputs, "documents": documents(held, roots),
+             "files": {k: {**r, "args": sorted(r["args"]), "lines": sorted(r["lines"])} for k, r in sorted(files.items())}},
+            {"args": list(args), "names": {k: sorted(v) for k, v in names.items()}, "props": {k: sorted(v) for k, v in props.items()}},
+            code]
+
+
+def seen(path: Path | None, version: str) -> dict:
+    """A file by its version; by size and time too, when it has that version now, so that a decision does not hash a manual."""
+    return {"version": version, "stamp": stamp(path) if path is not None and digest(path) == version else None}
+
+
+def documents(held: Any, roots: Mapping[str, Path]) -> list[dict]:
+    """Each document some fact cites: the words that name it, and the lookup that lists what it states."""
+    from .factstore import readers
+    cited: dict[str, dict[str, int]] = {}
+    for f in held.facts:
+        if f["status"] == "held":
+            of = str((f["v"] or {}).get("of") or (f["v"] or {}).get("chip") or "")
+            for c in f.get("cites") or []:
+                src = held.sources.get(c["src"]) or {}
+                for d in src.get("of") or [] if src.get("kind") == "translation" else [c["src"]]:
+                    counts = cited.setdefault(d, {})
+                    counts[of] = counts.get(of, 0) + 1
+    fitted: dict[str, list[str]] = {}
+    for p in held.by_kind.get("part", []):
+        fitted.setdefault(str(p["v"].get("type")), []).append(p["v"]["ref"])
+    out = []
+    for s in held.sources.values():
+        if s["kind"] != "document" or s["id"] not in cited:
+            continue
+        path = readers.resolve(s, roots) or roots["fw"] / s["path"]
+        of = max((x for x in sorted(cited[s["id"]]) if x), key=cited[s["id"]].get, default="")
+        thing = ((held.get(of) or {}).get("v") or {}) if of else {}
+        words = [os.path.basename(s["path"]), s["id"].rsplit(":", 1)[-1]]
+        part, whole = None, f"search({json.dumps(os.path.splitext(words[0])[0], ensure_ascii=False)})"
+        if s["role"] in ("schematic", "bom") and s.get("board"):
+            whole = f'search("{s["board"]}", plane="board")'
+        elif s["role"] == "prd":
+            whole = 'search("req:", plane="product")'
+        elif thing:
+            part = str(thing.get("name") or thing.get("part"))
+            whole = call_text("about", part)
+            words += [part, *(thing.get("mpn") or []), *fitted.get(of, [])]
+        out.append({"role": s["role"], "path": str(path), "words": sorted({w.lower() for w in words}), "part": part,
+                    "whole": whole, **seen(path, s["version"])})
+    return out
+
+
+def write_boundary(store: Path, repo: Path) -> dict:
+    """Make the boundary of a store, whatever it takes: a store that cannot be read is written down as refused."""
+    store = Path(store)
+    try:
+        rows = generate(store, Path(repo))
+    except Exception as e:
+        rows = [{"signature": signature(store), "refused": f"it cannot be read: {type(e).__name__}: {e}"}]
+    tmp = store / f".{BOUNDARY}.{os.getpid()}"
+    tmp.write_text("".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    os.replace(tmp, store / BOUNDARY)
+    return rows[0]
+
+
+def prepare(store: Path, repo: Path) -> None:
+    """Make the boundary in a process of its own; calls pass until it is there."""
+    lock = store / f".{BOUNDARY}.lock"
+    try:
+        if time.time() - lock.stat().st_mtime < PREPARE_S:
+            return
+        lock.unlink()
+    except OSError:
+        pass
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except OSError:
+        return
+    import subprocess
+    src = str(Path(__file__).resolve().parents[1])
+    subprocess.Popen([sys.executable, "-m", "embarch_atlas.steer", "--prepare", str(store), str(repo)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                     env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH")) if p)})
 
 
 class Boundary:
-    def __init__(self, ad: Path, data: dict):
-        self.ad, self.data = Path(ad), data
-        self.fw = data.get("fw") or ""
-        self.files = data.get("files") or {}
-        self.docs = {os.path.basename(d) for d in data.get("documents") or []}
-        self.blobs = data.get("internal_blobs") or {}
-        self.sizes = set(data.get("internal_sizes") or [])
-        self.dirs = list(data.get("internal_dirs") or []) + loaded_build_dirs(ad, self.fw)
-        self.atlas_dir = os.path.normpath(str(ad))
-        self.nodes = list(data.get("nodes") or [])
-        self.symbols = list(data.get("symbols") or [])
-        self.symbol_set = set(self.symbols)
-        self.sources = {k: [tuple(x) for x in v] for k, v in (data.get("sources") or {}).items()}
-        self.doc_parts = dict(data.get("doc_parts") or {})
-        self.built_blobs = dict(data.get("blobs") or {})
+    """A store's boundary. The names are read only when a call needs them."""
 
-    def rel(self, path: str) -> str | None:
-        p = os.path.normpath(path)
-        return os.path.relpath(p, self.fw) if self.fw and under(p, self.fw) else None
+    def __init__(self, store: Path, matched: bool):
+        self.store, self.matched = store, matched
+        with open(store / BOUNDARY, "rb") as f:
+            self.head = json.loads(f.readline())
+            self.rest = f.read()
 
-    def changed_since_build(self, path: str) -> bool:
-        rel = self.rel(path)
-        built = self.built_blobs.get(rel or "")
-        if not built or not os.path.isfile(path):
-            return False
-        now = file_blob(path)
-        return now is not None and now != built and now not in loaded_blobs(self.ad, rel or "")
-
-    def classify(self, path: str) -> str:
-        p = os.path.normpath(path)
-        if under(p, self.atlas_dir):
-            return "atlas"
-        if not os.path.exists(p):
-            return "outside"
-        if any(under(p, d) for d in self.dirs) or holds_internal(p, self.blobs, self.sizes):
-            return "internal"
-        rel = os.path.relpath(p, self.fw) if self.fw and under(p, self.fw) else None
-        if rel is not None and rel in self.files:
-            return self.files[rel] if self.files[rel] in ("devicetree", "kconfig") else "code"
-        if p.lower().endswith(DOC_EXT) and (os.path.basename(p) in self.docs or "/hardware/" in p):
-            return "document"
-        if rel is not None and p.endswith(DT_EXT):
-            return "devicetree"
-        return "outside"
+    def __getattr__(self, name: str) -> Any:
+        if name not in ("args", "names", "props", "code"):
+            raise AttributeError(name)
+        hardware, _, code = self.rest.partition(b"\n")
+        if name == "code":
+            self.code = json.loads(code)
+        else:
+            self.__dict__.update(json.loads(hardware))
+        return self.__dict__[name]
 
 
-def _tokens(cmd: str) -> list[str]:
-    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
+# ---------------------------------------------------------------- what a call reads, and what it looks for
+
+class Look(NamedTuple):
+    """One read: the files or a folder, the patterns it searches (each a list of words), the lines, and which files of a folder."""
+    paths: list[str]
+    terms: list[list[str]] = []
+    lines: tuple[int, int] | None = None
+    only: list[str] = []
+    program: str = ""
+    script: str = ""        # the whole command, when an interpreter reads
+    inline: bool = False    # the script is in the command: a read by hand
+
+
+class Segment(NamedTuple):
+    words: list[str]
+    text: str               # as written, without what its quotes hold back
+    folder: str
+    written: list[str]
+
+
+def segments(command: str, cwd: str) -> Iterator[Segment]:
+    """The simple commands of a shell line, each with its working folder and the files it redirects to. A here-document is not one."""
+    command = HEREDOC.sub(r"\3", command)
+    lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     try:
-        return list(lex)
+        tokens = list(lex)
     except ValueError:
-        return cmd.split()
+        tokens = command.split()
+    words, written, folder = [], [], cwd
+    tokens = iter([*tokens, ";"])
+    for t in tokens:
+        if t and set(t) <= set("<>&") and set(t) & set("<>"):
+            name = next(tokens, ";")
+            if ">" in t:
+                written.append(name)
+            elif t == "<":
+                words.append(name)
+        elif t and set(t) <= set("();<>|&\n"):
+            text = " ".join(SEPARATORS.sub(" ", w) for w in words)
+            words = unwrapped(words)
+            if words or written:
+                yield Segment(words, text, folder, [at(folder, w) for w in written])
+            if len(words) > 1 and words[0] in ("cd", "pushd"):
+                folder = at(folder, words[1])
+            words, written = [], []
+        else:
+            words.append(t)
 
 
-def bash_writes(cmd: str, cwd: str) -> list[str]:
-    out: list[str] = []
-    toks = _tokens(cmd)
-    cur = cwd
-    seg: list[str] = []
+def unwrapped(words: list[str]) -> list[str]:
+    while words and (ASSIGNMENT.match(words[0]) or words[0] in WRAPPERS):
+        timed, words = words[0] == "timeout", words[1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+        words = words[1:] if timed else words
+    return words
 
-    def path(t: str) -> str:
-        return os.path.normpath(os.path.join(cur, os.path.expanduser(t)))
 
-    for i, t in enumerate(toks + [";"]):
-        if t in (">", ">>", "&>", "1>", "2>") and i + 1 < len(toks) and toks[i + 1] not in SEPARATORS:
-            if toks[i + 1] not in ("/dev/null", "&1", "&2"):
-                out.append(path(toks[i + 1]))
+def at(folder: str, path: str) -> str:
+    return os.path.normpath(os.path.join(folder, os.path.expanduser(path)))
+
+
+def words_of(text: str) -> list[str]:
+    return [w.strip(".,-+@") for w in WORD.findall(NOT_WORDS.sub(" ", text)) if len(w.strip(".,-+@")) > 1]
+
+
+def patterns(*texts: str) -> list[list[str]]:
+    return [w for t in texts for alternative in re.split(r"\\?\|", t) if (w := words_of(alternative))]
+
+
+def expanded(folder: str, path: str) -> list[str]:
+    if not re.search(r"[*?\[]", path):
+        return [at(folder, path)]
+    import glob
+    return sorted(glob.glob(at(folder, path)))[:SCANNED]
+
+
+def grep_look(name: str, args: list[str], folder: str) -> Look:
+    given, free, only = [], [], []
+    rest = iter(args)
+    for a in rest:
+        if a in ("-e", "--regexp"):
+            given.append(next(rest, ""))
+        elif a.startswith("--include=") or a.startswith("--glob="):
+            only.append(a.partition("=")[2])
+        elif a in GREP_VALUES:
+            value = next(rest, "")
+            only += [value] if a in ("-g", "--glob", "--include", "-t", "--type") else []
+        elif not a.startswith("-"):
+            free.append(a)
+    pats, paths = (given, free) if given else (free[:1], free[1:])
+    recursive = name == "rg" or any(re.match(r"^-\w*[rR]", a) or a == "--recursive" for a in args)
+    return Look([p for x in paths for p in expanded(folder, x)] or ([folder] if recursive else []), patterns(*pats), None, only, name)
+
+
+def shell_looks(command: str, cwd: str) -> tuple[list[Look], list[str]]:
+    """What a shell line reads by hand or by script, and the files it writes. What one command prints, the next one searches."""
+    looks, written = [], []
+    for s in segments(command, cwd):
+        written += s.written
+        if not s.words:
             continue
-        if t not in SEPARATORS and not set(t) <= set(";&|()<>"):
-            seg.append(t)
-            continue
-        if seg:
-            name = os.path.basename(seg[0])
-            args = [a for a in seg[1:] if not a.startswith("-")]
-            if name in ("cd", "pushd") and args:
-                cur = path(args[0])
-            elif name in INPLACE and any(a in INPLACE[name] or a.startswith("-i") for a in seg[1:]):
-                out += [path(a) for a in args[1:]] if name == "sed" and not any(a.startswith("-e") for a in seg[1:]) else [path(a) for a in args]
-            elif WRITERS.match(name) and args:
-                out += [path(a) for a in (args[-1:] if name in ("cp", "mv", "install") else args)]
-            elif name == "git" and seg[1:2] in (["checkout"], ["restore"], ["apply"]) and args[1:]:
-                out += [path(a) for a in args[1:]]
-        seg = []
-    return out
+        name, args = re.sub(r"^arm-[\w-]+-(?=\w+$)", "", os.path.basename(s.words[0])), s.words[1:]
+        files = [p for a in args if not a.startswith("-") for p in expanded(s.folder, a)]
+        if name in ("sed", "perl") and any(re.match(r"^-\w*i", a) or a.startswith("--in-place") for a in args):
+            written += files
+        elif name in ("tee", "touch", "truncate", "patch"):
+            written += files
+        elif name in ("cp", "mv", "install"):
+            written += files[-1:]
+        elif re.sub(r"[\d.]+$", "", name) in SCRIPTS or name in SCRIPTS:
+            paths = [at(s.folder, p) for p in PATH.findall(command)]
+            if SCRIPT_WRITES.search(command):
+                written += paths
+            inline = "<<" in command or any(a in ("-", "-c", "-e") for a in args)
+            looks.append(Look(paths, program=name, script=command, inline=inline))
+        elif name in GREPS:
+            looks.append(grep_look(name, args, s.folder))
+        elif name in ELF_READERS and not (name == "objdump" and any(a.startswith(DISASSEMBLY) for a in args)):
+            looks.append(Look(files, program=name))
+        elif name in READERS:
+            ranges = [m for m in map(SED_RANGE.match, args) if m] if name == "sed" else []
+            lines = (int(ranges[0][1]), int(ranges[0][2] or ranges[0][1])) if ranges else None
+            if name == "head":
+                n = next((m[1] for m in re.finditer(r"-n?\s*(\d+)", " ".join(args))), "10")
+                lines = (1, int(n))
+            looks.append(Look(files, patterns(*(x for a in args for x in re.findall(r"/([^/]+)/", a))) if name == "awk" else [], lines, [], name))
+    terms = [t for x in looks for t in x.terms]
+    return [x._replace(terms=terms) if x.paths and not x.script else x for x in looks], written
 
 
-def bash_targets(cmd: str, cwd: str) -> list[str]:
-    out: list[str] = []
-    toks = _tokens(cmd)
-    i, cur, reading = 0, cwd, False
-    start = True
-    while i < len(toks):
-        t = toks[i]
-        if t in SEPARATORS or set(t) <= set(";&|()"):
-            start, reading = True, False
-            i += 1
-            continue
-        if start:
-            start = False
-            if t in ("cd", "pushd") and i + 1 < len(toks):
-                cur = os.path.normpath(os.path.join(cur, os.path.expanduser(toks[i + 1])))
-                i += 2
-                continue
-            name = os.path.basename(t)
-            reading = bool(READERS.match(name)) or (name == "git" and any(x in GIT_READS for x in toks[i + 1:i + 4]))
-            i += 1
-            continue
-        if reading and not t.startswith("-") and not re.match(r"^[0-9]*[<>]", t):
-            p = os.path.normpath(os.path.join(cur, os.path.expanduser(t)))
-            if os.path.exists(p):
-                out.append(p)
-        i += 1
-    return out
-
-
-def targets(tool: str, inp: dict, cwd: str) -> list[str]:
+def looks_of(tool: str, inp: Mapping[str, Any], cwd: str) -> tuple[list[Look], list[str]]:
     if tool == "Bash":
-        return bash_targets(str(inp.get("command") or ""), cwd)
-    if tool == "Read":
-        p = inp.get("file_path")
-        return [os.path.normpath(os.path.join(cwd, p))] if p else []
-    if tool in ("Grep", "Glob"):
-        p = inp.get("path") or cwd
-        return [os.path.normpath(os.path.join(cwd, p))]
-    return []
+        return shell_looks(str(inp.get("command") or ""), cwd)
+    if tool == "Read" and inp.get("file_path"):
+        first, count = int(inp.get("offset") or 0), int(inp.get("limit") or 0)
+        lines = (max(1, first), max(1, first) + (count or 2000) - 1) if first or count else None
+        return [Look([at(cwd, str(inp["file_path"]))], [], lines)], []
+    if tool == "Grep":
+        only = [str(inp[k]) for k in ("glob", "type") if inp.get(k)]
+        return [Look([at(cwd, str(inp.get("path") or "."))], patterns(str(inp.get("pattern") or "")), None, only)], []
+    return [], []
 
 
-RANK = {"internal": 5, "devicetree": 4, "kconfig": 4, "document": 4, "code": 2, "atlas": 1, "outside": 0}
+# ---------------------------------------------------------------- the lookup that answers a read
+
+class Hit(NamedTuple):
+    row: str                # document, web, source or output: the spec's rows
+    kind: str
+    target: str
+    lookup: str
+    more: int = 0           # names the lookup leaves out
+    doc: dict | None = None
 
 
-def mode(ad: Path) -> str:
-    env = os.environ.get(MODE_ENV, "")
-    if env in MODES:
-        return env
+def listed(b: Boundary, found: Iterable[int]) -> tuple[str, int]:
+    """One lookup for the names found: `fw` takes a list, the others the first name."""
+    rows = [b.args[n].split(" ", 1) for n in dict.fromkeys(found)]
+    lookup = "fw" if any(k == "fw" for k, _ in rows) else rows[0][0]
+    names = [x for k, x in rows if k == lookup]
+    shown = names[:SHOWN] if lookup == "fw" else names[:1]
+    return call_text(lookup, *shown), len(names) - len(shown)
+
+
+def held_names(b: Boundary, words: Iterable[str], allowed: set[int] | None, props: bool = False) -> list[int]:
+    out = []
+    for w in words:
+        w = w.lower()
+        out += b.names.get(w) or (b.props.get(w) if props else None) or []
+    return [n for n in out if allowed is None or n in allowed]
+
+
+def searched(b: Boundary, terms: list[list[str]], allowed: set[int]) -> tuple[str, int] | None:
+    """The lookup for a search, when the atlas holds a name for every alternative of its pattern."""
+    found, begun = [], []
+    for words in terms:
+        hits = held_names(b, words, allowed, props=True)
+        starts = [w for w in words if len(w) > 2 and any(b.args[n].split(" ", 1)[1].lower().startswith(w.lower()) for n in allowed)]
+        if not hits and starts and starts[0].upper().startswith("CONFIG_"):
+            begun.append(starts[0].upper() + "*")
+        elif not hits and starts:
+            hits = [n for n in sorted(allowed) if b.args[n].split(" ", 1)[1].lower().startswith(starts[0].lower())]
+        if not hits and not begun:
+            return None
+        found += hits
+    if begun:
+        return call_text("fw", *[b.args[n].split(" ", 1)[1] for n in found if b.args[n].startswith("fw ")], *begun), 0
+    return listed(b, found) if found else None
+
+
+def in_lines(b: Boundary, row: Mapping[str, Any], text: list[str], lines: tuple[int, int] | None) -> list[int]:
+    """The names a stretch of a file states. A stretch that begins inside a devicetree node is about that node."""
+    first, last = lines or (1, len(text))
+    allowed = set(row["args"])
+    if row["kind"] == "init":           # C code: only the lines the binding plane cites, and only where they are most of what is there
+        cited = {(k, n) for k, n in row["lines"] if first <= k <= last}
+        written = sum(1 for x in text[first - 1:last] if x.strip())
+        return [n for _, n in sorted(cited)] if cited and len({k for k, _ in cited}) * INIT_DENSITY >= written else []
+    found = [n for k, n in row["lines"] if first <= k <= last]
+    found += held_names(b, words_of("\n".join(x for x in text[first - 1:last] if not x.lstrip().startswith(("#", "//", "*")))), allowed)
+    if not found and row["kind"] == "devicetree":
+        depth = 0
+        for x in reversed(text[:first - 1]):
+            depth += x.count("}") - x.count("{")
+            if depth < 0:
+                found = held_names(b, words_of(x), allowed)
+                break
+    return found
+
+
+def read_lines(path: str) -> list[str]:
     try:
-        import tomllib
-        with open(Path(ad) / "atlas.toml", "rb") as fh:
-            m = str((tomllib.load(fh).get("hook") or {}).get("mode") or "")
-        return m if m in MODES else MODES[0]
-    except (OSError, ValueError):
-        return MODES[0]
-
-
-def missed_since(ad: Path, at: float) -> bool:
-    p = Path(ad) / "gaps.jsonl"
-    try:
-        with open(p, "rb") as fh:
-            fh.seek(max(0, p.stat().st_size - GAP_TAIL_BYTES))
-            tail = fh.read().decode("utf-8", errors="replace").splitlines()
+        if os.path.getsize(path) > BIG:
+            return []
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
     except OSError:
-        return False
-    for ln in reversed(tail):
+        return []
+
+
+def same_file(path: str, row: Mapping[str, Any]) -> bool:
+    return (row["stamp"] is not None and stamp(path) == row["stamp"]) or digest(path) == row["version"]
+
+
+def document_hit(b: Boundary, path: str, look: Look) -> Hit | None:
+    if not path.lower().endswith(".pdf"):
+        return None
+    name = os.path.basename(path).lower()
+    for d in b.head["documents"]:
+        if d["role"] in LOCAL_DOCUMENTS and os.path.basename(d["path"]).lower() == name and same_file(path, d):
+            lookup = d["whole"]
+            if look.terms:
+                words = [w for t in look.terms for w in t]
+                named = held_names(b, words, None) if d["role"] == "schematic" else []
+                named = [n for n in named if b.args[n].startswith(("net ", "about "))]
+                text = " ".join(([d["part"]] if d["part"] else []) + look.terms[0][:SHOWN])
+                plane = ', plane="board"' if d["role"] == "schematic" else ""
+                lookup = listed(b, named)[0] if named else f"search({json.dumps(text, ensure_ascii=False)}{plane})"
+            return Hit("document", d["role"], path, lookup, 0, d)
+    return None
+
+
+def output_hit(b: Boundary, path: str, look: Look) -> Hit | None:
+    kept = os.path.join(b.store, "build") + os.sep
+    for o in b.head["outputs"]:
+        if path != o["path"] and path != kept + o["name"]:
+            continue
+        if path == o["path"] and not (o["stamp"] and stamp(path) == o["stamp"]) and digest(path) != o["version"]:
+            return None                     # another build wrote over it
+        kind = o["kind"]
+        whole = WHOLE["sections" if look.program in ("size", "readelf") else kind]
+        if kind == "elf":
+            if look.program not in ELF_READERS + GREPS + SCRIPTS:
+                return None
+            words = words_of(look.script) if look.script else [t[0] for t in look.terms]
+            named = [b.code[w.lower()] for w in words if w.lower() in b.code]
+            return Hit("output", kind, path, call_text("code", (named or words)[0]) if named or look.terms else whole)
+        if look.terms:
+            asked = [w for t in look.terms for w in t if w.upper().startswith("CONFIG_")]
+            found = searched(b, look.terms, set(range(len(b.args))))
+            other = call_text("fw", *asked[:SHOWN]) if asked else f'search({json.dumps(" ".join(look.terms[0]))}, plane="binding")'
+            lookup, more = found if found and found[0].startswith("fw(") else (other, 0)
+        elif look.lines or look.script:
+            row = {"kind": kind, "lines": [], "args": range(len(b.args))}
+            found = held_names(b, words_of(look.script), None) if look.script else in_lines(b, row, read_lines(path), look.lines)
+            found = [n for n in found if b.args[n].startswith("fw ")]
+            lookup, more = listed(b, found) if found else (whole, 0)
+        else:
+            lookup, more = whole, 0
+        return Hit("output", kind, path, lookup, more)
+    return None
+
+
+def source_hit(b: Boundary, repo: Path, path: str, look: Look) -> Hit | None:
+    files = b.head["files"]
+    key = os.path.relpath(path, repo) if path.startswith(f"{repo}{os.sep}") else path
+    row = files.get(key)
+    if row is None or (look.script and not look.inline) or digest(path) != row["version"]:
+        return None
+    fresh: dict[str, bool] = {key: True}
+
+    def current(n: int) -> bool:
+        """Whether every file that states a thing is as it was built: a node is set in several."""
+        for k, r in files.items():
+            if n in r["args"] and k not in fresh:
+                fresh[k] = digest(k if os.path.isabs(k) else repo / k) == r["version"]
+        return all(fresh[k] for k, r in files.items() if n in r["args"])
+
+    if look.terms:
+        found = searched(b, look.terms, {n for n in row["args"] if current(n)})
+    else:
+        named = held_names(b, words_of(look.script), set(row["args"])) if look.script else []
+        named = named or in_lines(b, row, read_lines(path), look.lines)
+        named = [n for n in dict.fromkeys(named) if current(n)]
+        found = listed(b, named) if named else None
+    return Hit("source", row["kind"], path, *found) if found else None
+
+
+def binding_file(name: str) -> bool:
+    return name.endswith(BINDING_FILES) or name.startswith("Kconfig")
+
+
+def in_folder(b: Boundary, repo: Path, folder: str, look: Look) -> list[str]:
+    """The sources a search of a folder is about, when it looks at binding sources only: by its file filter, or by what is there."""
+    if not look.terms:
+        return []
+    if look.only:
+        kinds = [x for g in look.only for x in re.split(r"[*{},/]+", g) if x.strip(".")]
+        if not kinds or not all(binding_file(x) or x.strip(".") in SEARCH_KINDS for x in kinds):
+            return []
+    else:
+        n = 0
+        for _, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            n += len(names)
+            if n > SCANNED or not all(binding_file(x) for x in names):
+                return []
+    under = folder.rstrip(os.sep) + os.sep
+    paths = [k if os.path.isabs(k) else str(repo / k) for k in b.head["files"]]
+    return [p for p in paths if p.startswith(under) and binding_file(os.path.basename(p))]
+
+
+def find(b: Boundary, repo: Path, looks: list[Look]) -> tuple[Hit, Look] | None:
+    for look in looks:
+        for path in look.paths:
+            hit = document_hit(b, path, look)
+            if hit is None and b.matched:
+                hit = output_hit(b, path, look)
+                if hit is None and look.program not in ELF_READERS:
+                    inside = in_folder(b, repo, path, look) if os.path.isdir(path) else [path]
+                    hit = next((h for p in inside if (h := source_hit(b, repo, p, look))), None)
+            if hit:
+                return hit, look
+    return None
+
+
+def plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def web_hit(b: Boundary, urls: Iterable[str]) -> Hit | None:
+    """A document held, by its file's name or, for a PDF, by the part's."""
+    for url in urls:
+        name = url.split("?")[0].split("#")[0].rstrip("/").rsplit("/", 1)[-1]
+        stem, pdf = plain(re.sub(r"(?i)\.pdf$", "", name)), name.lower().endswith(".pdf")
+        for d in b.head["documents"] if stem else ():
+            names = {plain(re.sub(r"\.pdf$", "", w)) for w in d["words"] if len(w) > 3}
+            if stem in names and (pdf or "datasheet" in url.lower()):
+                return Hit("web", d["role"], url, d["whole"], 0, d)
+    return None
+
+
+# ---------------------------------------------------------------- the session: what it edited, asked, missed and was denied
+
+class Session:
+    """One file a session, a row an event, each written at once: hooks of parallel calls never lose each other's rows."""
+
+    def __init__(self, atlas: Path, event: Mapping[str, Any]):
+        self.path = atlas / SESSIONS / (re.sub(r"[^A-Za-z0-9_-]", "_", str(event.get("session_id") or "none")) + ".jsonl")
+        self.agent = event.get("agent_id")
+
+    def rows(self) -> list[dict]:
+        out = []
         try:
-            row = json.loads(ln)
-            when = float(row["at"])
-        except (ValueError, TypeError, KeyError):
+            for line in self.path.read_bytes().splitlines():
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+        except OSError:
+            pass
+        return out
+
+    def add(self, did: str, **row: Any) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps({"at": now(), "did": did, **({"agent": self.agent} if self.agent else {}), **row}, ensure_ascii=False)
+        with open(self.path, "ab", buffering=0) as f:
+            f.write(text.encode("utf-8") + b"\n")
+
+
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")       # as the server's miss log writes it
+
+
+def subject(text: Any) -> set[str]:
+    words = " ".join(map(str, text)) if isinstance(text, list) else str(text)
+    return {w.lower().removeprefix("config_") for w in words_of(words)}
+
+
+def missed(stores: Path, rows: list[dict]) -> list[tuple[dict, bool]]:
+    """The session's lookups that ended in part or not covered, by the server's miss log; whether each is the last one made."""
+    asked: dict[str, dict] = {}
+    for r in rows:
+        if r["did"] == "lookup":
+            asked[json.dumps([r["tool"], r["args"]], sort_keys=True)] = r
+    if not asked:
+        return []
+    try:
+        with open(stores / MISSES, "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - TAIL))
+            log = f.read().splitlines()
+    except OSError:
+        return []
+    last = [r for r in rows if r["did"] == "lookup"][-1]
+    out = []
+    for line in log:
+        try:
+            m = json.loads(line)
+            r = asked.get(json.dumps([m["tool"], m["args"]], sort_keys=True))
+            if r and m["time"] >= r["at"]:
+                out.append((r, r is last))
+        except (ValueError, KeyError, TypeError):
             continue
-        if row.get("tool") in READ_TOOLS:
+    return out
+
+
+def released(hit: Hit, look: Look | None, misses: list[tuple[dict, bool]]) -> bool:
+    """Whether a read is about what a lookup missed. A read that names no subject is about the subject its file holds, or, right after
+    the lookup, the one the lookup named, in a file that could hold it."""
+    for r, last in misses:
+        text = next((r["args"][k] for k in ASKED if r["args"].get(k)), "")
+        about = subject(text)
+        if not about:
             continue
-        return when >= at
+        if look and look.terms:
+            if any(about <= set(t) or set(t) <= about for t in (subject(t) for t in look.terms)):
+                return True
+        elif hit.doc:
+            names = {plain(w) for w in hit.doc["words"]}
+            if any(plain(w) in names for w in about) or (last and hit.kind == "schematic" and r["tool"] in ("net", "about")):
+                return True
+        else:
+            config = "CONFIG_" in str(text)
+            fits = {"code": hit.kind in ("elf", "init"), "net": False}.get(r["tool"], hit.kind != "elf" and config == (hit.kind == "config"))
+            if (last and fits) or about <= subject("\n".join(read_lines(hit.target))):
+                return True
     return False
 
 
-def source_like(path: str) -> bool:
-    name = os.path.basename(path)
-    return name.lower().endswith(SOURCE_EXT) or name.startswith("Kconfig")
+# ---------------------------------------------------------------- firmware built or flashed by hand
+
+def rule_for(command: str) -> str | None:
+    """The message of the rule in `plugin/rules/` a command breaks. The same files serve the suite's rule engine."""
+    for path in sorted(RULES.glob("block-*.md")):
+        _, front, message = path.read_text(encoding="utf-8").split("---\n", 2)
+        pattern = re.search(r"^pattern: (.*)$", front, re.M).group(1)
+        if re.search(pattern, command, re.I):
+            return message.strip()
+    return None
 
 
-def state_path(ad: Path, session: str) -> Path:
-    return Path(ad) / SESSIONS / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', session or 'none')}.json"
+def run_folder(words: list[str], folder: str) -> tuple[str, set[str]]:
+    """Where a make, ninja or cmake command builds, and the targets it names."""
+    targets, rest = set(), iter(words[1:])
+    for w in rest:
+        if w in ("-C", "--build", "--directory"):
+            folder = at(folder, next(rest, "."))
+        elif w.startswith("-C") and len(w) > 2:
+            folder = at(folder, w[2:])
+        elif w in ("-j", "-f", "--target", "-t"):
+            value = next(rest, "")
+            targets |= {value} if w == "--target" else set()
+        elif not w.startswith("-") and "=" not in w:
+            targets.add(w)
+    return folder, targets
 
 
-def load_state(p: Path) -> dict:
+def declared_build(atlas: Path, repo: Path, command: str, cwd: str) -> bool:
+    """Whether a command is the build a target of atlas.toml declares (`build`): nRF5 SDK, STM32Cube and bare CMSIS have no common one."""
+    import tomllib
+    targets = tomllib.loads((atlas / "atlas.toml").read_text(encoding="utf-8")).get("targets") or []
+    for build in [t["build"] for t in targets if t.get("build")]:
+        text = build if isinstance(build, str) else shlex.join(build)
+        for want in segments(text, str(repo)):
+            for s in segments(command, cwd):
+                if not s.words or not want.words or os.path.basename(s.words[0]) != os.path.basename(want.words[0]):
+                    continue
+                if os.path.basename(s.words[0]) in RUNNERS:
+                    folder, named = run_folder(s.words, s.folder)
+                    declared, theirs = run_folder(want.words, want.folder)
+                    if folder == declared and named <= theirs | set(PRODUCT_TARGETS):
+                        return True
+                elif s.folder == want.folder and set(want.words) <= set(s.words):
+                    return True
+    return False
+
+
+def hand_build(atlas: Path, repo: Path, command: str, cwd: str) -> tuple[str, bool] | None:
+    """The denial of a firmware build or flash by hand, and whether the command carries the override."""
+    if not BUILD_WORDS.search(command):
+        return None
+    marked = MARK in command
+    bare = re.sub(rf"\b{MARK}\s*", "", command)
+    message = next((m for s in segments(bare, cwd) if BUILD_WORDS.search(s.text) and (m := rule_for(s.text))), None)
+    if message is None and declared_build(atlas, repo, bare, cwd):
+        message = rule_for("west build")
+    return (message, marked) if message else None
+
+
+# ---------------------------------------------------------------- the decision
+
+def call_key(tool: str, inp: Mapping[str, Any], agent: str | None) -> str:
+    same = {k: inp.get(k) for k in SAME_CALL.get(tool, inp)}
+    return hashlib.sha1(json.dumps([tool, same, agent], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def denial(hit: Hit, tool: str) -> str:
+    more = f" ({hit.more} more names in the file)" if hit.more else ""
+    return f"{DENIED}; {hit.lookup} answers this{more}. A repeat passes{', to edit it' if hit.row == 'source' and tool == 'Read' else ''}."
+
+
+def boundary_of(stores: Path, repo: Path) -> Boundary | None:
+    """The boundary to judge by: none without a store, for one its check refuses, or while it is being made."""
+    picked = pick(stores, repo)
+    if picked is None:
+        return None
     try:
-        return json.loads(p.read_text())
-    except (OSError, ValueError):
-        return {"calls": [], "denied": [], "edited": []}
-
-
-def save_state(p: Path, st: dict) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(st))
-    os.replace(tmp, p)
-
-
-def call_key(tool: str, inp: dict) -> str:
-    return hashlib.sha1((tool + "\0" + json.dumps(inp, sort_keys=True)).encode()).hexdigest()
-
-
-def decide(b: Boundary, st: dict, tool: str, inp: dict, cwd: str) -> tuple[str, str | None, list[str]]:
-    if tool.startswith(ATLAS_PREFIX):
-        st["calls"] = (st["calls"] + ["atlas"])[-RECENT:]
-        st["atlas_at"] = time.time()
-        return "lookup", None, []
-    if tool in EDIT_TOOLS:
-        p = inp.get("file_path") or inp.get("notebook_path")
-        if p:
-            st["edited"] = sorted(set(st["edited"]) | {os.path.normpath(os.path.join(cwd, p))})
-        return "edit", None, []
-    if tool not in READ_TOOLS:
-        return "other", None, []
-    if tool == "Bash":
-        wrote = bash_writes(str(inp.get("command") or ""), cwd)
-        if wrote:
-            st["edited"] = sorted(set(st["edited"]) | set(wrote))
-    ts = targets(tool, inp, cwd)
-    kinds = [(b.classify(t), t) for t in ts]
-    asked = "atlas" in st["calls"]
-    st["calls"] = (st["calls"] + ["hand"])[-RECENT:]
-    if not kinds:
-        return "outside", None, []
-    if any(t in st["edited"] for _, t in kinds):
-        return "edited", None, [t for _, t in kinds]
-    kind, target = max(kinds, key=lambda x: RANK[x[0]])
-    if kind in ("outside", "atlas"):
-        if kind == "outside" and source_like(target) and os.path.isfile(target):
-            from . import gaps
-            gaps.log(b.ad, tool, target, "missing-source", "a hardware source the atlas does not hold was read by hand")
-        return kind, None, [target]
-    if kind == "code":
-        return "straddle", None, [target]
-    if kind in ("devicetree", "kconfig") and b.changed_since_build(target):
-        return "fresh", None, [target]
-    if kind != "internal" and asked and missed_since(b.ad, float(st.get("atlas_at") or 0)):
-        return "fallback", None, [target]
-    if kind != "internal" and asked:
-        return "verification", None, [target]
-    key = call_key(tool, inp)
-    if key in st["denied"]:
-        return ("internal" if kind == "internal" else "habit") + ", repeated", None, [target]
-    st["denied"] = (st["denied"] + [key])[-50:]
-    sugg, terms = suggest(b, kind, target, tool, inp)
-    return ("internal" if kind == "internal" else "habit"), message(kind, target, b, sugg, terms), [target]
-
-
-def message(kind: str, target: str, b: Boundary, sugg: list[str] | None = None, terms: list[str] | None = None) -> str:
-    rel = os.path.relpath(target, b.fw) if b.fw and under(target, b.fw) else target
-    what = {"internal": f"{rel} is the atlas's own build output: a copy of what the atlas already holds",
-            "devicetree": f"{rel} is a devicetree source inside the hardware atlas's boundary",
-            "kconfig": f"{rel} is a configuration fragment inside the hardware atlas's boundary",
-            "document": f"{rel} is a hardware document the atlas has distilled"}[kind]
-    asked = ", ".join(repr(t) for t in (terms or [])[:SUGGEST_MAX])
-    if sugg and not terms and kind in ("devicetree", "kconfig"):
-        ask = f"This file sets, first: {'; '.join(sugg)}. Ask the atlas for the one you need"
-    elif sugg:
-        ask = f"Ask the atlas for exactly this: {'; '.join(sugg)}" + (f" (what this call searched for: {asked})" if asked else "")
-    else:
-        ask = (f"No node, property or symbol of this atlas matches {asked}" if asked else
-               "This call names no node, property or symbol the atlas could match") + "; ask the atlas instead"
-    return (f"{DENIED}: {what}. {ask}. {REDIRECT[kind][0].upper()}{REDIRECT[kind][1:]}; `about <name>` resolves any name. "
-            "Repeat this exact call if you still need to read the file by hand; it will pass.")
-
-
-def log(ad: Path, row: dict) -> None:
-    try:
-        with open(Path(ad) / USAGE, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row) + "\n")
-    except OSError:
+        b = Boundary(*picked)
+        if b.head["signature"] == signature(picked[0]):
+            return None if b.head["refused"] else b
+    except (OSError, ValueError, KeyError):
         pass
+    prepare(picked[0], repo)
+    return None
 
 
-def run_hook(ad: Path, raw: str) -> str:
+def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
+    """The reason to deny a call, or None to let it through."""
+    tool, inp = str(event.get("tool_name") or ""), event.get("tool_input") or {}
+    cwd = str(event.get("cwd") or repo)
+    session = Session(atlas, event)
+    if tool.startswith(SERVER):
+        session.add("lookup", tool=tool[len(SERVER):], args=inp)
+        return None
+    if tool in EDIT_TOOLS:
+        name = inp.get("file_path") or inp.get("notebook_path")
+        if name:
+            session.add("edit", files=[at(cwd, str(name))])
+        return None
+    command = str(inp.get("command") or "") if tool == "Bash" else ""
+    if command:
+        built = hand_build(atlas, repo, command, cwd)
+        if built:
+            message, marked = built
+            session.add("hand build" if marked else "denied build", command=command[:200])
+            if not marked:
+                return message
+    looks, written = looks_of(tool, inp, cwd)
+    if written:
+        session.add("edit", files=sorted(set(written))[:SCANNED])
+    urls = [str(inp.get("url") or "")] if tool == "WebFetch" else re.findall(r"https?://[^\s'\"<>|;)]+", command) \
+        if re.search(r"\b(curl|wget)\b", command) else []
+    if not looks and not urls:
+        return None
+    b = boundary_of(stores, repo)
+    if b is None:
+        return None
+    found = find(b, repo, looks)
+    hit, look = found if found else (web_hit(b, urls), None)
+    if hit is None:
+        for path in {p for x in looks for p in x.paths if p.lower().endswith(".pdf") and os.path.isfile(p)}:
+            session.add("not held", target=path)
+        return None
+    rows = session.rows()
+    if hit.target in {f for r in rows if r["did"] == "edit" for f in r["files"]}:
+        return None
+    key = call_key(tool, inp, session.agent)
+    said = {"row": hit.row, "call": tool, "target": hit.target, "lookup": hit.lookup, "key": key}
+    if any(r["did"] == "denied" and r["key"] == key for r in rows):
+        session.add("override", **said)
+    elif released(hit, look, missed(stores, rows)):
+        session.add("after a miss", **said)
+    else:
+        session.add("denied", **said)
+        return denial(hit, tool)
+    return None
+
+
+def hook(raw: str, atlas_dir: str | None = None, stores_dir: str | None = None) -> str:
+    """The hook's reply to one event. Whatever goes wrong, the call passes and the error is in the session's file."""
+    atlas = None
     try:
-        ev = json.loads(raw or "{}")
-    except ValueError:
-        return ""
-    tool, inp = str(ev.get("tool_name") or ""), ev.get("tool_input") or {}
-    cwd = str(ev.get("cwd") or os.getcwd())
-    atlas = current(ad)
-    if atlas is None:
-        return ""
-    try:
-        data = json.loads(boundary_path(atlas).read_text())
-    except (OSError, ValueError):
-        return ""
-    b = Boundary(ad, data)
-    sp = state_path(ad, str(ev.get("session_id") or ""))
-    st = load_state(sp)
-    label, deny, ts = decide(b, st, tool, inp, cwd)
-    save_state(sp, st)
-    m = mode(ad)
-    if label == "lookup":
-        log(ad, {"tool": "hook", "label": "lookup", "call": tool[len(ATLAS_PREFIX):], "session": ev.get("session_id"),
-                 "at": time.time()})
-    if label not in ("lookup", "edit", "other"):
-        kind = b.classify(ts[0]) if ts else "outside"
-        log(ad, {"tool": "hook", "label": label, "kind": kind, "call": tool, "targets": ts[:4],
-                 "denied": deny is not None and m == "deny-once", "would_deny": deny is not None, "mode": m,
-                 "session": ev.get("session_id"), "at": time.time()})
-    if deny is None or m != "deny-once":
+        event = json.loads(raw or "{}")
+        given = Path(atlas_dir) if atlas_dir else Path(stores_dir).parent if stores_dir else None
+        where = project(event)
+        if given is None and where is None:
+            return ""
+        repo, atlas = where if where else (Path(str(event.get("cwd") or os.getcwd())), given)
+        atlas = given or atlas
+        reason = decide(event, atlas, Path(repo), Path(stores_dir) if stores_dir else atlas / STORES)
+    except Exception as e:
+        try:
+            Session(atlas, event).add("error", why=f"{type(e).__name__}: {e}")
+        except Exception:
+            print(f"embarch-atlas hand-read-hook: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                              "permissionDecisionReason": deny}})
+                                              "permissionDecisionReason": reason}}, ensure_ascii=False) if reason else ""
 
 
-def current(ad: Path) -> Path | None:
-    try:
-        c = json.loads((Path(ad) / "current.json").read_text())
-        for m in c.get("matches") or []:
-            p = Path(ad) / "atlases" / m.get("atlas", "")
-            if (p / BOUNDARY).is_file():
-                return p
-    except (OSError, ValueError):
-        pass
-    found = sorted(Path(ad).glob(f"atlases/*/{BOUNDARY}"), key=lambda p: p.stat().st_mtime)
-    return found[-1].parent if found else None
-
-
-def atlas_for(explicit: str | None, raw: str) -> Path | None:
-    from . import common
-    if explicit:
-        return Path(explicit)
-    try:
-        cwd = Path(str(json.loads(raw or "{}").get("cwd") or os.getcwd()))
-        ad = common.atlas_dir(None, start=cwd)
-    except (ValueError, OSError, subprocess.SubprocessError):
-        return None
-    return ad if (ad / "atlas.toml").is_file() else None
-
-
-def hook(explicit: str | None, raw: str) -> str:
-    try:
-        ad = atlas_for(explicit, raw)
-        return run_hook(ad, raw) if ad is not None else ""
-    except Exception as e:
-        return json.dumps({"systemMessage": f"embarch-atlas hand-read hook: error, call let through: {e}"})
-
-
-def cmd_hook(args) -> int:
-    out = hook(args.atlas_dir, sys.stdin.read())
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--prepare"]:
+        write_boundary(Path(argv[1]), Path(argv[2]))
+        (Path(argv[1]) / f".{BOUNDARY}.lock").unlink(missing_ok=True)
+        return 0
+    given = dict(zip(argv[::2], argv[1::2]))
+    out = hook(sys.stdin.read(), given.get("--atlas-dir"), given.get("--stores"))
     if out:
         print(out)
     return 0
 
 
-INSIDE = ("habit", "verification", "fallback", "fresh", "straddle", "edited")
+# ---------------------------------------------------------------- the verbs
 
-
-def read_usage(ad: Path, since: float = 0.0) -> list[dict]:
-    try:
-        lines = (Path(ad) / USAGE).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for ln in lines:
-        try:
-            r = json.loads(ln)
-        except ValueError:
-            continue
-        if r.get("tool") == "hook" and float(r.get("at") or 0) >= since:
-            out.append(r)
-    return out
-
-
-def split(rows: list[dict]) -> dict:
-    by: dict[str, int] = {}
-    for r in rows:
-        by[r["label"]] = by.get(r["label"], 0) + 1
-    redirected = 0
-    sessions: dict[str, list[dict]] = {}
-    for r in rows:
-        sessions.setdefault(str(r.get("session")), []).append(r)
-    for rs in sessions.values():
-        for i, r in enumerate(rs):
-            if r.get("denied") and i + 1 < len(rs) and rs[i + 1]["label"] == "lookup":
-                redirected += 1
-    hand = sum(n for k, n in by.items() if k != "lookup")
-    passed_habit = by.get("habit, repeated", 0) + sum(1 for r in rows if r["label"] == "habit" and not r.get("denied"))
-    inside = sum(1 for r in rows if r["label"] in INSIDE + ("habit, repeated",) and not r.get("denied"))
-    return {"lookups": by.get("lookup", 0), "hand_calls": hand, "by_label": dict(sorted(by.items())),
-            "denied": sum(1 for r in rows if r.get("denied")), "redirected": redirected,
-            "habit_bypass": passed_habit, "inside": inside, "sessions": len(sessions),
-            "gap_reads": sum(1 for r in rows if r["label"] == "outside" and any(source_like(t) for t in r.get("targets") or []))}
+def cmd_boundary(args) -> int:
+    from . import common, project as pj
+    atlas = common.atlas_dir(args.atlas_dir)
+    repo = pj.fw_dir(atlas, pj.load_config(atlas))
+    picked = pick(atlas / STORES, repo)
+    if picked is None:
+        print("boundary: no store")
+        return 2
+    head = write_boundary(picked[0], repo)
+    print(f"{picked[0].name}: " + (f"refused, so nothing is blocked: {head['refused']}" if head["refused"] else
+                                   f"{len(head['files'])} binding sources, {len(head['documents'])} documents, {len(head['outputs'])} build outputs"))
+    return 0
 
 
 def cmd_bypass(args) -> int:
     from . import common
-    ad = common.atlas_dir(args.atlas_dir)
-    since = time.mktime(time.strptime(args.since, "%Y-%m-%d")) if args.since else 0.0
-    sp = split(read_usage(ad, since))
-    print(f"{sp['sessions']} sessions, {sp['lookups']} atlas lookups, {sp['hand_calls']} hand calls the hook saw")
-    for k, n in sp["by_label"].items():
-        if k != "lookup":
-            print(f"  {k:22s} {n}")
-    print(f"denied once: {sp['denied']}, followed by an atlas lookup: {sp['redirected']}")
-    print(f"habit bypass that read a file: {sp['habit_bypass']} of {sp['inside']} hand reads inside the boundary")
-    print(f"hardware sources read outside the boundary (gap lines): {sp['gap_reads']}")
-    return 0
-
-
-def cmd_boundary(args) -> int:
-    from . import common, project
-    from .query import current_atlas
-    ad = common.atlas_dir(args.atlas_dir)
-    atlas = current_atlas(ad, args.atlas)
-    if atlas is None:
-        print("boundary: no atlas")
-        return 2
-    p = write_boundary(ad, atlas, project.fw_dir(ad, project.load_config(ad)))
-    b = json.loads(p.read_text())
-    print(f"{p}: {len(b['files'])} firmware files, {len(b['documents'])} documents, {len(b['internal_blobs'])} build outputs")
+    counts: dict[str, int] = {}
+    asked = sessions = 0
+    for path in sorted((common.atlas_dir(args.atlas_dir) / SESSIONS).glob("*.jsonl")):
+        rows = [r for r in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if r["at"] >= (args.since or "")]
+        sessions += bool(rows)
+        for r, after in zip(rows, [*rows[1:], {}]):
+            counts[r["did"]] = counts.get(r["did"], 0) + 1
+            asked += r["did"] == "denied" and after.get("did") == "lookup"
+    print(f"{sessions} sessions")
+    for did, n in sorted(counts.items()):
+        print(f"  {did:14s} {n}" + (f", {asked} followed by a lookup" if did == "denied" else ""))
     return 0
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("boundary", help="write the hand-read hook's boundary file: the firmware files, documents and build "
-                                        "outputs the atlas answers for")
-    p.add_argument("--atlas", help="atlas id (default: current)")
+    p = sub.add_parser("boundary", help="make the hook's boundary of the store that answers now: what it may block, or why nothing is")
     p.set_defaults(func=cmd_boundary)
-    h = sub.add_parser("hand-read-hook", help="the hand-read hook (PreToolUse): reads the call on stdin, denies a habit read once "
-                                    "with the lookup to make instead")
-    h.set_defaults(func=cmd_hook)
-    u = sub.add_parser("bypass", help="the hand-read hook's labelled usage log: hand reads by label, denials, habit bypass")
-    u.add_argument("--since", help="only calls from this date on (YYYY-MM-DD)")
+    h = sub.add_parser("hand-read-hook", help="the plugin's hook: reads one call on stdin and denies it once when a lookup answers it")
+    h.set_defaults(func=lambda args: main([]))
+    u = sub.add_parser("bypass", help="what the hook did, over all sessions: denials, overrides, builds by hand, errors")
+    u.add_argument("--since", help="only from this date on (YYYY-MM-DD)")
     u.set_defaults(func=cmd_bypass)
-
-
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="python -m embarch_atlas.steer")
-    p.add_argument("--atlas-dir")
-    a = p.parse_args(argv)
-    out = hook(a.atlas_dir, sys.stdin.read())
-    if out:
-        print(out)
-    return 0
 
 
 if __name__ == "__main__":

@@ -63,8 +63,8 @@ All four call the `embarch-atlas` CLI for every deterministic step, and a sessio
 atlas" said in a session starts `atlas-update` rather than the session following its steps by hand. The flag is
 all-or-nothing, so a session may also start one on its own judgement, a trade-off the owner accepted. Most bumps
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
-loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the hand-read
-hook and the hand-build rule; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
+loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the
+blocking hook and its hand-build rules; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
 
 `atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
@@ -4083,6 +4083,38 @@ engineer sees it, the agent does not, and it starts no turn.
 A stored run has its label from `label.transcript(lines, atlas_dir)`, or None when its last turn made no atlas call. A reply without a
 record is read back from its text, so runs stored before the records can be graded. The session file Claude Code keeps leaves out what
 subagents did; the output of `--output-format stream-json` has it.
+
+### The blocking hook (`steer.py`)
+
+The plugin runs `embarch-atlas hand-read-hook` before every read, search, shell command, web fetch, edit and lookup. A call the atlas
+answers is denied once, with the one lookup that answers it: `embarch-atlas: denied once; fw("CONFIG_X") answers this. A repeat passes.` The
+same call again passes and is logged as an override. Same means the same command, URL or arguments, by the same agent.
+
+| Denied | When |
+|---|---|
+| a schematic or datasheet PDF, read by hand or by script | a held fact cites it, and the file has the version the store read |
+| any document fetched from the web | a held fact cites it, and the URL ends in its file's or its part's name |
+| devicetree, Kconfig, `.ioc` and init code, read or searched | the commit has a store, every file that states the fact is as built, and every name searched is held |
+| the compiled devicetree, `.config` and the ELF | the file is the build the store was made from; disassembly passes |
+| a firmware build or flash by hand | always, unless `EMBARCH_HAND_BUILD=1` is in the command, which is logged |
+
+- **Init code** is C where at least one line in ten of what is read states a binding fact: `pins.h` is, a driver is not. A search of a
+  folder counts only when its filter, or the folder, holds binding sources alone.
+- **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
+- **After a miss**, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
+  the subject, or when the miss was the last lookup made and the file is of the kind it asked about. An older miss opens nothing else.
+- **Builds by hand**: the two rule files in `plugin/rules/` hold the pattern and the words. The hook reads them, and the suite's engine
+  (`embarch-api hook`) can read the same files, so both say the same. nRF5 SDK, STM32Cube and CMSIS builds are known by the `build`
+  command of the target in `atlas.toml`. It needs an atlas folder, not a store. The flash rule does not name the override, because the
+  suite's own bench rule refuses it.
+
+**What it costs.** It loads no store. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
+their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
+boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
+70,000 facts it is about 1 MB, takes 2 s to make, and a decision takes 25 to 35 ms with Python's start.
+
+**The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a miss`, `not held`
+(a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
 
 ## Not yet built (deliberately)
 

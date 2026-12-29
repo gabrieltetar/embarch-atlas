@@ -1,246 +1,339 @@
+"""The hook on an invented project: each row of the spec's list, each exemption, the order of events, and what it may cost."""
+import ast
+import builtins
 import json
+import os
 import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-
-from agenteval import arms, handreads
-from agenteval.lumen import make
-from agenteval.metrics import ToolUse
+import factstore_fixture as fx
+import steer_fixture as sf
 from embarch_atlas import steer
+from embarch_atlas.serve import server
+from serve_calls import git
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory):
-    return make.build(tmp_path_factory.mktemp("lumen") / "root", pdfs=False)
+def first(tmp_path_factory):
+    return sf.make(tmp_path_factory.mktemp("site"))
 
 
 @pytest.fixture()
-def lumen(built, tmp_path):
-    root = tmp_path / "copy"
-    shutil.copytree(built["root"], root, symlinks=True)
-    fw = root / "ws" / "lumen-fw"
-    ad = fw / "embarch" / "atlas"
-    at = ad / "atlases" / built["atlas"]
-    pinned = fw / "build-pinned"
-    pinned.mkdir()
-    for f in (at / "build").iterdir():
-        shutil.copy2(f, pinned / f.name)
-    steer.write_boundary(ad, at, fw)
-    return {"fw": fw, "ad": ad, "at": at}
+def site(first, monkeypatch):
+    """The module's site, as no session has touched it."""
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    before = {p: p.read_bytes() for p in first.fw.rglob("*") if p.is_file() and ".git" not in p.parts}
+    stamps = {p: p.stat().st_mtime_ns for p in before}
+    yield first
+    shutil.rmtree(first.atlas / "session", ignore_errors=True)
+    for p in [p for p in first.fw.rglob("*") if p.is_file() and ".git" not in p.parts and p not in before]:
+        p.unlink()
+    for p, data in before.items():
+        if not p.is_file() or p.read_bytes() != data or p.stat().st_mtime_ns != stamps[p]:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+            os.utime(p, ns=(stamps[p], stamps[p]))
 
 
-def call(l, tool, inp, session="s1"):
-    raw = json.dumps({"session_id": session, "cwd": str(l["fw"]), "tool_name": tool, "tool_input": inp})
-    out = steer.run_hook(l["ad"], raw)
-    return json.loads(out)["hookSpecificOutput"] if out else None
+def once(lookup: str, more: str = "") -> str:
+    return f"embarch-atlas: denied once; {lookup} answers this. A repeat passes{more}."
 
 
-def test_the_boundary_names_sources_documents_and_the_pinned_outputs(lumen):
-    b = json.loads((lumen["at"] / steer.BOUNDARY).read_text())
-    assert b["files"]["app/boards/lumen.overlay"] == "devicetree" and b["files"]["app/prj.conf"] == "kconfig"
-    assert b["files"]["app/src/power.c"] == "code"
-    assert "lsw801-datasheet.pdf" in {Path(d).name for d in b["documents"]}
-    assert sorted(b["internal_blobs"].values()) == [".config", "compile_commands.json", "zephyr.dts"]
+EDIT = ", to edit it"
+READ, GREP, SHELL, WEB = "Read", "Grep", "Bash", "WebFetch"
+DENIED = [
+    # a schematic or datasheet PDF, or a document fetched from the web
+    (READ, {"file_path": sf.SCHEMATIC}, once('search("hull", plane="board")')),
+    (READ, {"file_path": sf.DATASHEET, "pages": "3"}, once('about("LPS22HB")')),
+    (SHELL, {"command": f"pdftotext {sf.SCHEMATIC} - | grep LAMP_EN"}, once('net("LAMP_EN")')),
+    (SHELL, {"command": f"pdftotext {sf.DATASHEET} - | grep -i 'boot time'"}, once('search("LPS22HB boot time")')),
+    (WEB, {"url": "https://vendor.example/resource/lps22hb.pdf?v=2", "prompt": "boot time?"}, once('about("LPS22HB")')),
+    (SHELL, {"command": "curl -sLO https://vendor.example/resource/lps22hb.pdf"}, once('about("LPS22HB")')),
+    # the binding sources: devicetree, configuration, .ioc, init code
+    (READ, {"file_path": sf.DTS}, once('fw(["lamp_en", "i2c1"])', EDIT)),
+    (READ, {"file_path": sf.DTS, "offset": 10, "limit": 1}, once('fw("i2c1")', EDIT)),
+    (GREP, {"pattern": "clock-frequency", "path": sf.DTS}, once('fw("i2c1")')),
+    (READ, {"file_path": sf.CONF}, once('fw("CONFIG_BEACON_PERIOD_MS")', EDIT)),
+    (GREP, {"pattern": "CONFIG_BEACON_PER", "path": ".", "glob": "*.conf"}, once('fw("CONFIG_BEACON_PER*")')),
+    (SHELL, {"command": "cd app && grep -rn --include='*.conf' BEACON_PERIOD_MS ."}, once('fw("CONFIG_BEACON_PERIOD_MS")')),
+    (GREP, {"pattern": "lamp_en", "path": "app", "glob": "*.{dts,overlay}"}, once('fw("lamp_en")')),
+    (SHELL, {"command": f"python3 -c \"print(open('{sf.CONF}').read())\""}, once('fw("CONFIG_BEACON_PERIOD_MS")')),
+    (SHELL, {"command": f"grep -n PA5.GPIO_PuPd {sf.IOC}"}, once('fw("PA5.GPIO_PuPd")')),
+    (READ, {"file_path": sf.PINS}, once('fw("MAST_WAKE_PIN")', EDIT)),
+    (SHELL, {"command": f"sed -n 42,46p {sf.CLOCK}"}, once('about("PA5")')),
+    # the build outputs, by hand or by script
+    (READ, {"file_path": sf.OUT_DTS}, once('search("node:", plane="binding")')),
+    (SHELL, {"command": f"cat {sf.OUT_DTS} | grep -A3 lamp_en"}, once('fw("lamp_en")')),
+    (SHELL, {"command": f"grep CONFIG_BEACON_PERIOD_MS {sf.OUT_CONF}"}, once('fw("CONFIG_BEACON_PERIOD_MS")')),
+    (SHELL, {"command": f"python3 -c \"print('CONFIG_BEACON_PERIOD_MS' in open('{sf.OUT_CONF}').read())\""},
+     once('fw("CONFIG_BEACON_PERIOD_MS")')),
+    (SHELL, {"command": f"arm-none-eabi-nm {sf.OUT_ELF} | grep beacon_start"}, once('code("beacon_start")')),
+    (SHELL, {"command": f"arm-none-eabi-size {sf.OUT_ELF}"}, once('search("link:", plane="code")')),
+]
+KEYS = {"about": "thing", "net": "net", "fw": "name", "code": "symbol", "search": "text"}
 
 
-def test_a_copy_of_the_pinned_build_is_denied_once_with_the_lookups_to_make(lumen):
-    inp = {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"}
-    d = call(lumen, "Grep", inp)
-    assert d["permissionDecision"] == "deny" and d["permissionDecisionReason"].startswith(steer.DENIED)
-    assert "`dt_node <node>`" in d["permissionDecisionReason"] and "`config <SYMBOL>`" in d["permissionDecisionReason"]
-    assert call(lumen, "Grep", inp) is None
-    assert call(lumen, "Bash", {"command": "grep -n delay build-pinned/zephyr.dts"})["permissionDecision"] == "deny"
-    assert call(lumen, "Grep", {"pattern": "x", "path": "build-pinned"})["permissionDecision"] == "deny"
+def asked(reason: str) -> tuple[str, dict]:
+    call = ast.parse(reason.split("; ", 1)[1].split(" answers this")[0], mode="eval").body
+    return call.func.id, {KEYS[call.func.id]: ast.literal_eval(call.args[0]), **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}
 
 
-def test_the_pinned_copy_stays_redirected_after_a_lookup(lumen):
-    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "build-pinned/.config")}) is not None
+@pytest.mark.parametrize("tool,inp,reason", DENIED, ids=[f"{t} {next(iter(i.values()))}"[:60] for t, i, _ in DENIED])
+def test_a_call_the_atlas_answers_is_denied_once_with_a_lookup_that_answers(site, tool, inp, reason):
+    ev = site.event(tool, **inp)
+    assert site.run(ev) == reason
+    assert site.run(ev) is None and site.run(ev) is None
+    assert site.did() == ["denied", "override", "override"]
+    name, args = asked(reason)
+    reply, error = server.Server(site.stores, site.fw).call(name, args)
+    assert not error and "end: not covered" not in reply, reply
 
 
-def test_a_source_read_before_any_lookup_is_habit_and_after_one_is_verification(lumen):
-    d = call(lumen, "Bash", {"command": "cat app/boards/lumen.overlay"})
-    assert d and "devicetree source inside the hardware atlas's boundary" in d["permissionDecisionReason"]
-    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
-    assert call(lumen, "Bash", {"command": "sed -n 20,40p app/boards/lumen.overlay"}) is None
-    rows = [json.loads(x) for x in (lumen["ad"] / "usage.jsonl").read_text().splitlines() if '"hook"' in x]
-    assert [r["label"] for r in rows if r["label"] != "lookup"][-2:] == ["habit", "verification"]
+def test_a_shell_call_repeated_under_another_description_is_the_same_call(site):
+    command = f"cat {sf.OUT_CONF}"
+    assert site.call(SHELL, command=command, description="look")
+    assert site.call(SHELL, command=command, description="look again", timeout=5000) is None
 
 
-def test_a_file_the_session_edited_is_never_denied(lumen):
-    call(lumen, "Edit", {"file_path": str(lumen["fw"] / "app/prj.conf"), "old_string": "a", "new_string": "b"})
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="other") is not None
+def test_a_subagent_is_denied_its_own_first_call(site):
+    ev = site.event(READ, file_path=sf.DATASHEET)
+    assert site.run(ev) and site.run(dict(ev, agent_id="a1")) and site.run(dict(ev, agent_id="a1")) is None
 
 
-def test_code_documents_and_repo_wide_searches(lumen):
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/src/power.c")}) is None
-    assert call(lumen, "Grep", {"pattern": "LOW_BATT", "path": str(lumen["fw"])}) is None
-    assert call(lumen, "Bash", {"command": "git status --short"}) is None
-    pdf = lumen["fw"] / "embarch" / "hardware" / "lumen-main.pdf"
-    d = call(lumen, "Bash", {"command": f"pdftotext {pdf} -"})
-    assert d and "`part_card <part>`" in d["permissionDecisionReason"]
+# ---------------------------------------------------------------- never blocked
+
+PASSES = {
+    "C code": (READ, {"file_path": sf.BEACON}),
+    "a search of code": (GREP, {"pattern": "CONFIG_BEACON_PERIOD_MS", "path": "app/src"}),
+    "a search of everything": (GREP, {"pattern": "CONFIG_BEACON_PERIOD_MS", "path": "."}),
+    "a name the atlas does not hold": (GREP, {"pattern": "CONFIG_NOT_HELD", "path": sf.CONF}),
+    "one of two names it does not hold": (GREP, {"pattern": "CONFIG_BEACON_PERIOD_MS|CONFIG_NOT_HELD", "path": sf.CONF}),
+    "a document nobody translated": (READ, {"file_path": "hardware/datasheets/other-part.pdf"}),
+    "another document of the web": (WEB, {"url": "https://vendor.example/other-part.pdf", "prompt": "x"}),
+    "a page about the part": (WEB, {"url": "https://forum.example/t/lps22hb", "prompt": "x"}),
+    "another build": (SHELL, {"command": "cat build/native/zephyr/.config"}),
+    "a disassembly": (SHELL, {"command": f"arm-none-eabi-objdump -d {sf.OUT_ELF}"}),
+    "history": (SHELL, {"command": f"git show HEAD~3:{sf.CONF}"}),
+    "a copy": (SHELL, {"command": f"cp {sf.DATASHEET} /tmp/x.pdf"}),
+    "a list of files": (SHELL, {"command": "ls hardware build/zephyr"}),
+    "host-side tests": (SHELL, {"command": "west twister -p native_sim -T tests"}),
+    "a host-side build": (SHELL, {"command": "west build -b native_sim tests/unit"}),
+    "a make target of the host": (SHELL, {"command": "make -C radio test"}),
+    "a program given a source": (SHELL, {"command": f"python3 tools/check.py {sf.CONF}"}),
+    "a commit message": (SHELL, {"command": "git commit -m 'how to build; west build -b lumen app\nwest flash'"}),
+    "a text that shows a build": (SHELL, {"command": "cat > notes.txt <<'EOF'\nwest build -b lumen app\ncat app/prj.conf\nEOF\nls"}),
+    "make elsewhere": (SHELL, {"command": "make -C docs"}),
+}
 
 
-def test_a_loaded_bench_build_folder_is_internal(lumen, tmp_path):
-    bench = lumen["fw"] / "build"
-    (bench / "zephyr").mkdir(parents=True)
-    (bench / "zephyr" / "zephyr.dts").write_text("/ { };\n")
-    layer = lumen["ad"] / "worktrees" / "w" / "builds" / "ic-1"
-    layer.mkdir(parents=True)
-    (layer / "atlas.json").write_text(json.dumps({"build_dir": str(bench)}))
-    d = call(lumen, "Read", {"file_path": str(bench / "zephyr" / "zephyr.dts")})
-    assert d and "the atlas's own build output" in d["permissionDecisionReason"]
+@pytest.mark.parametrize("name", PASSES)
+def test_what_is_outside_the_boundary_passes(site, name):
+    tool, inp = PASSES[name]
+    assert site.call(tool, **inp) is None
+    assert "denied" not in site.did() and "error" not in site.did()
 
 
-def test_an_atlas_with_no_boundary_file_lets_everything_through(lumen):
-    (lumen["at"] / steer.BOUNDARY).unlink()
-    assert call(lumen, "Grep", {"pattern": "x", "path": "build-pinned/zephyr.dts"}) is None
+@pytest.mark.parametrize("edit", [
+    (("Edit", {"file_path": sf.CONF})),
+    ((SHELL, {"command": f"sed -i s/500/250/ {sf.CONF}"})),
+    ((SHELL, {"command": f"echo CONFIG_X=y >> {sf.CONF}"})),
+    ((SHELL, {"command": f"python3 - <<'E'\nopen('{sf.CONF}', 'a').write('x')\nE"})),
+])
+def test_a_file_the_session_edited_passes_and_another_session_is_still_denied(site, edit):
+    tool, inp = edit
+    assert site.call(tool, **inp) is None
+    assert site.read(sf.CONF) is None
+    assert site.read(sf.CONF, session="other")
 
 
-def test_only_the_new_atlas_arm_runs_the_hook(tmp_path):
-    src = arms.Source(tmp_path, "a@1", Path("/usr/bin/python3"), tmp_path / "src", tmp_path / "s.md")
-    s = json.loads(arms.hook_settings(arms.ARMS["D"], src, tmp_path / "atlas"))
-    hook = s["hooks"]["PreToolUse"][0]
-    assert hook["matcher"] == arms.HOOK_MATCHER and "-m embarch_atlas.steer --atlas-dir" in hook["hooks"][0]["command"]
-    assert arms.hook_settings(arms.ARMS["B"], src, tmp_path / "atlas") is None
+def test_a_source_that_changed_since_the_build_passes(site):
+    (site.fw / sf.CONF).write_text("CONFIG_BEACON_PERIOD_MS=250\n")
+    assert site.read(sf.CONF) is None and site.read(sf.DTS)
 
 
-def test_a_denied_read_is_counted_apart_from_the_reads_that_ran():
-    ran = ToolUse("1", "Grep", {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"}, "34: x", False)
-    stopped = ToolUse("2", "Grep", {"pattern": "startup-delay", "path": "build-pinned/zephyr.dts"},
-                      f"{steer.DENIED}: build-pinned/zephyr.dts is the atlas's own build output", True)
-    c = handreads.count([ran, stopped])
-    assert c["hand_hw"] == 1 and c["denied"] == 1 and handreads.DENIED_MARK == steer.DENIED
+def test_a_build_output_another_build_wrote_over_passes(site):
+    (site.fw / sf.OUT_CONF).write_text("CONFIG_BEACON_PERIOD_MS=250\n")
+    assert site.read(sf.OUT_CONF) is None
 
 
-def reason(d) -> str:
-    assert d and d["permissionDecision"] == "deny"
-    return d["permissionDecisionReason"]
+def test_a_new_revision_of_a_document_under_its_old_name_passes(site):
+    (site.fw / sf.DATASHEET).write_text("%PDF pressure sensor, next revision")
+    assert site.read(sf.DATASHEET) is None
 
 
-def test_the_boundary_holds_the_nodes_symbols_sources_and_document_parts(lumen):
-    b = json.loads((lumen["at"] / steer.BOUNDARY).read_text())
-    imu = next(n for n in b["nodes"] if "imu" in n["labels"])
-    assert imu["path"].endswith("/imu@19") and "lumen,imx330" in imu["compats"] and "odr-hz" in imu["props"]
-    assert "LUMEN_BLINK_PERIOD_MS" in b["symbols"]
-    assert any(s == "dt:sns_switch#startup-delay-us" for _, s in b["sources"]["app/boards/lumen.overlay"])
-    assert b["doc_parts"]["lsw801-datasheet.pdf"] == "LSW801"
+def test_with_another_commit_checked_out_only_the_documents_are_blocked(site):
+    head = git(site.fw, "rev-parse", "HEAD")
+    git(site.fw, "commit", "-qm", "next", "--allow-empty")
+    try:
+        assert site.read(sf.CONF) is None and site.read(sf.OUT_CONF) is None
+        assert site.read(sf.DATASHEET)
+    finally:
+        git(site.fw, "reset", "-q", "--soft", head)
 
 
-def test_the_redirect_names_the_node_a_search_was_after(lumen):
-    r = reason(call(lumen, "Grep", {"pattern": "i2c@|&i2c1|imu|fga210", "path": "build-pinned/zephyr.dts", "-i": True}))
-    imu = next(n["path"] for n in json.loads((lumen["at"] / steer.BOUNDARY).read_text())["nodes"] if "imu" in n["labels"])
-    assert f"`dt_node {imu}` (imu, lumen,imx330)" in r and "fuel_gauge, lumen,fga210" in r
-    r = reason(call(lumen, "Bash", {"command": "grep -n startup-delay build-pinned/zephyr.dts"}))
-    assert "(sns_switch, regulator-fixed), property `startup-delay-us`" in r
+def test_a_linked_worktree_uses_the_atlas_of_its_main_clone(site, tmp_path):
+    tree = tmp_path / "tree"
+    git(site.fw, "worktree", "add", "-q", "--detach", str(tree))
+    try:
+        ev = dict(site.event(READ, file_path=str(tree / sf.CONF)), cwd=str(tree / "app"))
+        assert site.run(ev) == once('fw("CONFIG_BEACON_PERIOD_MS")', EDIT)
+    finally:
+        git(site.fw, "worktree", "remove", "--force", str(tree))
 
 
-def test_the_redirect_names_the_symbol_and_the_lines_a_read_covered(lumen):
-    assert "`config CONFIG_LUMEN_BLINK_PERIOD_MS`" in reason(call(lumen, "Grep", {"pattern": "BLINK", "path": "build-pinned/.config"}))
-    line = next(i for i, ln in enumerate((lumen["fw"] / "app/boards/lumen.overlay").read_text().splitlines(), 1)
-                if "startup-delay-us" in ln)
-    r = reason(call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay"), "offset": line, "limit": 1}))
-    assert "property `startup-delay-us`" in r and "sns_switch" in r
+def test_a_project_without_an_atlas_or_without_a_store_passes(site, tmp_path):
+    assert site.run(dict(site.event(READ, file_path="/etc/hostname"), cwd=str(tmp_path))) is None
+    away = tmp_path / "states"
+    site.stores.rename(away)
+    try:
+        assert site.read(sf.DATASHEET) is None and site.read(sf.CONF) is None
+        assert site.bash("west build -b lumen app")
+    finally:
+        away.rename(site.stores)
 
 
-def test_a_redirect_that_resolves_nothing_says_so_and_lists_the_lookups(lumen):
-    r = reason(call(lumen, "Grep", {"pattern": "\\bno_such_thing\\b", "path": "build-pinned/zephyr.dts"}))
-    assert "No node, property or symbol of this atlas matches 'no_such_thing'" in r and "`dt_node <node>`" in r
-    r = reason(call(lumen, "Read", {"file_path": str(lumen["fw"] / "build-pinned/zephyr.dts")}))
-    assert "names no node, property or symbol" in r and "`about <name>`" in r
+def test_a_store_its_check_refuses_blocks_nothing(site):
+    facts = site.store / "facts" / "board.jsonl"
+    facts.write_text(facts.read_text().replace("330R 1%", "331R 1%"))
+    assert site.prepare()["refused"]
+    assert site.read(sf.DATASHEET) is None and site.read(sf.CONF) is None
 
 
-def test_a_document_read_is_redirected_to_its_part(lumen):
-    pdf = lumen["fw"] / "embarch" / "hardware" / "lsw801-datasheet.pdf"
-    if not pdf.exists():
-        pdf.write_bytes(b"%PDF-1.4\n")
-    r = reason(call(lumen, "Bash", {"command": f"pdftotext {pdf} - | grep -i tON"}))
-    assert "`part_card LSW801`" in r and "`find_fact tON` with part=LSW801" in r
+def test_a_store_that_changed_since_its_boundary_is_judged_again_first(site, monkeypatch):
+    started = []
+    monkeypatch.setattr(steer, "prepare", lambda store, repo: started.append(store))
+    (site.store / "findings.jsonl").write_text("")
+    assert site.read(sf.DATASHEET) is None and started == [site.store]
 
 
-def test_a_range_applied_to_piped_output_is_not_read_as_lines_of_the_file(lumen):
-    r = reason(call(lumen, "Bash", {"command": "grep -n -i -B3 -A8 \"imu\\|fga\" build-pinned/zephyr.dts | head -60"}))
-    assert r.index("(imu, lumen,imx330)") < r.index("(fuel_gauge, lumen,fga210)") and "gpio-keys" not in r
-    assert steer.bash_terms("sed -n 5,9p build-pinned/zephyr.dts")[1] == (5, 9)
-    assert steer.bash_terms("cat x.dts | sed -n 5,9p")[1] is None
-    assert steer.bash_terms("head -n 20 build-pinned/.config")[1] == (1, 20)
+def test_a_plane_with_no_facts_blocks_nothing(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    s = sf.make(tmp_path)
+    rows = [json.loads(x) for x in (s.store / steer.BOUNDARY).read_text().splitlines()]
+    held = steer.generate(s.store, s.fw)[0]
+    assert held["files"] and rows[0]["files"]
+    rows[0]["files"], rows[0]["outputs"] = {}, []       # what `generate` leaves of a store without its firmware planes
+    (s.store / steer.BOUNDARY).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert s.read(sf.CONF) is None and s.read(sf.OUT_CONF) is None and s.read(sf.DATASHEET)
 
 
-def labels(l) -> list[str]:
-    return [r["label"] for r in map(json.loads, (l["ad"] / "usage.jsonl").read_text().splitlines())
-            if r.get("tool") == "hook" and r["label"] != "lookup"]
+# ---------------------------------------------------------------- the order of events
+
+def test_a_miss_opens_the_reads_of_its_subject_only(site):
+    other = f"grep CONFIG_BEACON_PERIOD_MS {sf.OUT_CONF}"
+    assert site.bash(f"grep CONFIG_ODD {sf.OUT_CONF}")
+    site.miss("fw", name="CONFIG_ODD")
+    assert site.bash(f"grep -n CONFIG_ODD {sf.OUT_CONF}") is None
+    assert site.bash(other)
+    assert site.read(sf.DATASHEET)
+    assert site.did() == ["denied", "lookup", "after a miss", "denied", "denied"]
 
 
-def test_the_six_rows_each_produce_their_label(lumen):
-    from embarch_atlas import gaps
-    stray = lumen["fw"] / "notes" / "vendor-appnote.pdf"
-    stray.parent.mkdir()
-    stray.write_bytes(b"%PDF-1.4\n")
-    assert call(lumen, "Read", {"file_path": str(stray)}) is None
-    assert gaps.read(lumen["ad"])[-1]["type"] == "missing-source"
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/src/power.c")}) is None
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is not None
-    call(lumen, "mcp__embarch-atlas__dt_node", {"node": "sns_switch"})
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")}) is None
-    call(lumen, "mcp__embarch-atlas__config", {"symbol": "CONFIG_NOPE"})
-    gaps.log(lumen["ad"], "config", "CONFIG_NOPE", "name-not-resolved", "not a symbol of this build")
-    assert call(lumen, "Bash", {"command": "grep -n NOPE app/prj.conf"}) is None
-    overlay = lumen["fw"] / "app/boards/lumen.overlay"
-    overlay.write_text(overlay.read_text() + "\n/* x */\n")
-    assert call(lumen, "Read", {"file_path": str(overlay)}, session="s2") is None
-    assert labels(lumen) == ["outside", "straddle", "habit", "verification", "fallback", "fresh"]
+def test_a_miss_of_another_session_opens_nothing(site):
+    site.miss("fw", "other", name="CONFIG_ODD")
+    assert site.bash(f"grep CONFIG_ODD {sf.OUT_CONF}")
 
 
-def test_an_edit_the_loaded_bench_build_holds_is_not_a_fresh_read(lumen):
-    from embarch_atlas import usedfiles as UF
-    overlay = lumen["fw"] / "app/boards/lumen.overlay"
-    overlay.write_text(overlay.read_text() + "\n/* x */\n")
-    layer = lumen["ad"] / "worktrees" / "w" / "builds" / "ic-1"
-    layer.mkdir(parents=True)
-    UF.write(layer / UF.FW_FILE, [{"image": "app", "project": "fw", "path": "app/boards/lumen.overlay", "role": "dts",
-                                   "blob": steer.file_blob(str(overlay)), "after_build": False}])
-    assert call(lumen, "Read", {"file_path": str(overlay)}) is not None
-    assert labels(lumen) == ["habit"]
+def test_a_read_that_names_nothing_is_opened_by_the_last_lookup_not_by_an_old_one(site):
+    site.miss("fw", name="CONFIG_ODD")
+    assert site.read(sf.CONF) is None
+    assert site.read(sf.DTS), "a configuration symbol is in no devicetree"
+    assert site.call("mcp__embarch-atlas__about", thing="R7") is None
+    assert site.read(sf.CONF)
 
 
-def test_a_file_the_session_wrote_through_the_shell_is_never_denied(lumen):
-    call(lumen, "Bash", {"command": "sed -i 's/=y/=n/' app/prj.conf && echo '&x {};' >> app/boards/lumen.overlay"})
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")}) is None
-    assert labels(lumen)[-2:] == ["edited", "edited"]
+def test_a_document_is_opened_by_a_miss_on_its_part(site):
+    site.miss("about", end="in part: no supply role", thing="U4", via="power")
+    assert site.read(sf.DATASHEET) is None and site.read(sf.SCHEMATIC) is None
+    assert site.read("hardware/datasheets/stm32g071rb.pdf")
 
 
-def test_log_only_mode_denies_nothing_and_logs_what_it_would_have_denied(lumen, monkeypatch):
-    monkeypatch.setenv(steer.MODE_ENV, "log-only")
-    assert call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}) is None
-    row = json.loads((lumen["ad"] / "usage.jsonl").read_text().splitlines()[-1])
-    assert row["label"] == "habit" and row["would_deny"] and not row["denied"] and row["mode"] == "log-only"
-    monkeypatch.delenv(steer.MODE_ENV)
-    (lumen["ad"] / "atlas.toml").write_text((lumen["ad"] / "atlas.toml").read_text() + '\n[hook]\nmode = "log-only"\n')
-    assert steer.mode(lumen["ad"]) == "log-only"
+def test_a_lookup_asked_again_and_answered_closes_what_its_miss_opened(site, monkeypatch):
+    site.miss("fw", name="CONFIG_ODD")
+    monkeypatch.setattr(steer, "now", lambda: "2999-01-01T00:00:00")
+    assert site.call("mcp__embarch-atlas__fw", name="CONFIG_ODD") is None
+    assert site.bash(f"grep CONFIG_ODD {sf.OUT_CONF}")
 
 
-def test_the_installed_hook_finds_the_atlas_from_the_call_and_fails_open(lumen, tmp_path):
-    raw = json.dumps({"session_id": "s9", "cwd": str(lumen["fw"]), "tool_name": "Read",
-                      "tool_input": {"file_path": str(lumen["fw"] / "app/prj.conf")}})
-    assert json.loads(steer.hook(None, raw))["hookSpecificOutput"]["permissionDecision"] == "deny"
-    outside = json.dumps({"cwd": str(tmp_path), "tool_name": "Read", "tool_input": {"file_path": "/etc/hostname"}})
-    assert steer.hook(None, outside) == ""
-    assert steer.hook(None, "not json") == ""
+# ---------------------------------------------------------------- builds by hand
+
+@pytest.mark.parametrize("command", ["west build -b lumen app", "make -C radio -j8", "cd radio && make all"])
+def test_a_build_by_hand_is_denied_every_time_and_its_override_is_logged(site, command):
+    assert site.bash(command) == site.bash(command)
+    reason = site.bash(command)
+    assert "`build_and_flash`" in reason and steer.MARK in reason and len(reason.encode()) < 200
+    assert site.bash(f"{steer.MARK} {command}") is None
+    assert site.did() == ["denied build"] * 3 + ["hand build"]
 
 
-def test_the_bypass_split_reads_the_labelled_log(lumen):
-    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")})
-    call(lumen, "mcp__embarch-atlas__config", {"symbol": "CONFIG_X"})
-    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/boards/lumen.overlay")})
-    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="s2")
-    call(lumen, "Read", {"file_path": str(lumen["fw"] / "app/prj.conf")}, session="s2")
-    sp = steer.split(steer.read_usage(lumen["ad"]))
-    assert sp["by_label"] == {"habit": 2, "habit, repeated": 1, "lookup": 1, "verification": 1}
-    assert sp["denied"] == 2 and sp["redirected"] == 1 and sp["habit_bypass"] == 1 and sp["inside"] == 2
-    assert sp["sessions"] == 2
+def test_a_flash_by_hand_is_denied_in_words_that_agree_with_the_suites_own_rule(site):
+    for command in ("west flash", "nrfjprog --program app.hex", "openocd -c 'program app.elf reset exit'"):
+        reason = site.bash(command)
+        assert "`flash`" in reason and steer.MARK not in reason     # the suite's rule says never
+    assert site.bash(f"{steer.MARK} west flash") is None and site.did()[-1] == "hand build"
+
+
+# ---------------------------------------------------------------- what it costs, and what it does when it fails
+
+def test_a_failure_lets_the_call_through_and_is_logged(site, monkeypatch, capsys):
+    monkeypatch.setattr(steer, "find", lambda *a: 1 / 0)
+    assert site.read(sf.DATASHEET) is None
+    assert site.rows()[-1]["did"] == "error" and "ZeroDivisionError" in site.rows()[-1]["why"]
+    assert steer.hook("not json") == "" and "JSONDecodeError" in capsys.readouterr().err
+    assert steer.hook("[]") == ""
+
+
+def test_a_damaged_boundary_lets_the_call_through(site, monkeypatch):
+    monkeypatch.setattr(steer, "prepare", lambda store, repo: None)
+    (site.store / steer.BOUNDARY).write_text("{")
+    assert site.read(sf.DATASHEET) is None and site.did() == []
+
+
+def test_a_decision_reads_no_fact_and_starts_no_process(site, monkeypatch):
+    opened, real = [], builtins.open
+    monkeypatch.setattr(builtins, "open", lambda f, *a, **k: opened.append(str(f)) or real(f, *a, **k))
+    monkeypatch.setattr(subprocess, "Popen", None)
+    for tool, inp, _ in DENIED:
+        assert site.call(tool, **inp)
+    assert opened and not [f for f in opened if "/facts/" in f or f.endswith(("sources.jsonl", "store.json"))]
+
+
+def test_the_first_call_after_a_load_starts_the_boundary_and_passes(site):
+    env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}, "PYTHONPATH": str(REPO / "src")}
+    boundary = site.store / steer.BOUNDARY
+    boundary.unlink()
+
+    def run() -> str:
+        return subprocess.run([sys.executable, "-m", "embarch_atlas.cli", "hand-read-hook"], text=True, capture_output=True, env=env,
+                              input=json.dumps(site.event(READ, file_path=sf.DATASHEET)), check=True, timeout=60).stdout
+    assert run() == ""
+    until = time.monotonic() + 60
+    while not boundary.is_file() and time.monotonic() < until:
+        time.sleep(0.05)
+    assert "about" in run()
+
+
+def test_the_verbs_say_what_is_blocked_and_what_the_hook_did(site, capsys):
+    from embarch_atlas.cli import main
+    assert main(["--atlas-dir", str(site.atlas), "boundary"]) == 0
+    assert "8 binding sources" in capsys.readouterr().out
+    site.read(sf.DATASHEET)
+    site.call("mcp__embarch-atlas__about", thing="LPS22HB")
+    assert main(["--atlas-dir", str(site.atlas), "bypass"]) == 0
+    out = capsys.readouterr().out
+    assert "1 sessions" in out and "1, 1 followed by a lookup" in out
+
+
+def test_the_harness_counts_a_denial():
+    sys.path.insert(0, str(REPO / "scripts"))
+    from agenteval import handreads
+    from agenteval.metrics import ToolUse
+    stopped = ToolUse("1", "Read", {"file_path": sf.DATASHEET}, once('about("LPS22HB")'), True)
+    assert handreads.count([stopped])["denied"] == 1
