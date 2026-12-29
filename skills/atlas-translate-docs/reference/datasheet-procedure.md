@@ -129,6 +129,7 @@ Ids are native names, never ordinals, so they survive a revision that moves page
 | quirk | `<part>.quirk.<slug>` | `demo-switch.quirk.ovp_min_below_operating_max` |
 | figure | `<part>.fig.<slug>` | `demo-switch.fig.figure-1` |
 | strap | `<part>.strap.<PIN>.<slug>` | `demo-conv.strap.MODE.r_6k19` |
+| passthrough | `<part>.passthrough.<FROM>.<TO>` | `demo-shift.passthrough.A1.B1` |
 | variant | `<part>.variant.<mpn>` | `demo-reg.variant.demo-reg-33` |
 | check | `<part>.check.<slug>` | `demo-switch.check.thermal_pd` |
 | conflict | `<part>.conflict.<slug>` | `demo-conv.conflict.fscl_min` |
@@ -175,6 +176,25 @@ Field notes:
   node, bootstrap, an internal regulator bypassed to a capacitor). A row that says none of these
   gets no `flow`; never infer one from the pin's name. Ground and signal pins get none.
 - **strap**: address or mode straps (a resistor table on a MODE pin): `pin`, `condition`, `value`.
+- **passthrough**: for a part that carries a signal from one pin to another (level shifter, bus switch,
+  buffer, common-mode choke, resistor array, ESD part with an in and an out pin), one record per pair
+  of pins: `from_pin`, `to_pin`, and `when`. The fact store's signal walk crosses such a part only on
+  these records, so a part without them ends the walk. Rules:
+  - The page must say which pin goes with which: the pin table ("A1: port A of channel 1, pairs with
+    B1"), the functional block diagram or the function table. **Never pair by pin number order or
+    because two names look alike.** No page says it: no record.
+  - Write the pin's printed **name**, spelled as in its `pin` record, not its number: numbers change
+    with the package. Use the number only for a pin the datasheet gives no name. Write a `pin` record
+    for each end too, with its numbers.
+  - `when` is the condition the page puts on the path, as printed (`OE = H`, `S = L`). Leave it out
+    only when the page states none: an enable or select input is a condition, and the walk stops at it.
+  - `p` and `q` are the page and the words that state this pair, for each record on its own. A pair
+    read off a drawing is `src: figure` and stays `llm-unverified` until the second look.
+  - The order of the two pins says nothing of direction; that is the `dir` of their `pin` records.
+
+  ```jsonl
+  {"id": "demo-shift.passthrough.A1.B1", "kind": "passthrough", "doc": "demo-shift@A", "p": 3, "src": "table", "q": "A1 I/O Channel 1, port A. Connected to B1", "from_pin": "A1", "to_pin": "B1"}
+  ```
 - **variant**: one per orderable part in the ordering table: `mpn` (as printed) and `options`, an
   object of option name to value for what differs between the parts (`{"vout": "3.3 V",
   "package": "SOT-23-5"}`). Write it instead of a `rule` when the table lists parts, and keep
