@@ -1073,7 +1073,7 @@ First match wins; each rung cross-checks the one above.
    exit with a request to re-export with "net information" and "component
    parameters" on.
 3. **Geometric tracing on the vector PDF** (`geom.py`: union-find over wires, T-junctions
-   connect, crossings never do unless dotted; labels, port edges, power-port groups; the
+   connect, crossings never do unless dotted, a wire drawn hopping over another in two arcs goes on beyond it; labels, port edges, power-port groups; the
    house style is a detected parameter set). Today it runs as the cross-check of rung 2:
    each net and pin is marked `crosscheck: agree | disagree | geometry-missing`, `method`
    gains `+geometry` when nets agree and none disagree, and disagreements go to `issues`.

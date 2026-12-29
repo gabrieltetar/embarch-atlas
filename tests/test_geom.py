@@ -293,6 +293,108 @@ def test_trace_wires_junctions_labels_ports_power(pdf):
     assert net_of(A, "C1-1")["labels"] == ["VOUT"]  # a label reading upward, on a vertical wire
 
 
+def quarter(page, start, corner, end, **style) -> None:
+    """A quarter arc from `start` to `end`, both next to `corner` of the square around it."""
+    k = 0.5523
+    c1, c2 = ([p[i] + k * (corner[i] - p[i]) for i in (0, 1)] for p in (start, end))
+    page.draw_bezier(start, c1, c2, end, **style)
+
+
+HOP = 2.15
+
+
+def hopping(S: Sheet, a, b, at: tuple[float, ...], *, arcs: int = 2, width: float | None = None, gap: float = HOP) -> None:
+    """A straight wire from `a` to `b` that hops at each distance in `at`, the hops bulging to one side."""
+    L = math.dist(a, b)
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+
+    def P(t: float, off: float = 0.0):
+        return (a[0] + u[0] * t + u[1] * off, a[1] + u[1] * t - u[0] * off)
+
+    style = {"color": S.h.wire, "width": S.h.wire_w if width is None else width}
+    start = 0.0
+    for t in at:
+        S.wire(P(start), P(t - gap))
+        for side in (-1, 1)[:arcs]:
+            quarter(S.page, P(t + side * HOP), P(t + side * HOP, HOP), P(t, HOP), **style)
+        start = t + gap
+    S.wire(P(start), P(L))
+
+
+HOP_NETS = {"NetR61_2": ["R61-2", "R62-1"], "NetR63_2": ["R63-2", "R64-1"], "NetR65_2": ["R65-2", "R66-1"],
+            **{f"Net{r}_{p}": [f"{r}-{p}"] for r, p in (("R61", 1), ("R62", 2), ("R63", 1), ("R64", 2), ("R65", 1), ("R66", 2))}}
+
+
+def build_hops(path: Path, *, vertical: bool = False, at: tuple[float, ...] = (60, 80), junction: bool = False, **kw) -> Path:
+    """R61 to R62 by a wire that hops over R63-R64's wire at 60 and R65-R66's at 80; `junction` ties R67 to it 3 pt
+    before the first hop. `vertical` turns the whole drawing on its side."""
+    doc = pymupdf.open()
+    S = Sheet(doc.new_page(width=600, height=600), ALT, set(), set())
+    turn = (lambda x, y: (y, x)) if vertical else (lambda x, y: (x, y))
+
+    def part(ref: str, x: float, y: float, along: bool) -> None:
+        S.resistor(ref, turn(x, y), vertical=along == vertical)
+
+    part("R61", 100, 200, True)                          # R61-2 at x 140
+    part("R62", 280, 200, True)
+    hopping(S, turn(140, 200), turn(280, 200), at, **kw)
+    for (top, bottom), x in ((("R63", "R64"), 200), (("R65", "R66"), 220)):
+        part(top, x, 100, False)
+        part(bottom, x, 260, False)
+        S.wire(turn(x, 140), turn(x, 260))
+    nets = copy.deepcopy(HOP_NETS)
+    if junction:
+        x = 140 + at[0] - HOP - 3
+        part("R67", x, 240, False)
+        S.wire(turn(x, 200), turn(x, 240))
+        S.dot(turn(x, 200))
+        nets["NetR61_2"].append("R67-1")
+        nets["NetR67_2"] = ["R67-2"]
+    refs = sorted({p.split("-")[0] for ps in nets.values() for p in ps})
+    doc.set_toc(toc({"Hops": {"page": 1, "components": {r: [f"{r}-1", f"{r}-2"] for r in refs},
+                              "nets": {n: {"pins": ps} for n, ps in nets.items()}}}))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+@pytest.mark.parametrize("vertical", [False, True])
+@pytest.mark.parametrize("junction", [False, True])
+def test_a_wire_that_hops_over_others_is_one_wire_and_joins_none_of_them(tmp_path, vertical, junction):
+    p = build_hops(tmp_path / "hops.pdf", vertical=vertical, junction=junction)
+    T = geom.trace(p, outline_of(p))["pages"][1]
+    assert net_of(T, "R61-2")["pins"] == ["R61-2", "R62-1"] + ["R67-1"] * junction
+    assert net_of(T, "R63-2")["pins"] == ["R63-2", "R64-1"] and net_of(T, "R65-2")["pins"] == ["R65-2", "R66-1"]
+    assert T["counts"]["wire_hops"] == 2
+    nl, _ = sp.parse(p, "T")
+    assert {n["crosscheck"] for n in nl["nets"].values()} == {"agree"} and disputed(nl) == []
+
+
+@pytest.mark.parametrize("case,kw", [
+    ("a bare gap of a hop's size", {"arcs": 0}), ("a bare gap of 7.2 pt", {"arcs": 0, "gap": 3.6}), ("one arc of the two", {"arcs": 1}),
+    ("thin arcs", {"width": 0.24}), ("arcs that stop short of the wire", {"gap": 3.6})])
+def test_only_two_arcs_in_the_wire_style_from_end_to_end_bridge_a_gap(tmp_path, case, kw):
+    p = build_hops(tmp_path / "gap.pdf", **kw)
+    T = geom.trace(p, outline_of(p))["pages"][1]
+    assert net_of(T, "R61-2")["pins"] == ["R61-2"] and net_of(T, "R62-1")["pins"] == ["R62-1"]
+    assert T["counts"]["wire_hops"] == 0
+
+
+def test_a_circle_around_a_crossing_is_no_hop(tmp_path):
+    # four arcs in the wire style, on two wires that cross plainly, each in one piece: nothing is joined
+    p = build(tmp_path / "ring.pdf")
+    doc = pymupdf.open(p)
+    x, y, r = 120, 190, HOP
+    ring = [(x - r, y), (x, y - r), (x + r, y), (x, y + r)]
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        quarter(doc[0], a, (a[0] + b[0] - x, a[1] + b[1] - y), b, color=ALT.wire, width=ALT.wire_w)
+    doc.saveIncr()
+    doc.close()
+    T = geom.trace(p, outline_of(p))["pages"][1]
+    assert T["counts"]["wire_hops"] == 0
+    assert net_of(T, "U1-2")["pins"] == ["R4-1", "U1-2"] and net_of(T, "R5-2")["pins"] == ["R5-2"]
+
+
 def test_hot_ends_and_pin_confidence(pdf):
     T = geom.trace(pdf, outline_of(pdf))["pages"][1]
     P = T["pins"]

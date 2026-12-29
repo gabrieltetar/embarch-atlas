@@ -11,7 +11,9 @@ shows in the drawing:
 - **wires** are stroked line paths in the wire style. Two wires connect only
   where an endpoint of one lies on the other (end to end, or a T). A plain
   crossing never connects; a junction dot on a crossing does, because the dot
-  is the drawn connection.
+  is the drawn connection. Where a wire is drawn hopping over another, two arcs in
+  the wire style link its two collinear parts: they are one wire, and the arcs
+  connect to nothing else.
 - **pins**: a pin is the thin segment inside its invisible anchor word
   (`PI<ref>0<pin>`, render mode 3); a line centred in the word's box goes before
   one that only reaches into it, such as a neighbour pin's. Its hot end is the
@@ -41,7 +43,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterable
 
 from . import smartpdf as sp
@@ -86,6 +88,8 @@ class Style:
     power_gap: float = 2.6         # strokes whose boxes are this close are one power symbol (ground bars do not touch)
     power_max: float = 40.0        # a stroke group bigger than this is a symbol body, not a power port
     power_name_radius: float = 12.0
+    hop_max: float = 6.0           # the gap a wire's hop over another leaves; measured: 4.3
+    hop_snap: float = 0.3          # the ends of a hop's arcs meet each other and the wire's ends this closely
     dot_max: float = 6.0           # a junction dot's diameter at most
     nc_rgb: RGB = (1.0, 0.0, 0.0)  # measured: a no-connect marker, two crossing diagonal strokes 0.24 wide
     nc_max_width: float = 0.6      # the not-fitted cross has the same colour and shape, but is 1.0 wide or more
@@ -192,6 +196,7 @@ class Path:
     curves: int               # how many curve items
     other: int                # rectangles, quads
     rect: tuple
+    arcs: list[Seg] = field(default_factory=list)  # each curve item's two ends
 
     @property
     def only_lines(self) -> bool:
@@ -209,17 +214,17 @@ class PageData:
 def read_page(page) -> PageData:
     paths = []
     for g in page.get_drawings():
-        segs, curves, other = [], 0, 0
+        segs, arcs, other = [], [], 0
         for it in g["items"]:
             if it[0] == "l":
                 segs.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
             elif it[0] == "c":
-                curves += 1
+                arcs.append(((it[1].x, it[1].y), (it[4].x, it[4].y)))
             else:
                 other += 1
         r = g["rect"]
         paths.append(Path(g.get("type") or "", _rgb(g.get("color")), _rgb(g.get("fill")), float(g.get("width") or 0),
-                          segs, curves, other, (r.x0, r.y0, r.x1, r.y1)))
+                          segs, len(arcs), other, (r.x0, r.y0, r.x1, r.y1), arcs))
     anchors, words = sp.page_text_layer(page)
     return PageData(page.number + 1, paths, dict(anchors), words)
 
@@ -296,6 +301,49 @@ def is_pin_line(p: Path, st: Style) -> bool:
     (black, blue on passives, grey when not fitted), so the anchor decides which is a pin."""
     return (p.kind == "s" and len(p.segs) == 1 and not p.curves and not p.other and p.width <= st.pin_max_width
             and not is_wire(p, st))
+
+
+def wire_hops(paths: list[Path], wires: list[Seg], st: Style) -> list[tuple[int, int]]:
+    """The pairs of wires (indices) that a hop over another wire joins.
+
+    A hop is two arcs in the wire's colour and width that share an apex, off the line by about half the gap, and whose
+    other ends lie each on the end of a wire that runs away from the gap along its line. Nothing else bridges a gap.
+    """
+    arcs = [a for p in paths if p.kind == "s" and p.curves and not p.segs and not p.other and abs(p.width - st.wire_width) <= st.width_tol
+            and col_eq(p.stroke, st.wire_rgb, st.colour_tol) for a in p.arcs]
+    ag, wg = Grid(), Grid()
+    for i, (a, b) in enumerate(arcs):
+        ag.add(i, *a, *a)
+        ag.add(i, *b, *b)
+    for i, (a, b) in enumerate(wires):
+        wg.add(i, *a, *a)
+        wg.add(i, *b, *b)
+
+    def ending(q: Pt, away: Pt) -> list[int]:
+        """The wires with an end at `q` that run on from it, straight away from `away`."""
+        gx, gy = q[0] - away[0], q[1] - away[1]
+        out = []
+        for i in sorted(set(wg.near(q))):
+            for near_end, far in (wires[i], wires[i][::-1]):
+                dx, dy = far[0] - near_end[0], far[1] - near_end[1]
+                if near(q, near_end, st.hop_snap) and dx * gx + dy * gy > 0.99 * math.hypot(dx, dy) * math.hypot(gx, gy) > 0:
+                    out.append(i)
+        return out
+
+    hops: set[tuple[int, int]] = set()
+    for i, one in enumerate(arcs):
+        for apex, e in (one, one[::-1]):
+            for j in set(ag.near(apex)):
+                if j <= i:
+                    continue
+                for apex2, f in (arcs[j], arcs[j][::-1]):
+                    gap = math.dist(e, f)
+                    if not near(apex, apex2, st.hop_snap) or not 0 < gap <= st.hop_max:
+                        continue
+                    off = abs((f[0] - e[0]) * (apex[1] - e[1]) - (f[1] - e[1]) * (apex[0] - e[0])) / gap
+                    if 0.35 * gap <= off <= 0.65 * gap:
+                        hops |= {(min(a, b), max(a, b)) for a in ending(e, f) for b in ending(f, e) if a != b}
+    return sorted(hops)
 
 
 def no_connect_marks(paths: list[Path], st: Style) -> list[Pt]:
@@ -677,6 +725,9 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
             for j in wires_at(q, st.snap):
                 if j != i:
                     uf.u(("w", i), ("w", j))
+    hops = wire_hops(pd.paths, wires, st)
+    for i, j in hops:                       # a wire hopping over another goes on beyond it
+        uf.u(("w", i), ("w", j))
     for d in dots:                          # a junction dot connects every wire through it
         through = wires_at(d, st.snap)
         for j in through[1:]:
@@ -826,7 +877,7 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
         "labels_on_wire": n_labels, "ports": len(ports), "ports_connected": n_ports_connected,
         "power_ports": sum(1 for P in power if P["name"]), "power_ports_inferred_name": n_inferred,
         "power_ports_unnamed": sum(1 for P in power if not P["name"]), "nets": len(nets),
-        "no_connect_markers": len(marks),
+        "no_connect_markers": len(marks), "wire_hops": len(hops),
     }
     return {"page": pd.number, "traced": bool(wires), "pins": pins, "unanchored": unanchored, "nets": nets,
             "no_connects": marks, "counts": counts}
