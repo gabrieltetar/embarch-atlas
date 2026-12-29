@@ -4076,9 +4076,34 @@ P1 file is a contract change and goes in alone.
 | P8 mismatch | `factstore/{rules,probe}.py`, `serve/findings.py`, `waivers.py`, `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 
-`states.py`, `label.py`, `labelhook.py` and `relay.py` are stubs today: signatures, and the verbs `states`, `relay` and `label-hook`, which say
-"not built yet" and exit 1. The plugin already runs `label-hook` after each atlas call and at the end of a turn. Until P6 that is an
-error line Claude Code shows and does not act on.
+`states.py` and `relay.py` are stubs today: signatures, and the verbs `states` and `relay`, which say "not built yet" and exit 1.
+
+### The label (`label.py`, `labelhook.py`)
+
+The plugin runs `embarch-atlas label-hook` on two events. After an atlas call (`PostToolUse`), the hook takes the record's id from the
+**last line** of the reply and copies `session/printed/<id>.json` into the session's ledger. At the end of a turn (`Stop`), it finds the
+cites in the final message and shows one line, `atlas label: deterministic; stale: app/a.dts`. The line is the hook's `systemMessage`: the
+engineer sees it, the agent does not, and it starts no turn.
+
+- **The label** is the weakest provenance among the cited rows when every cite was printed, else `llm-unverified`. It is also
+  `llm-unverified`, with the reason, when nothing is cited, a row has no provenance, or a record or a ledger line is missing or damaged.
+- **A cite** is an address, a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
+  line is only mentioned. In an answer that is a JSON object, every entry of `cites` counts, also one that reads as nothing, and so do the
+  addresses in its other strings. Each member of a list or a range (`R11..R14`, `p8-9,16`, `lamp.c:14-20`) must have been printed.
+- **A document's name** may differ in case, punctuation, extension and folder, leave out its revision mark, or be shortened
+  ("schematic p3"); it takes the weakest of the printed documents it fits. Two marks that differ are two documents. A page with words
+  that name no document ("fast mode p7") is that page of any printed document; one with a name that fits none is not printed.
+- **A page** behind several printed rows takes the weakest. A hop counts only where no row states its address.
+- **Stale** follows the last reply that printed the address, so a build and a second lookup clear it.
+- **Whose turn it is** is in `session/ledger/<session>.turns`, one row a call and one a turn's end, because a ledger row names no turn. A
+  background subagent's calls carry the prompt that started it and its report comes in a later turn, so they count in the first turn
+  that ends after it has finished. A turn without an atlas call shows nothing.
+- **A resumed session** keeps its id, so its ledger. A forked one has a new id and starts with none.
+- **An error** never reaches the engineer: the hook exits 0, and a turn with an atlas call reads `llm-unverified`.
+
+A stored run has its label from `label.transcript(lines, atlas_dir)`, or None when its last turn made no atlas call. A reply without a
+record is read back from its text, so runs stored before the records can be graded. The session file Claude Code keeps leaves out what
+subagents did; the output of `--output-format stream-json` has it.
 
 ## Not yet built (deliberately)
 
