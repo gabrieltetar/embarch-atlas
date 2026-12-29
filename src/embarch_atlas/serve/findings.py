@@ -131,6 +131,8 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
                 a.rows += listed(ix.state.store_of(g), g, parts)
             else:
                 a.notes.append(f'the differences {identity(g)} counts, one by one: findings("{identity(g)}")')
+    if not s:
+        a.notes += [f"an old translation, read before trusting its pads: {line}" for line in old_boards(ix.state.primary)]
     first = next((x["fact"] for g, _ in found if g["state"] != "not-run" for x in g["sides"] if x["fact"]), None)
     fact = s and first and ix.state.get(first)
     if fact:
@@ -142,6 +144,13 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     then = s if targets else first if s else None        # a rule or a finding's id is no thing `about` holds
     a.next = f'about("{then}")' if then else None
     return a
+
+
+def old_boards(store: st.Store) -> list[str]:
+    """The boards whose drawing or translator changed and that no script could translate again when the store was made."""
+    from ..states import LOADED      # states reads the server's stores
+    held = Path(store.root) / LOADED if store.root is not None else None
+    return st.read_json(held).get("old_boards") or [] if held and held.is_file() else []
 
 
 def atlas_of(store: st.Store) -> Path:

@@ -97,3 +97,14 @@ def test_the_record_says_what_the_target_leaves_out_and_never_another_binding(p)
     other.declare(p, {"binding": "cmsis" if p["binding"] != "cmsis" else "nrf5"})
     with pytest.raises(Refused, match="they agree"):
         states.load(p["atlas"], other.bench(p, **row), p["fw"])
+
+
+def test_a_build_folder_names_its_target_when_the_record_does_not(p):
+    def loaded(spare: str) -> str:
+        other.declare(p, p["row"])
+        toml = p["atlas"] / "atlas.toml"
+        toml.write_text(toml.read_text() + f'\n[[targets]]\nname = "spare"\noutputs = "{spare}"\n')
+        return states.load(p["atlas"], other.bench(p, target=None), p["fw"]).name
+    assert loaded("elsewhere").startswith(p["target"] + "@")
+    with pytest.raises(Refused, match="name one target"):
+        loaded(p["row"]["outputs"])

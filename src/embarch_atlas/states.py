@@ -174,7 +174,15 @@ def finished_build(bdir: Path, fw: Path, cfg: Mapping[str, Any], rec: Mapping[st
                    name: str | None) -> tuple[dict, dict, dict]:
     """The target of atlas.toml, the image to ask the readers for and the roots they read, from a finished build's folder and record."""
     name = name or rec.get("target")
-    return zephyr_build(cfg, bdir, zdir, fw, name) if zephyr_folder(bdir) else other_build(cfg, bdir, fw, rec, name)
+    if zephyr_folder(bdir):
+        return zephyr_build(cfg, bdir, zdir, fw, name)
+    return other_build(cfg, bdir, fw, rec, name or target_leaving(cfg, bdir, fw))
+
+
+def target_leaving(cfg: Mapping[str, Any], bdir: Path, fw: Path) -> str | None:
+    """The one target of atlas.toml whose `outputs` is this folder: the build tool knows folders, not targets."""
+    names = [t["name"] for t in cfg.get("targets") or [] if t.get("outputs") and (fw / t["outputs"]).resolve() == Path(bdir).resolve()]
+    return names[0] if len(names) == 1 else None
 
 
 def keep_build(binding: str, zdir: Path, out: Path) -> None:
