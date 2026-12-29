@@ -64,6 +64,10 @@ def marked(out: str, word: str) -> list[str]:
     return [x for x in out.splitlines() if x.startswith(f"{word} signal: ")]
 
 
+def bare(out: str) -> list[str]:
+    return [x for x in out.splitlines() if x.startswith("not crossed")]
+
+
 def walked(out: str) -> str:
     return next(x for x in out.splitlines() if x.startswith("walk signal: "))
 
@@ -91,7 +95,7 @@ def test_an_mcu_pin_is_followed_through_the_part_and_a_far_pin_is_found(ask):
 def test_a_pad_no_record_names_is_a_stated_stop(ask):
     out = ask(shifter(PAIRS), "RUNG_OE")
     assert marked(out, "cross") == [] and "end: answered\n" in out
-    assert marked(out, "stop") == ["stop signal: part:hull:U7 pad 4 (OE): none of the part's pass-through records names this pad"]
+    assert marked(out, "stop") == [] and bare(out) == ["not crossed, no pairing record: U7"]
 
 
 @pytest.mark.parametrize("start", ["REED_LV", "REED_HV"])
@@ -174,11 +178,24 @@ def test_a_token_that_is_one_pins_name_and_anothers_number_stops(ask, tpins):
     assert marked(out, "cross") == [] and "it is one pin's name and another pin's number" in marked(out, "stop")[0]
 
 
-@pytest.mark.parametrize("ty, said", [(RUNG, "no pass-through record"), (None, "no pass-through record, the part has no datasheet type")])
-def test_a_part_with_no_record_is_a_stated_gap(ask, ty, said):
+@pytest.mark.parametrize("ty", [RUNG, None])
+def test_a_part_with_no_record_is_a_stated_gap(ask, ty):
     out = ask(shifter([], ty=ty), "REED_LV")
-    assert marked(out, "stop") == [f"stop signal: part:hull:U7 pad 1 (A1): {said}"]
-    assert marked(out, "cross") == [] and "REED_HV" not in out
+    assert bare(out) == ["not crossed, no pairing record: U7"] and marked(out, "stop") == marked(out, "cross") == []
+    assert "REED_HV" not in out and "end: answered\n" in out
+
+
+def test_the_parts_a_net_ends_at_take_one_short_line_and_a_blocked_pair_keeps_its_reason(ask):
+    ends = [f for n in range(20, 25) for f in (part(f"U{n}", None), *pads(f"U{n}", {"1": "REED_LV", "2": None, "3": None}, {}))]
+    out = ask([*shifter(SWITCH), *ends], "REED_LV")
+    assert bare(out) == ["not crossed, no pairing record: U20, U21, U22 (+2)"]
+    assert len(marked(out, "stop")) == 2 and all("part:hull:U7" in x for x in marked(out, "stop"))
+
+
+@pytest.mark.parametrize("ref", ["J9", "CN2", "TP4", "P3"])
+def test_a_connector_or_test_point_with_no_record_is_not_named(ask, ref):
+    out = ask([net("REED_LV"), part(ref, None), *pads(ref, {"1": "REED_LV", "2": None, "3": None}, {})], "REED_LV")
+    assert bare(out) == marked(out, "stop") == []
 
 
 def test_a_part_not_fitted_is_not_crossed(ask):

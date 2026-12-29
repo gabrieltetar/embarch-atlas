@@ -1,16 +1,18 @@
 """A signal crosses a part of several channels only where a `tpass` fact of its type pairs two of its pads."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from . import render
-from .view import Index
+from .view import Index, unesc
 
 TWO_PINS = 2
 NET_PADS = 32
 SUPPLY_ROLES = ("rail", "supply", "power", "ground")
-UNRECORDED_SHOWN = 4
+UNRECORDED_SHOWN = 3
+ENDPOINT = re.compile(r"(J|P|CN|CON|X|TP)\d", re.I)      # connectors and test points: no signal goes through one
 STOPS_SHOWN = 6
 WHEN_CHARS = 60
 
@@ -227,10 +229,8 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
             stops.append(Stop(part, pad, f"the pair leads to {far}{named(c.far)}: {not_followed(ix, net)}, not followed", c.rec))
         elif net != pad["v"]["net"]:
             out.append(c)
-    if not recs and not mated and not near_why:
-        stops.append(Stop(part, pad, "no pass-through record" if ty else "no pass-through record, the part has no datasheet type"))
-    elif recs and not pairs and not stops and not near_why:
-        stops.append(Stop(part, pad, "none of the part's pass-through records names this pad"))
+    if not (pairs or stops or mated or near_why or ENDPOINT.match(str(part["v"].get("ref")))):
+        stops.append(Stop(part, pad, "no pairing record"))
     return out, stops
 
 
@@ -240,8 +240,10 @@ def lines(crossed: list[Crossing], stops: list[Stop]) -> list[str]:
     out += [s.line() for s in recorded[:STOPS_SHOWN]]
     if len(recorded) > STOPS_SHOWN:
         out.append(f"stop signal: {len(recorded) - STOPS_SHOWN} more pairs not followed")
-    bare = [s.text() for s in stops if s.rec is None]
+    bare = list(dict.fromkeys(s.part["a"] for s in stops if s.rec is None))
     if bare:
-        more = f"; {len(bare) - UNRECORDED_SHOWN} more" if len(bare) > UNRECORDED_SHOWN else ""
-        out.append("stop signal: " + "; ".join(bare[:UNRECORDED_SHOWN]) + more)
+        boards = {a.split(":")[1] for a in bare}
+        refs = [unesc(a.split(":", 1 if len(boards) > 1 else 2)[-1]) for a in bare]
+        more = f" (+{len(refs) - UNRECORDED_SHOWN})" if len(refs) > UNRECORDED_SHOWN else ""
+        out.append("not crossed, no pairing record: " + ", ".join(refs[:UNRECORDED_SHOWN]) + more)
     return out

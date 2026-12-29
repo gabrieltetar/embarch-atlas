@@ -249,7 +249,7 @@ def printed(a: Answer, ctx: Context, offset: int, get: Callable[[str], Mapping[s
         for c in w.crossed:
             out += [(x, render.weakest_of([walk, (get(x) or {}).get("prov")]), HOP) for x in c.addresses()]
         for s in w.stops:
-            out += [(f["a"], render.weakest_of([walk, f.get("prov")]), HOP) for f in (s.part, s.rec) if f]
+            out += [(f["a"], render.weakest_of([walk, f.get("prov")]), HOP) for f in (s.part, s.rec) if s.rec]
     return out
 
 

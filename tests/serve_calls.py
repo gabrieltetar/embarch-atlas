@@ -25,7 +25,7 @@ GIT_ENV = {"GIT_AUTHOR_DATE": WHEN, "GIT_COMMITTER_DATE": WHEN, "GIT_AUTHOR_NAME
 T6_ENV = {"ATLAS_ROWS": "12", "ATLAS_FOOTER": "full", "ATLAS_OFFERED": "about,net,fw,code,search,findings"}
 SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST", "ATLAS_SURFACE")
 G0 = fx.G0
-STOP_LINE = re.compile(r"stop signal: (?:(?!\\n|\|).)*no pass-through record(?:(?!\\n|\|).)*\\n")
+STOP_LINE = re.compile(r"not crossed, no pairing record: [^\\]*\\n")
 AFTER_GOLDEN = ("tpass",)       # a kind the contract took on after the golden replies were stored
 CALLS: list[tuple[str, dict]] = [
     ("about", {"thing": "R7"}),
