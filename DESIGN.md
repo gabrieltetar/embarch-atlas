@@ -63,7 +63,8 @@ All four call the `embarch-atlas` CLI for every deterministic step, and a sessio
 atlas" said in a session starts `atlas-update` rather than the session following its steps by hand. The flag is
 all-or-nothing, so a session may also start one on its own judgement, a trade-off the owner accepted. Most bumps
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
-loads for every hardware question. `install.py` copies them to `~/.claude/skills/`.
+loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the hand-read
+hook and the hand-build rule; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
 
 `atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question

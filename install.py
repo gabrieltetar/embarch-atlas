@@ -1,37 +1,30 @@
 #!/usr/bin/env python3
-"""Install embarch-atlas for this user: the CLI shim and the three skills.
+"""Install the embarch-atlas command for this user: the repo's venv and the CLI shim.
 
-- The package goes into this repo's `.venv` (editable), created with `uv` if missing.
-- `~/.local/bin/embarch-atlas` is a two-line shim that execs the venv's entry point,
-  so skills can call `embarch-atlas` from any project directory.
-- Each `skills/<name>/` is **copied** to `~/.claude/skills/<name>/`, with a
-  `.embarch-atlas-install` stamp holding the source tree's hash. A copy, not a
-  symlink: an installed skill should change only when someone re-installs, never
-  because a working tree moved under it.
-
-No skill carries `disable-model-invocation`: a session may invoke any of them, the
-three that build or update an atlas included (owner decision, 2026-11-10; DESIGN.md
-"The skills").
+The skills and hooks are not copied anywhere: they ship in the embarch-atlas plugin
+(`plugin/`), installed per Claude login with `claude plugin install embarch-atlas@embarch`,
+which `embarch setup` runs.
 
 Usage:
-  ./install.py            install or refresh
-  ./install.py --check    report drift; exit 1 if anything is stale or missing
+  ./install.py                        install or refresh the venv and the shim
+  ./install.py --check                report drift; exit 1 if anything is stale, missing or left over
+  ./install.py --remove-skill-copies  delete the skill copies an earlier install.py left in the login's skills folder
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-SKILLS_SRC = REPO / "skills"
-SKILLS_DST = Path.home() / ".claude" / "skills"
+SKILLS_SRC = REPO / "plugin" / "skills"
 SHIM = Path.home() / ".local" / "bin" / "embarch-atlas"
 VENV_BIN = REPO / ".venv" / "bin"
 STAMP = ".embarch-atlas-install"
+PLUGIN_INSTALL = "claude plugin install embarch-atlas@embarch"
 
 SHIM_TEXT = f"""#!/usr/bin/env bash
 # Installed by {REPO}/install.py -- re-run it rather than editing this file.
@@ -39,19 +32,17 @@ exec "{VENV_BIN / 'embarch-atlas'}" "$@"
 """
 
 
-def tree_hash(root: Path) -> str:
-    h = hashlib.sha256()
-    for p in sorted(root.rglob("*")):
-        if p.is_file() and p.name != STAMP and "__pycache__" not in p.parts:
-            h.update(p.relative_to(root).as_posix().encode())
-            h.update(b"\0")
-            h.update(p.read_bytes())
-            h.update(b"\0")
-    return h.hexdigest()
+def login_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
-def skills() -> list[Path]:
-    return sorted(p for p in SKILLS_SRC.iterdir() if (p / "SKILL.md").is_file())
+def skill_names() -> list[str]:
+    return sorted(p.name for p in SKILLS_SRC.iterdir() if (p / "SKILL.md").is_file())
+
+
+def skill_copies() -> list[Path]:
+    base = login_dir() / "skills"
+    return [base / n for n in skill_names() if (base / n / STAMP).is_file()]
 
 
 def check() -> list[str]:
@@ -60,15 +51,9 @@ def check() -> list[str]:
         problems.append(f"venv entry point missing: {VENV_BIN / 'embarch-atlas'}")
     if not SHIM.exists() or SHIM.read_text() != SHIM_TEXT:
         problems.append(f"shim missing or edited: {SHIM}")
-    for src in skills():
-        dst = SKILLS_DST / src.name
-        stamp = dst / STAMP
-        if not stamp.exists():
-            problems.append(f"skill not installed: {dst}")
-        elif stamp.read_text().strip() != tree_hash(src):
-            problems.append(f"skill stale (source changed since install): {dst}")
-        elif tree_hash(dst) != tree_hash(src):
-            problems.append(f"skill hand-edited after install: {dst}")
+    for dst in skill_copies():
+        problems.append(f"skill copy left by an earlier install, the plugin carries it now: {dst} "
+                        f"(./install.py --remove-skill-copies once `{PLUGIN_INSTALL}` has run in this login)")
     return problems
 
 
@@ -80,22 +65,27 @@ def install() -> None:
     SHIM.parent.mkdir(parents=True, exist_ok=True)
     SHIM.write_text(SHIM_TEXT)
     SHIM.chmod(0o755)
-    SKILLS_DST.mkdir(parents=True, exist_ok=True)
-    for src in skills():
-        dst = SKILLS_DST / src.name
-        if dst.exists() and not (dst / STAMP).exists():
-            sys.exit(f"refusing to overwrite {dst}: it was not installed by this script")
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
-        (dst / STAMP).write_text(tree_hash(src) + "\n")
-        print(f"installed {dst}")
     print(f"installed {SHIM}")
+    print(f"skills and hooks: the embarch-atlas plugin, `{PLUGIN_INSTALL}` in each Claude login")
+    for dst in skill_copies():
+        print(f"left in place: {dst}, an earlier install's skill copy (./install.py --remove-skill-copies)")
+
+
+def remove_skill_copies() -> None:
+    for dst in skill_copies():
+        shutil.rmtree(dst)
+        print(f"removed {dst}")
+    base = login_dir() / "skills"
+    for n in skill_names():
+        if (base / n).exists() and not (base / n / STAMP).is_file():
+            print(f"left alone: {base / n}, not installed by this script")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--remove-skill-copies", action="store_true")
     args = ap.parse_args()
     if args.check:
         problems = check()
@@ -103,6 +93,9 @@ def main() -> int:
             print(p)
         print("current" if not problems else f"{len(problems)} problem(s)")
         return 1 if problems else 0
+    if args.remove_skill_copies:
+        remove_skill_copies()
+        return 0
     install()
     return 0
 

@@ -1,7 +1,7 @@
 """Reference-manual navigation: outline, the in-use section worklist, section text, cite checks, freezing.
 
 Verbs (all deterministic; the LLM step between `rm-text` and `rm-freeze` is the
-skill's, see `skills/atlas-translate-docs/reference/rm-procedure.md`):
+skill's, see `plugin/skills/atlas-translate-docs/reference/rm-procedure.md`):
 
   mcu rm-outline <rm_doc>            outline -> sections with page ranges and token costs (outline.json)
   mcu rm-sections <atlas|in_use.json> RM sections to distil for the peripherals in use -> worklist.json

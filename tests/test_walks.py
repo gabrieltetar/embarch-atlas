@@ -187,7 +187,7 @@ def test_the_footer_names_the_weakest_label_the_walk_printed(lumen):
 
 def test_the_label_rule_ships_in_the_skill_and_the_server_instructions():
     from embarch_atlas import mcp_server
-    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
     assert "weakest provenance the atlas printed" in skill and "is labelled `llm-unverified`, never `llm-verified`" in skill
     assert "weakest prov the atlas printed" in mcp_server.INSTRUCTIONS and "never verified" in mcp_server.INSTRUCTIONS
 
@@ -242,7 +242,7 @@ def test_strap_conditions_read_generically():
 
 
 def test_the_skill_says_a_yes_no_question_is_answered_as_asked():
-    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
     assert "**Answer a yes/no question as asked.**" in skill
     assert "never \"yes, indirectly\" or \"yes, but\n  only\"" in skill and "goes in the basis, stated apart from the verdict" in skill
 
@@ -272,7 +272,7 @@ def test_a_clean_tree_footer_says_the_working_tree_was_checked(lumen):
 
 def test_the_skill_says_a_printed_fact_is_checked_and_to_look_up_what_the_answer_rests_on():
     from embarch_atlas import mcp_server
-    skill = (Path(__file__).resolve().parents[1] / "skills" / "atlas-use" / "SKILL.md").read_text()
+    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
     assert "A printed fact is checked to its provenance" in skill and "Outside this question:" in skill
     assert "Write \"not checked\" only\n  for what no lookup holds" in skill
     assert "make it instead" in mcp_server.INSTRUCTIONS and "working-tree check" in mcp_server.INSTRUCTIONS

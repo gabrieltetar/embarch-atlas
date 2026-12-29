@@ -10,7 +10,7 @@ import pl1_variants
 from test_confirmation import run
 from test_story import answer_file
 
-SKILLS = Path(__file__).resolve().parents[1] / "skills"
+SKILLS = Path(__file__).resolve().parents[1] / "plugin" / "skills"
 
 
 def test_the_skills_carry_the_story_step_and_the_relay_rule():

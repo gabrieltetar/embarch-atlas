@@ -253,7 +253,7 @@ def test_init_writes_a_placeholder_map_that_join_replaces_and_status_leaves_alon
 
 
 def test_skill_and_placeholder_name_the_same_next_steps():
-    skill = (Path(__file__).resolve().parent.parent / "skills" / "atlas-use" / "SKILL.md").read_text()
+    skill = (Path(__file__).resolve().parent.parent / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
     step1 = skill.split("1. **MAP**")[1].split("2. **Card**")[0]
     assert project.NO_ATLAS_HEAD in step1
     commands = re.findall(r"`(/atlas-[a-z-]+)`", project.NO_ATLAS_MAP)

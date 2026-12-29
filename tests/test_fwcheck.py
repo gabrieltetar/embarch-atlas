@@ -299,7 +299,7 @@ def test_the_procedures_worked_example_is_a_valid_fw_check():
     import ast
     import json
     import re
-    text = (Path(__file__).parents[1] / "skills" / "atlas-translate-docs" / "reference" / "standard-procedure.md").read_text()
+    text = (Path(__file__).parents[1] / "plugin" / "skills" / "atlas-translate-docs" / "reference" / "standard-procedure.md").read_text()
     blocks = [b for b in re.findall(r"```json\n(.*?)```", text, re.S) if '"fw_check"' in b]   # the fw_check examples only
     fcs = []
     for b in blocks:

@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__embarch-atlas__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-atlas hand-read-hook",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-api hook --rules-dir \"${CLAUDE_PLUGIN_ROOT}/rules\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
