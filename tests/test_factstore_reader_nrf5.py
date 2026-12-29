@@ -436,6 +436,9 @@ def test_a_unit_that_does_not_preprocess_is_named_and_withholds_what_it_could_ho
     said = import_record(tmp_path / "store")
     assert any("did not preprocess" in r["reason"] for r in said["withheld"] if r["kind"] == "sym")
     assert "kelp/broken.c" in json.dumps(said["unhomed"])
+    pins = [f for f in store.select(kind="use") if f["v"].get("aspect") == "pin"]
+    assert not [f for f in pins if f["status"] == "absent"], "a source nobody read may configure the pin"
+    assert any("kelp/broken.c" in f["gap"]["reason"] for f in pins if f["status"] == "gap")
     assert held(store, "unit:kelp:kelp%2Fbroken.c" if store.get("unit:kelp:kelp%2Fbroken.c") else "unit:kelp:kelp/broken.c")["v"]["linked"] is False
 
 
