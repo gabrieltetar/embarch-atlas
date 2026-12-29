@@ -1,0 +1,35 @@
+# The walks: a question, and the steps its answer may take. A step is a predicate of the contract or the inverse of one, so a walk
+# reads only what a claim states. `kinds` start the walk by default. `path` runs its steps in order; the walks without one branch and
+# are in walks.py, which refuses a step this table does not give them.
+
+[signal]
+asks = "Which parts and which MCU pin are on this signal, and what does the image make of the pin?"
+kinds = ["pin", "pad", "net", "pinfn"]
+steps = ["has-pin", "pin-of", "on-net", "net-of", "mates", "is-chip-pin", "chip-pad", "function-of", "uses-pin", "refers-to",
+         "configures", "configured-by", "is-a", "documented-by"]
+
+[power]
+asks = "What powers this, what makes that rail, and what enables it?"
+kinds = []
+steps = ["powered-by", "regulated-by", "switched-by", "enabled-by", "has-pin", "on-net", "net-of", "is-a", "documented-by", "is-chip-pin",
+         "configured-by"]
+
+[clock]
+asks = "Which clock runs this peripheral, from which source, and which bit gates it?"
+kinds = ["clk"]
+steps = ["configures", "on-bus", "gates", "raised-by", "configured-by", "clocked-by", "gated-by", "enable-bit", "accessed-by", "fed-by"]
+
+[irq]
+asks = "Which interrupt line does this raise, at which priority, and which function handles it?"
+kinds = ["irq"]
+steps = ["configures", "on-bus", "gates", "raised-by", "raises", "configured-by"]
+
+[bus]
+asks = "Which devices and parts sit on this bus, on which pins?"
+kinds = []
+steps = ["configures", "on-bus", "gates", "raised-by", "bus-of", "represents", "configured-by", "is-chip-pin", "chip-pad", "on-net"]
+
+[applies]
+asks = "Which part on the boards does this document fact bind, and where does the image use it?"
+kinds = ["type", "limit", "timing", "tpin", "treg", "strap", "tpass", "quirk", "formula", "trait"]
+path = ["documents", "kind-of", "chip-part", "represented-by", "on-bus"]

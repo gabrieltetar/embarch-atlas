@@ -5,9 +5,9 @@ import re
 from typing import Any, Callable, Iterable, Mapping
 
 from . import render, walks
-from .answer import Answer
+from .answer import Answer, Line
 from .findings import findings
-from .view import Index, is_address, tail, unesc
+from .view import Index, addresses, is_address, tail
 
 PAD_TEXT = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+[0-9]+[A-Za-z]?)[-.]([A-Za-z0-9_+#]+)$")
 REG_TEXT = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?$")
@@ -149,10 +149,40 @@ def also(rows: list[dict], first: Mapping[str, Any], shown: Iterable[Any] = ()) 
 def add_walk(ix: Index, a: Answer, w: walks.Walk) -> None:
     seen = {id(r) for r in a.rows if isinstance(r, Mapping)}
     a.rows += [f for f in w.rows if id(f) not in seen]
-    a.walks.append(w.line())
-    a.ran.append(w)
     if w.fail:
         a.part(f"{w.name} walk: {w.fail}")
+    a.walks.append(Line(w.line(a.end), prov=render.weakest(w.rows)))
+    a.ran.append(w)
+
+
+def held_in(ix: Index, text: str) -> dict | None:
+    """The first address a printed line names that the store holds."""
+    return next((f for f in (ix.state.get(x) for x in addresses(text)) if f), None)
+
+
+def walk_under(ix: Index, a: Answer, image: str | None) -> Answer:
+    """The walk under an answer that ran none: the default walk of its first fact, as a line that adds no row."""
+    if a.walks or not a.rows:
+        return a
+    f = a.rows[0] if isinstance(a.rows[0], Mapping) else held_in(ix, str(a.rows[0]))
+    name = walks.default_walk(ix, f) if f else None
+    if name:
+        w = walks.WALKS[name](ix, f, image)
+        a.walks.append(Line(w.line(a.end), prov=render.weakest(w.rows)))
+    elif f:
+        add_relations(ix, a, f, image, alone=True)
+    return a
+
+
+def add_relations(ix: Index, a: Answer, f: Mapping[str, Any], image: str | None, alone: bool = False) -> None:
+    got = walks.relations(ix, f, shown(a), image, alone)
+    if got:
+        a.walks.append(Line(got[0], prov=got[1]))
+
+
+def shown(a: Answer) -> set[str]:
+    """Every address the answer gives, as a row on any of its pages or in a walk."""
+    return {r["a"] for r in a.rows if isinstance(r, Mapping)} | {x for w in a.walks for x in addresses(w.text)}
 
 
 def tpin_note(ix: Index, pad: Mapping[str, Any]) -> str | None:
@@ -285,6 +315,15 @@ def net(ix: Index, net: str = "", board: str | None = None, image: str | None = 
     return a
 
 
+def pins_of_signal(ix: Index, signal: str, image: str | None) -> list[dict]:
+    """The MCU pins a peripheral signal is on: where the image puts it, then where the chip can."""
+    low = signal.lower()
+    subjects = [u["v"].get("subject") for u in ix.by_kind("use")
+                if u["v"].get("setting") == "signal" and str(u["v"].get("value", "")).lower() == low and visible(u, image)]
+    subjects += [f["v"].get("pin") for f in ix.by_kind("pinfn") if str(f["v"].get("signal", "")).lower() == low]
+    return [p for p in (ix.state.get(str(x)) for x in dict.fromkeys(subjects)) if p]
+
+
 def pin(ix: Index, pin: str = "", image: str | None = None) -> Answer:
     a = Answer("pin", {"pin": pin}, image=image)
     text = str(pin or "").strip()
@@ -299,18 +338,7 @@ def pin(ix: Index, pin: str = "", image: str | None = None) -> Answer:
         if text.startswith("pin:") and ix.state.get(text):
             pins = [ix.state.get(text)]
     if not pins:
-        low = text.lower()
-        for u in ix.by_kind("use"):
-            v = u.get("v") or {}
-            if v.get("setting") == "signal" and str(v.get("value", "")).lower() == low and visible(u, image):
-                p = ix.state.get(str(v.get("subject")))
-                if p and p not in pins:
-                    pins.append(p)
-        for pf in ix.by_kind("pinfn"):
-            if str((pf.get("v") or {}).get("signal", "")).lower() == low:
-                p = ix.state.get(str(pf["v"].get("pin")))
-                if p and p not in pins:
-                    pins.append(p)
+        pins = pins_of_signal(ix, text, image)
     if not pins:
         cands = [f for f in resolve(ix, text) if f["kind"] in ("net", "pad")]
         if cands:
@@ -339,11 +367,7 @@ def periph_rows(ix: Index, periph: Mapping[str, Any], image: str | None, a: Answ
     for q in ix.referrers(periph["a"], "periphs", "irq"):
         a.rows.append(q)
         a.rows += walks.uses_of(ix, q["a"], image)
-    name = tail(periph["a"]).split(":")[-1].upper()
-    for u in ix.by_kind("use"):
-        v = u.get("v") or {}
-        if v.get("setting") == "signal" and str(v.get("value", "")).upper().startswith(name + "_") and visible(u, image):
-            a.rows.append(u)
+    a.rows += walks.signal_uses(ix, periph["a"], image)
 
 
 def fw(ix: Index, name: Any = None, image: str | None = None) -> Answer:
@@ -454,9 +478,12 @@ def code(ix: Index, symbol: str = "", image: str | None = None) -> Answer:
                 a.rows += statements(ix, f["a"], image)
         found = bool(cands)
     if not found:
-        held = ix.state.image_ids()
-        if any(s.covered("symb", i) for s in ix.state.stores for i in held):
-            a.absent.append(f"symb {text} searched in full for " + ", ".join(held) + ", none")
+        held = [i for i in ix.state.image_ids() if image in (None, i)]
+        for kind in ("symb", "call"):
+            full = [i for i in held if any(s.covered(kind, i) for s in ix.state.stores)]
+            if full:
+                a.absent.append(f"{kind} {text} searched in full for " + ", ".join(full) + ", none")
+        if a.absent:
             return a
         return nothing("code", a.args, text, "C symbol")
     a.next = f'search("{text}", plane="code")'
@@ -478,7 +505,7 @@ def register(ix: Index, name: str = "", image: str | None = None) -> Answer:
                     or want in " ".join((f["v"].get("fields") or {}).keys()).lower()]
         if hits:
             a.rows += hits[:6]
-            a.next = f'doc("{words[0]}", "{" ".join(words[1:])}")'
+            a.next = f'search("{words[0]} {" ".join(words[1:])}")'
             return a
         return a.miss(f"no register {' '.join(words[1:])!r} of {ty} is held")
     m = REG_TEXT.match(text)
@@ -499,7 +526,6 @@ def register(ix: Index, name: str = "", image: str | None = None) -> Answer:
             if pf:
                 a.rows.append(pf)
                 a.rows += sorted(ix.referrers(pf["a"], "periph", "reg"), key=lambda f: f["a"])
-                a.next = f'register("{text.upper()}.<REG>")'
                 return a
         cands = [f for f in resolve(ix, text) if f["kind"] in ("reg", "field", "treg")]
         regs = [f for f in cands if f["kind"] == "reg"][:2]
@@ -522,7 +548,7 @@ def register(ix: Index, name: str = "", image: str | None = None) -> Answer:
         a.rows += ix.referrers(fl["a"], "field", "gate")
     if not a.rows:
         return nothing("register", a.args, text, "register")
-    a.next = f'about("{(regs or fields or a.rows)[0]["a"]}")'
+    a.rows = list({id(f): f for f in a.rows}.values())
     return a
 
 
@@ -647,6 +673,8 @@ def search(ix: Index, text: str = "", plane: str | None = None, image: str | Non
                 hits.append((-s, kind_rank(f["kind"]), f["a"], f))
     hits.sort(key=lambda h: h[:3])
     a.rows = [h[3] for h in hits[:SEARCH_HITS]]
+    if len(hits) > SEARCH_HITS:
+        a.notes.append(f"only the first {SEARCH_HITS} hits are listed: narrow the text or name a plane")
     if not a.rows:
         where = f"the {plane} plane" if plane else "every plane"
         return a.miss(f"nothing in {where} matches {t!r}")
@@ -674,6 +702,9 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
     if not t:
         return summary(ix, a)
     cands = resolve(ix, t, image)
+    if not cands or cands[0]["kind"] == "pinfn" and not is_address(t):
+        named = pins_of_signal(ix, t, image)      # a peripheral signal no net is named after
+        cands = named or cands
     if not cands:
         return nothing("about", a.args, t)
     f = cands[0]
@@ -689,11 +720,6 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
             sub = part(ix, [tail(f["a"]).split(":", 1)[1]], f["a"].split(":")[1], image)
             sub.tool, sub.args = "about", a.args
             a = sub
-            dw = walks.default_walk(ix, f)
-            if dw:
-                w = walks.WALKS[dw](ix, f, image)
-                a.walks.append(w.line())
-                a.ran.append(w)
         elif k in ("pad", "net"):
             a.rows.append(f)
             add_walk(ix, a, walks.signal(ix, f, image))
@@ -714,7 +740,7 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
         elif k == "node":
             node_rows(ix, f, a)
             dw = walks.default_walk(ix, f)
-            if dw:
+            if dw == "bus":
                 add_walk(ix, a, walks.WALKS[dw](ix, f, image))
         elif k == "symb":
             a.rows.append(f)
@@ -729,7 +755,7 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
                 counts[g["kind"]] = counts.get(g["kind"], 0) + 1
             a.rows.append("held: " + ", ".join(f"{n} {k2}" for k2, n in sorted(counts.items())))
             a.rows += sorted(facts, key=lambda g: (DOC_KINDS.index(g["kind"]) if g["kind"] in DOC_KINDS else 99, g["a"]))
-            a.next = f'doc("{tail(f["a"])}", "<words>")'
+            a.next = f'search("{tail(f["a"])} <words>")'
         elif k in ("clk", "irq", "dev"):
             a.rows.append(f)
             dw = walks.default_walk(ix, f) or ("clock" if k == "clk" else "irq" if k == "irq" else None)
@@ -742,110 +768,18 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
                 if ix.state.get(p):
                     a.rows.append(ix.state.get(p))
             a.rows += [g for g in related(ix, f, image) if g not in a.rows]
+    walk_under(ix, a, image)
+    if not via and not any(w.text.startswith(f"walk {walks.RELATIONS}: ") for w in a.walks):
+        add_relations(ix, a, f, image)
     note = also(cands, f, a.rows)
     if note:
         a.rows.append(note)
     if a.next is None:
         dw = walks.default_walk(ix, f)
-        a.next = f'about("{f["a"]}", via="{dw}")' if dw and not via else f'findings("{f["a"]}")'
+        a.next = f'about("{f["a"]}", via="{dw}")' if dw in walks.WALK_NAMES and not via else f'findings("{f["a"]}")'
     if f["kind"] in FIRMWARE_KINDS and not ix.state.matched:
         a.part("no store at HEAD; this firmware fact is not served")
     return a
 
 
-BOARD_KINDS = ("part", "net", "pad", "bom", "mate", "grp", "note", "rw")
-NO_CONNECT_PIN = re.compile(r"(?i)^(nc|n\.c\.?|no[ _-]?connect)$")
-NO_CONNECT_TEXT = re.compile(r"(?i)\bno[ -]?connect|\bnot connected\b|\bunconnected\b")
-NO_MCU_PIN = "none"
-
-
-def board_of(f: Mapping[str, Any]) -> str | None:
-    return f["a"].split(":")[1] if f["kind"] in BOARD_KINDS else None
-
-
-def board_name(board: str) -> str:
-    return str(board).strip().lower().removeprefix("board:")
-
-
-def same_named(ix: Index, cands: list[dict], thing: str) -> list[dict]:
-    first, low = cands[0], thing.lower()
-    return [f for f in cands if f["kind"] == first["kind"] and low in {n.lower() for n in ix.names_for(f)}]
-
-
-def ambiguous(ix: Index, thing: str = "", board: str | None = None, image: str | None = None) -> tuple[Answer | None, str]:
-    t = str(thing or "").strip()
-    if not t:
-        return None, thing
-    cands = resolve(ix, t, image)
-    if not cands:
-        return None, thing
-    if board:
-        b = board_name(board)
-        on_board = [f for f in cands if board_of(f) == b]
-        if on_board:
-            return None, on_board[0]["a"]
-        if any(board_of(f) for f in cands):
-            a = nothing("about", {"thing": thing, "board": board}, t, f"fact on board {b}")
-            return a, thing
-        return None, thing
-    if board_of(cands[0]) is None:
-        return None, thing
-    same = same_named(ix, cands, t)
-    held = sorted({board_of(f) for f in same})
-    if len(held) < 2:
-        return None, thing
-    a = Answer("about", {"thing": thing})
-    a.rows = same
-    a.part(f"ambiguous: {len(same)} {cands[0]['kind']}s are named {t}, on boards {', '.join(held)}; call again with board")
-    return a, thing
-
-
-def no_connect(ix: Index, w: walks.Walk) -> list[str]:
-    out = []
-    pads = [f for f in w.rows if f["kind"] == "pad"]
-    marked = {p["a"] for p in pads if walks.marked_no_connect(p)}
-    for p in pads:
-        name = str((p.get("v") or {}).get("name") or "")
-        if p["a"] in marked:
-            out.append(f"no-connect: {p['a']} (marked on the sheet, {render.cites(p)}, {render.prov(p)})")
-        elif NO_CONNECT_PIN.match(name):
-            out.append(f"no-connect: {p['a']} (pin named {name})")
-    settled = marked | {n for n in w.nets if marked and {p["a"] for p in walks.pads_on_net(ix, n)} <= marked}
-    for target in [x for x in w.nets + [p["a"] for p in pads] if x not in settled]:
-        for n in ix.referrers(target, "about", "note"):
-            text = str((n.get("v") or {}).get("text") or "")
-            line = f"no-connect: {n['a']} {render.short(text, 120)}"
-            if NO_CONNECT_TEXT.search(text) and line not in out:
-                out.append(line)
-    return out
-
-
-def reaches_mcu(ix: Index, w: walks.Walk) -> bool:
-    mcu = set(ix.mcu_parts())
-    return bool(w.pins) or any((f.get("v") or {}).get("part") in mcu for f in w.rows if f["kind"] == "pad")
-
-
-def pads_complete(ix: Index, board: str) -> bool:
-    return any(s.covered("pad", f"board:{board}") for s in ix.state.stores)
-
-
-def mark_absent(ix: Index, a: Answer) -> Answer:
-    if a.end != "answered":
-        return a
-    walked = [w for w in a.ran if w.name == "signal" and w.start != "pin" and w.nets and w.fail is None]
-    short = [w for w in walked if not reaches_mcu(ix, w)]
-    for w in short:
-        partial = sorted({n.split(":")[1] for n in w.nets if not pads_complete(ix, n.split(":")[1])})
-        if partial:
-            return a.part(f"no MCU pin found on {', '.join(w.nets)}; the pads of " + ", ".join(f"board:{b}" for b in partial) +
-                          " are not marked complete")
-        a.absent.append(f"MCU pin on {', '.join(w.nets)}, searched in full")
-        a.notes += [x for x in no_connect(ix, w) if x not in a.notes]
-    if short and len(short) == len(walked):
-        a.end = f"answered: {NO_MCU_PIN}"
-    return a
-
-
-LOOKUPS: dict[str, Callable[..., Answer]] = {
-    "about": about, "part": part, "net": net, "pin": pin, "fw": fw, "code": code, "register": register, "doc": doc,
-    "search": search, "findings": findings}
+LOOKUPS: dict[str, Callable[..., Answer]] = {"about": about, "net": net, "fw": fw, "code": code, "search": search, "findings": findings}

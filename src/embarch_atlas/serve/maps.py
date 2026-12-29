@@ -115,7 +115,7 @@ def wide(stores: dict[str, st.Store], budget_chars: int) -> list[str]:
                 break
             kept.append(text)
         if kept:
-            line = head + ", ".join(kept) + ("." if len(kept) == len(rows) else f", and {len(rows) - len(kept)} more (`part`).")
+            line = head + ", ".join(kept) + ("." if len(kept) == len(rows) else f", and {len(rows) - len(kept)} more (`about`).")
             lines.append(line)
             used += len(line) + 1
     return lines

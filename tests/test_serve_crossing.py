@@ -4,7 +4,7 @@ import pytest
 
 import factstore_fixture as fx
 import serve_calls as sc
-from embarch_atlas.serve import frozen
+from embarch_atlas.factstore import formats
 
 SCH, DS = "hull-schematic-a", "lps22hb-datasheet"
 RUNG = "type:rungshift"
@@ -102,7 +102,7 @@ def test_a_pad_no_record_names_is_a_stated_stop(ask):
 def test_a_condition_on_a_pair_with_no_other_partner_is_printed_and_crossed(ask, start):
     out = ask(shifter([pair(a, b, when="OE = high") for a, b in CHANNELS]), start)
     assert len(marked(out, "cross")) == 1 and ", two nets, when OE = high | tpass:rungshift:A1.B1 | " in marked(out, "cross")[0]
-    assert walked(out).endswith(" | when OE = high") and marked(out, "stop") == [] and "end: answered\n" in out
+    assert " | when OE = high | by " in walked(out) and marked(out, "stop") == [] and "end: answered\n" in out
 
 
 SWITCH = [pair("A1", "B1", when="S = L"), pair("A1", "B2", when="S = H")]
@@ -204,8 +204,8 @@ def test_a_part_not_fitted_is_not_crossed(ask):
 
 
 def test_a_proposed_pair_drops_the_walks_label(ask):
-    out = ask(shifter([pair("A1", "B1", prov="proposed")]), "REED_LV", ATLAS_CLAIM="on")
-    assert marked(out, "cross")[0].endswith("| proposed") and "| walk: proposed (every hop a row) |" in out
+    out = ask(shifter([pair("A1", "B1", prov="proposed")]), "REED_LV")
+    assert marked(out, "cross")[0].endswith("| proposed") and "-- weakest: proposed |" in out
 
 
 def test_the_label_drops_when_the_pairs_row_is_on_a_later_page(ask):
@@ -254,20 +254,16 @@ def test_a_two_pin_part_behaves_as_before_even_with_a_record(ask):
     assert marked(out, "cross") == marked(out, "stop") == [] and "REED_HV" not in out
 
 
-def test_stamp_labels_the_addresses_a_crossing_prints(tmp_path):
-    s = sc.t6(*sc.make(tmp_path, shifter([pair("A1", "B1", prov="proposed")])), ATLAS_STAMP="on")
-    s.call("net", {"net": "REED_LV"})
-    out, _ = s.call("label", {"cites": ["tpass:rungshift:A1.B1", "net:hull:REED_HV", "part:hull:U7"]})
-    assert out.startswith("label: proposed") and "not printed" not in out
-
-
-def test_connected_does_not_merge_the_two_sides(tmp_path):
-    s = sc.t6(*sc.make(tmp_path, shifter(PAIRS)), ATLAS_SURFACE=frozen.SURFACE, ATLAS_OFFERED="")
-    out, err = s.call("connected", {"pin_a": "hull:U7-1", "pin_b": "hull:U7-5"})
-    assert not err, out
-    assert "connected: hull:U7-5 is on net:hull:REED_HV, another net, reached through part:hull:U7" in out
+def test_the_record_holds_the_addresses_and_the_page_a_crossing_prints(tmp_path):
+    repo, stores = sc.make(tmp_path, shifter([pair("A1", "B1", prov="proposed")]))
+    out, _ = sc.t6(repo, stores).call("net", {"net": "REED_LV"})
+    [rid] = sc.RECORD.findall(out)
+    [row] = formats.rows(stores.parent, "printed", id=rid)
+    held = {x["a"]: x for x in row["printed"]}
+    assert held["tpass:rungshift:A1.B1"]["prov"] == "proposed" and held["tpass:rungshift:A1.B1"]["cites"][0]["page"] == 3
+    assert {"net:hull:REED_HV", "part:hull:U7", "pad:hull:U7:5"} <= set(held)
 
 
 def test_a_types_documents_list_its_pairs(tmp_path):
-    out, _ = sc.t6(*sc.make(tmp_path, shifter([pair("A1", "B1", when="OE is high")])), ATLAS_OFFERED="").call("about", {"thing": RUNG})
+    out, _ = sc.t6(*sc.make(tmp_path, shifter([pair("A1", "B1", when="OE is high")]))).call("about", {"thing": RUNG})
     assert "1 tpass" in out and "tpass:rungshift:A1.B1 | pin A1 through to pin B1 when OE is high | " in out

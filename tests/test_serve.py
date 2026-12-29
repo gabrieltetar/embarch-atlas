@@ -10,7 +10,7 @@ import pytest
 
 import factstore_fixture as fx
 from embarch_atlas.factstore.ledger import file_hash
-from embarch_atlas.serve import frozen, hook, maps, server, tools
+from embarch_atlas.serve import hook, lookups, maps, server, tools
 from embarch_atlas.serve import stores as stores_mod
 
 FILES = {
@@ -20,6 +20,7 @@ FILES = {
     "app/src/sense.c": "int sense;\n",
 }
 SHORT = re.compile(r"(?<=[.!?])\s+|\n\s*\n")
+SIX = ["about", "net", "fw", "code", "search", "findings"]
 OTHER_COMMIT = "0ddba11c0de5"
 
 
@@ -51,7 +52,7 @@ def srv(repo: Path, stores: Path, **kw) -> server.Server:
 
 
 def rows_of(text: str) -> list[str]:
-    return [line for line in text.splitlines() if " | " in line and not line.startswith("-- ")]
+    return [line for line in text.splitlines() if " | " in line and not line.startswith(("-- ", "walk "))]
 
 
 def test_store_at_head_is_picked_and_the_footer_names_it(tmp_path):
@@ -67,7 +68,7 @@ def test_store_at_head_is_picked_and_the_footer_names_it(tmp_path):
 def test_no_store_at_head_serves_hardware_and_logs_firmware_misses(tmp_path):
     repo, stores, _ = make(tmp_path, at_head=False)
     s = srv(repo, stores)
-    hw, _ = s.call("part", {"refs": ["R7"]})
+    hw, _ = s.call("about", {"thing": "R7"})
     assert "part:hull:R7" in hw and "no store at this commit; hardware from " + OTHER_COMMIT in hw
     fwt, _ = s.call("fw", {"name": "BEACON_PERIOD_MS"})
     assert "end: not covered: no store at" in fwt and OTHER_COMMIT in fwt
@@ -75,26 +76,13 @@ def test_no_store_at_head_serves_hardware_and_logs_firmware_misses(tmp_path):
     assert log[-1]["tool"] == "fw" and log[-1]["matched"] is False
 
 
-def test_part_joins_pads_nets_and_datasheet_pin_functions(tmp_path):
+def test_a_part_joins_pads_nets_and_datasheet_pin_functions(tmp_path):
     repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores).call("part", {"refs": "U4", "board": "hull"})
+    text, _ = srv(repo, stores).call("about", {"thing": "hull:U4"})
     lines = rows_of(text)
     assert lines[0].startswith("part:hull:U4")
     assert any(x.startswith("type:lps22hb") for x in lines)
     assert any(x.startswith("pad:hull:U4:7 | pad 7 (INT_DRDY) net=net:hull:SENSE_INT") for x in lines)
-
-
-def test_a_part_missing_from_a_complete_board_is_absent_not_a_miss(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores).call("part", {"refs": ["R99"], "board": "hull"})
-    assert "absent: part R99 searched in full for board:hull, none" in text
-    assert "not covered" not in text
-
-
-def test_ranges_expand(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores).call("part", {"refs": "R6-R7", "board": "hull"})
-    assert "part:hull:R7" in text and "absent: part R6 searched in full" in text
 
 
 def test_pin_walks_pad_net_parts_and_chip_use(tmp_path):
@@ -120,11 +108,11 @@ def test_net_pattern_lists_matching_nets(tmp_path):
 def test_rows_are_capped_and_paged_by_offset(tmp_path):
     repo, stores, _ = make(tmp_path)
     s = srv(repo, stores, rows=2)
-    first, _ = s.call("part", {"refs": ["U4"], "board": "hull"})
+    first, _ = s.call("about", {"thing": "U4"})
     assert len(rows_of(first)) == 2
     m = re.search(r"more: (\d+) rows, call again with offset=2", first)
     assert m
-    second, _ = s.call("part", {"refs": ["U4"], "board": "hull", "offset": 2})
+    second, _ = s.call("about", {"thing": "U4", "offset": 2})
     assert rows_of(second)[0] not in rows_of(first)
 
 
@@ -146,22 +134,16 @@ def test_unreachable_roots_are_named_not_marked(tmp_path):
     assert "unchecked: " in text.splitlines()[-1]
 
 
-def test_the_verdict_footer_names_the_label(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores, footer="verdict").call("about", {"thing": "R7"})
-    assert "label this answer deterministic; beyond these rows: llm-unverified" in text.splitlines()[-1]
-
-
 def test_several_images_print_the_image_on_each_row(tmp_path):
     repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores, rows=40).call("pin", {"pin": "PB3"})
+    text, _ = srv(repo, stores, rows=40).call("about", {"thing": "PB3"})
     imgs = {line.rsplit(" | ", 1)[1] for line in rows_of(text) if line.startswith("use:")}
     assert len(imgs) > 1 and all(i.startswith("img:") for i in imgs)
 
 
 def test_gap_and_absent_facts_are_stated(tmp_path):
     repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores, rows=60).call("pin", {"pin": "PA5", "image": "img:loader"})
+    text, _ = srv(repo, stores, rows=60).call("about", {"thing": "PA5", "image": "img:loader"})
     assert re.search(r"\| (gap|absent): ", text)
 
 
@@ -171,26 +153,15 @@ def test_findings_print_both_sides(tmp_path):
     assert " vs " in text and "| raised |" in text
 
 
-def test_query_is_read_only_and_the_index_sits_beside_the_store(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    s = srv(repo, stores)
-    text, _ = s.call("query", {"sql": "select count(*) from facts where kind = 'part'"})
-    assert rows_of(text) == [] and "count(*)" in text
-    assert any((stores / ".index").glob("*.sqlite"))
-    assert not list((stores / fx.STORE_NAME).glob("*.sqlite"))
-    refused, _ = s.call("query", {"sql": "delete from facts"})
-    assert "only one read-only statement" in refused
-
-
-def test_search_and_doc(tmp_path):
+def test_search_ranks_a_part_types_documents_when_its_name_comes_first(tmp_path):
     repo, stores, _ = make(tmp_path)
     s = srv(repo, stores, rows=40)
     text, _ = s.call("search", {"text": "lamp", "plane": "board"})
     assert "net:hull:LAMP_EN" in text
-    d, _ = s.call("doc", {"part": "LPS22HB", "query": "SCL"})
-    assert rows_of(d)[0].startswith("limit:") or rows_of(d)[0].startswith("timing:")
-    t, _ = s.call("search", {"text": "LPS22HB SCL"})
-    assert rows_of(t)[0] == rows_of(d)[0]
+    found, _ = s.call("search", {"text": "LPS22HB SCL"})
+    assert rows_of(found)[0].startswith("limit:lps22hb:scl-frequency")
+    page, _ = s.call("search", {"text": "LPS22HB p14"})
+    assert [r.split(" | ")[0] for r in rows_of(page)] == ["type:lps22hb", "limit:lps22hb:scl-frequency"]
 
 
 def test_unknown_names_end_not_covered_with_a_next_call(tmp_path):
@@ -200,41 +171,12 @@ def test_unknown_names_end_not_covered_with_a_next_call(tmp_path):
 
 
 def test_lookup_definitions_have_one_sentence_short_forms():
-    assert len(tools.DEFINITIONS) == 11
+    assert [d["name"] for d in tools.DEFINITIONS] == SIX == list(lookups.LOOKUPS)
     for d in tools.DEFINITIONS:
         short = SHORT.split(d["description"].strip(), 1)[0]
         assert short.endswith(".") and len(short) < len(d["description"]) or short == d["description"]
         for p in d["inputSchema"]["properties"].values():
             assert SHORT.split(p["description"].strip(), 1)[0] == p["description"]
-
-
-def test_the_frozen_surface_lists_the_floor_definitions_verbatim(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    s = srv(repo, stores, surface=frozen.SURFACE)
-    listed = server.handle(s, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    data = json.loads(frozen.DATA.read_text())["tools"]
-    assert listed == data and len(listed) == 49
-    assert set(frozen.ALIASES) | set(frozen.INSTEAD) == {t["name"] for t in data}
-    assert len(frozen.ALIASES) == 23
-    reply = server.handle(s, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                              "params": {"name": "parts", "arguments": {"board": "hull", "refs": ["R7"]}}})["result"]
-    assert reply["structuredContent"]["result"].startswith("part:hull:R7")
-    text, _ = s.call("doc_toc", {"doc": "x"})
-    assert "end: not covered: not served here, use find_fact" in text
-    assert all(v in data_names(data) for v in frozen.INSTEAD.values())
-
-
-def data_names(data: list[dict]) -> set[str]:
-    return {t["name"] for t in data} - set(frozen.INSTEAD)
-
-
-def test_the_frozen_aliases_reach_the_lookups(tmp_path):
-    repo, stores, _ = make(tmp_path)
-    s = srv(repo, stores, surface=frozen.SURFACE, rows=40)
-    assert "net:hull:LAMP_EN" in s.call("net_trace", {"net_or_pin": "HULL:LAMP_EN"})[0]
-    assert "net:hull:LAMP_EN" in s.call("net_find", {"pattern": "LAMP"})[0]
-    assert "pin:stm32g071:PB3" in s.call("pin_trace", {"pin_or_net": "PB3"})[0]
-    assert "connected: hull:J3-4 is on net:hull:MAST_WAKE" in s.call("connected", {"pin_a": "hull:J3-4", "pin_b": "hull:J3-4"})[0]
 
 
 def test_stdio_protocol_round_trip(tmp_path):
@@ -251,7 +193,7 @@ def test_stdio_protocol_round_trip(tmp_path):
     assert [r["id"] for r in replies] == [1, 2, 3, 4]
     assert replies[0]["result"]["instructions"] == tools.INSTRUCTIONS
     assert len(tools.INSTRUCTIONS.split()) <= 90
-    assert [t["name"] for t in replies[1]["result"]["tools"]] == tools.NAMES_ALL
+    assert [t["name"] for t in replies[1]["result"]["tools"]] == SIX
     assert replies[2]["result"]["content"][0]["text"].startswith("part:hull:R7")
     assert replies[3]["error"]["code"] == -32601
 
@@ -304,9 +246,12 @@ def test_every_walk_runs_and_prints_its_line(tmp_path, via):
     assert not err and f"walk {via}: " in text and "end: " in text
 
 
-def test_next_names_only_offered_lookups(tmp_path):
+@pytest.mark.parametrize("gone", ["part", "pin", "register", "doc", "query", "label"])
+def test_a_removed_lookup_is_an_unknown_tool(tmp_path, gone):
     repo, stores, _ = make(tmp_path)
-    text, _ = srv(repo, stores, offered="about,search,findings").call("part", {"refs": ["R7"], "board": "hull"})
-    assert 'next: about("net:hull:LAMP_EN")' in text.splitlines()[-1]
-    frozen_text, _ = srv(repo, stores, surface=frozen.SURFACE).call("parts", {"refs": ["R7"], "board": "hull"})
-    assert 'next: net_trace("net:hull:LAMP_EN")' in frozen_text.splitlines()[-1]
+    assert srv(repo, stores).call(gone, {}) == (f"unknown tool {gone!r}", True)
+
+
+def test_nothing_tells_the_agent_to_write_a_label():
+    said = (tools.INSTRUCTIONS + json.dumps(tools.DEFINITIONS)).lower()
+    assert "llm-unverified" not in said and "answer's label" not in said and "weakest" not in said
