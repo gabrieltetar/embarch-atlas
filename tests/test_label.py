@@ -54,6 +54,7 @@ def of(message, *records):
     ("It is 3.6 V (p. 7).", ["p7"]),
     ("fast mode p7, the datasheet p. 8", ["fast mode p7", "datasheet p8"]),
     ("The kelp-gauge is fine. See p. 7.", ["p7"]),
+    ("the ledger raises it (finding:0a1b2c3d), see `finding:11223344`.", ["finding:0a1b2c3d", "finding:11223344"]),
     ("connector P3, port p0.13, 3p3, foo/p3.c", []),
     ("", []),
 ])
@@ -72,6 +73,12 @@ def test_every_cite_printed_gives_the_weakest_cited_row_and_not_the_weakest_prin
     r = record(entry(PAD), entry(NET, "llm-verified"), entry(PART, "proposed"))
     assert of(f"{PAD} on {NET}", r) == lb.Label("llm-verified", (), ())
     assert of(PAD, r).label == "deterministic"
+
+
+def test_a_finding_is_cited_by_the_id_its_row_printed():
+    r = record(entry("finding:0a1b2c3d", "llm-verified"))
+    assert of("Two sources disagree (finding:0a1b2c3d).", r).label == "llm-verified"
+    assert of("Two sources disagree (finding:0a1b2c3e).", r).unprinted == ("finding:0a1b2c3e",)
 
 
 def test_one_cite_not_printed_is_unverified_and_named():

@@ -20,7 +20,7 @@ GOOD = {
                 "verdict": "confirmed"},
     "corrections": {"answer": "a-1", "on": "2031-05-06", "predicate": "on-net", "fact": "pad:top:U1:2", "was": "net:top:A", "now": "net:top:B",
                     "prov": "llm-verified"},
-    "waivers": {"id": "w-1", "finding": "bom-vs-schematic:value|hwc:top-b|part:top:R1", "by": "Ada", "on": "2031-05-06",
+    "waivers": {"id": "w-1", "verdict": "accepted", "finding": "bom-vs-schematic:value|hwc:top-b|part:top:R1", "by": "Ada", "on": "2031-05-06",
                 "text": "either value works", "covers": {"part:top:R1|*": "0" * 64}},
     "refused": {"writer": "board", "claim": {"subject": "part:top:U1", "predicate": "admires", "object": "net:top:A"}, "reasons": ["not a predicate"]},
 }

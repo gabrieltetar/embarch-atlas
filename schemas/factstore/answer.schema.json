@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "One engineer answer (a line of engineer/answers.jsonl)",
-  "description": "What an engineer said, relayed with who, when and in which words. The hardware import reads the first four kinds; draft settles a row of the worklist.",
+  "description": "What an engineer said, relayed with who, when and in which words. The next store that is built reads them; draft settles a row of the worklist.",
   "type": "object",
   "additionalProperties": false,
   "required": [

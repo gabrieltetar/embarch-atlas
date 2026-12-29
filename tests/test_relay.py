@@ -144,7 +144,7 @@ def test_a_waiver_needs_who_when_which_words_and_a_raised_finding(atlas, more, w
 
 
 def test_severity_is_the_share_a_rule_was_right_and_unscored_until_enough_are_judged(monkeypatch):
-    row = lambda n, wrong=False: {"id": ("wrong-" if wrong else "") + f"w-{n}", "finding": f"bom-vs-schematic:value|hwc:x|part:x:R{n}"}
+    row = lambda n, wrong=False: {"id": f"w-{n}", "verdict": "wrong" if wrong else "accepted", "finding": f"bom-vs-schematic:value|hwc:x|part:x:R{n}"}
     assert waivers.severity("bom-vs-schematic:value", [row(1), row(2)]) == "unscored"
     assert waivers.severity("bom-vs-schematic:mpn", [row(1), row(2), row(3)]) == "error"
     assert waivers.severity("bom-vs-schematic:value", [row(1), row(2, True), row(3)]) == "warning"
@@ -160,7 +160,9 @@ def test_the_verb(atlas, capsys):
     ident = out.out.strip()
     assert code == 0 and ident in run("open")[1].out
     assert run("answer", json.dumps({"kind": "draft", "draft": ident, "verdict": "confirmed"}))[0] == 1
-    assert run("waive", json.dumps({"finding": R7, "wrong": True, **SAID}))[1].out.startswith("wrong-w-")
+    assert run("waive", json.dumps({"finding": R7, "verdict": "untrue", **SAID}))[0] == 1
+    assert run("waive", json.dumps({"finding": R7, "verdict": "wrong", **SAID}))[1].out.startswith("w-")
+    assert [w["verdict"] for w in formats.rows(atlas, "waivers")] == ["wrong"]
     code, out = run("rates")
     assert code == 0 and out.out == "no correction\n"
     code, out = run("draft", "{not json")

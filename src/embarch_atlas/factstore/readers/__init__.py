@@ -14,7 +14,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
 
-from .. import devparts, rules
+from .. import bridges, devparts, rules, settled
 from .. import store as st
 from ..hwimport import Hardware, hardware_configs, import_hardware
 from ..ledger import Ledger, code_hash, file_hash
@@ -127,7 +127,7 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
         L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__), *devparts.CODE), mod.PLANES)
         if entry.get("built") and entry["pairing"].get("default"):
             read = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())
-            devparts.write(L, read, entry)
+            devparts.write(L, read, entry, [s for s in hw.settled if "claim" in s.draft] if hw else ())
             fill_slots(L, read, entry)
     entry["ic"] = st.image_config_id(entry["identity"])
     return entry
@@ -150,7 +150,21 @@ def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -
                 "state": {"id": st.state_id(state_roots, [i["ic"] for i in images]), "label": request.get("label"), "roots": state_roots},
                 "images": images, "hardware": configs, "readers": L.reader_rows() + [rules.reader()], "coverage": L.coverage_rows(),
                 "read": L.read_rows()}
+    if hw:
+        settle_bridges(L, manifest, [s for s in hw.settled if s.confirmed and "bridge" in s.draft])
     return manifest, list(L.sources.values()), L.fact_rows()
+
+
+def settle_bridges(L: Ledger, manifest: dict, said: list[settled.Settled]) -> None:
+    """The bridges an engineer confirmed, each with his basis, checked against the store they join."""
+    for n, s in enumerate(said, 1):
+        basis = {k: s.basis[k] for k in bridges.BASIS_KEYS}
+        row = {**s.draft["bridge"], "by": s.draft["by"], "prov": settled.SAID, "basis": basis}
+        manifest["readers"] = [r for r in manifest["readers"] if r["name"] != bridges.NAME] + [bridges.reader_row()]
+        made, refused = bridges.admitted([(n, row)], st.Store(manifest, list(L.sources.values()), L.fact_rows()), s.basis["src"])
+        L.facts.update({st.fact_key(f): f for f in made})
+        for r in refused:
+            L.unhome("declarations", L.sources[s.basis["src"]]["path"], f"draft bridge ({'; '.join(r['reasons'])})", s.draft["id"])
 
 
 def build(roots: Mapping[str, Path], request: Mapping[str, Any], out: Path, ledger: Ledger | None = None) -> st.Store:

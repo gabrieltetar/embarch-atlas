@@ -161,8 +161,12 @@ def draw(imp: "Importer", configs: list[Config]) -> dict[str, Rows]:
             if key not in versions:
                 versions[key] = changed(imp, label, rev, overlays, bare[(label, rev)])
             rows.update(versions[key])
+        out[c.id] = rows
+    drawn = next((c for c in configs if c.expr == configs[0].expr.base() and not c.declared), configs[0])
+    imp.settle_fields(out[drawn.id], drawn.id)      # a fact the other configurations share is the same object
+    for c in configs:
         base = {a: f for label, rev, _ in c.expr.boards for a, f in bare[(label, rev)].items()}
-        out[c.id] = {**rows, **imp.derived(rows, base)}
+        out[c.id].update(imp.derived(out[c.id], base))
     return out
 
 

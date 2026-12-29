@@ -6,7 +6,7 @@ import shutil
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from . import probe, rules
 from . import store as st
@@ -137,31 +137,7 @@ def apply(store_root: Path, path: Path, out: Path) -> tuple[st.Store, dict]:
     facts = [f for f in store.facts if not (f["kind"] == "bridge" and any(c.get("src") == sid for c in f.get("cites") or []))]
     kept = [r for r in store.manifest["readers"] if r["name"] not in (NAME, rules.reader()["name"])]
     manifest = dict(store.manifest, readers=kept + [reader_row(), rules.reader()])
-    base = st.Store(manifest, list(sources.values()), facts)
-    held = set(base.by_address)
-    refused: list[dict] = []
-    candidates: list[tuple[int, str, dict]] = []
-    seen: set[str] = set()
-    for n, row in read_rows(path):
-        errors = row_errors(row, base)
-        ident = row.get("id") if isinstance(row, dict) else None
-        if isinstance(ident, str) and ident in seen:
-            errors.append("the id is used by an earlier line")
-        if isinstance(ident, str) and address_of(ident) in held:
-            errors.append("the store already holds this bridge from another source")
-        if errors:
-            refused.append({"line": n, "id": ident, "reasons": errors})
-            continue
-        seen.add(ident)
-        candidates.append((n, ident, fact_of(row, sid)))
-    trial = st.Store(manifest, list(sources.values()), facts + [f for _, _, f in candidates])
-    applied = []
-    for n, ident, fact in candidates:
-        errors = st.fact_errors(fact, trial)
-        if errors:
-            refused.append({"line": n, "id": ident, "reasons": errors})
-        else:
-            applied.append(fact)
+    applied, refused = admitted(read_rows(path), st.Store(manifest, list(sources.values()), facts), sid)
     made = st.Store(manifest, list(sources.values()), facts + applied)
     found = rules.run(made)
     if out.resolve() != store_root.resolve():
@@ -173,6 +149,35 @@ def apply(store_root: Path, path: Path, out: Path) -> tuple[st.Store, dict]:
               "refused": sorted(refused, key=lambda r: r["line"])}
     st.write_text(out / REPORT, json.dumps(report, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
     return st.Store.load(out), report
+
+
+def admitted(rows: Iterable[tuple[int, Any]], base: st.Store, sid: str) -> tuple[list[dict], list[dict]]:
+    """The facts of the numbered bridge rows a store takes, and each other row with why. `sid` is the source the rows are in."""
+    held = set(base.by_address)
+    refused: list[dict] = []
+    candidates: list[tuple[int, str, dict]] = []
+    seen: set[str] = set()
+    for n, row in rows:
+        errors = row_errors(row, base)
+        ident = row.get("id") if isinstance(row, dict) else None
+        if isinstance(ident, str) and ident in seen:
+            errors.append("the id is used by an earlier line")
+        if isinstance(ident, str) and address_of(ident) in held:
+            errors.append("the store already holds this bridge from another source")
+        if errors:
+            refused.append({"line": n, "id": ident, "reasons": errors})
+            continue
+        seen.add(ident)
+        candidates.append((n, ident, fact_of(row, sid)))
+    trial = st.Store(base.manifest, list(base.sources.values()), base.facts + [f for _, _, f in candidates])
+    applied = []
+    for n, ident, fact in candidates:
+        errors = st.fact_errors(fact, trial)
+        if errors:
+            refused.append({"line": n, "id": ident, "reasons": errors})
+        else:
+            applied.append(fact)
+    return applied, refused
 
 
 def main(argv: list[str] | None = None) -> int:

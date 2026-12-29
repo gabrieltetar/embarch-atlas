@@ -11,7 +11,7 @@ steps = ["has-pin", "pin-of", "on-net", "net-of", "mates", "is-chip-pin", "chip-
 [power]
 asks = "What powers this, what makes that rail, and what enables it?"
 kinds = []
-steps = ["powered-by", "regulated-by", "switched-by", "driven-by", "enabled-by", "has-pin", "on-net", "net-of", "is-a", "documented-by", "is-chip-pin",
+steps = ["contains", "powered-by", "regulated-by", "switched-by", "driven-by", "enabled-by", "has-pin", "on-net", "net-of", "is-a", "documented-by", "is-chip-pin",
          "configured-by"]
 
 [clock]

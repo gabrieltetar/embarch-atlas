@@ -3,7 +3,7 @@
 The compatible names the type, against the parts' own numbers and those of their datasheets. Of several such parts the evidence is the
 bus, whose chip pins reach the part's pads, and the address, which its straps select. A part is taken when it is shown to be the one,
 or when every other one is shown not to be; else the fact is a gap that names what is left. Whatever a binding's reader wrote for a
-device and its bus is enough: nothing here knows a framework.
+device and its bus is enough: nothing here knows a framework. Where an engineer said which part a device is, that stands.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any, Iterable, Mapping, NamedTuple
 from . import circuit, crosschecks, straps
 from . import store as st
 from .ledger import Ledger
+from .settled import SAID, Settled
 
 CODE = tuple(Path(m).resolve() for m in (__file__, circuit.__file__, straps.__file__, crosschecks.__file__))
 BUS_NODE = re.compile(r"i2c|twi|spi|uart|serial|i3c|smbus")
@@ -39,12 +40,12 @@ class Evidence(NamedTuple):
         return self.bus is False or self.address is False
 
 
-def write(L: Ledger, store: st.Store, image: Mapping[str, Any]) -> None:
+def write(L: Ledger, store: st.Store, image: Mapping[str, Any], said: Iterable[Settled] = ()) -> None:
     config = image["pairing"].get("default")
     if not config:
         return
     try:
-        Resolver(L, store, image, circuit.view(store, config)).run()
+        Resolver(L, store, image, circuit.view(store, config), said).run()
     finally:
         store.__dict__.pop("_circuits", None)
 
@@ -68,17 +69,26 @@ def fits(model: str, number: str) -> int:
 
 
 class Resolver:
-    def __init__(self, L: Ledger, store: st.Store, image: Mapping[str, Any], c: circuit.View):
+    def __init__(self, L: Ledger, store: st.Store, image: Mapping[str, Any], c: circuit.View, said: Iterable[Settled]):
         self.L, self.store, self.image, self.c = L, store, image, c
         self.uses = c.shared.uses.get(image["id"], {})
         self.nodes = {f["a"].partition(":")[2]: f for f in store.select(kind="node", image=image["id"], held=True)}
         self.devs = {f["a"].partition(":")[2]: f for f in store.select(kind="dev", image=image["id"], held=True)}
         self.parts = [f for f in sorted(c.facts.values(), key=lambda f: f["a"]) if f["kind"] == "part" and not f["v"].get("chip")]
         self.done: dict[str, dict] = {}         # a device's tail -> the part it is
+        mine = [s for s in said if s.draft.get("config") in (None, c.config)]
+        self.said = {s.draft["claim"]["subject"]: s for s in mine if s.confirmed}
+        self.refused: dict[str, list[Settled]] = {}
+        for s in mine:
+            if not s.confirmed:
+                self.refused.setdefault(s.draft["claim"]["subject"], []).append(s)
 
     def run(self) -> None:
         named = {tail: got for tail, dev in sorted(self.devs.items()) if (got := self.named(tail, dev)) is not None}
         found: dict[str, tuple[Evidence | None, list[Evidence], str]] = {}
+        for tail in [t for t, dev in self.devs.items() if dev["a"] in self.said]:
+            self.stated(tail, self.said[self.devs[tail]["a"]])
+            named.pop(tail, None)
         for tail, (parts, exact) in named.items():
             rivals = [t for t in named if t != tail and self.driver(t) == self.driver(tail) and named[t].parts]
             found[tail] = self.choose(tail, parts, exact, alone=not rivals)
@@ -153,7 +163,8 @@ class Resolver:
     def choose(self, tail: str, parts: list[dict], exact: bool, alone: bool) -> tuple[Evidence | None, list[Evidence], str]:
         """The part, what is left where there is none, and what stands in the way."""
         refs = self.designators(tail)
-        left = [self.evidence(tail, p) for p in parts or [p for p in self.parts if p["v"]["ref"].upper() in refs]]
+        not_it = {s.draft["claim"]["object"] for s in self.refused.get(self.devs[tail]["a"], [])}
+        left = [self.evidence(tail, p) for p in parts or [p for p in self.parts if p["v"]["ref"].upper() in refs] if p["a"] not in not_it]
         if not parts:       # the driver names no part: only a designator on the device's own bus says which
             left = [e for e in left if e.bus]
             return (left[0], left, "") if len(left) == 1 else (None, [], "no part of the boards has the number its driver names")
@@ -216,6 +227,15 @@ class Resolver:
 
     # ---------------------------------------------------------------- the fact
 
+    def stated(self, tail: str, said: Settled) -> None:
+        dev, part = self.devs[tail], self.c.facts.get(said.draft["claim"]["object"])
+        if part is None:
+            self.L.gap(f"rep:{tail}", {"dev": dev["a"]}, f"{said.basis['by']} named {said.draft['claim']['object']}, which the boards do not hold", said.deps,
+                       image=self.image["id"])
+            return
+        self.done[tail] = part
+        self.L.fact(f"rep:{tail}", {"dev": dev["a"], "part": part["a"]}, said.cites, SAID, image=self.image["id"], deps=said.deps, basis=said.basis)
+
     def fact(self, tail: str, one: Evidence | None, left: list[Evidence], why: str) -> None:
         dev = self.devs[tail]
         address, v = f"rep:{tail}", {"dev": dev["a"]}
@@ -226,9 +246,10 @@ class Resolver:
         node = self.nodes.get(tail)
         kind = self.c.store.get(one.part["v"].get("type") or "", self.c.config)
         read = {f["a"]: f for f in (dev, one.part, *([node] if node else []), *([kind] if crosschecks.held(kind) else []), *one.read)}
-        cites = [c for f in read.values() for c in f.get("cites") or []]
+        said = self.refused.get(dev["a"], [])       # what he said it is not leaves fewer to tell apart
+        cites = [c for x in (*read.values(), *(s._asdict() for s in said)) for c in x.get("cites") or []]
         prov = st.weakest(["deterministic", *(f["prov"] for a in read for f in self.store.by_address.get(a, []) if f.get("prov"))])
-        self.L.fact(address, {**v, "part": one.part["a"]}, unique(cites), prov, image=self.image["id"], premises=read)
+        self.L.fact(address, {**v, "part": one.part["a"]}, unique(cites), prov, image=self.image["id"], premises=read, deps={c["src"] for c in cites} if said else None)
 
     def reason(self, tail: str, left: list[Evidence], why: str) -> str:
         name = self.driver(tail)

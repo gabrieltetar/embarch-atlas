@@ -7,6 +7,7 @@
   "required": [
     "id",
     "finding",
+    "verdict",
     "by",
     "on",
     "text",
@@ -21,6 +22,13 @@
       "type": "string",
       "pattern": "^[^|]+\\|hwc:[^|]+\\|[^|]+$",
       "description": "The finding's key."
+    },
+    "verdict": {
+      "enum": [
+        "accepted",
+        "wrong"
+      ],
+      "description": "Whether the fault stands and is accepted, or the finding itself is wrong."
     },
     "by": {
       "type": "string",

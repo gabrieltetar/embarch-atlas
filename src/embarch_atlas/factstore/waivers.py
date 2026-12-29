@@ -1,7 +1,7 @@
 """An engineer's reason to accept a finding of a store, and how far a finding is to be believed.
 
 A waiver holds for one finding in one configuration while the facts it covered keep their values. An agent relays it: a waiver names who
-said it, when and in which words, and none is written without. One that says the finding itself is wrong has an id that begins `wrong-`.
+said it, when and in which words, and none is written without. Its verdict tells a fault that is accepted from a finding that is wrong.
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from . import formats
 from . import store as st
 
 NAME = "waivers"
-WRONG = "wrong-"
 SCORES = Path(__file__).resolve().parent / "data" / "severity.toml"
 
 
@@ -47,10 +46,10 @@ def _value(store: st.Store, key: str) -> str | None:
 
 
 def waive(atlas_dir: Path, store: st.Store, row: Mapping[str, Any]) -> str:
-    """Store an engineer's waiver of a raised finding with what it covers, and return its id. `wrong` in the row says the finding is false."""
-    row = dict(row)
-    wrong, asked = row.pop("wrong", False), {k: row.get(k) for k in ("by", "on", "text")}
-    if not all(isinstance(x, str) and x.strip() for x in asked.values()):
+    """Store an engineer's waiver of a raised finding with what it covers, and return its id. The `verdict` is `accepted`,
+    unless the row says `wrong`: the finding is false."""
+    row = {"verdict": "accepted", **row}
+    if not all(isinstance(row.get(k), str) and row[k].strip() for k in ("by", "on", "text")):
         raise formats.Refused("waivers: an agent never decides one: by, on and text say who did, when and in which words")
     finding = next((f for f in store.findings if f["key"] == row.get("finding") and f["state"] == "raised"), None)
     if finding is None:
@@ -60,8 +59,6 @@ def waive(atlas_dir: Path, store: st.Store, row: Mapping[str, Any]) -> str:
         raise formats.Refused(f"waivers: {held.waiver['id']} already covers it")
     row["covers"] = covered(store, finding)
     row.setdefault("id", "w-" + st.digest(st.canon(row))[:8])
-    if wrong and not row["id"].startswith(WRONG):
-        row["id"] = WRONG + row["id"]
     formats.write(atlas_dir, NAME, row)
     return row["id"]
 
@@ -82,7 +79,7 @@ def severity(rule: str, waivers: Iterable[Mapping[str, Any]]) -> str:
     """By how often the rule was right: the cases it caught on the scored set and the findings engineers accepted, against those they
     judged wrong. Too few to tell is `unscored`, never a guess."""
     family = _family(rule)
-    judged = [w["id"].startswith(WRONG) for w in {w["finding"]: w for w in waivers}.values() if _family(w["finding"].partition("|")[0]) == family]
+    judged = [w["verdict"] == "wrong" for w in {w["finding"]: w for w in waivers}.values() if _family(w["finding"].partition("|")[0]) == family]
     right, wrong = scores().get("caught", {}).get(family, 0) + judged.count(False), judged.count(True)
     s = scores()
     if right + wrong < s["least"]:

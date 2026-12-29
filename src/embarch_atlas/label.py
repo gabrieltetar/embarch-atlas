@@ -73,7 +73,7 @@ class Label(NamedTuple):
 @lru_cache(maxsize=1)
 def _addresses() -> re.Pattern:
     from .factstore import store as st
-    kinds = "|".join(sorted(st.contract()["kinds"], key=len, reverse=True))
+    kinds = "|".join(sorted([*st.contract()["kinds"], "finding"], key=len, reverse=True))
     return re.compile(rf"(?<![\w:/.\-])(?:{kinds}):(?:(?!->|[,/](?:{kinds}):)[\w.+/$,@%#!~>:\-]|[…–](?=\w))+", re.A)
 
 

@@ -309,8 +309,18 @@ def power(ix: Index, start: Mapping[str, Any], image: str | None, depth: int = 3
         w.add(start)
         w.hop(start["a"])
         nets = supplies(w, start["a"])
+    elif start["kind"] == "grp":
+        w.add(start)
+        w.hop(start["a"])
+        for by, part in w.linked(start["a"], "contains"):       # a resistor has no supply: a member that has one is documented, or a claim says so
+            if type_of_part(ix, ix.state.get(part)) or any(ix.linked(a, "powered-by") for a in (part, *(p["a"] for p in pads_of_part(ix, part)))):
+                w.add(by, ix.state.get(part))
+                w.hop(part)
+                nets += supplies(w, part)
+        if len(w.path) == 1:
+            w.fail = f"no part of {start['a']} has a datasheet or a claim that says what powers it"
     elif not nets:
-        w.fail = f"a power walk starts at a part, a pad or a net, not a {start['kind']}"
+        w.fail = f"a power walk starts at a circuit, a part, a pad or a net, not a {start['kind']}"
     seen: set[str] = set()
     for _ in range(depth):
         feeds = []

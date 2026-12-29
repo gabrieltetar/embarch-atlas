@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .. import answers, boardfiles, hw, interfaces, overlay
-from . import formats, hwaccount, hwconfigs, hwproduct, padlook
+from . import formats, hwaccount, hwconfigs, hwproduct, padlook, settled
 from . import store as st
 from .ledger import Ledger, code_hash, file_hash
 
 VERSION = "0.2.0"
 TOOL = "embarch-atlas"
-CODE = tuple(Path(m.__file__).resolve() for m in (hwaccount, hwconfigs, hwproduct, padlook)) + (Path(__file__).resolve(),)
+CODE = tuple(Path(m.__file__).resolve() for m in (hwaccount, hwconfigs, hwproduct, padlook, settled)) + (Path(__file__).resolve(),)
 CONFIG = "atlas.toml"
 NETLIST = "netlist.json"
 BOM = "bom.json"
@@ -74,7 +74,7 @@ ANY_CITE = re.compile(r"\[[^\]]*\]")
 SECTION_PROV = "llm-verified"
 MIN_HELD_TEXT = 20
 NOTES = "notes.jsonl"
-DECLARATION_KINDS = ("part", "confirm", "note", "rework")
+DECLARATION_KINDS = ("part", "confirm", "note", "rework", "draft")
 DECLARATION_ROOT = "declarations"
 MIN_CHIP_NAME = 6       # letters and digits two part names share before one is read as the other's order code
 
@@ -101,6 +101,7 @@ class Hardware:
     hashes: list[dict] = field(default_factory=list)
     configs: list[dict] = field(default_factory=list)       # the manifest's hardware rows, the target's own first
     account: list[dict] = field(default_factory=list)       # a row a record of the atlas: held where, or left why
+    settled: list[settled.Settled] = field(default_factory=list)   # what an engineer said of the firmware's devices, and his bridges
 
 
 def board_id(label: str) -> str:
@@ -472,13 +473,16 @@ class Importer:
         self.product.issues()
         self.import_feeds()
         self.product.answers(rows)
-        self.apply_declarations(rows[manifest[0].get("base") or manifest[0]["id"]])
+        base = manifest[0].get("base") or manifest[0]["id"]
+        self.apply_declarations(rows[base])
+        self.settle(rows[base], base)
         hwaccount.leave_listed(self)
         readers = self.register_readers()
         return Hardware(self.chip, self.mcu_part, {board_id(b): {"label": b, "revision": revs[-1], "schematic": schematics[(b, revs[-1])]}
                                                   for b, revs in self.revs.items()},
                         sorted(s["id"] for s in self.L.sources.values() if s["kind"] == "document"), readers, config_tr,
-                        list(self.L.hashes), manifest, hwaccount.account(self))
+                        list(self.L.hashes), manifest, hwaccount.account(self),
+                        [s for s in self.settled if "bridge" in s.draft or s.draft["claim"]["predicate"] == settled.REPRESENTS])
 
     def find_revisions(self) -> None:
         for label in self.target_boards():
@@ -663,6 +667,44 @@ class Importer:
                 self.L.unhome("declarations", name, "declaration about (a fact the import does not hold)", row["id"])
             self.L.fact(f"note:{b}:{st.esc(row['id'])}", {"text": row["text"], "about": about}, cites, "engineer-declared",
                         deps=[self.declaration_source], basis=self.declaration_basis([row]))
+
+    def settle_fields(self, base: dict[str, dict], config: str) -> None:
+        """The confirmed claims a board fact's own field states, before anything is worked out from the drawing."""
+        self.settled = self.settled_drafts()
+        for s in self.settled:
+            c = s.draft.get("claim")
+            if c and s.confirmed and c["subject"] in base and settled.field_of(c) and settled.refusal(self, s, base, config) is None:
+                settled.fill(self, s, base)
+                self.applied.add(s.draft["id"])
+
+    def settle(self, base: Mapping[str, dict], config: str) -> None:
+        """The other settled claims of the boards and the documents; each that has no place in them is listed with why."""
+        for s in self.settled:
+            c = s.draft.get("claim")
+            if not c or c["predicate"] == settled.REPRESENTS or s.draft["id"] in self.applied:
+                continue
+            why = settled.refusal(self, s, base, config)
+            if why:
+                self.L.unhome("declarations", Path(str(self.req.get("declarations"))).name, f"draft ({why})", s.draft["id"])
+            else:
+                (settled.refuse if not s.confirmed else settled.fill if settled.field_of(c) else settled.link)(self, s, base)
+
+    def settled_drafts(self) -> list[settled.Settled]:
+        """The drafts of the worklist an answer names. A cite of a source this store does not have is left out and listed."""
+        out, name = [], Path(str(self.req.get("declarations") or "")).name
+        answered = [r for r in self.declarations if r["kind"] == "draft"]
+        drafts = {d["id"]: d for d in formats.rows(self.atlas, "worklist")} if answered else {}
+        for row in answered:
+            d = drafts.get(row["draft"])
+            if d is None:
+                self.L.unhome("declarations", name, "draft (not on the worklist)", row["id"])
+                continue
+            basis = self.declaration_basis([row])
+            known = [c for c in d["cites"] if c["src"] in self.L.sources]
+            if len(known) < len(d["cites"]):
+                self.L.unhome("declarations", name, "draft cite (no document of this store)", d["id"])
+            out.append(settled.Settled(d, row["verdict"] == "confirmed", basis, [{"src": basis["src"], "key": row["id"]}, *known]))
+        return out
 
     def target_boards(self) -> list[str]:
         if self.req.get("boards"):

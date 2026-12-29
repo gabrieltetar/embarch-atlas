@@ -84,6 +84,19 @@ def test_the_power_walk_follows_claims_from_a_part_to_the_pin_that_enables_its_s
     assert "end: in part: power walk: no claim says what regulates or switches net:hull:REEF_IN" in out
 
 
+def test_the_power_of_a_circuit_is_that_of_its_parts(tmp_path):
+    circuit = fx.fact("grp:hull:reef", {"name": "Reef sensor", "members": ["part:hull:R7", "part:hull:U8"]}, [fx.page(SCH, 5)])
+    lone = fx.fact("grp:hull:lone", {"name": "Pull-up", "members": ["part:hull:R7"]}, [fx.page(SCH, 5)])
+    linked = rel("lone-u8", "grp:hull:lone", "contains", "part:hull:U8", "proposed")
+    out = text(sc.make(tmp_path / "a", supply([*CLAIMS, circuit, lone])), "about", {"thing": "grp:hull:reef", "via": "power"})
+    assert walk(out, "power").startswith("walk power: grp:hull:reef > part:hull:U8 > net:hull:REEF_OUT > part:hull:U5 > net:hull:LAMP_EN")
+    assert "part:hull:R7" not in walk(out, "power") and " | by contains, " in walk(out, "power")
+    out = text(sc.make(tmp_path / "b", supply([*CLAIMS, lone])), "about", {"thing": "grp:hull:lone", "via": "power"})
+    assert "no part of grp:hull:lone has a datasheet or a claim that says what powers it" in out
+    out = text(sc.make(tmp_path / "c", supply([*CLAIMS, lone, linked])), "about", {"thing": "grp:hull:lone", "via": "power"})
+    assert "grp:hull:lone > part:hull:U8 > net:hull:REEF_OUT" in walk(out, "power") and "rel:hull:lone-u8" in rows(out)
+
+
 def test_the_part_that_drives_a_net_that_powers_something_feeds_it(tmp_path):
     drives = rel("reef-out", "part:hull:U5", "drives", "net:hull:REEF_OUT")
     out = text(sc.make(tmp_path, supply([CLAIMS[0], drives, *CLAIMS[2:]])), "about", {"thing": "U8", "via": "power"})
