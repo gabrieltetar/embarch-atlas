@@ -621,6 +621,27 @@ def test_a_dropped_svd_record_withholds_its_kinds_coverage_and_the_no_gate_concl
     assert store.get("trait:stm32l432:no-peripheral-clock-gate") is None
 
 
+def test_check_refuses_coverage_of_a_kind_whose_records_were_all_dropped(tmp_path):
+    t = tl.make(tmp_path)
+    svd_records(t, "register", lambda rows: [{**r, "addr": None} for r in rows])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    source = "src:tr:atlas:docs/stm32l432-svd/records/register.jsonl"
+    store.manifest["coverage"] += [{"kind": k, "of": CHIP, "sources": [source]} for k in ("reg", "field")]
+    errors = st.check(store)
+    for kind in ("reg", "field"):
+        assert f"coverage {kind} of {CHIP}: the store holds none and the import dropped 2" in errors
+
+
+def test_check_accepts_coverage_of_a_kind_the_svd_has_no_record_of(tmp_path):
+    t = tl.make(tmp_path)
+    for name in ("register", "field"):
+        svd_records(t, name, lambda rows: [])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert covered_kinds(store) >= {"reg", "field"} and store.select(kind="reg") == []
+    assert st.check(store) == []
+
+
 def test_a_built_image_gets_a_gap_for_every_gated_peripheral_slot_its_reader_left_unsaid(tmp_path):
     t = tl.make(tmp_path)
     clocked(t)

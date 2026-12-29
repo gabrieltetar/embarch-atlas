@@ -23,7 +23,7 @@ from ..reader import Versions
 BINDINGS = {"zephyr": "zephyr", "nrf5-sdk": "nrf5_sdk", "stm32cube": "stm32cube", "cmsis": "cmsis"}
 MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_version")
 REQUEST = "request.json"
-IMPORT = "import.json"
+IMPORT = st.IMPORT
 EXCLUDE = ("embarch/",)
 DEFAULT_VARIANT = "default"
 UNBUILT = "no build output was given for this image"

@@ -1,5 +1,5 @@
 {
- "content": "5f3d1a07edeb79bb6fe298eda21e637ff6381e0ac84d0cc17045780f4dd15337",
+ "content": "bcf6b204c8c35acf1790532498adcaab4b77a8650a65f362b986042187e64ec0",
  "contract": "2.5.0",
  "coverage": [
   {
@@ -565,5 +565,5 @@
   ]
  },
  "target": "product",
- "version": "fm-2.5.0-873219b0"
+ "version": "fm-2.5.0-65586e50"
 }

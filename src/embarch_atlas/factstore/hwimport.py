@@ -1035,7 +1035,7 @@ class Importer:
             periph = periphs.get(pname)
             addr, base = int_of(rec.get("addr")), int_of((periph or {"v": {}})["v"].get("base"))
             if periph is None or addr is None or base is None:
-                self.L.unhome("silicon", f"docs/*/records/{name}", "register (no peripheral or address)", rid)
+                self.L.unhome("silicon", f"docs/*/records/{name}", st.DROPPED["reg"], rid)
                 dropped.add("reg")
                 continue
             address = f"reg:{chip}:{st.esc(pname)}:{st.esc(str(rec['name']))}"
@@ -1055,7 +1055,7 @@ class Importer:
             reg = regs.get(str(rec.get("reg")))
             bits = [b for b in rec.get("bits") or [] if isinstance(b, int)]
             if reg is None or len(bits) != 2:
-                self.L.unhome("silicon", f"docs/*/records/{name}", "field (no register or bits)", rec.get("id"))
+                self.L.unhome("silicon", f"docs/*/records/{name}", st.DROPPED["field"], rec.get("id"))
                 dropped.add("field")
                 continue
             address = f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}"

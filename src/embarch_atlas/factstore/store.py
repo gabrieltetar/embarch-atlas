@@ -16,6 +16,9 @@ SOURCES = "sources.jsonl"
 FINDINGS = "findings.jsonl"
 COST = "cost.json"
 BUILD = "build.json"
+IMPORT = "import.json"
+# How the import lists an SVD record it could not store, by the fact kind the record would have been.
+DROPPED = {"reg": "register (no peripheral or address)", "field": "field (no register or bits)"}
 HEX = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµμmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|A/V|cycles?|ppm/degC|%/degC|ppm|[VAsFHWB%]?)\s*$")
 PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "µ": -6, "μ": -6, "m": -3, "k": 3, "M": 6, "G": 9}
@@ -879,6 +882,17 @@ def _file_errors(store: Store) -> list[str]:
     return out
 
 
+def _dropped_errors(store: Store) -> list[str]:
+    listed = {r.get("field"): r for r in read_json(store.root / IMPORT).get("unhomed") or []}
+    out = []
+    for row in store.manifest.get("coverage") or []:
+        lost = listed.get(DROPPED.get(row["kind"]))
+        subject = f"{row['kind']}:" + ("" if row["of"] == "*" else f"{row['of'].partition(':')[2]}:")
+        if lost and not any(f["a"].startswith(subject) for f in store.by_kind.get(row["kind"], [])):
+            out.append(f"coverage {row['kind']} of {row['of']}: the store holds none and the import dropped {lost['count']}")
+    return out
+
+
 def paired_documents(store: Store) -> set[str]:
     return {d for i in store.manifest.get("images") or [] for d in (i.get("pairing") or {}).get("documents") or []}
 
@@ -910,7 +924,7 @@ def _checked(store: Store) -> list[str]:
     if not out:
         out = _finding_errors(store)
     if store.root is not None:
-        out += _file_errors(store)
+        out += _file_errors(store) + _dropped_errors(store)
     return out
 
 
