@@ -140,6 +140,7 @@ def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -
         fw = str(hw_request.get("fw_root", "fw"))
         hw = import_hardware(L, {**hw_request, "fw_path": str(roots[fw]) if fw in roots else hw_request.get("fw_path")})
         L.account = hw.account
+        roots = {"atlas": Path(hw_request["atlas"]), **{s["name"]: Path(s["atlas"]) for s in hw_request.get("shared") or []}, **roots}
     configs = hardware_configs(request, hw)
     images = [make_image(L, roots, request, i, hw, configs) for i in request.get("images") or []]
     exclude = tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
