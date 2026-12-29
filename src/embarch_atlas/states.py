@@ -25,11 +25,13 @@ from .serve.fresh import KEPT
 
 STATES = "states"
 KEEP = 8                    # stores: the newest, whatever their target
+KEEP_SESSIONS_S = 30 * 24 * 3600         # what replies printed and what sessions did, since each file was last written
 KEEP_CACHED = 3             # index and freshness entries beside them
 HARDWARE = "hardware"
 LOADED = "loaded.json"      # beside a store: the build it was made from
 SIGNED = "signed.json"      # beside a store a signed report cites: whoever signs puts it there, and the store is never evicted
 ANSWERS = "engineer/answers.jsonl"
+SESSION = "session"
 NO_BUILD = "no build of this target was loaded yet"
 FIELDS = {"nrf5": ("dir", "make", "target_name"), "stm32cube": ("configuration", "ioc", "project_paths", "drives"),
           "cmsis": ("configuration",)}      # what a target of atlas.toml, or a build's record, says of an image for its reader
@@ -368,7 +370,7 @@ def log(text: str) -> None:
 # ---------------------------------------------------------------- picking, checking, evicting
 
 def pick(atlas_dir: Path, repo: Path) -> Path | None:
-    """The store that answers for the repository as it is now, or None."""
+    """The store that answers for the repository as it is now, or None; of several targets', the one loaded last."""
     p = stores_mod.pick(stores_mod.load_manifests(root_of(atlas_dir)), Path(repo))
     return folder(atlas_dir, p.names[0]) if p is not None and p.matched else None
 
@@ -393,11 +395,24 @@ def evict(atlas_dir: Path, keep: int = KEEP, repo: Path | None = None) -> list[P
     ad = Path(atlas_dir)
     repo = Path(repo or project.fw_dir(ad, config_of(ad)))
     held = stores_mod.load_manifests(root_of(ad))
-    used = {p.names[0] for p in (stores_mod.pick(held, tree) for tree in checkouts(repo) if tree.is_dir()) if p is not None}
+    used = {n for p in (stores_mod.pick(held, tree) for tree in checkouts(repo) if tree.is_dir()) if p is not None for n in p.names}
     order = sorted(held, key=lambda n: ((held[n].root / st.MANIFEST).stat().st_mtime_ns, n), reverse=True)
     gone = [held[n].root for n in order[keep:] if n not in used and not (held[n].root / SIGNED).is_file()]
     for path in gone:
         shutil.rmtree(path)
+    return gone
+
+
+def forget_sessions(atlas_dir: Path, older_than: float = KEEP_SESSIONS_S) -> int:
+    """Remove the session files not written to for a month: every reply leaves one, and only its own session reads it."""
+    gone = 0
+    for path in (Path(atlas_dir) / SESSION).rglob("*"):
+        try:
+            if path.is_file() and path.stat().st_mtime < time.time() - older_than:
+                path.unlink()
+                gone += 1
+        except FileNotFoundError:       # another load removed it
+            continue
     return gone
 
 
@@ -416,13 +431,15 @@ def after_load(ad: Path, store: Path, repo: Path) -> str:
     except RefusedStore as e:
         said = f"refused by its check, so its state is not covered: {e}"
     evict(ad, KEEP, repo)
+    forget_sessions(ad)
     stores_mod.failure_of(root_of(ad)).unlink(missing_ok=True)
     held = root_of(ad) / cache.HELD_DIR
     try:
         cache.build(cache.parser().parse_args(["--stores", str(root_of(ad)), "--repo", str(repo), "--out", str(held)]))
     except (OSError, ValueError, SystemExit) as e:
         log(f"no index was left for the next server: {e}")
-    cache.prune(held, KEEP_CACHED, KEEP * 2)
+    loaded = stores_mod.load_manifests(root_of(ad))
+    cache.prune(held, KEEP_CACHED, max(KEEP, len(loaded)) * 2, max(1, len(stores_mod.by_target(loaded))))
     from . import steer
     steer.write_boundary(store, repo)
     return said
@@ -444,7 +461,7 @@ def cmd_states(args) -> int:
             print("\n".join(f"evicted {p.name}" for p in evict(ad, KEEP, repo)) or "nothing to evict")
         elif args.action == "pick":
             p = stores_mod.pick(stores_mod.load_manifests(root_of(ad)), repo)
-            print(p.names[0] if p and p.matched else f"not covered: {p.why if p else 'no store is loaded'}")
+            print("\n".join(p.names) if p and p.matched else f"not covered: {p.why if p else 'no store is loaded'}")
         else:
             refused = 0
             for name, root in stores_mod.store_dirs(root_of(ad)).items():

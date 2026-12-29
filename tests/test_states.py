@@ -229,3 +229,14 @@ def test_gate_d10_edit_ask_build_ask(kelp):
     run(kelp, "load", "--build-dir", str(z.bench(kelp)))
     after = session(kelp)
     assert "=750" in after and "=500" not in after and "stale(" not in after
+
+
+def test_a_load_forgets_the_sessions_of_a_month_ago_and_keeps_the_rest(kelp):
+    printed = kelp["atlas"] / "session" / "printed"
+    printed.mkdir(parents=True)
+    for name, days in (("old", 31), ("new", 29)):
+        (printed / f"{name}.json").write_text("{}")
+        when = time.time() - days * 24 * 3600
+        os.utime(printed / f"{name}.json", (when, when))
+    states.after_load(kelp["atlas"], load(kelp), kelp["fw"])
+    assert [p.name for p in printed.iterdir()] == ["new.json"]

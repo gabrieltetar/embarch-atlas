@@ -2244,6 +2244,9 @@ class Image:
                 continue
             self.ioc_pin_lines(pin, subject, keys)
             configured.add(subject)
+        left = len(self.sources) - len(self.compiled)
+        unread = (f"{left} compiled source files lie outside the given trees" if left else
+                  "" if self.compiled else "the build kept no compile commands, so no source file was read")
         part = self.ctx.image.get("part") or (self.hw.part if self.hw else None)
         for pad in sorted((x for x in self.L.facts.values() if x["kind"] == "pad" and x["v"].get("part") == part and x["v"].get("chip_pin")
                            and x["v"].get("net")), key=lambda x: x["a"]):
@@ -2253,7 +2256,9 @@ class Image:
             configured.add(subject)
             port = re.match(r"^P([A-Z])\d+$", gpio_token(str((self.L.get(subject) or {"v": {}})["v"].get("name", ""))))
             for setting in st.contract()["frame"]["pin"]["required"]:
-                if self.unresolved:
+                if unread:
+                    self.use_gap("pin", subject, setting, unread + ": one of them may configure this pin", searched)
+                elif self.unresolved:
                     self.use_gap("pin", subject, setting, "a GPIO init call in the code could not be resolved to its pins: "
                                  + "; ".join(sorted(set(self.unresolved))), searched)
                 else:

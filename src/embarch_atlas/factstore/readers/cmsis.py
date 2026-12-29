@@ -45,6 +45,7 @@ CODE_SECTION = re.compile(r"^\.text\.(.+)$")
 DATA_SECTION = re.compile(r"^\.(?:rodata|data|bss)\.(.+)$")
 SKIP_SECTION = re.compile(r"^\.(?:group|debug|comment|ARM|stab)")
 MAP_SECTION = re.compile(r"^ (\.\S+)(?:\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)\s+(\S.*))?$")
+UNPLACED = re.compile(r"\.(debug|zdebug|comment|group|stab|note\.GNU-stack|ARM\.attributes|line\b|gnu\.lto)")   # not in memory: listed from address 0, over the code
 MAP_PLACED = re.compile(r"^\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)\s+(\S.*)$")
 MAP_SYMBOL = re.compile(r"^\s+(0x[0-9a-f]+)\s+([A-Za-z_$.][\w$.]*)\s*$")
 MAP_REGION = re.compile(r"^(\S+)\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)(?:\s+(\S+))?\s*$")
@@ -263,7 +264,7 @@ class LinkMap:
         discarded, _, rest = text.partition("\nMemory Configuration")
         memory, _, layout = rest.partition("\nLinker script and memory map")
         self.discarded = self._sections(discarded.partition("Discarded input sections")[2])
-        self.placed = [p for p in self._sections(layout) if p.size]
+        self.placed = [p for p in self._sections(layout) if p.size and not UNPLACED.match(p.name)]
         self.placed.sort(key=lambda p: (p.addr, p.size))
         self.starts = [p.addr for p in self.placed]
         self.ends = list(itertools.accumulate((p.addr + p.size for p in self.placed), max))      # nothing up to k reaches further

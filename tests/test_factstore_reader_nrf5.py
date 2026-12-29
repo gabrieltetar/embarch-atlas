@@ -12,6 +12,7 @@ import factstore_translation as tl
 import test_factstore_hwimport as hw
 from embarch_atlas.factstore import readers
 from embarch_atlas.factstore import store as st
+from embarch_atlas.factstore.readers import cmsis
 from embarch_atlas.factstore.readers import nrf5_sdk as nrf
 
 HOST = {"gcc": shutil.which("gcc"), "c++": shutil.which("g++"), "readelf": shutil.which("readelf")}
@@ -394,6 +395,31 @@ def test_a_clock_source_write_names_the_source_clock_and_its_frequency(clocked_s
 
 
 @needs_host
+def test_the_clocks_are_read_when_the_caller_names_no_folder_of_documents(clocked_store, tmp_path):
+    p, store = clocked_store
+    nrf._CACHE.clear()
+    bare = readers.build({k: v for k, v in p["roots"].items() if k != "atlas"}, p["request"], tmp_path / "bare")
+    assert {f["a"] for f in bare.facts} == {f["a"] for f in store.facts}
+
+
+def test_a_debug_section_listed_from_address_zero_names_no_object(tmp_path):
+    text = """
+Memory Configuration
+
+Linker script and memory map
+
+ .text          0x0000000000009ce0      0x9d8 /tools/libshore.a(unwind.o)
+ .debug_info    0x0000000000009000     0x2000 _out/kelp.c.o
+ .debug_str     0x0000000000009f30      0x112 _out/kelp.c.o
+ .comment       0x0000000000009f31       0x7e _out/kelp.c.o
+"""
+    path = tmp_path / "kelp.map"
+    path.write_text(text)
+    placed = cmsis.LinkMap(path)
+    assert placed.at(0x9f88).obj == "/tools/libshore.a(unwind.o)" and placed.at(0x9100) is None
+
+
+@needs_host
 def test_an_enable_write_is_a_peripheral_line_and_its_clock_is_not_applicable_on_the_no_gate_trait(clocked_store):
     _, store = clocked_store
     assert held(store, "use:kelp:periph:UARTX#enabled")["v"]["value"] is True
@@ -436,6 +462,9 @@ def test_a_unit_that_does_not_preprocess_is_named_and_withholds_what_it_could_ho
     said = import_record(tmp_path / "store")
     assert any("did not preprocess" in r["reason"] for r in said["withheld"] if r["kind"] == "sym")
     assert "kelp/broken.c" in json.dumps(said["unhomed"])
+    pins = [f for f in store.select(kind="use") if f["v"].get("aspect") == "pin"]
+    assert not [f for f in pins if f["status"] == "absent"], "a source nobody read may configure the pin"
+    assert any("kelp/broken.c" in f["gap"]["reason"] for f in pins if f["status"] == "gap")
     assert held(store, "unit:kelp:kelp%2Fbroken.c" if store.get("unit:kelp:kelp%2Fbroken.c") else "unit:kelp:kelp/broken.c")["v"]["linked"] is False
 
 

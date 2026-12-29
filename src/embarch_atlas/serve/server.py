@@ -24,6 +24,7 @@ DEFAULT_ROWS = 12
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
 ROOTS_SHOWN = 2
+CONFIGS_SHOWN = 2
 
 
 def root_of(source: Mapping[str, Any]) -> str:
@@ -74,6 +75,7 @@ class Server:
             found = self._views.get(key) or (p, Index(p))
         state = found[0]
         state.names, state.head, state.label, state.held_labels, state.why = list(p.names), p.head, p.label, list(p.held_labels), p.why
+        state.without = list(p.without)
         self._views = {**dict(list(self._views.items())[-1:]), key: found}      # the last two: a build and the edit after it take turns
         return found
 
@@ -96,8 +98,7 @@ class Server:
                 state, _ = self.view()
                 if state is not None and state.primary is not None:
                     self.fresh.refresh()
-                    for s in state.stores:
-                        self.fresh.checker(s)
+                    self.fresh.checker(state.primary)
             except Exception:
                 pass
 
@@ -107,8 +108,17 @@ class Server:
             return f"{head}: no store at this commit; hardware from {state.label}"
         changed = stores_mod.tracked_changes(self.repo)
         if not changed:
-            return f"{head}, clean"
-        return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN])
+            return f"{head}, clean{self.missing(state)}"
+        return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN]) + self.missing(state)
+
+    @staticmethod
+    def configs_text(state: stores_mod.State, image: str | None) -> str | None:
+        held = state.configs(image)
+        return f"all {len(held)}" if len(held) > CONFIGS_SHOWN else ", ".join(held) or None
+
+    def missing(self, state: stores_mod.State) -> str:
+        """The targets this state does not cover: without them named, a name only they hold reads as one that does not exist."""
+        return f"; not covered: {', '.join(state.without)}" if state.without else ""
 
     def run(self, name: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
         return lookups.walk_under(ix, lookups.LOOKUPS[name](ix, **{k: v for k, v in args.items() if k != "offset"}), args.get("image"))
@@ -128,16 +138,22 @@ class Server:
                 ans.log_miss(self.miss_path, a, {})
                 return f"end: {a.end} (logged)\n-- {self.record(name, None, None, None, [])}", False
             self.fresh.refresh()
+            given = str(args.get("image") or "").strip()
+            image = state.image_named(given) if given else None
+            if given and state.matched and image is None:
+                return f"no image {given!r} at this state: it holds {', '.join(state.image_ids())}{self.missing(state)}", True
+            if image:
+                args["image"] = image
             try:
                 a = self.run(name, args, ix)
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args
-            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(), self.state_text(state))
+            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), self.configs_text(state, image), state.image_ids(), self.state_text(state))
             lines = ans.lines(a, ctx, args.get("offset", 0))
             entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
             image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
-            record = self.record(name, state, image, ctx.config, entries)
+            record = self.record(name, state, image, state.config(image), entries)
             stale = {p for e in entries for p in e["files"]}
             text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, self.unchecked(state, entries), record)])
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
@@ -146,20 +162,21 @@ class Server:
     def unchecked(self, state: stores_mod.State, entries: list[dict]) -> str:
         """The roots whose files could not be compared, when what this reply printed rests on one: how many there are, and the two most of
         it rests on."""
-        roots = {r for s in state.stores for r in self.fresh.checker(s).unchecked}
+        facts = [f for e in entries if (f := state.get(e["a"]))]
+        roots = {r for s in {id(s): s for s in map(state.store_of, facts)}.values() for r in self.fresh.checker(s).unchecked}
         failed = sorted(r for r in roots if r.startswith("all: "))
         if failed:
             return failed[0]
         under: collections.Counter[str] = collections.Counter()
-        for f in (state.get(e["a"]) for e in entries):
-            s = state.store_of(f) if f else None
-            if s is not None:
-                under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
+        for f in facts:
+            s = state.store_of(f)
+            under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
         return f"{len(roots)} roots, here " + ", ".join(sorted(under, key=lambda r: (-under[r], r))[:ROOTS_SHOWN]) if under else ""
 
     def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict]) -> str:
         """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries."""
-        held = state.primary.manifest["state"]["id"] if state is not None and state.primary is not None else None
+        store = next((s for s in state.stores if image in stores_mod.built_images(s)), state.primary) if state is not None else None
+        held = store.manifest["state"]["id"] if store is not None else None
         return printed.write(self.stores_dir.parent, tool, held, image, config, entries)
 
 

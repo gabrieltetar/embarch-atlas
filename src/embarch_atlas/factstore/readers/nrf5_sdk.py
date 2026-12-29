@@ -1646,6 +1646,7 @@ def hal_events(an: Analysis) -> list[Event]:
 REQUIRED = ("function", "direction", "drive", "pull")
 NA_REASON = "a supply, decoupling, crystal, antenna, debug or USB pin: neither P0 nor P1 has a PIN_CNF for it, so no image configures it"
 GAP_OPEN = "no write that resolves statically sets it, and writes the reader could not resolve could: "
+GAP_UNREAD = "{n} source files did not preprocess, the first {unit}: one of them may configure this pin"
 ROLE_BY_SUFFIX = ((CXX_UNIT + C_UNIT + ASM_UNIT, "tu"), ((".h", ".hpp"), "header"), ((".ld",), "linker"), ((".mk", "Makefile"), "makefile"))
 
 
@@ -1773,7 +1774,10 @@ def emit_pins(e: Emitter) -> dict[str, int]:
                 continue
             if row is None:
                 opened = cnf_open if setting != "function" else fn_open
-                if opened:
+                if an.ex.failed:
+                    L.gap(a, v, GAP_UNREAD.format(n=len(an.ex.failed), unit=an.ex.failed[0]), [dep], image=e.image_id)
+                    counts["gap"] = counts.get("gap", 0) + 1
+                elif opened:
                     L.gap(a, v, GAP_OPEN + ", ".join(opened[:4]) + (f" and {len(opened) - 4} more" if len(opened) > 4 else ""), [dep],
                           image=e.image_id)
                     counts["gap"] = counts.get("gap", 0) + 1

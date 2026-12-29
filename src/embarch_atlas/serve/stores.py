@@ -1,8 +1,9 @@
-"""Which fact store answers: exactly one, for the state the firmware repository is in now.
+"""Which fact stores answer: one of each firmware target, for the state the firmware repository is in now.
 
 A store's label is `<commit12>`, or `<commit12>+<digest>` for a tree with edits: `tree_key` of the tree it was built from. The pick is
 the working tree's store, else its commit's, else one of another edit at the same commit (each fact then says whether the tree still
-agrees); else no firmware plane, and the newest store serves its hardware. A store its check refuses is never served.
+agrees); else no firmware plane, and the newest store serves its hardware. A store its check refuses is never served. Targets at one state are
+served together: the hardware once, the firmware facts under each target's own images.
 """
 from __future__ import annotations
 
@@ -174,9 +175,28 @@ def newest(stores: Mapping[str, st.Store]) -> list[str]:
     return [max(held, key=when)] if held else []
 
 
+def target_of(store: st.Store) -> str:
+    """The target a store was built of. A store that names none is told apart by its images."""
+    return str(store.manifest.get("target") or ",".join(sorted(built_images(store))))
+
+
+def built_images(store: st.Store) -> list[str]:
+    return [i["id"] for i in store.manifest.get("images") or [] if i.get("built") and i.get("id")]
+
+
+def default_config(store: st.Store) -> str | None:
+    """The hardware configuration a store's facts are read in."""
+    paired = [i for i in store.manifest.get("images") or [] if i.get("pairing", {}).get("default")]
+    if paired:
+        return min(paired, key=lambda i: i["id"])["pairing"]["default"]
+    hw = store.manifest.get("hardware") or []
+    return hw[0]["id"] if hw else None
+
+
 @dataclass
 class State:
-    """What one store holds for the repository as it is now: every plane, or without a store of its firmware the hardware alone."""
+    """What the stores of one state hold for the repository as it is now: every plane, or without a store of its firmware the hardware
+    alone. A fact two stores hold is served once, from the one loaded last."""
     names: list[str]
     stores: list[st.Store]
     head: str | None
@@ -184,39 +204,62 @@ class State:
     matched: bool
     held_labels: list[str]
     why: str | None = None
+    without: list[str] = field(default_factory=list)
     facts: list[dict] = field(default_factory=list)
     by_address: dict[str, list[dict]] = field(default_factory=dict)
     by_kind: dict[str, list[dict]] = field(default_factory=dict)
     findings: list[dict] = field(default_factory=list)
+    owner: dict[str, int] = field(default_factory=dict)     # by fact or finding key: the store it is served from, when not the first
 
     def __post_init__(self) -> None:
-        active = self.config()
-        for f in self.primary.facts:
-            configs = (f.get("scope") or {}).get("configs")
-            if (configs and active not in configs) or (f.get("plane") in FIRMWARE_PLANES and not self.matched):
-                continue
-            self.facts.append(f)
-            self.by_address.setdefault(f["a"], []).append(f)
-            self.by_kind.setdefault(f["kind"], []).append(f)
-        self.findings = list(self.primary.findings) if self.matched else []
+        for n, store in enumerate(self.stores):
+            if n:
+                share(self.primary, store)
+            active, before = default_config(store), set(self.by_address)
+            for f in store.facts:
+                configs = (f.get("scope") or {}).get("configs")
+                if (configs and active not in configs) or (f.get("plane") in FIRMWARE_PLANES and not self.matched) or f["a"] in before:
+                    continue
+                if n:
+                    self.owner[st.fact_key(f)] = n
+                self.facts.append(f)
+                self.by_address.setdefault(f["a"], []).append(f)
+                self.by_kind.setdefault(f["kind"], []).append(f)
+            known = {finding_id(g) for g in self.findings}
+            for g in store.findings if self.matched else ():
+                if finding_id(g) not in known:
+                    self.findings.append(g)
+                    if n:
+                        self.owner[finding_id(g)] = n
 
     @property
     def primary(self) -> st.Store:
         return self.stores[0]
 
     def images(self) -> list[dict]:
-        built = [i for i in self.primary.manifest.get("images") or [] if i.get("built")] if self.matched else []
-        return sorted(built, key=lambda i: i["id"])
+        return sorted((i for i in self.all_images() if i.get("built")), key=lambda i: i["id"]) if self.matched else []
+
+    def all_images(self) -> list[dict]:
+        return [i for s in self.stores for i in s.manifest.get("images") or []]
 
     def image_ids(self) -> list[str]:
         return [i["id"] for i in self.images()]
 
-    def config(self) -> str | None:
-        paired = [i for i in self.primary.manifest.get("images") or [] if i.get("pairing", {}).get("default")]
-        if paired:
-            return min(paired, key=lambda i: i["id"])["pairing"]["default"]
-        hw = self.primary.manifest.get("hardware") or []
-        return hw[0]["id"] if hw else None
+    def image_named(self, text: str) -> str | None:
+        """The image an argument names: its id, its bare name, or a target of one image."""
+        low = text.strip().lower()
+        ids = {i.lower(): i for i in self.image_ids()}
+        of_target = {target_of(s).lower(): built_images(s) for s in self.stores}
+        alone = of_target.get(low) or []
+        return ids.get(low) or ids.get(f"img:{low}") or (alone[0] if len(alone) == 1 else None)
+
+    def config(self, image: str | None = None) -> str | None:
+        """The configuration of an image, else the one of every store; the first store's when they differ."""
+        return default_config(next((s for s in self.stores if image in built_images(s)), self.primary))
+
+    def configs(self, image: str | None = None) -> list[str]:
+        held = [self.config(image)] if image else [default_config(s) for s in self.stores]
+        return sorted({c for c in held if c})
 
     def get(self, address: str) -> dict | None:
         rows = self.by_address.get(address) or []
@@ -226,10 +269,29 @@ class State:
         return list(self.by_address.get(address) or [])
 
     def store_of(self, fact: Mapping[str, Any]) -> st.Store:
-        return self.primary
+        """The store a fact, or a finding or its row, is served from."""
+        return self.stores[self.owner.get(finding_id(fact) if fact.get("key") else st.fact_key(fact), 0)]
 
     def content(self) -> str:
         return content_key(self.stores, self.matched)
+
+
+def finding_id(g: Mapping[str, Any]) -> str:
+    """A finding of one image: two images may each have one of the same rule, configuration and subject."""
+    return f"{g['key']}|{g.get('image') or (g.get('scope') or {}).get('image') or '*'}"
+
+
+def share(first: st.Store, other: st.Store) -> None:
+    """Hold what two stores state alike once: the hardware is most of a store, and the same in every target's."""
+    def same(f: dict) -> dict:
+        return next((g for g in first.by_address.get(f["a"], ()) if g == f), f)
+    if any(f.get("plane") not in FIRMWARE_PLANES for f in other.facts):
+        swap = {id(f): same(f) for f in other.facts if f.get("plane") not in FIRMWARE_PLANES}
+        other.facts = [swap.get(id(f), f) for f in other.facts]
+        for index in (other.by_address, other.by_kind):
+            for key, rows in index.items():
+                index[key] = [swap.get(id(f), f) for f in rows]
+    other.sources = {k: first.sources[k] if first.sources.get(k) == s else s for k, s in other.sources.items()}
 
 
 def content_key(stores: Iterable[st.Store], matched: bool) -> str:
@@ -238,12 +300,13 @@ def content_key(stores: Iterable[st.Store], matched: bool) -> str:
 
 @dataclass
 class Pick:
-    names: list[str]            # one store
+    names: list[str]            # one store a target, the one loaded last first
     head: str | None
     label: str
     matched: bool               # it holds the firmware plane of the repository as it is now
     held_labels: list[str]      # the states held; when none matches, the last one ends with `why` in brackets
     why: str | None = None      # what to do when it does not
+    without: list[str] = field(default_factory=list)       # targets held at other states only, or refused by the check
 
 
 def at_state(stores: Mapping[str, st.Store], repo: Path, head: str, aliases: Mapping[str, str]) -> list[str]:
@@ -254,6 +317,23 @@ def at_state(stores: Mapping[str, st.Store], repo: Path, head: str, aliases: Map
     tree = [n for n, x in labels.items() if x in (key, keys.get(x.partition(EDITED)[0]))]
     return tree or [n for n, x in labels.items() if resolves_to(repo, x, head, aliases)] \
         or [n for n, x in labels.items() if x.startswith(head[:12] + EDITED)]
+
+
+def by_target(stores: Mapping[str, st.Store]) -> dict[str, dict[str, st.Store]]:
+    out: dict[str, dict[str, st.Store]] = {}
+    for n, s in stores.items():
+        if has_firmware(s):
+            out.setdefault(target_of(s), {})[n] = s
+    return out
+
+
+def order(stores: Mapping[str, st.Store], names: Iterable[str]) -> list[str]:
+    """The names, the store loaded last first."""
+    left, out = {n: stores[n] for n in names}, []
+    while left:
+        out += newest(left)
+        del left[out[-1]]
+    return out
 
 
 def failure_of(folder: Path) -> Path:
@@ -281,9 +361,19 @@ def pick(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str] 
         return None
     head = commit_of(repo)
     held = sorted({label_of(s) for s in stores.values() if has_firmware(s)})
-    at = newest({n: stores[n] for n in at_state(stores, repo, head or "", dict(aliases or {}))}) if head else []
-    if at and at[0] not in refused:
-        return Pick(at, head, label_of(stores[at[0]]), True, held)
+    targets = by_target(stores)
+    last = {t: newest({n: s[n] for n in at_state(s, repo, head, dict(aliases or {}))}) for t, s in targets.items()} if head else {}
+    at, taken = [], set()
+    for name in order(stores, (n for names in last.values() for n in names)):
+        images = set(built_images(stores[name]))
+        if not images & taken:          # an image two targets both have is the one loaded last
+            at.append(name)
+            taken |= images
+    good = [n for n in at if n not in refused]
+    if good:
+        without = sorted([f"{t} (no store at this state)" for t in targets if not last[t]]
+                         + [f"{target_of(stores[n])} (its store is refused: {refused[n]})" for n in at if n in refused])
+        return Pick(good, head, label_of(stores[good[0]]), True, held, without=without)
     why = f"the check refuses the store of this state: {refused[at[0]]}" if at else build_that_loads(stores, repo)
     names = newest({n: s for n, s in stores.items() if n not in refused})
     held = [*held[:-1], f"{held[-1] if held else 'no commit'} ({why})"]
@@ -299,11 +389,10 @@ def select(stores: Stores, repo: Path, aliases: Mapping[str, str] | None = None)
             for name, reason in refused.items():
                 sys.stderr.write(f"embarch-atlas serve: the store {name} is not served: {reason}\n")
             return None
-        name = p.names[0]
-        reason = refusal(held[name].root, lambda: stores[name])
-        if reason is None:
-            return State(p.names, [stores[name]], p.head, p.label, p.matched, p.held_labels, p.why)
-        refused[name] = reason
+        found = {n: reason for n in p.names if (reason := refusal(held[n].root, lambda: stores[n])) is not None}
+        if not found:
+            return State(p.names, [stores[n] for n in p.names], p.head, p.label, p.matched, p.held_labels, p.why, p.without)
+        refused.update(found)
 
 
 def parse_pairs(items: Iterable[str]) -> dict[str, str]:
