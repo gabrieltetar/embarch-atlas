@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agenteval import answer, arms, golden, runner
 from agenteval import sandbox as S
-from agenteval_plan import StubJudge, calls, golden_copy, make_config, write_plan
+from agenteval_plan import REPO, StubJudge, calls, golden_copy, make_config, write_plan
 from agenteval_project import make_project
 
 
@@ -107,7 +107,7 @@ def test_the_stub_run_writes_the_expected_runs_and_retries_a_killed_run_once(env
     recs = runner.read_runs(results / "runs.jsonl")
     hang = [r for r in recs if r["run_id"] == "pl1-dk-02.A.sonnet.r1"]
     assert [(r["attempt"], r["status"], r["cause"], r["final"]) for r in hang] == [
-        (1, "invalid", "timeout", False), (2, "valid", None, True)]
+        (1, "capped", "timeout", False), (2, "valid", None, True)]
     esc = [r for r in recs if r["run_id"] == "pl1-ds-01.A.sonnet.r1"]
     assert [(r["attempt"], r["cause"], r["final"]) for r in esc] == [(1, "escaped", False), (2, "escaped", True)]
     assert esc[-1]["escapes"] == [str(g)]
@@ -175,10 +175,13 @@ def test_classify_names_each_cause():
     cases = [
         (s([init(servers=["embarch-atlas"]), result("x")]), ok, [], False, B, ("valid", None)),
         (s([init(servers=["embarch-atlas"]), result("x")]), ok, ["/x"], False, B, ("invalid", "escaped")),
-        (s([init()]), ok, [], True, Aarm, ("invalid", "timeout")),
+        (s([init()]), ok, [], True, Aarm, ("capped", "timeout")),
+        (s([init()]), ok, ["/x"], True, Aarm, ("capped", "timeout")),
+        (s([init(), result("x")]), ok, [], True, Aarm, ("valid", None)),
+        (s([init(), result("x")]), ok, ["/x"], True, Aarm, ("invalid", "escaped")),
         (s([init()]), ok, [], False, Aarm, ("invalid", "harness")),
-        (s([init(), result("", subtype="error_max_budget_usd", is_error=True)]), none, [], False, Aarm, ("invalid", "budget")),
-        (s([init(), result("", subtype="error_max_turns", is_error=True)]), none, [], False, Aarm, ("invalid", "turns")),
+        (s([init(), result("", subtype="error_max_budget_usd", is_error=True)]), none, [], False, Aarm, ("capped", "budget")),
+        (s([init(), result("", subtype="error_max_turns", is_error=True)]), none, [], False, Aarm, ("capped", "turns")),
         (s([init(), result("", subtype="error_during_execution", is_error=True)]), none, [], False, Aarm, ("invalid", "api-error")),
         (s([init(), result("x")]), ok, [], False, B, ("invalid", "mcp-missing")),
         (s([init(tools=["Read", "mcp__embarch-atlas__why"]), result("x")]), ok, [], False, Aarm, ("invalid", "harness")),
@@ -252,9 +255,9 @@ def test_an_overlay_run_hides_the_golden_set_and_keeps_writes_in_the_layer(tmp_p
         r.cfg.config_dir = t["cfg"]
         assert r.run() == 0
         f = finals(root / "results")
-        esc = f["pl1-ds-01.A.sonnet.r1"]
-        assert esc["verdict"] == "invalid" and esc["cause"] == "escaped", (esc["detail"], esc["exit"])
-        stream = (root / "results" / "runs" / "pl1-ds-01.A.sonnet.r1" / "a2" / "stream.jsonl").read_text()
+        hid = f["pl1-ds-01.A.sonnet.r1"]
+        assert (hid["status"], hid["escapes"], hid["hidden_reads"], hid["attempt"]) == ("valid", [], [str(g)], 1), hid["detail"]
+        stream = (root / "results" / "runs" / "pl1-ds-01.A.sonnet.r1" / "a1" / "stream.jsonl").read_text()
         assert "secret" not in stream and "FileNotFoundError" in stream
         b = f["pl1-pn-01.B.sonnet.r1"]
         assert b["verdict"] == "correct" and b["sandbox"] == "overlay"
@@ -276,3 +279,114 @@ def test_a_run_whose_prompt_changed_is_run_again(env, tmp_path):
     assert len(calls(tmp_path)) == n + 2 and "22 finished, 2 to run" in logs[0]
     f = finals(results)
     assert f["pl1-xb-01.B.sonnet.r1"]["prompt_sha256"] != "0" * 64 and f["pl1-xb-01.B.sonnet.r1"]["attempt"] == 1
+
+
+def test_a_run_is_classed_by_its_result_and_a_capped_run_is_kept_apart(env, tmp_path, monkeypatch):
+    from agenteval import report
+    from agenteval_plan import LOOKUP, RIGHT, block
+    t, g, results = env
+    gs = golden.load(g)
+    text = {q["id"]: answer.question_text(q) for q in gs.questions}
+    plan = write_plan(tmp_path, g, results, extra={text["pl1-pn-01"]: {
+        "A": {"answer": block(RIGHT["pl1-pn-01"]), "hang_after_result": True},
+        "B": {"answer": block(RIGHT["pl1-pn-01"], label="deterministic"), "tools": [LOOKUP], "hang": True}}})
+    monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
+    r = make(t, g, results)
+    r.questions = [q for q in r.questions if q["id"] == "pl1-pn-01"]
+    r.qby = {q["id"]: q for q in r.questions}
+    assert r.run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    a = [x for x in recs if x["run_id"] == "pl1-pn-01.A.sonnet.r1"]
+    assert [(x["attempt"], x["exit"], x["status"], x["verdict"]) for x in a] == [(1, None, "valid", "correct")]
+    b = [x for x in recs if x["run_id"] == "pl1-pn-01.B.sonnet.r1"]
+    assert [(x["attempt"], x["status"], x["cause"], x["final"], x["verdict"]) for x in b] == [
+        (1, "capped", "timeout", False, "invalid"), (2, "capped", "timeout", True, "wrong")]
+    rows = {line.split(" | ")[0]: line.split(" | ") for line in report.render(recs, gs).splitlines()
+            if line.startswith(("| A | sonnet |", "| B | sonnet |")) and line.count("|") > 15}
+    assert rows["| A"][-3:] == ["0", "0", "0 |"] and rows["| B"][-3:] == ["1", "0", "0 |"]
+    assert rows["| B"][4] == "0" and rows["| B"][6] == "1" and rows["| B"][-4] == "-"
+
+
+def test_a_resume_across_a_changed_state_is_refused_by_name(env, tmp_path, monkeypatch):
+    t, g, results = env
+    assert make(t, g, results).run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    harness = runner.source_state(runner.HARNESS)
+    assert harness and {(r["harness_commit"], r["cli_version"]) for r in recs} == {(harness, "0.0.1 (Claude Code)")}
+    assert {r["atlas_src_commit"] for r in recs} == {runner.source_state(REPO / "src")} != {None}
+    n = len(calls(tmp_path))
+    monkeypatch.setenv("STUB_VERSION", "0.0.2")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert "refused: resume refused: the CLI version is 0.0.2 (Claude Code), the stored runs have 0.0.1 (Claude Code)" in logs
+    assert "the CLI version is 0.0.2" in make(t, g, results).dry_run()
+    monkeypatch.delenv("STUB_VERSION")
+    for key, value, said in (("system_sha256", "0" * 64, "arm A's system prompt sha256 is "),
+                             ("harness_commit", "f" * 40, f"the harness commit is {harness}, the stored runs have "),
+                             ("atlas_src_commit", "e" * 40, "arm A's atlas source is at ")):
+        (results / "runs.jsonl").write_text("".join(json.dumps(dict(r, **{key: value}) if r["arm"] == "A" else r) + "\n" for r in recs))
+        logs = []
+        assert make(t, g, results, logs).run() == 2, key
+        assert any(said in line and value in line for line in logs), (key, logs)
+    (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    assert make(t, g, results).run() == 0 and len(calls(tmp_path)) == n
+
+
+def test_a_declared_harness_change_is_resumed_and_any_other_is_refused(env, tmp_path, monkeypatch):
+    import hashlib
+    from agenteval_project import git
+    t, g, results = env
+    h = tmp_path / "harness"
+    (h / "scripts" / "agenteval").mkdir(parents=True)
+    rule = h / "scripts" / "agenteval" / "rule.py"
+    table = h / "scripts" / "agenteval" / runner.CHANGES_FILE
+
+    def commit(msg):
+        git(h, "add", "-A")
+        git(h, "commit", "-q", "-m", msg)
+        return git(h, "rev-parse", "HEAD").strip()
+
+    git(h, "init", "-q", "-b", "main")
+    rule.write_text("RULE = 1\n")
+    c1 = commit("one")
+    monkeypatch.setattr(runner, "HARNESS", h / "scripts")
+    assert make(t, g, results).run() == 0
+    recs = runner.read_runs(results / "runs.jsonl")
+    assert {r["harness_commit"] for r in recs} == {c1}
+    n = len(calls(tmp_path))
+    rule.write_text("RULE = 2\n")
+    c2 = commit("two")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert f"refused: resume refused: the harness commit is {c2}, the stored runs have {c1}" in logs
+    sha = hashlib.sha256(b"RULE = 2\n").hexdigest()
+    table.write_text(f'[[change]]\nfrom = "{c1}"\nwhy = "the rule moved; nothing a run executes changed"\n\n'
+                     f'[change.files]\n"agenteval/rule.py" = "{sha}"\n')
+    commit("declared")
+    logs = []
+    assert make(t, g, results, logs).run() == 0 and len(calls(tmp_path)) == n
+    dry = make(t, g, results).dry_run()
+    assert f"harness: the stored runs at {c1[:12]} are resumed by this harness under {runner.CHANGES_FILE}: the rule moved" in dry
+    assert "refused" not in dry
+    rule.write_text("RULE = 3\n")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any("resume refused: the harness commit is" in l and "-dirty-" in l and l.endswith(f"the stored runs have {c1}") for l in logs), logs
+    rule.write_text("RULE = 2\n")
+    (h / "scripts" / "agenteval" / "other.py").write_text("X = 1\n")
+    commit("other")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: changed but not declared: agenteval/other.py" in l for l in logs), logs
+    (h / "scripts" / "agenteval" / "other.py").unlink()
+    rule.write_text("RULE = 4\n")
+    commit("again")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: changed again since the declaration: agenteval/rule.py" in l for l in logs), logs
+    rule.write_text("RULE = 1\n")
+    commit("back")
+    logs = []
+    assert make(t, g, results, logs).run() == 2
+    assert any(f"{c1}: declared but unchanged: agenteval/rule.py" in l for l in logs), logs
+    assert len(calls(tmp_path)) == n

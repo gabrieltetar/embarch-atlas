@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agenteval import golden, judge, multihop, report, runner
+from agenteval import caserunner, gates, golden, judge, multihop, report, runner
 
 
 def cmd_golden(a) -> int:
@@ -28,15 +28,17 @@ def make_runner(a, judging: bool = True) -> runner.Runner:
     if getattr(a, "parallel", None):
         cfg.parallel = a.parallel
     gs = golden.load(cfg.golden)
-    qs = gs.pilot() if getattr(a, "pilot", False) else gs.questions
+    splits = a.splits.split(",") if getattr(a, "splits", None) else cfg.splits
+    pool = gs.in_splits(splits)
+    qs = [q for q in pool if q.get("pilot")] if getattr(a, "pilot", False) else pool
     if getattr(a, "questions", None):
         want = set(a.questions.split(","))
-        qs = [q for q in gs.questions if q["id"] in want]
+        qs = [q for q in pool if q["id"] in want]
     arms = a.arms.split(",") if getattr(a, "arms", None) else cfg.arms
     models = a.models.split(",") if getattr(a, "models", None) else cfg.models
     repeats = a.repeats if getattr(a, "repeats", None) else (1 if getattr(a, "pilot", False) else cfg.repeats)
-    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if judging else None
-    return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging)
+    caller = judge.claude_caller(cfg.claude, runner.agent_env(cfg), cfg.model_ids) if judging else None
+    return runner.Runner(cfg, gs, arms, models, repeats, qs, judge_caller=caller, judging=judging, splits=splits)
 
 
 def cmd_run(a) -> int:
@@ -63,11 +65,19 @@ def append_judged(path: Path, rid: str, model: str, j: judge.Judgement) -> None:
         f.write(json.dumps({"run_id": rid, "model": model, "judgement": j.to_json()}) + "\n")
 
 
+def second_look_picks(cfg: runner.Config, qby: dict[str, dict], finals: dict[str, dict],
+                      first: dict[str, dict]) -> tuple[list[str], set[str]]:
+    trusted = report.first_wrong_trusted(finals, first, qby, cfg.own_label_arms)
+    rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"], "model_alias": finals[rid]["model_alias"],
+             "judge": j, "wrong_trusted": rid in trusted} for rid, j in first.items()]
+    return judge.second_look_ids(rows), trusted
+
+
 def cmd_grade(a) -> int:
     r = make_runner(a, judging=True)
     cfg, gs = r.cfg, r.gs
     qby = gs.by_id()
-    raw = runner.read_runs(cfg.runs_path)
+    raw = runner.stored_runs(cfg)
     finals = runner.final_records(raw)
     path = cfg.results / "judged.jsonl"
     judged = report.load_judged(path)
@@ -85,39 +95,42 @@ def cmd_grade(a) -> int:
         first = report.first_judgements(raw, judged, cfg.judge_model)
     looked = 0
     if a.second_look:
-        rows = [{"run_id": rid, "qid": finals[rid]["qid"], "arm": finals[rid]["arm"],
-                 "model_alias": finals[rid]["model_alias"], "judge": j} for rid, j in first.items()]
-        for rid in judge.second_look_ids(rows):
+        picks, trusted = second_look_picks(cfg, qby, finals, first)
+        print(f"second look: {len(picks)} runs picked, {len(trusted)} of them wrong under a trusted label")
+        for rid in picks:
             if cfg.second_model not in judged.get(rid, {}):
                 rec = finals[rid]
                 j = judge.judge(qby[rec["qid"]], rec["answer"], rec.get("final_text") or "", cfg.second_model, r.judge_caller, cache)
                 append_judged(path, rid, cfg.second_model, j)
                 looked += 1
         judged = report.load_judged(path)
-    regraded = report.regrade(finals, gs, judged, cfg.judge_model)
+    regraded = report.regrade(finals, gs, judged, cfg.judge_model, cfg.second_model, cfg.own_label_arms, cfg.pins_for)
     changed = sum(1 for x in regraded if x["verdict"] != finals[x["run_id"]].get("verdict"))
+    took = sorted(x["run_id"] for x in regraded if report.from_second_look(x))
     print(f"{len(finals)} final runs; {len(todo)} judge questions, {len(first)} judged by {cfg.judge_model}; "
           f"{made} judged now, {looked} second looks by {cfg.second_model}; {changed} verdicts differ on regrading")
     dis = report.second_look(raw, judged, cfg.judge_model, cfg.second_model)
     if dis is not None:
         print(f"second-look disagreements: {', '.join(dis) or 'none'}")
+    print(f"verdicts taken from the second look by {cfg.second_model}: {len(took)}" + (f" ({', '.join(took)})" if took else ""))
     return 0
 
 
 def cmd_meaning(a) -> int:
     cfg = runner.load_config(Path(a.config))
-    caller = judge.claude_caller(cfg.claude.split()[0], runner.agent_env(cfg)) if a.judge else None
+    caller = judge.claude_caller(cfg.claude, runner.agent_env(cfg), cfg.model_ids) if a.judge else None
     cache = Path(a.cache) if a.cache else cfg.results / "judge-cache"
     counts: dict[str, int] = {}
     for results, gold in a.set or [(str(cfg.results), str(cfg.golden))]:
         qby = golden.load(Path(gold)).by_id()
-        for rec in sorted(multihop.finals(Path(results), set(qby)), key=lambda r: r["run_id"]):
+        for rec in sorted(multihop.finals(Path(results), set(qby), runner.stored_runs(cfg, Path(results))), key=lambda r: r["run_id"]):
             q = qby[rec["qid"]]
             if not multihop.graded_by_meaning(rec, q):
                 continue
             j = judge.meaning(q, rec["answer"], cfg.judge_model, caller, cache)
             counts[j.verdict] = counts.get(j.verdict, 0) + 1
-            print(f"{Path(results).name}\t{rec['run_id']}\t{j.verdict}\t{'cached' if j.cached else 'new'}\t{j.reading or j.error or ''}")
+            said = "sealed" if golden.sealed(q) else (j.reading or j.error or "")
+            print(f"{Path(results).name}\t{rec['run_id']}\t{j.verdict}\t{'cached' if j.cached else 'new'}\t{said}")
     print("hedged yes/no answers: " + (", ".join(f"{v} {n}" for v, n in sorted(counts.items())) or "none"))
     return 0
 
@@ -125,10 +138,51 @@ def cmd_meaning(a) -> int:
 def cmd_report(a) -> int:
     cfg = runner.load_config(Path(a.config))
     gs = golden.load(cfg.golden)
-    raw = runner.read_runs(cfg.runs_path)
+    raw = runner.stored_runs(cfg)
     judged = report.load_judged(cfg.results / "judged.jsonl")
+    splits = a.splits.split(",") if a.splits else cfg.splits
     text = report.render(raw, gs, judged, cfg.judge_model, local=not a.public,
-                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model))
+                         second=report.second_look(raw, judged, cfg.judge_model, cfg.second_model), splits=splits,
+                         second_model=cfg.second_model, own_label_arms=cfg.own_label_arms, pins_for=cfg.pins_for)
+    if a.out:
+        Path(a.out).write_text(text)
+    else:
+        print(text, end="")
+    return 0
+
+
+def gate_set(path: Path, splits: list[str] | None) -> tuple[gates.Set, dict]:
+    cfg = runner.load_config(path)
+    gs = golden.load(cfg.golden)
+    chosen = gs.in_splits(splits if splits else cfg.splits)
+    keep = {q["id"] for q in chosen}
+    raw = [r for r in runner.stored_runs(cfg) if r.get("qid") in keep]
+    judged = report.load_judged(cfg.results / "judged.jsonl")
+    runs = report.regrade(runner.final_records(raw), gs, judged, cfg.judge_model, cfg.second_model, cfg.own_label_arms, cfg.pins_for)
+    present = sorted({r["arm"] for r in runs})
+    name = cfg.sample.name if cfg.sample else gs.path.stem
+    family = cfg.sample.family if cfg.sample else "unnamed"
+    labels = {n: c.label for n, c in cfg.candidates.items()}
+    s = gates.Set(name=name, family=family, runs=runs, subsets=gates.subsets(chosen, cfg.subsets, cfg.dirty is not None), baseline=cfg.baseline,
+                  named=set(cfg.subsets),
+                  frozen=cfg.frozen_arm(present), results=cfg.results, miss_logs=dict(cfg.miss_logs), labels=labels,
+                  questions=[q["id"] for q in chosen])
+    return s, cfg.prices
+
+
+def cmd_gates(a) -> int:
+    splits = a.splits.split(",") if a.splits else None
+    by: dict[str, list[gates.Set]] = {}
+    prices: dict = {}
+    try:
+        for path in a.config:
+            s, p = gate_set(Path(path), splits)
+            by.setdefault(s.family, []).append(s)
+            prices.update(p)
+    except (runner.EvalError, golden.GoldenError, KeyError) as e:
+        print(f"config: {e}", file=sys.stderr)
+        return 2
+    text = gates.render([gates.Family(sets, prices) for _, sets in sorted(by.items())])
     if a.out:
         Path(a.out).write_text(text)
     else:
@@ -140,6 +194,7 @@ def add_selection(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", required=True, help="the eval's TOML (local: it names the project and the golden set)")
     p.add_argument("--arms", help="comma-separated arms (default: the config's)")
     p.add_argument("--models", help="comma-separated model aliases (default: the config's)")
+    p.add_argument("--splits", help="comma-separated splits to run: tune, confirm, vault, unsplit (default: the config's, else every row)")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -174,8 +229,15 @@ def parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("report", help="print the tables: the local detail form, or --public for numbers and question ids only")
     rp.add_argument("--config", required=True)
     rp.add_argument("--public", action="store_true")
+    rp.add_argument("--splits", help="comma-separated splits to report (default: the config's, else every row)")
     rp.add_argument("--out")
     rp.set_defaults(func=cmd_report)
+    gt = sub.add_parser("gates", help="the gate report: D1 to D8 and D10 per family, each passed, failed or reported, from one or more configs")
+    gt.add_argument("--config", required=True, action="append", help="an eval's TOML; repeat it for every set of the families")
+    gt.add_argument("--splits", help="comma-separated splits to score (default: each config's, else every row)")
+    gt.add_argument("--out")
+    gt.set_defaults(func=cmd_gates)
+    caserunner.add_parser(sub)
     return p
 
 

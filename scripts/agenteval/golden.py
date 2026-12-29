@@ -16,6 +16,10 @@ LEAKS = ("none", "repo", "source", "repo-contradicts")
 CITE_METHOD = re.compile(r"\[(image|text|source|config)[\],]")
 ABSENCE_TYPES = ("unknown", "none")
 UNKNOWN_SHARE_MIN = 0.1
+PLANES = ("silicon", "board", "binding", "code", "product", "knowledge")
+SPLITS = ("tune", "confirm", "vault")
+SEALED = ("confirm", "vault")
+UNSPLIT = "unsplit"
 
 
 class GoldenError(ValueError):
@@ -36,6 +40,32 @@ class GoldenSet:
 
     def pilot(self) -> list[dict]:
         return [q for q in self.questions if q.get("pilot")]
+
+    def in_splits(self, splits: list[str] | None) -> list[dict]:
+        return select(self.questions, splits)
+
+
+def split_of(q: dict) -> str:
+    return q.get("split") or UNSPLIT
+
+
+def sealed(q: dict | None) -> bool:
+    return bool(q) and q.get("split") in SEALED
+
+
+def check_splits(splits: list[str]) -> list[str]:
+    return [s for s in splits if s not in (*SPLITS, UNSPLIT)]
+
+
+def select(questions: list[dict], splits: list[str] | None) -> list[dict]:
+    if not splits:
+        return list(questions)
+    bad = check_splits(splits)
+    if bad:
+        raise GoldenError([f"no split {s!r}: the splits are {', '.join(SPLITS)}, and {UNSPLIT} for a row without one"
+                           for s in bad])
+    want = set(splits)
+    return [q for q in questions if split_of(q) in want]
 
 
 def schema() -> dict:
@@ -135,13 +165,23 @@ def counts(questions: list[dict]) -> dict[str, Counter]:
         "bench": Counter("marked" if q.get("bench") else "none" for q in questions),
         "basis": Counter(q["basis"] for q in questions),
         "pilot": Counter("pilot" if q.get("pilot") else "full only" for q in questions),
+        "split": Counter(split_of(q) for q in questions),
+        "needs": Counter(needs_class(q) for q in questions),
+        "plane": Counter(n["plane"] for q in questions for n in q.get("needs") or []),
     }
+
+
+def needs_class(q: dict) -> str:
+    if "needs" not in q:
+        return "no need list"
+    n = len(q["needs"])
+    return "empty" if n == 0 else "one fact" if n == 1 else "a chain"
 
 
 def summary(gs: GoldenSet) -> str:
     out = [f"{len(gs.questions)} questions, sha256 {gs.sha256}"]
     for name, c in counts(gs.questions).items():
-        out.append(f"{name}: " + ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))))
+        out.append(f"{name}: " + (", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))) or "-"))
     out.append(f"no-leak subset: {len(leak_subset(gs.questions))} questions; traps: {len(traps(gs.questions))}")
     out += [f"warning: {w}" for w in gs.warnings]
     return "\n".join(out) + "\n"

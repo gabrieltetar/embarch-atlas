@@ -104,6 +104,15 @@ def test_second_look_takes_every_tenth_and_every_flip():
     assert len(ids) in (5, 6)
 
 
+def test_second_look_takes_every_run_wrong_under_a_trusted_label():
+    runs = [{"run_id": f"q{i}.B.sonnet.r1", "qid": f"q{i}", "arm": "B", "model_alias": "sonnet",
+             "judge": {"must": [True], "must_not": [False]}} for i in range(20)]
+    sampled = set(J.second_look_ids(runs))
+    left = sorted({r["run_id"] for r in runs} - sampled)
+    flagged = [dict(r, wrong_trusted=r["run_id"] in left[:3]) for r in runs]
+    assert set(J.second_look_ids(flagged)) == sampled | set(left[:3])
+
+
 def test_disagreements_are_listed_by_run():
     a = {"r1": J.Judgement("correct", [True], [False]), "r2": J.Judgement("wrong", [False], [False])}
     b = {"r1": J.Judgement("correct", [True], [False]), "r2": J.Judgement("correct", [True], [False])}

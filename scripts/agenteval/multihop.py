@@ -80,13 +80,13 @@ def walk_cited(results: Path, r: dict) -> bool | None:
     return cites_walk(r.get("answer"), s.tool_uses)
 
 
-def finals(results: Path, qids: set[str]) -> list[dict]:
+def finals(results: Path, qids: set[str], records: list[dict] | None = None) -> list[dict]:
+    if records is None:
+        records = [json.loads(line) for line in (Path(results) / "runs.jsonl").read_text().splitlines() if line.strip()]
     out = {}
-    for line in (Path(results) / "runs.jsonl").read_text().splitlines():
-        if line.strip():
-            r = json.loads(line)
-            if r.get("final") and r["qid"] in qids:
-                out[r["run_id"]] = r
+    for r in records:
+        if r.get("final") and r["qid"] in qids:
+            out[r["run_id"]] = r
     return list(out.values())
 
 

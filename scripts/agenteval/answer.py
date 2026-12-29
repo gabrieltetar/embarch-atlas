@@ -11,8 +11,8 @@ FIELDS = ("answer", "items", "value", "unit", "confidence", "cites", "label", "b
 OPTIONAL_FIELDS = ("freshness",)
 FRESHNESS = ("fresh", "edited", "unknown")
 CONFIDENCE = ("high", "medium", "low")
-TRUSTED = ("deterministic", "llm-verified", "engineer-declared")
-LABELS = ("deterministic", "llm-verified", "llm-unverified", "engineer-declared", "proposed")
+TRUSTED = ("deterministic", "llm-verified", "engineer-confirmed", "engineer-declared")
+LABELS = ("deterministic", "llm-verified", "llm-unverified", "engineer-confirmed", "engineer-declared", "proposed")
 ABSENCE_TYPES = ("unknown", "none")
 
 CORRECT, WRONG, ABSTAINED, INVALID = "correct", "wrong", "abstained", "invalid"
@@ -90,11 +90,11 @@ def trusted_unchecked_in_answer(block: dict | None, text: str | None = None) -> 
 
 
 def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[str] | None = None,
-            text: str | None = None) -> dict:
+            text: str | None = None, own_label: bool = False) -> dict:
     block = block or {}
     wrong = verdict == WRONG
     label = block.get("label")
-    trusted = label in TRUSTED and (labels_seen is None or label in labels_seen)
+    trusted = label in TRUSTED and (own_label or labels_seen is None or label in labels_seen)
     return {
         "verdict": verdict,
         "wrong_confident": wrong and block.get("confidence") == "high",
@@ -119,8 +119,20 @@ def question_text(question: dict) -> str:
     return text
 
 
-def system_prompt(docs_dir: str, atlas: dict | None = None) -> str:
-    text = (PROMPTS / "system.md").read_text().replace("{docs_dir}", docs_dir)
+ZEPHYR_BUILD_LINE = "- The build output of that commit in `build-pinned/`: `.config`, `zephyr.dts` and `compile_commands.json`."
+
+
+def ro_line(roots: list) -> str:
+    if not roots:
+        return ""
+    return ("- Source trees outside the repository that its build uses, read-only, at these absolute paths: "
+            + ", ".join(f"`{r}`" for r in roots) + ".")
+
+
+def system_prompt(docs_dir: str, atlas: dict | None = None, build_line: str = ZEPHYR_BUILD_LINE, ro: list | None = None,
+                  template: str = "system.md") -> str:
+    have = build_line + ("\n" + ro_line(ro) if ro else "")
+    text = (PROMPTS / template).read_text().replace("{docs_dir}", docs_dir).replace("{build_line}", have)
     if atlas:
         extra = (PROMPTS / "atlas.md").read_text()
         for key in ("atlas_rel", "map", "skill"):

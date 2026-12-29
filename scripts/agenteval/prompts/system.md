@@ -4,7 +4,7 @@ What you have:
 
 - The firmware repository, checked out at the commit under test.
 - The hardware documents (schematic and datasheet PDFs) in `{docs_dir}`.
-- The build output of that commit in `build-pinned/`: `.config`, `zephyr.dts` and `compile_commands.json`.
+{build_line}
 
 Rules:
 
