@@ -168,7 +168,15 @@ def connected_row(ix: Index, args: Mapping[str, Any], a: ans.Answer) -> str:
     hit = [p for p in pads if (p.get("v") or {}).get("net") in nets]
     if not pads:
         return f"connected: {b} is not a pad the store holds"
-    return f"connected: {b} is on " + (hit[0]["v"]["net"] if hit else "none of these nets")
+    if not hit:
+        return f"connected: {b} is on none of these nets"
+    near = {n for w in a.ran for n in w.nets if n not in w.far}
+    direct = next((p for p in hit if p["v"]["net"] in near or not a.ran), None)
+    if direct is not None:
+        return f"connected: {b} is on {direct['v']['net']}"
+    net = hit[0]["v"]["net"]
+    through = next((w.far[net] for w in a.ran if net in w.far), None)
+    return f"connected: {b} is on {net}" + (f", another net, reached through {through.part['a']}" if through else "")
 
 
 def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:

@@ -1,0 +1,228 @@
+"""A signal crosses a part of several channels only where a `tpass` fact of its type pairs two of its pads."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+from . import render
+from .view import Index
+
+TWO_PINS = 2
+NET_PADS = 32
+SUPPLY_ROLES = ("rail", "supply", "power", "ground")
+UNRECORDED_SHOWN = 4
+STOPS_SHOWN = 6
+
+
+@dataclass
+class End:
+    token: str
+    pad: dict | None = None
+    near: list[str] = field(default_factory=list)       # the pads the pin could be, resolved or not
+    why: str = ""
+    used: list[dict] = field(default_factory=list)      # the pin records the match rests on
+
+
+@dataclass
+class Crossing:
+    part: dict
+    rec: dict
+    near: dict
+    far: dict
+    used: list[dict]
+
+    @property
+    def key(self) -> tuple:
+        return (self.part["a"], *sorted((self.near["a"], self.far["a"])))
+
+    def facts(self) -> list[dict]:
+        return [self.part, self.rec, self.near, self.far, *self.used]
+
+    def addresses(self) -> list[str]:
+        return [self.near["v"]["net"], self.near["a"], self.part["a"], self.far["a"], self.far["v"]["net"], self.rec["a"]]
+
+    def line(self) -> str:
+        return (f"cross signal: {self.near['v']['net']} at {self.near['a']}{named(self.near)} -> through {self.part['a']} -> "
+                f"{self.far['a']}{named(self.far)} at {self.far['v']['net']}, two nets | {self.rec['a']} | {render.cites(self.rec)} | "
+                f"{render.weakest(self.facts())}")
+
+
+@dataclass
+class Stop:
+    part: dict
+    pad: dict
+    why: str
+    rec: dict | None = None
+    gap: bool = False       # the store holds a pair here and the walk could not follow it
+
+    def text(self) -> str:
+        return f"{self.part['a']} pad {self.pad['v'].get('number')}{named(self.pad)}: {self.why}"
+
+    def line(self) -> str:
+        cite = f" | {self.rec['a']} | {render.cites(self.rec)} | {render.prov(self.rec)}" if self.rec else ""
+        return f"stop signal: {self.text()}{cite}"
+
+
+def norm(x: Any) -> str:
+    return str(x if x is not None else "").strip().casefold()
+
+
+def name_of(pad: Mapping[str, Any]) -> str:
+    v = pad.get("v") or {}
+    return "" if norm(v.get("name")) == norm(v.get("number")) else norm(v.get("name"))
+
+
+def named(pad: Mapping[str, Any]) -> str:
+    return f" ({pad['v']['name']})" if name_of(pad) else ""
+
+
+def numbers_of(tpin: Mapping[str, Any]) -> set[str]:
+    return {norm(n) for n in (tpin.get("v") or {}).get("numbers") or []}
+
+
+def held(rows: list[dict]) -> list[dict]:
+    one = {f["a"]: f for f in reversed(rows) if f.get("status") == "held"}
+    return [one[a] for a in sorted(one)]
+
+
+def renumbered(pads: list[dict], tpins: list[dict]) -> dict | None:
+    """A pad whose name is not the one the pin records give its number: the board fits another package."""
+    for p in pads:
+        names = {norm(t["v"].get("name")) for t in tpins if norm(p["v"].get("number")) in numbers_of(t)}
+        if names and name_of(p) and name_of(p) not in names:
+            return p
+    return None
+
+
+def resolve_end(token: str, pads: list[dict], tpins: list[dict]) -> End:
+    end, t = End(token), norm(token)
+    by_name = [x for x in tpins if norm(x["v"].get("name")) == t]
+    by_number = [x for x in tpins if t in numbers_of(x)]
+    names = {norm(x["v"].get("name")) for x in by_number}
+    pin_rows = by_name or by_number
+    number_token = not by_name and (bool(by_number) or not any(name_of(p) == t for p in pads) and any(norm(p["v"].get("number")) == t for p in pads))
+    numbers = set().union(*(numbers_of(x) for x in pin_rows)) or ({t} if number_token else set())
+    name = t if not number_token else (next(iter(names)) if len(names) == 1 else "")
+    if name in numbers:
+        name = ""
+    end.near = [p["a"] for p in pads if norm(p["v"].get("number")) in numbers | {t} or name_of(p) and name_of(p) in (name, t)]
+    named_so = by_name or any(name_of(p) == t for p in pads)
+    if named_so and (names - {t} or any(norm(p["v"].get("number")) == t and name_of(p) not in ("", t) for p in pads)):
+        end.why = f"pin {token} is ambiguous: it is one pin's name and another pin's number"
+        return end
+    if number_token and len({norm(x['v'].get('name')) for x in by_number}) > 1:
+        end.why = f"pin {token} has more than one name in the datasheet's pin records, one a package"
+        return end
+    hits, weak = [], False
+    for p in pads:
+        same_number = norm(p["v"].get("number")) in numbers
+        if name and name_of(p):
+            hit = name_of(p) == name and (same_number or not numbers)
+        else:
+            hit = same_number and not name_of(p)
+            weak = weak or hit
+        if hit:
+            hits.append(p)
+    if len(hits) > 1:
+        end.why = f"pin {token} is ambiguous: pads " + ", ".join(str(p["v"].get("number")) for p in hits) + " all match it"
+    elif not hits:
+        end.why = missed(f"{token} ({by_number[0]['v'].get('name')})" if number_token and name else token, name, numbers, pads)
+    elif weak and renumbered(pads, tpins):
+        other = renumbered(pads, tpins)
+        end.why = (f"pin {token} is matched by number alone, and pad {other['v'].get('number')} is named {other['v'].get('name')}, not as the "
+                   "datasheet numbers it: another package")
+    else:
+        end.pad = hits[0]
+        if number_token or weak or sum(name_of(p) == name for p in pads) > 1:
+            end.used = pin_rows
+    return end
+
+
+def missed(token: str, name: str, numbers: set[str], pads: list[dict]) -> str:
+    same_name = [p for p in pads if name and name_of(p) == name]
+    if same_name:
+        return (f"pin {token} is number {', '.join(sorted(numbers))} in the datasheet and pad {same_name[0]['v'].get('number')} on the board: "
+                "another package")
+    same_number = [p for p in pads if norm(p["v"].get("number")) in numbers]
+    if same_number and name:
+        return (f"pin {token} is pad {same_number[0]['v'].get('number')} by its number in the datasheet, and the board names that pad "
+                f"{same_number[0]['v'].get('name')}: another package")
+    if same_number:
+        return (f"pin {token} is a number alone in the record and no pin record names it, so pad {same_number[0]['v'].get('number')} "
+                f"({same_number[0]['v'].get('name')}) cannot be checked against it")
+    return f"no pad of the part is pin {token}"
+
+
+def not_followed(ix: Index, net: str) -> str | None:
+    v = (ix.state.get(net) or {}).get("v") or {}
+    if v.get("role") in SUPPLY_ROLES or v.get("voltage"):
+        return f"{net} is a supply net"
+    pads = len({p["a"] for p in ix.referrers(net, "net", "pad")})
+    return f"{net} has {pads} pads, over the {NET_PADS} a crossing follows" if pads > NET_PADS else None
+
+
+def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
+    part = ix.state.get(str(pad["v"].get("part")))
+    if part is None or part["a"] in ix.mcu_parts() or part["v"].get("chip"):
+        return [], []
+    pads = held(ix.referrers(part["a"], "part", "pad"))
+    if len(pads) <= TWO_PINS:
+        return [], []
+    ty = part["v"].get("type")
+    recs = held(ix.referrers(ty, "of", "tpass")) if ty else []
+    tpins = held(ix.referrers(ty, "of", "tpin")) if recs else []
+    near_why = not_followed(ix, pad["v"]["net"])
+    pairs: dict[str, list[Crossing]] = {}
+    stops: list[Stop] = []
+    closed: set[str] = set()
+    for rec in sorted(recs, key=lambda r: (-render.rank(render.prov(r)), r["a"])):
+        ends = [resolve_end(str(rec["v"].get(k)), pads, tpins) for k in ("from", "to")]
+        for mine, other in (ends, ends[::-1]):
+            if pad["a"] not in mine.near or mine.pad is not None and mine.pad["a"] != pad["a"]:
+                continue
+            why = None
+            if near_why:
+                why = f"{near_why}, not crossed from"
+            elif rec["v"].get("when"):
+                why = f"the pair with pin {other.token} holds on a condition: {render.short(rec['v']['when'])}"
+                if other.pad is not None:
+                    closed.add(other.pad["a"])
+            elif mine.pad is None or other.pad is None:
+                why = f"the pair with pin {other.token} is not followed: {mine.why or other.why}"
+            elif part["v"].get("fitted") is not True:
+                why = "the part is not fitted" if part["v"].get("fitted") is False else "the store does not say the part is fitted"
+            if why:
+                stops.append(Stop(part, pad, why, rec, gap=not near_why and part["v"].get("fitted") is not False))
+            elif other.pad["a"] != pad["a"]:
+                pairs.setdefault(other.pad["a"], []).append(Crossing(part, rec, pad, other.pad, mine.used + other.used))
+    out = []
+    for far, found in pairs.items():
+        if far in closed:       # another record puts a condition on the same two pads, and its stop says so
+            continue
+        c = found[0]
+        net = c.far["v"].get("net")
+        if not net:
+            marked = ", marked no-connect on the sheet" if c.far["v"].get("no_connect") is True else ""
+            stops.append(Stop(part, pad, f"the pair's other side, {far}{named(c.far)}, is on no net{marked}", c.rec))
+        elif not_followed(ix, net):
+            stops.append(Stop(part, pad, f"the pair leads to {far}{named(c.far)}: {not_followed(ix, net)}, not followed", c.rec))
+        elif net != pad["v"]["net"]:
+            out.append(c)
+    if not recs and not mated and not near_why:
+        stops.append(Stop(part, pad, "no pass-through record" if ty else "no pass-through record, the part has no datasheet type"))
+    elif recs and not pairs and not stops and not near_why:
+        stops.append(Stop(part, pad, "none of the part's pass-through records names this pad"))
+    return out, stops
+
+
+def lines(crossed: list[Crossing], stops: list[Stop]) -> list[str]:
+    out = [c.line() for c in crossed]
+    recorded = [s for s in stops if s.rec is not None]
+    out += [s.line() for s in recorded[:STOPS_SHOWN]]
+    if len(recorded) > STOPS_SHOWN:
+        out.append(f"stop signal: {len(recorded) - STOPS_SHOWN} more pairs not followed")
+    bare = [s.text() for s in stops if s.rec is None]
+    if bare:
+        more = f"; {len(bare) - UNRECORDED_SHOWN} more" if len(bare) > UNRECORDED_SHOWN else ""
+        out.append("stop signal: " + "; ".join(bare[:UNRECORDED_SHOWN]) + more)
+    return out

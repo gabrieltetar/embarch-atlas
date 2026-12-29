@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from . import crossing
 from .view import Index, tail
 
 WALK_NAMES = ("signal", "power", "clock", "irq", "bus")
@@ -23,6 +24,9 @@ class Walk:
     start: str | None = None
     nets: list[str] = field(default_factory=list)
     pins: list[str] = field(default_factory=list)
+    crossed: list[crossing.Crossing] = field(default_factory=list)
+    stops: list[crossing.Stop] = field(default_factory=list)
+    far: dict[str, crossing.Crossing] = field(default_factory=dict)     # a net reached only across a part, and the first part crossed
 
     def add(self, *facts: dict | None) -> None:
         seen = {id(x) for x in self.rows}
@@ -162,12 +166,19 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         cp = chip_pin_of(ix, p)
         if cp and cp not in pins:
             pins.append(cp)
-    seen_nets = set()
-    while nets:
-        net = nets.pop(0)
+    seen_nets, seen_pairs = set(), set()
+    across: list[tuple[str, crossing.Crossing]] = []
+    first = None
+    while nets or across:
+        if nets:
+            net = nets.pop(0)
+        else:       # every net of the near side is walked first: a net it reaches is not a far one
+            net, first = across.pop(0)
         if net in seen_nets:
             continue
         seen_nets.add(net)
+        if first is not None:
+            w.far[net] = first
         w.nets.append(net)
         nf = ix.state.get(net)
         w.add(nf)
@@ -189,6 +200,19 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
                     onet = (op or {}).get("v", {}).get("net") if op else None
                     if onet:
                         nets.append(onet)
+            crossed, stops = crossing.at(ix, p, bool(mates_of(ix, p["a"])))
+            w.stops += stops
+            for c in crossed:
+                if c.key in seen_pairs:
+                    continue
+                seen_pairs.add(c.key)
+                w.crossed.append(c)
+                w.add(*c.facts())
+                w.hop(c.far["a"])
+                across.append((c.far["v"]["net"], first or c))
+    gap = next((s for s in w.stops if s.gap), None)
+    if gap is not None and w.fail is None:
+        w.fail = f"stops at {gap.text()}"
     for pin in pins:
         pf = ix.state.get(pin)
         w.add(pf)

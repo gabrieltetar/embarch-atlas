@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,8 +23,9 @@ WHEN = "2031-03-04T05:06:07+00:00"
 GIT_ENV = {"GIT_AUTHOR_DATE": WHEN, "GIT_COMMITTER_DATE": WHEN, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 T6_ENV = {"ATLAS_ROWS": "12", "ATLAS_FOOTER": "full", "ATLAS_OFFERED": "about,net,fw,code,search,findings"}
-SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST")
+SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST", "ATLAS_SURFACE")
 G0 = fx.G0
+STOP_LINE = re.compile(r"stop signal: (?:(?!\\n|\|).)*no pass-through record(?:(?!\\n|\|).)*\\n")
 AFTER_GOLDEN = ("tpass",)       # a kind the contract took on after the golden replies were stored
 CALLS: list[tuple[str, dict]] = [
     ("about", {"thing": "R7"}),
@@ -164,6 +166,11 @@ def render(s: server.Server, calls: list[tuple[str, dict]] = CALLS) -> list[str]
     msgs += [{"jsonrpc": "2.0", "id": 3 + n, "method": "tools/call", "params": {"name": name, "arguments": args}}
              for n, (name, args) in enumerate(calls)]
     return [json.dumps(server.handle(s, m), ensure_ascii=False) for m in msgs]
+
+
+def before_stops(replies: list[str]) -> list[str]:
+    """The replies as the golden rounds stored them: a walk did not yet name a part it has no pass-through record for."""
+    return [STOP_LINE.sub("", r) for r in replies]
 
 
 def text_of(reply: str) -> str:

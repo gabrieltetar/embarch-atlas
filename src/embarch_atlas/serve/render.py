@@ -88,6 +88,8 @@ def value(f: Mapping[str, Any]) -> str:
     elif k == "tpin":
         out = f"{v.get('name')} pins {','.join(v.get('numbers') or [])} {short(v.get('function'), 140)}" + \
             (f" dir={v['direction']}" if v.get("direction") else "")
+    elif k == "tpass":
+        out = f"pin {v.get('from')} through to pin {v.get('to')}" + (f" when {short(v['when'])}" if v.get("when") else "")
     elif k in ("assign", "regop", "call", "guard"):
         seq = f"#{v['seq']} " if v.get("seq") is not None else ""
         if k == "assign":

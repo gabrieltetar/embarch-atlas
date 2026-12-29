@@ -15,10 +15,10 @@ GLOB_CHARS = re.compile(r"[*?\[]")
 WORD = re.compile(r"[A-Za-z0-9_]+")
 PAGE_TEXT = re.compile(r"^(?:p|page\s*)(\d+)$", re.I)
 KIND_ORDER = ["part", "net", "pin", "pad", "node", "sym", "dev", "periph", "reg", "field", "symb", "const", "type", "treg", "clk", "irq",
-              "prop", "use", "unit", "idiom", "req", "limit", "timing", "tpin", "quirk", "strap", "std", "says", "note", "trait", "chip",
+              "prop", "use", "unit", "idiom", "req", "limit", "timing", "tpin", "tpass", "quirk", "strap", "std", "says", "note", "trait", "chip",
               "board", "mate", "bom", "assign", "regop", "call", "guard", "remark", "link", "bridge", "gate", "field", "formula", "grp",
               "rw", "feat", "ifc", "mode", "pinfn"]
-DOC_KINDS = ("limit", "timing", "tpin", "strap", "quirk", "treg", "formula", "says", "trait", "std", "req", "note")
+DOC_KINDS = ("limit", "timing", "tpin", "tpass", "strap", "quirk", "treg", "formula", "says", "trait", "std", "req", "note")
 STATEMENT_KINDS = ("assign", "regop", "call", "guard", "remark")
 FIRMWARE_KINDS = ("node", "prop", "sym", "dev", "idiom", "use", "unit", "symb", "const", "assign", "regop", "call", "remark", "guard", "link")
 ALSO_KINDS = ("part", "net", "pin", "pad", "node", "sym", "symb", "const", "reg", "field", "periph", "type", "dev", "treg", "clk", "irq",

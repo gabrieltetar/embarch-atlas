@@ -59,7 +59,7 @@ def names_of(f: Mapping[str, Any]) -> set[str]:
         subject = str(v.get("subject") or "")
         if subject:
             out.add(tail(subject).split(":")[-1])
-    if kind in ("limit", "timing", "tpin", "treg", "quirk", "strap", "formula", "std", "says", "trait") and parts:
+    if kind in ("limit", "timing", "tpin", "tpass", "treg", "quirk", "strap", "formula", "std", "says", "trait") and parts:
         out.add(parts[-1].split(".")[-1])
     for k in NAME_FIELDS:
         val = v.get(k)

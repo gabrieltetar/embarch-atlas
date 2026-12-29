@@ -51,7 +51,7 @@ def test_every_switch_off_renders_round_one_t6_byte_for_byte(tmp_path):
     golden = json.loads(GOLDEN.read_text())
     assert [[n, a] for n, a in sc.CALLS] == golden["calls"]
     repo, stores = sc.make(tmp_path)
-    assert sc.render(sc.t6(repo, stores)) == golden["replies"]
+    assert sc.before_stops(sc.render(sc.t6(repo, stores))) == golden["replies"]
 
 
 def test_switches_are_read_from_the_environment_and_default_off(tmp_path):

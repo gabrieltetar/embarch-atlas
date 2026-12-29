@@ -19,7 +19,7 @@ ADDRESS_FORMS = (
     "periph:<chip>:<periph>", "reg:<chip>:<periph>:<reg>", "field:<chip>:<periph>:<reg>:<field>", "irq:<chip>:<name>",
     "use:<image>:pin|periph|clock|irq:<name>#<setting>", "node:<image>:<path>", "prop:<image>:<path>#<property>",
     "sym:<image>:CONFIG_<name>", "dev:<image>:<path>", "symb:<image>:<symbol>", "const:<image>:<name>",
-    "type:<part type>", "limit|timing|tpin|treg|quirk|strap:<type>:<id>", "req:<id>", "std:<standard>:<id>",
+    "type:<part type>", "limit|timing|tpin|tpass|treg|quirk|strap:<type>:<id>", "req:<id>", "std:<standard>:<id>",
 )
 
 

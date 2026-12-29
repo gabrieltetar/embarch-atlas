@@ -62,9 +62,9 @@ def test_round_one_t6_renders_byte_for_byte_with_the_cache_on_and_off(tmp_path, 
     golden = json.loads(T6.read_text())
     repo, stores = sc.make(tmp_path / "t6")
     built(repo, stores, tmp_path / "held")
-    assert sc.render(sc.t6(repo, stores)) == golden["replies"]
+    assert sc.before_stops(sc.render(sc.t6(repo, stores))) == golden["replies"]
     forbid_rebuilding(monkeypatch)
-    assert sc.render(held(repo, stores, tmp_path / "held")) == golden["replies"]
+    assert sc.before_stops(sc.render(held(repo, stores, tmp_path / "held"))) == golden["replies"]
     assert "index cache" not in capsys.readouterr().err
 
 
@@ -74,11 +74,11 @@ def test_round_two_byhand_renders_byte_for_byte_with_the_cache_on_and_off(tmp_pa
     kiln = sc.make(tmp_path / "kiln", sc.kiln_facts())
     built(*plain, tmp_path / "held")
     built(*kiln, tmp_path / "held")
-    assert sc.render(sc.t6(*plain, ATLAS_BYHAND=ON)) == golden["replies"]
-    assert sc.render(sc.t6(*kiln, ATLAS_BYHAND=ON), sc.KILN_CALLS) == golden["kiln_replies"]
+    assert sc.before_stops(sc.render(sc.t6(*plain, ATLAS_BYHAND=ON))) == golden["replies"]
+    assert sc.before_stops(sc.render(sc.t6(*kiln, ATLAS_BYHAND=ON), sc.KILN_CALLS)) == golden["kiln_replies"]
     forbid_rebuilding(monkeypatch)
-    assert sc.render(held(*plain, tmp_path / "held", ATLAS_BYHAND=ON)) == golden["replies"]
-    assert sc.render(held(*kiln, tmp_path / "held", ATLAS_BYHAND=ON), sc.KILN_CALLS) == golden["kiln_replies"]
+    assert sc.before_stops(sc.render(held(*plain, tmp_path / "held", ATLAS_BYHAND=ON))) == golden["replies"]
+    assert sc.before_stops(sc.render(held(*kiln, tmp_path / "held", ATLAS_BYHAND=ON), sc.KILN_CALLS)) == golden["kiln_replies"]
     assert "index cache" not in capsys.readouterr().err
 
 

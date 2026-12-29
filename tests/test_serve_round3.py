@@ -41,9 +41,9 @@ def test_byhand_with_stamp_and_code_last_off_renders_round_two_byte_for_byte(tmp
     assert [[n, a] for n, a in sc.CALLS] == golden["calls"]
     assert [[n, a] for n, a in sc.KILN_CALLS] == golden["kiln_calls"]
     repo, stores = sc.make(tmp_path / "plain")
-    assert sc.render(sc.t6(repo, stores, ATLAS_BYHAND=ON)) == golden["replies"]
+    assert sc.before_stops(sc.render(sc.t6(repo, stores, ATLAS_BYHAND=ON))) == golden["replies"]
     repo, stores = sc.make(tmp_path / "kiln", sc.kiln_facts())
-    assert sc.render(sc.t6(repo, stores, ATLAS_BYHAND=ON), sc.KILN_CALLS) == golden["kiln_replies"]
+    assert sc.before_stops(sc.render(sc.t6(repo, stores, ATLAS_BYHAND=ON), sc.KILN_CALLS)) == golden["kiln_replies"]
 
 
 def test_stamp_and_code_last_are_read_from_the_environment(kiln):

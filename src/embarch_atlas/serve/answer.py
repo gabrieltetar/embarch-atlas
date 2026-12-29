@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import render
+from . import crossing, render
 from .fresh import mark_text
 
 ANSWERED = "answered"
@@ -89,6 +89,12 @@ def walk_label(a: Answer) -> str | None:
     facts = [f for w in a.ran for f in w.rows if isinstance(f, Mapping)]
     weakest = render.weakest(facts)
     return f"{weakest} ({WALK_ROWS})" if weakest else None
+
+
+def crossings(a: Answer) -> tuple[list[crossing.Crossing], list[crossing.Stop]]:
+    crossed = {c.key: c for w in a.ran for c in w.crossed}
+    stops = {(s.pad["a"], s.why, s.rec["a"] if s.rec else None): s for w in a.ran for s in w.stops}
+    return list(crossed.values()), list(stops.values())
 
 
 def label_foot(a: Answer, ctx: Context, facts: list, weakest: str) -> list[str]:
@@ -203,8 +209,15 @@ def format(a: Answer, ctx: Context, offset: int = 0) -> str:
     out += [f"absent: {x}" for x in a.absent]
     out += a.notes
     out += a.walks
+    crossed, stops = crossings(a)
+    out += crossing.lines(crossed, stops)
+    used = [f for c in crossed for f in c.facts()]
+    for f in used:
+        m = ctx.mark(f)
+        if m.get("mark") == "stale":
+            stale += m.get("files") or []
     out.append(f"end: {a.end}" + (" (logged)" if a.missed else ""))
-    weakest = render.weakest(facts) or "-"
+    weakest = render.weakest(facts + used) or "-"
     image = a.image or (ctx.images[0] if len(ctx.images) == 1 else (f"all {len(ctx.images)}" if ctx.images else "none"))
     foot = label_foot(a, ctx, facts, weakest) + ["stale: " + (",".join(sorted(set(stale))) if stale else "none"),
                                                 f"config {ctx.config or '-'}", f"image {image}", f"state {ctx.state_text}"]
@@ -233,6 +246,10 @@ def printed(a: Answer, ctx: Context, offset: int, get: Callable[[str], Mapping[s
         walk = render.weakest(w.rows)
         for hop in w.path:
             out.append((hop, render.weakest_of([walk, (get(hop) or {}).get("prov")]), HOP))
+        for c in w.crossed:
+            out += [(x, render.weakest_of([walk, (get(x) or {}).get("prov")]), HOP) for x in c.addresses()]
+        for s in w.stops:
+            out += [(f["a"], render.weakest_of([walk, f.get("prov")]), HOP) for f in (s.part, s.rec) if f]
     return out
 
 
