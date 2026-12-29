@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -8,7 +10,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 FLAGS = ["-p", "--print", "--model", "--output-format", "--verbose", "--setting-sources", "--strict-mcp-config",
          "--mcp-config", "--tools", "--allowedTools", "--allowed-tools", "--permission-mode", "--disable-slash-commands",
-         "--system-prompt", "--max-budget-usd", "--no-session-persistence", "--json-schema"]
+         "--system-prompt", "--max-budget-usd", "--no-session-persistence", "--json-schema", "--settings"]
 
 
 def arg(argv, name):
@@ -25,6 +27,45 @@ def log_env(argv):
             else "judge" if arg(argv, "--output-format") == "json" else "run")
     with open(os.environ["STUB_ENV_LOG"], "a") as f:
         f.write(f"{kind} {os.environ.get('CLAUDE_CONFIG_DIR')} {os.environ.get('DISABLE_AUTOUPDATER')}\n")
+
+
+def call_server(conf, name, args):
+    """One lookup, really made on the configured server."""
+    ask = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                        "clientInfo": {"name": "stub", "version": "0"}}},
+           {"method": "notifications/initialized"}, {"id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}}]
+    r = subprocess.run([conf["command"], *conf["args"]], input="".join(json.dumps({"jsonrpc": "2.0", **m}) + "\n" for m in ask),
+                       capture_output=True, text=True, env={**os.environ, **conf.get("env", {})}, timeout=60)
+    result = next(m for m in map(json.loads, r.stdout.splitlines()) if m.get("id") == 2)["result"]
+    return result["content"][0]["text"], bool(result.get("isError"))
+
+
+def run_hooks(settings, event, **more):
+    """The configured hooks of one event, run as Claude Code runs them; their parsed replies."""
+    out = []
+    for group in settings.get("hooks", {}).get(event, []):
+        if re.fullmatch(group.get("matcher") or ".*", more.get("tool_name", "")):
+            for h in group["hooks"]:
+                said = {"hook_event_name": event, "session_id": "s1", "prompt_id": "p1", "cwd": os.getcwd(), **more}
+                r = subprocess.run(h["command"], shell=True, input=json.dumps(said), capture_output=True, text=True, timeout=30,
+                                   env={**os.environ, "CLAUDE_PROJECT_DIR": os.getcwd()})
+                out += [json.loads(r.stdout)] if r.stdout.strip() else []
+    return out
+
+
+def live(settings, servers, name, args):
+    """A tool call that happens: the blocking hook first, then the lookup or the read, then the label hook."""
+    for reply in run_hooks(settings, "PreToolUse", tool_name=name, tool_input=args):
+        reply = reply.get("hookSpecificOutput", {})
+        if reply.get("permissionDecision") == "deny":
+            return reply["permissionDecisionReason"], True
+    if name.startswith("mcp__"):
+        _, server, tool = name.split("__", 2)
+        text, bad = call_server(servers[server], tool, args)
+    else:
+        text, bad = open(os.path.join(os.getcwd(), args["file_path"])).read(), False
+    run_hooks(settings, "PostToolUse", tool_name=name, tool_input=args, tool_response=[{"type": "text", "text": text}])
+    return text, bad
 
 
 def main(argv):
@@ -61,7 +102,7 @@ def main(argv):
     tools = (arg(argv, "--tools") or "").split(",")
     for s, conf in servers.items():
         args = conf.get("args", [])
-        if any(str(a).endswith("toolproxy.py") for a in args):
+        if any(str(a).endswith("toolproxy.py") or a == "embarch_atlas.serve" for a in args):
             sys.path.insert(0, str(SCRIPTS))
             from agenteval.arms import list_server
             listed, _ = list_server([conf["command"], *args], conf.get("env"))
@@ -100,9 +141,21 @@ def main(argv):
             {"type": "tool_use", "id": f"t{n}", "name": "Read", "input": {"file_path": spec["read"]}}]}})
         emit({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": f"t{n}", "content": [{"type": "text", "text": text}]}]}})
+    settings = json.loads(arg(argv, "--settings") or "{}")
+    for name, inp in spec.get("live", []):
+        n += 1
+        if name == "Read":
+            inp = {**inp, "file_path": os.path.join(os.getcwd(), inp["file_path"])}
+        emit({"type": "assistant", "message": {"model": full, "content": [{"type": "tool_use", "id": f"t{n}", "name": name, "input": inp}]}})
+        text, bad = live(settings, servers, name, inp)
+        emit({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{n}", "is_error": bad, "content": [{"type": "text", "text": text}]}]}})
     block = spec.get("answer", {"answer": "unknown", "confidence": "low"})
     text = spec.get("prose", "Working.") + ("" if spec.get("no_block") else "\n\n```json\n" + json.dumps(block) + "\n```\n")
     emit({"type": "assistant", "message": {"model": full, "content": [{"type": "text", "text": text}]}})
+    if spec.get("live"):
+        for reply in run_hooks(settings, "Stop", last_assistant_message=text):
+            emit({"type": "system", "subtype": "stub_hook", "message": reply.get("systemMessage")})
     cost = spec.get("cost", 0.2 if "opus" in model else 0.1)
     emit({"type": "result", "subtype": "success", "is_error": False, "result": text, "num_turns": n + 1,
           "duration_ms": 1000 * (n + 1), "duration_api_ms": 900 * (n + 1), "total_cost_usd": cost,

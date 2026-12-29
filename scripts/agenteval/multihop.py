@@ -196,12 +196,18 @@ def hand_reads(results: Path, runs: list[dict], atlas_dir: Path | None) -> dict[
     return out
 
 
+def with_label(results: Path, r: dict, q: dict) -> dict:
+    from . import runlabel
+    label = runlabel.of_run(results, r)["label"]
+    return dict(r, label=label, classes=answer_mod.classes(q, regrade(r, q), r.get("answer"), label["label"], r.get("final_text")))
+
+
 def report(sets: list[tuple[Path, Path]], title: str, atlas_dir: Path | None = None) -> str:
     out = [f"# {title}", ""]
     for results, golden in sets:
         gs = golden_mod.load(golden)
         qby = {q["id"]: q for q in gs.questions}
-        runs = finals(results, set(qby))
+        runs = [with_label(results, r, qby[r["qid"]]) for r in finals(results, set(qby))]
         out += [f"## {Path(golden).name}: {len(qby)} questions, sha256 {gs.sha256[:12]}", ""]
         out += table(runs, qby, hand_reads(results, runs, atlas_dir)) + [""] + tools_table(runs) + [""] + by_walk(runs, qby) + [""]
         arms = sorted({(r["arm"], r["model_alias"]) for r in runs})

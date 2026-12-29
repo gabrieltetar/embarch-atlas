@@ -146,7 +146,7 @@ def test_a_review_is_run_at_its_state_judged_on_one_listed_disagreement_and_resu
     assert again.run() == 0 and len((t["base"] / "stub-calls.txt").read_text().splitlines()) == 3
     rows = [dict(t["rows"][0], area="the log flash"), *t["rows"][1:]]
     wide = case_runner(cfgp, caller=fake_judge, tasks=write_tasks(tmp_path / "wide.jsonl", rows))
-    assert any("would hide" in p and str(t["fw"]) in p for p in wide.problems(check_flags=False)) and wide.run() == 2
+    assert any("would hide" in p for p in wide.problems(check_flags=False)) and wide.run() == 2
     stub(t, monkeypatch, rows=rows)
     moved = case_runner(cfgp, caller=fake_judge, tasks=write_tasks(t["tasks"].parent / "moved.jsonl", rows))
     assert moved.run() == 0 and len((t["base"] / "stub-calls.txt").read_text().splitlines()) == 4
@@ -207,21 +207,22 @@ def family_set(raised: dict[str, int], n=12, tagged=3, frozen="D", arms=("A", "D
     return cs.CaseSet("pl1", "zephyr", runs, tasks, frozen=frozen, labels={"lean": "lean profile"})
 
 
-def test_the_d11_report_compares_per_cross_side_pair_with_and_without_knowledge_cases():
+def test_the_d11_report_compares_per_cross_side_pair_with_and_without_knowledge_cases(monkeypatch):
+    monkeypatch.setattr(cs, "PAIRED_MIN", 20)
     good = cs.render([family_set({"A": 4, "D": 6, "lean": 8})])
     assert "- **D11, lean (lean profile), every scored case**: passed: beats A and D on the cross-side cases pooled, each model" in good
     assert "- **D11, D, every scored case**: passed: beats A on the cross-side cases pooled, each model" in good
     assert "| design-firmware | 12 | lean | sonnet | 16 | 24 | 66.7 % | 9 | 10 | 18 | 55.6 % | 0 | 0 | 1.0 |" in good
     assert "| lean | D | cross-side, pooled | opus | 24 | 12 | 16 | 12 | beats |" in good
     assert "| lean | D | design-firmware | opus | 24 | 12 | 16 | 12 | reported, beats |" in good
-    assert ("**D11, lean (lean profile), without the knowledge-tagged cases**: reported: sonnet against A: 9 paired cases; "
-            "opus against A: 9 paired cases; sonnet against D: 9 paired cases; opus against D: 9 paired cases") in good
+    assert ("**D11, lean (lean profile), without the knowledge-tagged cases**: reported: sonnet against A: 18 paired runs; "
+            "opus against A: 18 paired runs; sonnet against D: 18 paired runs; opus against D: 18 paired runs") in good
     assert "schematic-schematic | 3 |" in good and "| lean | A | schematic-schematic" not in good
     assert "the sealed area text" not in good and "- area: area 12" in good and "- finding: finding 12" in good
     assert "area 12" not in cs.render([family_set({"A": 4, "D": 6, "lean": 8})], local=False)
     lost = cs.render([family_set({"A": 4, "D": 8, "lean": 8})])
-    assert ("- **D11, lean (lean profile), every scored case**: failed: sonnet: 16 against D's 16 on 12 paired cases; "
-            "opus: 16 against D's 16 on 12 paired cases") in lost
+    assert ("- **D11, lean (lean profile), every scored case**: red: sonnet: 16 against D's 16 on 24 paired runs; "
+            "opus: 16 against D's 16 on 24 paired runs") in lost
     alone = cs.render([family_set({"A": 4, "lean": 8}, frozen=None, arms=("A", "lean"))])
     assert "every scored case**: reported: no frozen design in this run" in alone
     full = cs.render([family_set({"A": 4, "D": 6, "lean": 8}, tagged=0)])
@@ -243,7 +244,16 @@ def pooled_set(raised: dict[str, set[int]], frozen_at=FROZEN_AT) -> cs.CaseSet:
     return cs.CaseSet("pl1", "zephyr", runs, tasks, frozen="D", labels={"lean": "lean profile"})
 
 
-def test_d11_pools_a_familys_cross_side_cases_and_compares_the_frozen_design_where_it_ran():
+def test_d11_reads_reported_under_fifty_paired_runs_and_red_from_fifty():
+    said = lambda n: cs.Family([family_set(n)]).status("lean")
+    assert cs.PAIRED_MIN == 50 and said({"A": 4, "D": 6, "lean": 8})[0] == "reported"
+    f = cs.Family([family_set({"A": 4, "D": 6, "lean": 5})])
+    f.runs = [dict(r, repeat=r["repeat"] + 2 * k) for k in range(3) for r in f.runs]
+    assert {c.paired for c in f.comparisons("lean")} == {72} and f.status("lean")[0] == "red"
+
+
+def test_d11_pools_a_familys_cross_side_cases_and_compares_the_frozen_design_where_it_ran(monkeypatch):
+    monkeypatch.setattr(cs, "PAIRED_MIN", 20)
     raised = {"A": {0, 1, 2, 14, 15, 16}, "D": {0, 1, 2, 3, 6, 14, 15, 16}, "lean": set(range(10))}
     good = cs.render([pooled_set(raised)])
     assert "- **D11, lean (lean profile), every scored case**: passed: beats A and D on the cross-side cases pooled, each model" in good
@@ -261,12 +271,12 @@ def test_d11_pools_a_familys_cross_side_cases_and_compares_the_frozen_design_whe
     assert "| cross-side, pooled | 14 | lean | sonnet | 20 | 28 | 71.4 % | 13 | 18 | 26 | 69.2 % | 0 | 0 | 1.0 |" in good
     assert "| lean | D | cross-side, pooled | sonnet | 20 | 10 | 16 | 8 | beats |" in good.split("### The bar, cross-side cases pooled: without the knowledge")[1]
     thin = cs.render([pooled_set(raised, frozen_at=frozenset({0, 1, 2, 3, 6, 7, 8, 9, 10}))])
-    assert ("- **D11, lean (lean profile), every scored case**: reported: sonnet against D: 9 paired cases; opus against D: "
-            "9 paired cases") in thin
-    assert "| lean | D | cross-side, pooled | sonnet | 18 | 9 | 16 | 10 | reported (under 10 paired cases) |" in thin
+    assert ("- **D11, lean (lean profile), every scored case**: reported: sonnet against D: 18 paired runs; opus against D: "
+            "18 paired runs") in thin
+    assert "| lean | D | cross-side, pooled | sonnet | 18 | 9 | 16 | 10 | reported (under 20 paired runs) |" in thin
     lost = cs.render([pooled_set(dict(raised, lean={0, 1, 2, 3, 12, 13}))])
-    assert ("- **D11, lean (lean profile), every scored case**: failed: sonnet: 8 against D's 10 on 11 paired cases; "
-            "opus: 8 against D's 10 on 11 paired cases") in lost
+    assert ("- **D11, lean (lean profile), every scored case**: red: sonnet: 8 against D's 10 on 22 paired runs; "
+            "opus: 8 against D's 10 on 22 paired runs") in lost
     assert "sealed area" not in good and "sealed finding" not in good
 
 

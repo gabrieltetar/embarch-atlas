@@ -48,7 +48,8 @@ def test_dry_run_prints_every_command_and_the_sandbox_and_spends_nothing(env, tm
     assert "mcp --no-live" not in text and "--no-live" in text
     assert "atlas: none (hidden)" in text and "hidden:" in text and "read-only roots:" in text
     assert "12 questions x 3 arms (A, B, C) x 2 models (opus, sonnet) x 2 repeats = 144 runs" in text
-    assert "opus 72 x $0.35 = $25" in text and "sonnet 72 x $0.18 = $13" in text
+    assert "estimated cost of the 144 runs left: A opus 24 x $0.350 = $8.40 (no stored run: the built-in default)" in text
+    assert "B sonnet 24 x $0.180 = $4.32" in text and "budget: stop at $100 for this results folder, $0.00 spent so far" in text
     assert "refused: arm C (neighbours) refused:" in text and "does not list" not in text
     assert (results / "prompts" / "B.system.md").read_text().count("# PL-1 pocket pH logger") == 1
     assert "MAP.md" not in (results / "prompts" / "A.system.md").read_text()
@@ -112,7 +113,7 @@ def test_the_stub_run_writes_the_expected_runs_and_retries_a_killed_run_once(env
     assert [(r["attempt"], r["cause"], r["final"]) for r in esc] == [(1, "escaped", False), (2, "escaped", True)]
     assert esc[-1]["escapes"] == [str(g)]
     b = f["pl1-pn-01.B.sonnet.r1"]
-    assert b["metrics"]["lookups"] == 1 and b["metrics"]["by_hand"] == 0 and b["metrics"]["labels_seen"] == ["deterministic"]
+    assert b["metrics"]["lookups"] == 1 and b["metrics"]["by_hand"] == 0 and b["label"]["label"] == "llm-unverified"
     assert b["golden_sha256"] == golden.load(g).sha256 and b["sandbox"] == "copy"
     assert "upper" not in "".join(b["layer"]) or True
     a = f["pl1-pv-01.A.sonnet.r1"]

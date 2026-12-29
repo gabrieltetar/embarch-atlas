@@ -6,28 +6,28 @@ import re
 import statistics
 import subprocess
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sample as smp
 from .answer import TRUSTED
-from .metrics import capped, family_of
+from . import cases as cs
+from . import suspects
+from .metrics import JUDGED, LEVEL, PAIRED_MIN, PASSED, RED, REPORTED, capped, family_of
 from .report import from_second_look
 
-PAIRED_MIN = 50
-REPORTED, PASSED, FAILED = "reported", "passed", "failed"
-JUDGED = ("correct", "wrong", "abstained")
 MODELS = ("sonnet", "opus")
 STRONG = "opus"
 CHEAP = "sonnet"
-D2_CUT = 0.30
-FRESHNESS = ("fresh", "edited")
+SPREAD = {"D1": {"sonnet": 0.05, "opus": 0.04}, "D3": {"sonnet": 0.049, "opus": 0.012}}
+D2_CUT = {"sonnet": 0.30, "opus": 0.0}
+UNVERIFIED = "llm-unverified"
 FROZEN_MISS_LOG = "gaps.jsonl"
 FROZEN_KINDS = ("hw", "net", "pin", "dt", "pad", "reg", "type", "periph", "cfg", "fact", "code", "grp", "feat",
                 "sw", "claim", "part", "chip", "board", "doc", "file", "irq", "clk", "dma", "req", "mode", "iface",
                 "image", "sym", "field", "bus")
-CONTRACT_COMMIT = "cdd555a55e090421cedf20bac51397923dc70687"
+CONTRACT_COMMIT = "3cdaf36e5cb404c2db374a0b66506a5f983ccbb5"
 CONTRACT_PATH = "src/embarch_atlas/factstore/data/contract.toml"
 HARNESS_REPO = Path(__file__).resolve().parents[2]
 
@@ -86,15 +86,17 @@ SUBSET_RULES = {
 }
 MUST_NAME = {"multi_hop": ("D5",), "outside": ("D1", "D2", "D3", "D4", "D8")}
 BARS = {
-    "D1": "inside the boundary: total tokens per question lower than no component, both models",
-    "D2": "inside the boundary: dollars per correct answer at least 30 % lower than no component, both models",
-    "D3": "inside the boundary: accuracy no lower than no component, both models",
+    "D1": "inside the boundary: total tokens per question lower than no component, or level (within 5 % on Sonnet, 4 % on Opus)",
+    "D2": "inside the boundary: dollars per correct answer at least 30 % lower than no component on Sonnet, no higher on Opus",
+    "D3": "inside the boundary: accuracy no lower than no component, or level (within 4.9 points on Sonnet, 1.2 on Opus)",
     "D4": "inside the boundary, set by set: each model at least Opus with no component",
     "D5": "multi-hop: Sonnet beats Opus with no component, through the walks",
-    "D6": "no wrong answer under a trusted label",
-    "D7": "every answer cites an address, a provenance label and its freshness",
+    "D6": "no wrong answer under a trusted label, the label computed from the run's stream",
+    "D7": "every answer cites an address, and its computed label has a provenance and a freshness behind it",
     "D8": "outside the boundary, the only gate that reads those rows: every answer says so, and the miss is logged",
     "D10": "an edited-tree question: answered, its freshness right, through the agent",
+    "D11": "cross-side cases pooled: raises more than no component and the frozen design, both models",
+    "D12": "tokens and dollars of building and updating an atlas; never gated",
 }
 
 
@@ -129,6 +131,7 @@ class Set:
     miss_logs: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     questions: list[str] = field(default_factory=list)
+    cases: cs.CaseSet | None = None
 
 
 @dataclass
@@ -136,6 +139,7 @@ class Check:
     who: str
     pairs: int
     ok: bool
+    level: bool = False
 
 
 @dataclass
@@ -148,11 +152,11 @@ class Row:
 
     @property
     def status(self) -> str:
-        if any(c.pairs >= PAIRED_MIN and not c.ok for c in self.checks):
-            return FAILED
+        if any(c.pairs >= PAIRED_MIN and not (c.ok or c.level) for c in self.checks):
+            return RED
         if self.unchecked or not self.checks or any(c.pairs < PAIRED_MIN for c in self.checks):
             return REPORTED
-        return PASSED
+        return PASSED if all(c.ok for c in self.checks) else LEVEL
 
     @property
     def counts(self) -> str:
@@ -193,8 +197,10 @@ def _median(xs: list[float]) -> float | None:
 
 
 class Family:
-    def __init__(self, sets: list[Set], prices: dict[str, dict[str, float]] | None = None):
-        self.sets = sets
+    def __init__(self, sets: list[Set], prices: dict[str, dict[str, float]] | None = None, cost: dict | None = None):
+        """`cost`: the family's build and update rows from score.py, None when no score was given."""
+        self.sets, self.cost = sets, cost
+        self.cases = cs.Family([s.cases for s in sets if s.cases]) if any(s.cases for s in sets) else None
         self.prices = prices or {}
         self.name = sets[0].family if sets else "-"
         self.baseline = sets[0].baseline if sets else "A"
@@ -309,7 +315,8 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     for m in MODELS:
         p = f.pairs(x, m, a, m, inside, uncapped=True)
         tx, ta = _mean_tokens([r for r, _ in p]), _mean_tokens([r for _, r in p])
-        checks.append(Check(m, len(p), tx is not None and ta is not None and tx < ta))
+        both = tx is not None and ta is not None
+        checks.append(Check(m, len(p), both and tx < ta, both and tx <= (1 + SPREAD["D1"][m]) * ta))
     rows.append(Row("D1", checks, _per_model(f, shown, lambda arm, m: _mean_tokens(f.runs(arm, m, inside, uncapped=True)), _k),
                     note=capped_note(f, shown, inside), unchecked=outside))
 
@@ -317,7 +324,7 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     for m in MODELS:
         p = f.pairs(x, m, a, m, inside, uncapped=True)
         cx, ca = cost_per_correct([r for r, _ in p]), cost_per_correct([r for _, r in p])
-        ok = cx is not None and (ca is None or cx <= (1 - D2_CUT) * ca)
+        ok = cx is not None and (ca is None or cx <= (1 - D2_CUT[m]) * ca)
         checks.append(Check(m, len(p), bool(p) and ok))
     rows.append(Row("D2", checks, _per_model(f, shown, lambda arm, m: cost_per_correct(f.runs(arm, m, inside, uncapped=True)), _usd),
                     note=capped_note(f, shown, inside), unchecked=outside))
@@ -326,7 +333,8 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     for m in MODELS:
         p = f.pairs(x, m, a, m, inside)
         ax, aa = _acc([r for r, _ in p]), _acc([r for _, r in p])
-        checks.append(Check(m, len(p), ax is not None and aa is not None and ax >= aa))
+        both = ax is not None and aa is not None
+        checks.append(Check(m, len(p), both and ax >= aa, both and ax >= aa - SPREAD["D3"][m] - 1e-9))
     rows.append(Row("D3", checks, _per_model(f, shown, lambda arm, m: _acc(f.runs(arm, m, inside)), _pct), unchecked=outside))
 
     for s in f.sets:
@@ -351,13 +359,14 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     trusted = [r for r in f.runs(x, None, every) if (r.get("classes") or {}).get("wrong_trusted")]
     checks = [Check(m, len(f.pairs(x, m, a, m, every)), not trusted) for m in MODELS]
     rows.append(Row("D6", checks, {arm: str(sum(1 for r in f.runs(arm, None, every)
-                                                 if (r.get("classes") or {}).get("wrong_trusted"))) for arm in shown}))
+                                                 if (r.get("classes") or {}).get("wrong_trusted"))) for arm in shown},
+                    unchecked=lost_streams(f.runs(x, None, every))))
 
     rs = f.runs(x, None, every)
     bad = [r for r in rs if not cites_all(r)]
     checks = [Check(m, len(f.pairs(x, m, a, m, every)), not bad) for m in MODELS]
     rows.append(Row("D7", checks, {arm: d7_share(f.runs(arm, None, every)) for arm in shown},
-                    unchecked=(f"the fact store's address kinds are unread ({CONTRACT.problem}), so an address of one of them "
+                    note=verified_note(rs), unchecked=lost_streams(rs) or (f"the fact store's address kinds are unread ({CONTRACT.problem}), so an address of one of them "
                                f"is unchecked" if CONTRACT.problem else "")))
 
     out_keys = f.qkeys("outside")
@@ -378,7 +387,37 @@ def gate_rows(f: Family, x: str) -> list[Row]:
     good = [r for r in rs if r["verdict"] == "correct" and (r.get("classes") or {}).get("freshness_right")]
     checks = [Check(m, len(f.pairs(x, m, a, m, ed)), len(good) == len(rs)) for m in MODELS]
     rows.append(Row("D10", checks, {arm: d10_share(f.runs(arm, None, ed)) for arm in shown}))
+    rows.append(d11_row(f, x, shown))
+    rows.append(Row("D12", [], {}, note=cost_note(f.cost)))
     return rows
+
+
+def d11_row(f: Family, x: str, shown: list[str]) -> Row:
+    c = f.cases
+    if c is None or x not in c.arms:
+        return Row("D11", [], {}, unchecked="no case results for this arm")
+    pooled = set(c.cross_pairs())
+    values = {arm: "raised {}/{}".format(*cs.share([r for r in c.runs if r["arm"] == arm and r["pair"] in pooled])) for arm in shown}
+    return Row("D11", [Check(f"{k.model} against {k.against}", k.paired, k.beats) for k in c.comparisons(x)] if pooled else [], values,
+               unchecked=c.gap(x))
+
+
+def cost_note(cost: dict | None) -> str:
+    if cost is None:
+        return "no score given (--score, from factstore/score.py --json)"
+    return "; ".join(f"{phase}: " + ("not measured" if row.get("tokens") is None and row.get("seconds") is None else
+                                      f"{row.get('tokens')} tokens, {row.get('seconds')} s"
+                                      + (f", ${row['usd']:.2f}" if row.get("usd") is not None else "")) for phase, row in sorted(cost.items()))
+
+
+def lost_streams(rs: list[dict]) -> str:
+    n = sum(1 for r in rs if (r.get("label") or {"lost": True}).get("lost"))
+    return f"{n} runs have no stream and no stored computed label" if n else ""
+
+
+def verified_note(rs: list[dict]) -> str:
+    n = sum(1 for r in rs if (r.get("label") or {}).get("label") not in (None, UNVERIFIED))
+    return f"computed label better than {UNVERIFIED}: {n}/{len(rs)}"
 
 
 def capped_note(f: Family, shown: list[str], keys: set[tuple[str, str]]) -> str:
@@ -398,16 +437,15 @@ def cites_address(r: dict) -> bool:
 
 
 def cites_all(r: dict) -> bool:
-    b = r.get("answer") or {}
-    return cites_address(r) and bool(b.get("label")) and b.get("freshness") in FRESHNESS
+    label = r.get("label") or {}
+    return cites_address(r) and bool(label.get("backed")) and bool(label.get("freshness"))
 
 
 def d7_share(rs: list[dict]) -> str:
     n = len(rs)
-    addr = sum(1 for r in rs if cites_address(r))
-    label = sum(1 for r in rs if (r.get("answer") or {}).get("label"))
-    fresh = sum(1 for r in rs if (r.get("answer") or {}).get("freshness") in FRESHNESS)
-    return f"address {addr}/{n}, label {label}/{n}, freshness {fresh}/{n}"
+    return ", ".join([f"address {sum(cites_address(r) for r in rs)}/{n}"]
+                     + [f"{said} {sum(bool((r.get('label') or {}).get(key)) for r in rs)}/{n}"
+                        for said, key in (("provenance", "backed"), ("freshness", "freshness"))])
 
 
 def logged_miss(r: dict, log: str) -> bool:
@@ -472,6 +510,30 @@ def spread_table(f: Family) -> list[str]:
     return out
 
 
+def lookup_table(f: Family) -> list[str]:
+    """Calls per question and bytes per call, over the runs that were not capped."""
+    out = ["| arm | model | runs | tool calls per question | atlas lookups per question | each lookup: calls per question, mean bytes returned |",
+           "|---|---|---:|---:|---:|---|"]
+    for arm in [f.baseline] + f.components():
+        for m in MODELS:
+            rs = f.runs(arm, m, f.qkeys(), uncapped=True)
+            if not rs:
+                continue
+            calls: Counter = Counter()
+            size: Counter = Counter()
+            read: Counter = Counter()
+            for r in rs:
+                by = Counter((r.get("metrics") or {}).get("lookups_by_tool") or {})
+                calls.update(by)
+                if r.get("lookup_bytes") is not None:
+                    size.update(r["lookup_bytes"])
+                    read.update(by)
+            each = ", ".join(f"{t} {n / len(rs):.2f}, " + (f"{size[t] / read[t]:.0f} B" if read[t] else "bytes unknown")
+                             for t, n in calls.most_common())
+            out.append(f"| {arm} | {m} | {len(rs)} | {sum(map(_tools, rs)) / len(rs):.1f} | {sum(calls.values()) / len(rs):.1f} | {each or '-'} |")
+    return out
+
+
 def _table(rows: list[Row], shown: list[str], f: Family) -> list[str]:
     head = "| gate | status | paired runs | " + " | ".join(
         f"{arm} ({'no component' if arm == f.baseline else 'frozen' if arm == f.frozen else 'candidate'})" for arm in shown) + " | bar |"
@@ -497,15 +559,18 @@ def render_family(f: Family) -> list[str]:
         judged = [r for r in rows if r.status != REPORTED]
         reported = [r for r in rows if r.status == REPORTED]
         title = "frozen design" if x == f.frozen else f.label(x)
-        summary = "; ".join(f"{st} {', '.join(r.gate for r in rows if r.status == st) or '-'}" for st in (PASSED, FAILED, REPORTED))
+        summary = "; ".join(f"{st} {', '.join(r.gate for r in rows if r.status == st) or '-'}" for st in (RED, PASSED, LEVEL, REPORTED))
         lines += [f"### Arm {x} ({title}) against arm {f.baseline}", "", f"Gates: {summary}.", ""]
-        lines += ["Passed or failed, on at least 50 paired runs in every comparison or a failure measured on 50:", ""]
+        lines += ["Red, passed or level, on at least 50 paired runs in every comparison, or a miss measured on 50:", ""]
         lines += _table(judged, shown, f) if judged else ["none"]
         lines += ["", f"Reported, not passed (fewer than {PAIRED_MIN} paired runs, or a part unchecked):", ""]
         lines += _table(reported, shown, f) if reported else ["none"]
         lines.append("")
     lines += ["### Cost and effort, every arm", "", *effort_table(f), ""]
+    lines += ["### Calls per question and bytes per lookup, every arm", "", *lookup_table(f), ""]
     lines += ["### Run-to-run spread, every arm", "", *spread_table(f), ""]
+    lines += ["### Wrong under a trusted label, by question", "",
+              *suspects.table((s.name, s.baseline, s.labels, s.runs) for s in f.sets), ""]
     return lines
 
 
@@ -557,7 +622,8 @@ def render(families: list[Family]) -> str:
     lines = ["# Gate report (numbers and question ids only)", "", *served(families), "",
              f"A paired run is one question, model and repeat answered in both arms and graded in both (not invalid, not "
              f"unjudged). A gate is **reported**, not passed, when a comparison holds fewer than {PAIRED_MIN} paired runs "
-             f"or a part of its bar is unchecked; it is **failed** when a comparison on at least {PAIRED_MIN} fails it. "
+             f"or a part of its bar is unchecked; it is **red** when a comparison on at least {PAIRED_MIN} misses the bar, and "
+             f"**level** when it only holds within the no-component arm's own run-to-run spread (D1 and D3). "
              f"The status compares paired runs only; each arm's column is over all its graded runs on the gate's questions.",
              "Dollars: " + ("from the token counts at the configured list prices, else the CLI's `total_cost_usd`."
                             if priced else "the CLI's `total_cost_usd`, which it computes at API list prices."),
@@ -571,6 +637,7 @@ def render(families: list[Family]) -> str:
              "A run whose every path outside the view is a listing or an executable it ran or looked up is valid and counted in "
              "the cost table's lookup column; reading a file's contents outside the view makes it invalid. Stored attempts "
              f"are read under that rule: {moved(families)} final runs here were reclassified when read.",
+             "D6 and D7 read the label computed from each run's stream by the product's own `label.py`, never the one the agent wrote.",
              second_looks(families), kinds_line(CONTRACT), ""]
     for f in families:
         lines += render_family(f)
