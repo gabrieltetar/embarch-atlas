@@ -4348,8 +4348,8 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 - **Names in a header**: a constant that holds one port and pin, or a `<NAME>_PORT` and `<NAME>_PIN` pair, names a pin as a label does, once the firmware sets that pin
   up. It is read before a label that is only `proposed`. A pin number that may as well be a mask names nothing.
 - **An ordered list** (`ordered.py`, `bom-vs-schematic:ordered-*`): value, part number, fitted, drawn and not ordered, ordered and not drawn. Parts that
-  differ alike are one finding. Over 12 differences on a board are one, `bom-vs-schematic:ordered`, with the counts, the parts that are no resistor, capacitor or inductor by name, and the likely cause; asking
-  for it lists them. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number
+  differ alike are one finding. Where a board has over 12, those of its resistors and capacitors are one, `bom-vs-schematic:ordered`, with the counts and what the two
+  files say of their revisions; asking for it lists them. A chip, a connector or an inductor stands alone, unless over 24 of those differ: then all are one. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number
   on, are one finding a board (`-mpn-form`): not taken as the same part, nor listed one by one. The sheet as drawn is compared, so a rework or a variant raises
   nothing, and a rework can fix one. A part that is `proposed` for its datasheet is stated by the drawing's own part data.
 - **What could not be judged** keeps its two sides, and its reason ends with what they would give if the fact held.

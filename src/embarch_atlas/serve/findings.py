@@ -2,6 +2,7 @@
 cites, the weakest provenance under it, and whether what it rests on is still so."""
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -71,10 +72,11 @@ def counts(g: Mapping[str, Any]) -> bool:
 def listed(store: st.Store, g: Mapping[str, Any], targets: set[str]) -> list[str]:
     """The differences a counting finding stands for, those of the parts asked for when it was found by one of them."""
     b = ordered.Board(store, g["config"], g["subject"][0].partition(":")[2])
-    out = []
-    for d in b.differences():
+    out, found = [], b.differences()
+    forms = g["rule"].endswith(ordered.FORM)
+    for d in [d for d in found if d.kind == ordered.FORM] if forms else ordered.folded([d for d in found if d.kind != ordered.FORM]):
         about = {f["a"] for f in [*d.parts, *d.drawn, *d.lines]}
-        if (d.kind == ordered.FORM) != g["rule"].endswith(ordered.FORM) or targets and not targets & about:
+        if targets and not targets & about:
             continue
         refs = ",".join(d.refs[:PARTS_SHOWN]) + (f" (+{len(d.refs) - PARTS_SHOWN})" if len(d.refs) > PARTS_SHOWN else "")
         sides = [f"{f['a']} = {render.short(x, SIDE_CHARS)}" for f, x in ((next(iter(d.drawn), None), d.a), (next(iter(d.lines), None), d.b)) if f]
@@ -113,7 +115,9 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
             return low in str(g.get("rule", "")).lower() or low in str(g.get("key", "")).lower() or low == identity(g)
         found = [(g, also) for g, also in found if hit(g)]
     made = [finding_row(ix.state.store_of(g), g, held, waivers.severity(g["rule"], held), also, active) for g, also in found]
-    made.sort(key=lambda r: (ORDER.index(r["state"]), not r["here"], SEVERITIES.index(r["severity"]), next(iter(r["v"].values())), r["a"]))
+    rule = lambda r: next(iter(r["v"].values()))
+    alike = Counter((r["state"], rule(r)) for r in made)      # a rule that raised little comes before one that raised a page
+    made.sort(key=lambda r: (ORDER.index(r["state"]), not r["here"], SEVERITIES.index(r["severity"]), alike[r["state"], rule(r)], rule(r), r["a"]))
     idle = [r for r in made if r["state"] == "not-run" and not r["premises"] and not r["v"]["about"]]
     a.rows = [r for r in made if r not in idle] if len(idle) > 1 else made
     if len(idle) > 1:

@@ -1,7 +1,7 @@
 """The drawing against the list the board is ordered from: `part` facts and `bom:<board>:<ref>@ordered`.
 
-Parts that differ alike are one difference. More than `MANY` of them on a board is a list of another revision, not that many faults: one
-finding counts them, and the lookup lists them. Part numbers that differ in punctuation or an order suffix only are one finding a board.
+Parts that differ alike are one difference. Where a board has more than `MANY`, those of its resistors and capacitors are one finding that
+counts them, and the lookup lists them; a chip, a connector or an inductor stays a finding of its own, unless those too are a page or more. Part numbers that differ in punctuation or an order suffix only are one finding a board.
 What is compared is the sheet as drawn: a rework or a variant that changes a part is no fault of the order, and one may fix it.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ MANY = 12                   # differences a board lists one by one: a page of th
 SUFFIX = 4                  # letters and digits an order suffix has at most: TR, T1E3, NOPB
 STEM = 6
 PASSIVE = re.compile(r"(?:R|RN|RV|C|L|FB)\d")     # listed after the chips, connectors and the rest, whose faults matter most
+SMALL = re.compile(r"(?:R|RN|RV|C)\d")            # folded into one finding where there are many
 NAMED = 12
 KINDS = {"mpn": "part number", "value": "value", "fitted": "fitted or not", "not-ordered": "drawn and not ordered", "not-drawn": "ordered and not drawn",
          FORM: "part number, in punctuation or an order suffix only"}
@@ -133,6 +134,14 @@ class Board:
         return sorted(out.values(), key=lambda d: (bool(PASSIVE.match(d.refs[0])), list(KINDS).index(d.kind), natural(d.refs[0])))
 
 
+def folded(real: list[Difference]) -> list[Difference]:
+    """The differences one finding counts instead of standing alone."""
+    small = [d for d in real if SMALL.match(d.refs[0])]
+    if len(real) <= MANY:
+        return []
+    return real if len(real) - len(small) > 2 * MANY else small if len(small) > 1 else []
+
+
 def boards(store: st.Store, config: str) -> list[Board]:
     return [Board(store, config, b["board"]) for b in (store.config(config) or {}).get("boards") or []]
 
@@ -166,9 +175,10 @@ def compare(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             n = sum(len(d.refs) for d in forms)
             evaluations.append(told(RULE + "-" + FORM, FORM, [subject], held, whole, f"{n} part number(s) as drawn", listed_forms(forms), forms,
                                     "the numbers differ in punctuation or an order suffix only: perhaps the same part, not taken as such"))
-        if len(real) > MANY and whole and held:
-            evaluations.append(told(RULE, "ordered", [subject], held, whole, *counted(b, real), real, cause(b, whole, real)))
-            continue
+        many = folded(real) if whole and held else []
+        if many:
+            evaluations.append(told(RULE, "ordered", [subject], held, whole, *counted(b, many), many, cause(b, whole)))
+            real = [d for d in real if d not in many]
         for d in real:
             evaluations += judged(b, d, config)
     return evaluations, skipped
@@ -195,13 +205,15 @@ def others(real: list[Difference]) -> str:
     return f"; besides resistors, capacitors and inductors: {', '.join(refs[:NAMED])}" + (f" (+{len(refs) - NAMED})" if len(refs) > NAMED else "") if refs else ""
 
 
-def cause(b: Board, whole: Mapping[str, Any], real: list[Difference]) -> str:
+def cause(b: Board, whole: Mapping[str, Any]) -> str:
+    """What the two files say of their revisions. The differences stand whatever the cause, so none is offered as a reason to pass over them."""
     said = next((x for c in whole["cites"] if (x := (b.store.sources.get(c["src"]) or {}).get("label"))), None)
     drawing = next((s for f in b.parts.values() for c in f["cites"] if (s := b.store.sources.get(c["src"]) or {}).get("role") == "schematic"), {})
     named = revision_in(Path(str(drawing.get("path") or "")).stem)
-    if said and said.upper() != f"REV {named or b.revision}".upper():
-        return f"likely a list of another revision: the file says {said}, " + (f"the drawing's file says Rev {named}" if named else f"the drawing is held as revision {b.revision}")
-    return "likely a list of another revision or variant than the drawing" + (f", though the file says {said}" if said else "")
+    if not said:
+        return "each difference stands: this is the list the board is ordered from"
+    return f"each difference stands: the board is ordered from a file that says {said}, and " + \
+        (f"the drawing's file says Rev {named}" if named else f"the drawing is held as revision {b.revision}")
 
 
 def judged(b: Board, d: Difference, config: str) -> Iterable[dict]:

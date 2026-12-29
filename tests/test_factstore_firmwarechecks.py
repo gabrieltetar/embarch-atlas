@@ -183,6 +183,7 @@ def test_an_inductor_drawn_to_ground_is_a_fault_whatever_the_firmware_does(b, mo
     converter(b, mode, True, "GND")
     found = {g.get("field"): g for g in b.run() if g["rule"] == "supply-vs-inductor"}
     assert found["wiring"]["state"] == "raised" and found["wiring"].get("image") is None
+    assert ("never turns" in found["wiring"]["reason"]) == (mode != "dc-dc")
     assert (found["mode"]["state"] if "mode" in found else "ok") == ("raised" if mode == "dc-dc" else "ok")
 
 
