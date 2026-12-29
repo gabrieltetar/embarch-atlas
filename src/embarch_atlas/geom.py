@@ -13,9 +13,10 @@ shows in the drawing:
   crossing never connects; a junction dot on a crossing does, because the dot
   is the drawn connection.
 - **pins**: a pin is the thin segment inside its invisible anchor word
-  (`PI<ref>0<pin>`, render mode 3). Its hot end is the end that touches a wire,
-  port or power port, else the end away from the part's body. The anchor gives
-  the pin's *identity* (which part, which pin), resolved against the outline's
+  (`PI<ref>0<pin>`, render mode 3); a line centred in the word's box goes before
+  one that only reaches into it, such as a neighbour pin's. Its hot end is the
+  end that touches a wire, port or power port, else the end away from the part's
+  body. The anchor gives the pin's *identity* (which part, which pin), resolved against the outline's
   component pin list when there is one: that, and nothing about nets, is what
   geometry takes from rung 2. A pin with no anchor cannot be named, and is
   reported as unanchored.
@@ -582,7 +583,13 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
             if (long_x and abs(ay - by) > 0.1) or (long_y and abs(ax - bx) > 0.1):
                 continue
             ov = (min(lx1, x1 + k) - max(lx0, x0 - k)) + (min(ly1, y1 + k) - max(ly0, y0 - k))
-            sc = (1 if (wires_at(s[0], st.pin_snap) or wires_at(s[1], st.pin_snap)) else 0, ov)
+            # Which line is the pin's own: first one whose midpoint is within the anchor box along the line (the box as
+            # drawn, not grown), then one that meets a wire (body graphics and strays in the box do not), then the
+            # most overlap. The midpoint comes first because the grown box of a pin also takes in the end of a
+            # collinear neighbour's line, and that line may meet a wire when the pin's own ends on a power port.
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            own = x0 <= mx <= x1 if lx1 - lx0 > ly1 - ly0 else y0 <= my <= y1
+            sc = (own, bool(wires_at(s[0], st.pin_snap) or wires_at(s[1], st.pin_snap)), ov)
             if best_sc is None or sc > best_sc:
                 best, best_sc = i, sc
         basis = [ident if pid not in doubtful else ident + "-shared"]
