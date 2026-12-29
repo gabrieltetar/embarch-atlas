@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import common, ontology
+from .addresses import CHANNEL
 
 DB = "graph.db"
 EXPORT = "claims.jsonl"
@@ -19,7 +20,7 @@ SCHEMA_VERSION = 1
 BUDGET_ROWS = 500_000
 BUDGET_BYTES = 256 * 1024 * 1024
 PASSIVE = re.compile(r"^(R|L|FB)\d+$")
-CAPACITOR = re.compile(r"^C\d+$")
+CAPACITOR = re.compile(r"^C\d+" + CHANNEL + "$")
 LIMIT_KINDS = ("limit", "timing", "pin", "register", "field", "strap", "quirk")
 REC_PROV = {"llm-verified": "deterministic", "deterministic+crosschecked": "deterministic", "measured": "deterministic"}
 

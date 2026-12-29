@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from embarch_atlas import rules
+from embarch_atlas.addresses import CHANNEL
 from embarch_atlas.common import read_json, read_jsonl, write_json
 
 SCHEMA = 1
@@ -17,7 +18,7 @@ ORDER = ("error", "warning", "info")
 PASSED = "passed"
 ADDRESS_PREFIXES = ("grp:", "feat:", "net:", "req:", "dt:", "hw:", "pin:", "pad:", "periph:", "code:", "act:", "st:", "sm:",
                     "thr:", "obj:", "api:", "ent:", "issue:", "rw:", "record:", "doc:", "chain:", "q:", "sw:", "product")
-PAD_RE = re.compile(r"^([A-Za-z0-9_]+):([A-Z]+\d+\w*)-(\w+)$")
+PAD_RE = re.compile(r"^([A-Za-z0-9_]+):([A-Z]+\d+\w*" + CHANNEL + r")-(\w+)$")
 EXTI_RE = re.compile(r"^EXTI(\d+)$")
 RAW_PREFIX = {"reg-": "const", "api-ambiguous": "call", "dt-limit-over-abs-max": "prop", "dt-l": "prop"}
 

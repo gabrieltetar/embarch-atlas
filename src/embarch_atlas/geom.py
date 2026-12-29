@@ -2,8 +2,7 @@
 
 Today this rung is the independent cross-check of rung 2 (the embedded Smart-PDF
 netlist, `smartpdf.py`): `schematic` runs both and marks every net and pin
-`crosscheck: agree | disagree | geometry-missing`. The embedded netlist stays
-the source of truth; geometry never changes it. Later this rung is the
+`crosscheck: agree | disagree | geometry-missing`. Later this rung is the
 fallback for a PDF that has no embedded netlist.
 
 What connects, and why. Each rule is the EDA tool's own connectivity rule as it
@@ -14,9 +13,10 @@ shows in the drawing:
   crossing never connects; a junction dot on a crossing does, because the dot
   is the drawn connection.
 - **pins**: a pin is the thin segment inside its invisible anchor word
-  (`PI<ref>0<pin>`, render mode 3). Its hot end is the end that touches a wire,
-  port or power port, else the end away from the part's body. The anchor gives
-  the pin's *identity* (which part, which pin), resolved against the outline's
+  (`PI<ref>0<pin>`, render mode 3); a line centred in the word's box goes before
+  one that only reaches into it, such as a neighbour pin's. Its hot end is the
+  end that touches a wire, port or power port, else the end away from the part's
+  body. The anchor gives the pin's *identity* (which part, which pin), resolved against the outline's
   component pin list when there is one: that, and nothing about nets, is what
   geometry takes from rung 2. A pin with no anchor cannot be named, and is
   reported as unanchored.
@@ -583,7 +583,13 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
             if (long_x and abs(ay - by) > 0.1) or (long_y and abs(ax - bx) > 0.1):
                 continue
             ov = (min(lx1, x1 + k) - max(lx0, x0 - k)) + (min(ly1, y1 + k) - max(ly0, y0 - k))
-            sc = (1 if (wires_at(s[0], st.pin_snap) or wires_at(s[1], st.pin_snap)) else 0, ov)
+            # Which line is the pin's own: first one whose midpoint is within the anchor box along the line (the box as
+            # drawn, not grown), then one that meets a wire (body graphics and strays in the box do not), then the
+            # most overlap. The midpoint comes first because the grown box of a pin also takes in the end of a
+            # collinear neighbour's line, and that line may meet a wire when the pin's own ends on a power port.
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            own = x0 <= mx <= x1 if lx1 - lx0 > ly1 - ly0 else y0 <= my <= y1
+            sc = (own, bool(wires_at(s[0], st.pin_snap) or wires_at(s[1], st.pin_snap)), ov)
             if best_sc is None or sc > best_sc:
                 best, best_sc = i, sc
         basis = [ident if pid not in doubtful else ident + "-shared"]
@@ -931,6 +937,59 @@ def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[s
               "sheet_nets_named", "pairs", "geometry_pairs", "false_pairs", "missed_pairs"):
         counts.setdefault(k, 0)
     return {"sheet_nets": sheet_rows, "nets": net_status, "pins": pin_status, "counts": counts, "issues": issues}
+
+
+def power_port_moves(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> list[dict[str, Any]]:
+    moves: list[dict[str, Any]] = []
+    by_page: dict[int, list[str]] = defaultdict(list)
+    for s, pg in tr["sheets"].items():
+        by_page[pg].append(s)
+    for pg in sorted(by_page):
+        T = tr["pages"].get(pg) or tr["pages"].get(str(pg))
+        if T is None or not T["traced"]:
+            continue
+        g_of = {p: gi for gi, n in enumerate(T["nets"]) for p in n["pins"]}
+        t_of = {p: net for s in by_page[pg] for net, N in outline[s]["nets"].items() for p in N["pins"]}
+        # a pin read at the same point as another pin of its part, or with low confidence, has no position
+        # of its own: no evidence against the outline
+        spots = Counter((P["part"], *P["at"]) for P in T["pins"].values())
+        placed = {p for p, P in T["pins"].items() if P["conf"] != "low" and spots[(P["part"], *P["at"])] == 1}
+        for s in sorted(by_page[pg], key=sp.natural_key):
+            for net in sorted(outline[s]["nets"], key=sp.natural_key):
+                groups: dict[int, list[str]] = defaultdict(list)
+                for p in outline[s]["nets"][net]["pins"]:
+                    if p in g_of:
+                        groups[g_of[p]].append(p)
+                if len(groups) < 2 or not any(net in T["nets"][g]["power"] for g in groups):
+                    continue
+                for g in sorted(groups):
+                    G = T["nets"][g]
+                    if len(G["power"]) != 1 or G["power"][0] == net or G["labels"] or G["ports"]:
+                        continue
+                    drawn = G["power"][0]
+                    if {t_of[q] for q in G["pins"] if q in t_of} - {net, drawn}:
+                        continue
+                    ps = sorted((p for p in groups[g] if p in placed), key=sp.natural_key)
+                    if ps:
+                        moves.append({"sheet": s, "page": pg, "outline_net": net, "net": drawn, "pins": ps})
+    return moves
+
+
+def move_pins(outline: dict[str, dict[str, Any]], moves: Iterable[dict[str, Any]]) -> dict[str, str]:
+    moved: dict[str, str] = {}
+    for m in moves:
+        nets = outline[m["sheet"]]["nets"]
+        nets[m["outline_net"]]["pins"] = [p for p in nets[m["outline_net"]]["pins"] if p not in m["pins"]]
+        nets.setdefault(m["net"], {"pins": [], "labels": 0, "ports": 0, "port_names": []})["pins"] += m["pins"]
+        moved.update({p: m["outline_net"] for p in m["pins"]})
+    return moved
+
+
+def move_issue(m: dict[str, Any]) -> str:
+    return (f"geometry power port {m['net']} on net {m['outline_net']}, sheet {m['sheet']} page {m['page']}: "
+            f"the outline lists {', '.join(m['pins'])} on net {m['outline_net']}, the drawing wires them to power port "
+            f"{m['net']} apart from {m['outline_net']}'s own power port; they are on {m['net']} "
+            f"(outline_net {m['outline_net']})")
 
 
 def apply(nl: dict[str, Any], xc: dict[str, Any], tr: dict[str, Any]) -> None:

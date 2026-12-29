@@ -57,15 +57,18 @@ class Sheet:
         tok = sp.pin_token(ref, num)
         if tok not in self.bare:
             self.page.draw_line(hot, body, color=(0, 0, 0), width=0.72)
-        if tok in self.drop:
-            return
-        L = math.dist(hot, body)
+        if tok not in self.drop:
+            self.anchor(tok, hot, body)
+
+    def anchor(self, tok: str, a, b):
+        """An invisible word whose box runs exactly from `a` to `b`."""
+        L = math.dist(a, b)
         fs = L / pymupdf.get_text_length(tok, fontname="cour", fontsize=1)
         off = fs * (COUR.ascender + COUR.descender) / 2
-        if hot[1] == body[1]:
-            self.page.insert_text((min(hot[0], body[0]), hot[1] + off), tok, fontname="cour", fontsize=fs, render_mode=3)
+        if a[1] == b[1]:
+            self.page.insert_text((min(a[0], b[0]), a[1] + off), tok, fontname="cour", fontsize=fs, render_mode=3)
         else:
-            self.page.insert_text((hot[0] + off, max(hot[1], body[1])), tok, fontname="cour", fontsize=fs,
+            self.page.insert_text((a[0] + off, max(a[1], b[1])), tok, fontname="cour", fontsize=fs,
                                   render_mode=3, rotate=90)
 
     def resistor(self, ref: str, a, vertical: bool = False):
@@ -114,6 +117,14 @@ class Sheet:
         pts = [(x, y - 4), (x + 34, y - 4), (x + 40, y), (x + 34, y + 4), (x, y + 4)]
         self.page.draw_polyline(pts, color=self.h.port_stroke, fill=self.h.port_fill, width=0.24, closePath=True)
         self.page.insert_text((x + 3, y + 2), name, fontname="helv", fontsize=FS, color=self.h.port_stroke)
+
+    def supply(self, at, name: str | None):
+        x, y = at
+        c, w = self.h.power, 0.72
+        self.page.draw_line((x, y), (x, y - 5), color=c, width=w)
+        self.page.draw_line((x - 6, y - 5), (x + 6, y - 5), color=c, width=w)
+        if name:
+            self.page.insert_text((x - 8, y - 8), name, fontname="helv", fontsize=FS, color=c)
 
 
 def draw_main(S: Sheet, wires: bool = True, bridge: bool = False) -> None:
@@ -390,6 +401,151 @@ def test_geometry_missing_is_not_a_disagreement(tmp_path):
     g = nl["counts"]["geometry"]
     assert g["pages_traced"] == 0 and g["sheet_nets_disagree"] == 0 and g["sheet_nets_geometry_missing"] == 13
     assert nl["method"] == "smartpdf-outline"
+
+
+RAIL_SHEETS = {
+    "Rails": {"page": 1, "components": {r: [f"{r}-1", f"{r}-2"] for r in ("R11", "R12", "R13")}, "nets": {
+        "VRAW": {"pins": ["R11-1", "R12-1", "R13-1"]},
+        "NetR11_2": {"pins": ["R11-2"]},
+        "NetR12_2": {"pins": ["R12-2"]},
+        "NetR13_2": {"pins": ["R13-2"]},
+    }},
+    "Load": {"page": 2, "components": {"C21": ["C21-1", "C21-2"]}, "nets": {
+        "+VREG": {"pins": ["C21-1"]},
+        "GND": {"pins": ["C21-2"]},
+    }},
+}
+
+
+def build_rails(path: Path, *, raw_named: bool = True, sense_label: bool = False) -> Path:
+    doc = pymupdf.open()
+    for _ in range(2):
+        doc.new_page(width=600, height=400)
+    S = Sheet(doc[0], ALT, set(), set())
+    S.supply((100, 60), "VRAW" if raw_named else None)
+    S.wire((100, 60), (100, 100), (140, 100))
+    S.resistor("R11", (140, 100))
+    for top in (60, 180):
+        S.supply((300, top), "+VREG")
+        S.wire((300, top), (300, top + 40), (340, top + 40))
+        S.resistor("R12" if top == 60 else "R13", (340, top + 40))
+    if sense_label:
+        S.label("VSENSE", (310, 100))
+    L = Sheet(doc[1], ALT, set(), set())
+    L.resistor("C21", (100, 60), vertical=True)
+    L.wire((100, 60), (100, 40))
+    L.supply((100, 40), "+VREG")
+    L.wire((100, 100), (100, 120))
+    L.ground((100, 120))
+    doc.set_toc(toc(RAIL_SHEETS))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_a_wire_group_drawn_on_another_power_port_takes_that_net(tmp_path):
+    nl, _ = sp.parse(build_rails(tmp_path / "rails.pdf"), "T")
+    for ref in ("R12", "R13"):
+        P = nl["components"][ref]["pins"]["1"]
+        assert (P["net"], P["outline_net"], P["crosscheck"]) == ("+VREG", "VRAW", "agree")
+    assert nl["components"]["R11"]["pins"]["1"]["net"] == "VRAW"
+    assert "outline_net" not in nl["components"]["R11"]["pins"]["1"]
+    assert nl["nets"]["+VREG"]["pins"] == ["C21-1", "R12-1", "R13-1"]
+    assert nl["nets"]["+VREG"]["sheets"] == ["Load", "Rails"]
+    assert nl["nets"]["VRAW"]["pins"] == ["R11-1"] and nl["nets"]["VRAW"]["crosscheck"] == "agree"
+    iss = [i for i in nl["issues"] if i.startswith("geometry power port +VREG")]
+    assert len(iss) == 1 and "R12-1, R13-1" in iss[0] and "net VRAW" in iss[0] and "page 1" in iss[0]
+    assert sp.classify_issue(iss[0], nl["sheets"])["kind"] == "geometry-power-port"
+    assert not any(i.startswith("geometry disagrees") for i in nl["issues"])
+
+
+def test_the_outline_stays_without_geometry_or_without_a_plain_power_port_conflict(tmp_path):
+    nl, _ = sp.parse(build_rails(tmp_path / "rails.pdf"), "T", geometry=False)
+    assert nl["components"]["R12"]["pins"]["1"]["net"] == "VRAW" and nl["nets"]["VRAW"]["pins"] == ["R11-1", "R12-1", "R13-1"]
+    for case, kw in (("unnamed", {"raw_named": False}), ("labelled", {"sense_label": True})):
+        nl, _ = sp.parse(build_rails(tmp_path / f"{case}.pdf", **kw), "T")
+        assert nl["nets"]["VRAW"]["pins"] == ["R11-1", "R12-1", "R13-1"], case
+        assert nl["nets"]["+VREG"]["pins"] == ["C21-1"], case
+        assert "outline_net" not in nl["components"]["R12"]["pins"]["1"], case
+        assert nl["nets"]["VRAW"]["crosscheck"] == "disagree", case
+        assert not any(i.startswith("geometry power port") for i in nl["issues"]), case
+
+
+def build_abutting(path: Path, *, vertical: bool = True, swapped: bool = False, bare: bool = False) -> Path:
+    """C31: two collinear pins whose anchor boxes overlap at the body, so each grown box also takes in the end of the
+    other pin's line. One pin is wired to supply VAUX; the other ends right on a ground symbol's stem, with no wire.
+    C32 is wired to its own ground. `swapped` exchanges C31's pin numbers; `bare` leaves out its grounded pin's line and
+    ground symbol."""
+    railed, grounded = ("2", "1") if swapped else ("1", "2")
+    doc = pymupdf.open()
+    S = Sheet(doc.new_page(width=600, height=400), ALT, set(), set())
+
+    def at(t: float, across: float = 0.0):
+        return (200 + across, 100 + t) if vertical else (200 + t, 100 + across)
+
+    S.supply(at(-20), "VAUX")
+    S.wire(at(-20), at(0))
+    S.page.draw_line(at(0), at(16), color=(0, 0, 0), width=0.72)
+    S.page.draw_line(at(-5.5, 1.5), at(17.5, 1.5), color=(0, 0, 0), width=0.72)  # a longer stray in the box, no wire
+    for t in (16, 18.5):                             # the plates
+        S.page.draw_line(at(t, -5), at(t, 5), color=(0, 0, 0), width=0.72)
+    if not bare:
+        S.page.draw_line(at(18.5), at(34.5), color=(0, 0, 0), width=0.72)
+        S.ground(at(34.5))
+    S.anchor(sp.pin_token("C31", railed), at(-6), at(17.6))
+    S.anchor(sp.pin_token("C31", grounded), at(17), at(40.5))
+    S.resistor("C32", (400, 100), vertical=True)
+    S.wire((400, 140), (400, 160))
+    S.ground((400, 160))
+    doc.set_toc(toc({"Bypass": {"page": 1, "components": {r: [f"{r}-1", f"{r}-2"] for r in ("C31", "C32")}, "nets": {
+        "VAUX": {"pins": [f"C31-{railed}"]},
+        "GND": {"pins": [f"C31-{grounded}", "C32-2"]},
+        "NetC32_1": {"pins": ["C32-1"]},
+    }}}))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize("vertical", [True, False])
+def test_a_neighbours_wired_line_does_not_win_over_the_pins_own_line(tmp_path, vertical, swapped):
+    p = build_abutting(tmp_path / "abut.pdf", vertical=vertical, swapped=swapped)
+    railed, grounded = ("C31-2", "C31-1") if swapped else ("C31-1", "C31-2")
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    T = tr["pages"][1]
+    assert T["pins"][railed]["at"] == [200.0, 100.0]
+    assert T["pins"][grounded]["at"] == ([200.0, 134.5] if vertical else [234.5, 100.0])
+    assert T["pins"][grounded]["basis"] == ["anchor", "pin-line", "hot-touch"]
+    assert net_of(T, railed)["pins"] == [railed] and net_of(T, railed)["power"] == ["VAUX"]
+    assert net_of(T, grounded)["pins"] == sorted([grounded, "C32-2"]) and net_of(T, grounded)["power"] == ["GND"]
+    assert geom.power_port_moves(o, tr) == []
+    nl, _ = sp.parse(p, "T")
+    assert nl["nets"]["GND"]["pins"] == sorted([grounded, "C32-2"]) and nl["nets"]["GND"]["crosscheck"] == "agree"
+
+
+def test_a_pin_with_no_position_of_its_own_is_never_moved(tmp_path):
+    # nothing is drawn at C31-2, so it takes C31-1's: both read at one point, on VAUX's wire
+    p = build_abutting(tmp_path / "bare.pdf", bare=True)
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    P = tr["pages"][1]["pins"]
+    assert P["C31-1"]["at"] == P["C31-2"]["at"] and net_of(tr["pages"][1], "C31-2")["power"] == ["VAUX"]
+    assert geom.power_port_moves(o, tr) == []
+    nl, _ = sp.parse(p, "T")
+    assert nl["nets"]["GND"]["pins"] == ["C31-2", "C32-2"] and nl["nets"]["GND"]["crosscheck"] == "disagree"
+
+
+def test_a_low_confidence_pin_is_never_moved(tmp_path):
+    p = build_rails(tmp_path / "rails.pdf")
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    assert [m["pins"] for m in geom.power_port_moves(o, tr)] == [["R12-1", "R13-1"]]
+    tr["pages"][1]["pins"]["R12-1"]["conf"] = "low"
+    assert [m["pins"] for m in geom.power_port_moves(o, tr)] == [["R13-1"]]
+    tr["pages"][1]["pins"]["R13-1"]["conf"] = "low"
+    assert geom.power_port_moves(o, tr) == []
 
 
 def test_cli_writes_geometry_json_deterministically(pdf, tmp_path):

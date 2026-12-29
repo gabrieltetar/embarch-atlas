@@ -10,8 +10,7 @@ whose pad names are missing from that text keeps `name: null`. This module is th
   `llm-unverified` for a name read off a rendered crop, until the engineer confirms it.
 - `apply` merges the overlay into a netlist: every named pin gets `name_source`, `pdf-text` for a name the PDF
   printed, `overlay:<prov>` for one from the overlay. `netlist.json` is that merged view, so `join`, `pin_trace`
-  and every later step read the overlay's names without knowing the overlay exists. A PDF-text name always
-  wins: an overlay entry for a pin the PDF now names is left unused.
+  and every later step read the overlay's names without knowing the overlay exists.
 - `declare-pin-name` writes one entry and re-applies it to `netlist.json` (and `nets.md`, `parts.md`).
 """
 from __future__ import annotations
@@ -26,6 +25,8 @@ OVERLAY = "pin_names.json"
 PROV = ("engineer-declared", "engineer-confirmed", "llm-unverified")
 PDF_SOURCE = "pdf-text"
 OVERLAY_PREFIX = "overlay:"
+OVERRIDES = ("engineer-declared",)
+REPLACED = "replaced"
 
 
 def overlay_path(atlas_dir: Path, board: str) -> Path:
@@ -46,14 +47,23 @@ def apply(nl: dict[str, Any], overlay: dict[str, dict[str, dict[str, Any]]]) -> 
     for c in nl.get("components", {}).values():
         for p in (c.get("pins") or {}).values():
             if str(p.get("name_source", "")).startswith(OVERLAY_PREFIX):
-                p["name"] = None
-                p.pop("name_source")
+                was = p.pop(REPLACED, None)
+                p["name"] = was["name"] if was else None
+                if was:
+                    p["name_source"] = was["name_source"]
+                else:
+                    p.pop("name_source")
     for ref, pins in overlay.items():
         c = nl.get("components", {}).get(ref)
         for num, e in pins.items():
             p = ((c or {}).get("pins") or {}).get(num)
-            if p is not None and not p.get("name") and e.get("name"):
-                p["name"], p["name_source"] = e["name"], OVERLAY_PREFIX + str(e.get("prov"))
+            if p is None or not e.get("name"):
+                continue
+            if p.get("name") and (e.get("prov") not in OVERRIDES or p["name"] == e["name"]):
+                continue
+            if p.get("name"):
+                p[REPLACED] = {"name": p["name"], "name_source": p.get("name_source") or PDF_SOURCE}
+            p["name"], p["name_source"] = e["name"], OVERLAY_PREFIX + str(e.get("prov"))
     pins_all = [p for c in nl.get("components", {}).values() for p in (c.get("pins") or {}).values()]
     for p in pins_all:
         if p.get("name"):
@@ -72,8 +82,7 @@ def declare(atlas_dir: Path, board: str, ref: str, pin: str, name: str, prov: st
     """Record one pin name in `boards/<board>/pin_names.json` and merge it into that board's `netlist.json`.
 
     The same board/ref/pin again replaces its entry. Raises ValueError for a board with no netlist, a ref the
-    netlist lacks, a pin number the part lacks, a pin the PDF's text already named, an empty name or a `prov`
-    outside PROV."""
+    netlist lacks, a pin number the part lacks, an empty name or a `prov` outside PROV."""
     from . import smartpdf
 
     atlas_dir = Path(atlas_dir)
@@ -97,9 +106,11 @@ def declare(atlas_dir: Path, board: str, ref: str, pin: str, name: str, prov: st
     if pin not in pins:
         raise ValueError(f"{ref} has no pin {pin!r} on board {board} (pins: {', '.join(sorted(pins, key=smartpdf.natural_key))})")
     cur = pins[pin]
-    if cur.get("name") and not str(cur.get("name_source", "")).startswith(OVERLAY_PREFIX):
-        raise ValueError(f"{ref}-{pin} is already named {cur['name']!r} by the PDF's text; "
-                         f"an overlay does not overwrite a printed name")
+    printed = (cur.get(REPLACED) or {}).get("name") or (
+        cur.get("name") if not str(cur.get("name_source", "")).startswith(OVERLAY_PREFIX) else None)
+    if printed and prov not in OVERRIDES:
+        raise ValueError(f"{ref}-{pin} is already named {printed!r} by the PDF's text; only an "
+                         f"{' or '.join(OVERRIDES)} name corrects a printed one")
     entry: dict[str, Any] = {"name": name, "prov": prov}
     if note:
         entry["note"] = note
@@ -130,8 +141,8 @@ def _declare_cmd(args) -> int:
 
 
 def register(sub, groups) -> None:
-    d = sub.add_parser("declare-pin-name", help="record a name for a pin the schematic PDF left unnamed "
-                       "(boards/<board>/pin_names.json)")
+    d = sub.add_parser("declare-pin-name", help="record a name for a pin the schematic PDF left unnamed, or, "
+                       "engineer-declared, correct one it named wrongly (boards/<board>/pin_names.json)")
     d.add_argument("board", help="board label")
     d.add_argument("ref", help="the part's reference designator, e.g. U3")
     d.add_argument("pin", help="pin number or ball, as in netlist.json, e.g. A4")

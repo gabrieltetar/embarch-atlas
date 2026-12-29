@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import re
 
+CHANNEL = r"(?:\.[A-Za-z0-9_]+)?"
+REFDES = r"[A-Za-z][A-Za-z0-9_]*" + CHANNEL
+REF = re.compile("^" + REFDES + "$")
 DT_LABEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 DT_PATH = re.compile(r"^/([A-Za-z0-9,._+@-]+(/[A-Za-z0-9,._+@-]+)*)?$")
 FORMS = {

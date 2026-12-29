@@ -34,6 +34,7 @@ from pathlib import Path
 
 from embarch_atlas.common import no_build, read_json, read_jsonl, real_ad, write_json
 from embarch_atlas import planes
+from embarch_atlas.addresses import CHANNEL
 
 SCHEMA = 3
 
@@ -665,7 +666,7 @@ def card_block(d: Path, page: int) -> str | None:
 EVID_FW = re.compile(r"fw:([\w./+-]+?):(\d+)")
 PORT = r"P[A-Z]\d{1,2}|P\d\.\d{1,2}"
 EVID_DOC = re.compile(r"\(?([\w.+-]+@[\w.+-]+) p(\d+)")
-BOARD_KEY = re.compile(r"\b([A-Z]):([A-Z]+\w*?\d+\w*)(?:-([A-Za-z]*\d+))?\b")
+BOARD_KEY = re.compile(r"\b([A-Z]):([A-Z]+\w*?\d+\w*" + CHANNEL + r")(?:-([A-Za-z]*\d+))?\b")
 
 
 def evidence_row(s: str, docs_dir: Path, sch_page) -> dict:

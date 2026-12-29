@@ -38,6 +38,7 @@ from embarch_atlas.common import (read_json, read_jsonl, sha256_file, source_fil
                                    write_text)
 from embarch_atlas.common import board_phrase, no_build, real_ad
 from embarch_atlas.dt import gpio_pin_name
+from embarch_atlas.addresses import CHANNEL
 
 GROUND_RE = re.compile(r"^(A|D|P|S|C)?GND\w*$|(^|_)(A|D|P|S)?GND(\d+)?(_\w+)?$|^VSS\w*$|^0V$", re.I)
 SUPPLY_RE = re.compile(r"^\+?\d+V\d*(_\w+)?$|^\+?\d+P\d+V?\w*$|^(A|D)?V(DD|CC|EE)\w*$|^V(BAT|SYS|IN|BUS|REF)$", re.I)
@@ -592,7 +593,7 @@ class Join:
                 if onet and not self.is_rail(ob, onet):
                     items += self.trace(ob, onet, (ob, op), depth, (via or []) + [f"{board}:{p}->{ob}:{op}"], seen)
                 continue
-            if re.fullmatch(r"TP\d+\w*", ref):
+            if re.fullmatch(r"TP\d+\w*" + CHANNEL, ref):
                 items.append({**base, "kind": "testpoint"})
                 continue
             npins = len(c.get("pins") or {})
@@ -609,7 +610,7 @@ class Join:
                         items += self.trace(board, onet, (board, other), depth + 1,
                                             (via or []) + [f"{board}:{ref}({val})"], seen)
                 continue
-            if re.fullmatch(r"C\d+\w*", ref):
+            if re.fullmatch(r"C\d+\w*" + CHANNEL, ref):
                 other = next((q for q in B.pins(ref) if q != p), None)
                 items.append({**base, "kind": "cap", "part": ref, "value": B.value(ref), "dni": B.dni(ref),
                               "to_net": B.net(other) if other else None})
@@ -629,7 +630,7 @@ class Join:
                         it.setdefault("reaches_rail", []).append(f"{q} {onet}")
                     for q2 in B.net_pins(onet):
                         r2 = split_key(q2)[0]
-                        if q2 != q and re.fullmatch(r"R\d+\w*", r2) and len(B.pins(r2)) == 2:
+                        if q2 != q and re.fullmatch(r"R\d+\w*" + CHANNEL, r2) and len(B.pins(r2)) == 2:
                             o2 = next(x for x in B.pins(r2) if x != q2)
                             n2 = B.net(o2)
                             if n2 and self.is_rail(board, n2) and not self.is_ground(n2):
@@ -675,7 +676,7 @@ class Join:
                 onet = B.net(o)
                 if not self.is_rail(board, onet):
                     out += self.mcu_ports_of(board, onet, depth + 1, path + [f"{board}:{ref}({B.value(ref)})"], seen)
-            elif re.fullmatch(r"Q\d+\w*", ref) and len(B.pins(ref)) == 3:
+            elif re.fullmatch(r"Q\d+\w*" + CHANNEL, ref) and len(B.pins(ref)) == 3:
                 others = [B.net(q) for q in B.pins(ref) if q != p]
                 if any(self.is_ground(o) for o in others):
                     for onet in others:
@@ -918,7 +919,7 @@ def strap_address(J: Join, board: str, ref: str) -> tuple[list[int] | None, str]
             want = float(rm[1]) * {"k": 1e3, "K": 1e3, "M": 1e6, "m": 1e-3, "": 1}[rm[2]]
             for q in B.net_pins(net):
                 r2 = split_key(q)[0]
-                if re.fullmatch(r"R\d+\w*", r2) and len(B.pins(r2)) == 2 and not B.dni(r2):
+                if re.fullmatch(r"R\d+\w*" + CHANNEL, r2) and len(B.pins(r2)) == 2 and not B.dni(r2):
                     o = next(x for x in B.pins(r2) if x != q)
                     v = ohms(B.value(r2))
                     to_gnd = J.is_ground(B.net(o))
@@ -1051,7 +1052,7 @@ def value_checks(J: Join, identity: list[dict]) -> list[dict]:
             near.setdefault(n0, f"{k} {J.part_pin_name(b, k)}")
             for q in B.net_pins(n0):
                 r2 = split_key(q)[0]
-                if re.fullmatch(r"R\d+\w*", r2) and len(B.pins(r2)) == 2 and (ohms(B.value(r2)) or 1e9) < 100:
+                if re.fullmatch(r"R\d+\w*" + CHANNEL, r2) and len(B.pins(r2)) == 2 and (ohms(B.value(r2)) or 1e9) < 100:
                     o = next(x for x in B.pins(r2) if x != q)
                     near.setdefault(B.net(o), f"{k} {J.part_pin_name(b, k)} via {r2} {B.value(r2)}")
         for prop, pv in sorted(props.items()):
@@ -1064,7 +1065,7 @@ def value_checks(J: Join, identity: list[dict]) -> list[dict]:
             named = [n for n, why in near.items() if tok in (why or "").upper()]
             got = []
             for r2, c in B.comps.items():
-                if not re.fullmatch(r"R\d+\w*", r2) or len(c.get("pins") or {}) != 2 or B.dni(r2):
+                if not re.fullmatch(r"R\d+\w*" + CHANNEL, r2) or len(c.get("pins") or {}) != 2 or B.dni(r2):
                     continue
                 v = ohms(B.value(r2))
                 if v is None:

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import common, prov
+from .addresses import CHANNEL
 
 SUPPLY_PIN = re.compile(r"^(VDD\w*|VCC\w*|VIN|VS|VBAT|AVDD|DVDD|VDDIO|IN|\+)$", re.I)
 OUTPUT_PIN = re.compile(r"^(VOUT\w*|OUT|SYS|VO|VREG)$", re.I)
@@ -117,7 +118,7 @@ def run(b, ad: Path, atlas: Path) -> None:
             if SWITCH_NODE.match(name):
                 for other in pads_by_net.get(on["o"], []):
                     oref = other["s"].rsplit("-", 1)[0].replace("pad:", "hw:", 1)
-                    if re.match(r"^hw:[^:]+:D\d+$", oref) and (v.pin_name(other["s"]) or "").upper() in ("A", "ANODE"):
+                    if re.match(r"^hw:[^:]+:D\d+" + CHANNEL + "$", oref) and (v.pin_name(other["s"]) or "").upper() in ("A", "ANODE"):
                         for k in v.objs(oref, "has-pin"):
                             if (v.pin_name(k["o"]) or "").upper() in ("K", "CATHODE"):
                                 for kon in v.objs(k["o"], "on-net"):
@@ -144,7 +145,7 @@ def run(b, ad: Path, atlas: Path) -> None:
                         _add(b, net, "powers", pc["s"], prem + prem_m + [pc])
     for hp in hwpins:
         ref = hp["s"].split(":")[-1]
-        if not re.match(r"^C\d+$", ref) or len(v.comp(hp["s"]).get("pins") or {}) != 2:
+        if not re.match(r"^C\d+" + CHANNEL + "$", ref) or len(v.comp(hp["s"]).get("pins") or {}) != 2:
             continue
         nets = [on for x in v.objs(hp["s"], "has-pin") for on in v.objs(x["o"], "on-net")]
         if len(nets) == 2 and sum(1 for n in nets if GROUND.match(n["o"].split(":")[-1])) == 1:
@@ -290,7 +291,7 @@ STRAP_HIGH = re.compile(r"^(?:v[dc]{2}\w*|vio|vs|v\+|supply(?:\s+voltage)?|(?:po
 STRAP_OPEN = re.compile(r"^(?:float(?:ing)?|(?:left\s+)?open|nc|n\.c\.|unconnected|not\s+connected|no\s+connect(?:ion)?)$", re.I)
 STRAP_LEAD = re.compile(r"^\s*(?:=|:|-|is\b|at\b)?\s*(?:tied|connected|pulled(?:\s+(?:up|down))?|strapped|set)?\s*(?:to\b)?\s*", re.I)
 STRAP_OHMS = re.compile(r"(\d+(?:\.\d+)?)\s*([kKmM]?)\s*(?:Ω|Ω|ohms?|R)(?![a-z])", re.I)
-RESISTOR = re.compile(r"^hw:[^:]+:R\d+\w*$")
+RESISTOR = re.compile(r"^hw:[^:]+:R\d+\w*" + CHANNEL + "$")
 
 
 def _names(pin: str) -> set[str]:
