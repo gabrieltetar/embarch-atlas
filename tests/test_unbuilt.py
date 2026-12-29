@@ -19,7 +19,7 @@ def test_a_stub_says_it_is_not_built_and_fails_without_blocking(capsys, monkeypa
 def test_the_label_hook_runs_after_an_atlas_call_and_at_the_end_of_a_turn():
     [after], [stop] = HOOKS["PostToolUse"], HOOKS["Stop"]
     assert after["matcher"] == "mcp__embarch-atlas__.*" and "matcher" not in stop
-    assert after["hooks"][0]["command"] == stop["hooks"][0]["command"] == "embarch-atlas label-hook"
+    assert after["hooks"][0]["command"] == stop["hooks"][0]["command"] == "embarch-atlas label-hook || true"     # 0.x has no such verb
 
 
 def test_findings_has_a_file_of_its_own_and_stays_a_lookup():

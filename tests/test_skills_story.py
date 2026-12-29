@@ -28,7 +28,7 @@ def test_the_skills_carry_the_story_step_and_the_relay_rule():
 
 
 def test_the_working_skills_stay_short_and_name_only_files_and_verbs_that_exist():
-    for name in ("atlas-build", "atlas-update", "atlas-translate-docs"):
+    for name in ("atlas-build", "atlas-update", "atlas-translate-docs", "atlas-use"):
         text = (SKILLS / name / "SKILL.md").read_text()
         assert len(text.splitlines()) < 80, name
         for ref in re.findall(r"`(reference/[a-z-]+\.md)`", text):
@@ -37,6 +37,12 @@ def test_the_working_skills_stay_short_and_name_only_files_and_verbs_that_exist(
             with pytest.raises(SystemExit) as e:
                 cli.main([verb, "--help"])
             assert e.value.code == 0, verb
+
+
+def test_the_use_skill_relays_the_engineer_and_writes_no_label():
+    text = (SKILLS / "atlas-use" / "SKILL.md").read_text()
+    for said in ("relay open", "relay draft", "relay answer", "Never answer for the engineer", "Write no trust label"):
+        assert said in text, said
 
 
 def test_a_dry_run_of_the_story_step_on_the_fixture(tmp_path, capsys):

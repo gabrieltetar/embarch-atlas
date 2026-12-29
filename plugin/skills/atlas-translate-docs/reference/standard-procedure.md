@@ -28,16 +28,18 @@ The distillation is **board-independent**, like a datasheet's: no board, no part
 - [ ] 1 prep      embarch-atlas doc prep <pdf> --kind standard   (when inventory did not classify it)
 - [ ] 2 card      read the front matter and toc.md only; write card.md (scope, roles, revision, distilled: none yet)
 - [ ] 3 ask       which sections does the firmware implement? ASK the engineer, or take the ones a session asked for;
-                  `embarch-atlas doc sections <doc_id> --suggest` ranks the sections sessions' lookups landed in;
                   embarch-atlas doc sections <doc_id> --add <sec>[,<sec>...] --why "<reason>"
 - [ ] 4 read      per section with status todo: its pages' text; image Reads only for figures and mangled tables
-- [ ] 5 write     records (a fw_check on each rule a configuration value can break, below), then s/<secid>.md;
+- [ ] 5 write     records (below), then s/<secid>.md;
                   update the card's list of distilled sections
 - [ ] 6 check     embarch-atlas doc render, doc check (repeat until exit 0 or only llm-unverified remain)
 - [ ] 7 freeze    embarch-atlas doc freeze <doc_id> --model <model>; doc sections <doc_id> shows the sections frozen
 ```
 
 ## Records
+
+**The stores take `requirement`, `rule`, `quirk` and `conflict` records of a standard.** An `applicability`, `state`, `transition`
+or `fw_check` one stays in the document's folder and no lookup or rule reads it yet: write those only when the engineer asks.
 
 - **requirement** is the main kind: one per normative statement (a sentence with Shall, Should,
   May, Shall Not, Should Not, as the standard capitalises them).
@@ -63,7 +65,7 @@ The distillation is **board-independent**, like a datasheet's: no board, no part
 
 A table that lists sequences or messages down the side, roles across the top and a level in each cell
 (Normative, Recommended, Optional, Shall Not, N/A) is **one `applicability` record per cell**, not one
-requirement per row. The `applies` lookup answers "what must a Hub support" from these.
+requirement per row.
 
 ```
 - [ ] a  read the table's pages; an image Read when the text layer loses the column alignment
@@ -101,8 +103,7 @@ records: the Optional one, and a Normative one with `cond: "reports faults"` and
 
 A state machine that the standard (or a datasheet: a charger's, a peripheral's) writes **one subsection per
 state**, with a state diagram figure, is one `state` record per state, one `transition` record per exit, and
-the diagram as a `figure` record. The `transitions` lookup answers a state's entry actions, exits and
-predecessors, and which states react to a message or a timer.
+the diagram as a `figure` record.
 
 ```
 - [ ] a  the diagram: a figure record with `machine` (one name for the machine, used on all its records) and
@@ -141,8 +142,8 @@ A `<!-- atlas:table kind=state -->` or `kind=transition` block in `s/<secid>.md`
 
 ## Rules a configuration value can break (`fw_check`)
 
-A requirement whose force lands on a devicetree property or a Kconfig symbol gets a `fw_check`, and `join`
-evaluates it against the build (DESIGN.md "Firmware configuration against a standard"). Put it on the
+A requirement whose force lands on a devicetree property or a Kconfig symbol gets a `fw_check`
+(DESIGN.md "Firmware configuration against a standard"). Put it on the
 requirement when one statement is one rule; when a rule encodes a table of requirements (a power-rules table, one
 row each), write a `check` record with the `fw_check` and `refs` naming those requirement ids.
 
@@ -199,12 +200,7 @@ node = "usbc_left"
 pdp_w = 15
 ```
 
-`join` then lists each rule in `checks.md` ("Firmware configuration vs standards"), and
-`mismatch_report cls=config-vs-standard` gives each failure with the requirement's page and the file:line that set
-the value; `mismatch_report build=<dir>` runs the rules on a branch build without rebuilding the atlas.
-
 ## When a session asks
 
-`atlas-use` reads an undistilled section from `toc.md` and the pages directly, and suggests
-`/atlas-translate-docs standard <doc_id> <section>`. That runs steps 3-7 for the section only;
+`/atlas-translate-docs standard <doc_id> <section>` runs steps 3-7 for the section only;
 frozen sections are never redone (key: section id + page-text hashes + procedure version).

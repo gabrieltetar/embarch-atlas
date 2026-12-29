@@ -262,14 +262,29 @@ NO_ATLAS_MAP = (
 )
 
 
+# What a 1.0 session loads: each load writes it from the store it made. `MAP.md` is atlas 0.x's and stays as 0.x left it.
+STORE_MAP = "STORES.md"
+NO_STORE_MAP = (
+    NO_ATLAS_HEAD + "\n\n"
+    "Do not answer a hardware question (pin, net, part, register, limit, timing) from memory: say there is no atlas.\n"
+    "Next: `/atlas-build`.\n"
+)
+
+
 def init(fw: Path, atlas_dir: Path | None = None, sources_rel: str = DEFAULT_SOURCES) -> tuple[Path, bool]:
-    """Write atlas.toml unless it exists, and a placeholder MAP.md (what `CLAUDE.local.md` imports) when
-    there is none, so a session before the first atlas is told there is none. Returns (path, written)."""
+    """Write atlas.toml unless it exists, and placeholder maps where there are none, so a session before the first
+    atlas is told there is none. Returns (path, written)."""
     fw = fw.resolve()
     adir = Path(atlas_dir).resolve() if atlas_dir else fw / "embarch" / "atlas"
     path = adir / CONFIG_NAME
     if not (adir / "MAP.md").exists():
         common.write_text(adir / "MAP.md", NO_ATLAS_MAP)
+    if not (adir / STORE_MAP).exists():
+        from . import states
+        if states.stores_mod.store_dirs(states.root_of(adir)):
+            states.write_map(adir)
+        else:
+            common.write_text(adir / STORE_MAP, NO_STORE_MAP)
     if path.exists():
         return path, False
     sources = fw / sources_rel
@@ -288,21 +303,25 @@ def _git_ignored(fw: Path, path: Path) -> bool | None:
     return {0: True, 1: False}.get(r.returncode)
 
 
-IMPORT_LINE = "@embarch/atlas/MAP.md"
+IMPORT_LINE = f"@embarch/atlas/{STORE_MAP}"
+OLD_IMPORT = "@embarch/atlas/MAP.md"        # atlas 0.x's
 LOCAL_MEMORY = "CLAUDE.local.md"
 
 
 def wire_session_map(fw: Path) -> list[str]:
     """Make every Claude Code session in `fw` load the current atlas map, touching no tracked file.
 
-    `<fw>/CLAUDE.local.md` gets the import line (created, or appended to), and the file
-    is added to `.git/info/exclude` unless git already ignores it. Returns what changed.
+    `<fw>/CLAUDE.local.md` gets the import line (in the place of atlas 0.x's, appended, or in a new file), and the
+    file is added to `.git/info/exclude` unless git already ignores it. Returns what changed.
     """
     fw = fw.resolve()
     changed: list[str] = []
     mem = fw / LOCAL_MEMORY
     text = mem.read_text(encoding="utf-8") if mem.is_file() else ""
-    if IMPORT_LINE not in text.split():
+    if OLD_IMPORT in text.split():
+        mem.write_text(re.sub(rf"(?<!\S){re.escape(OLD_IMPORT)}(?!\S)", IMPORT_LINE, text), encoding="utf-8")
+        changed.append(f"{mem}: import {IMPORT_LINE} in the place of {OLD_IMPORT}")
+    elif IMPORT_LINE not in text.split():
         head = "" if text else "# Local only (git-excluded). Loads the hardware atlas map every session; written by embarch-atlas.\n"
         sep = "" if not text or text.endswith("\n") else "\n"
         mem.write_text(text + sep + head + IMPORT_LINE + "\n", encoding="utf-8")
@@ -311,7 +330,7 @@ def wire_session_map(fw: Path) -> list[str]:
         exclude = fw / ".git" / "info" / "exclude"
         if exclude.parent.is_dir():
             with open(exclude, "a", encoding="utf-8") as f:
-                f.write("# added by embarch-atlas: loads embarch/atlas/MAP.md every session\n" + LOCAL_MEMORY + "\n")
+                f.write("# added by embarch-atlas: loads the atlas map every session\n" + LOCAL_MEMORY + "\n")
             changed.append(f"{exclude}: {LOCAL_MEMORY}")
     return changed
 

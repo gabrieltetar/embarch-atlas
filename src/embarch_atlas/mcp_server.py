@@ -1,5 +1,8 @@
-"""`embarch-atlas mcp`: the atlas's forty-six tools as an MCP server over stdio, and the live
-module's `reg_read` when embarch-core answers.
+"""`embarch-atlas mcp`: what a project's `.mcp.json` starts. It is the six lookups of `serve/`.
+
+Below is the server of atlas 0.x, forty-six tools over the old files and the live module's `reg_read` when
+embarch-core answers. `mcp` starts it only with one of its own flags (`--atlas`, `--no-live`, `--without`), as the
+agent eval does for its 0.x arms.
 
 Thin on purpose: every tool is a function in `query.py`, which the `q` CLI verbs call
 too, so an agent, a script and a human get the same bytes. Files stay the primary
@@ -574,16 +577,33 @@ def server_for(args):
     return server
 
 
+def six_lookups(args):
+    """The 1.0 server on the project's stores, for the working tree this process runs in, else the project's main checkout."""
+    from . import project
+    from .serve import cache, server
+    adir = common.atlas_dir(args.atlas_dir)
+    try:
+        repo = project.fw_dir(adir, project.load_config(adir))
+    except (OSError, ValueError):       # no atlas.toml yet, or a broken one: the lookups then say what is missing
+        repo = adir.parents[1]
+    stores = adir / "states"
+    return server.Server(stores, repo, miss_log=server.MISS_LOG, held=cache.beside(stores))
+
+
 def _cmd_mcp(args) -> int:
-    server_for(args).run("stdio")
-    return 0
+    if args.atlas or args.no_live or args.without:
+        server_for(args).run("stdio")
+        return 0
+    from .serve import server
+    return server.serve(six_lookups(args))
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("mcp", help="serve the atlas's forty-six tools as an MCP server over stdio")
-    p.add_argument("--atlas", help="atlas id (default: the one matching HEAD, else the newest)")
+    p = sub.add_parser("mcp", help="serve the six lookups as an MCP server over stdio: what .mcp.json starts. With a flag below, "
+                                   "the forty-six tools of atlas 0.x")
+    p.add_argument("--atlas", help="0.x: atlas id (default: the one matching HEAD, else the newest)")
     p.add_argument("--no-live", action="store_true",
-                   help="list no live tool and never ask embarch-core, even when it would answer (an eval, a sandbox)")
+                   help="0.x: list no live tool and never ask embarch-core, even when it would answer (an eval, a sandbox)")
     p.add_argument("--without", action="append", metavar="TOOL",
-                   help="leave this lookup out of the server (repeatable): an eval arm measuring what a lookup adds")
+                   help="0.x: leave this lookup out of the server (repeatable): an eval arm measuring what a lookup adds")
     p.set_defaults(func=_cmd_mcp)

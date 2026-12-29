@@ -252,16 +252,21 @@ def test_init_writes_a_placeholder_map_that_join_replaces_and_status_leaves_alon
     assert mp.read_text() == real                                   # and never overwrites a real map
 
 
-def test_skill_and_placeholder_name_the_same_next_steps():
-    skill = (Path(__file__).resolve().parent.parent / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
-    step1 = skill.split("1. **MAP**")[1].split("2. **Card**")[0]
-    assert project.NO_ATLAS_HEAD in step1
-    commands = re.findall(r"`(/atlas-[a-z-]+)`", project.NO_ATLAS_MAP)
-    assert commands == ["/atlas-translate-docs", "/atlas-build"]
-    for command in commands:
-        assert command in step1
-    assert step1.index("/atlas-translate-docs") < step1.index("/atlas-build")
-    assert "stop" in step1
+def test_a_1_0_session_loads_the_store_map_in_the_place_of_the_0x_one(tmp_path):
+    fw = make_fw(tmp_path)
+    adir = fw / "embarch" / "atlas"
+    adir.mkdir(parents=True)
+    (adir / "MAP.md").write_text("# 0.x\n")
+    (fw / "CLAUDE.local.md").write_text(f"mine\n{project.OLD_IMPORT}\nmore\n")
+    assert cli.main(["init", str(fw)]) == 0
+    assert (fw / "CLAUDE.local.md").read_text() == f"mine\n{project.IMPORT_LINE}\nmore\n"
+    assert (adir / "MAP.md").read_text() == "# 0.x\n"
+    text = (adir / project.STORE_MAP).read_text()
+    assert text.startswith(project.NO_ATLAS_HEAD) and "`/atlas-build`" in text
+    assert project.IMPORT_LINE == f"@{(adir / project.STORE_MAP).relative_to(fw).as_posix()}"
+    (adir / project.STORE_MAP).write_text("# real\n")
+    assert cli.main(["init", str(fw)]) == 0
+    assert (adir / project.STORE_MAP).read_text() == "# real\n" and project.wire_session_map(fw) == []
 
 
 def test_fw_follows_the_linked_worktree_the_process_runs_in(tmp_path, monkeypatch):

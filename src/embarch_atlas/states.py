@@ -487,9 +487,18 @@ def after_load(ad: Path, store: Path, repo: Path) -> str:
         log(f"no index was left for the next server: {e}")
     loaded = stores_mod.load_manifests(root_of(ad))
     cache.prune(held, KEEP_CACHED, max(KEEP, len(loaded)) * 2, max(1, len(stores_mod.by_target(loaded))))
+    if said == "checked":
+        write_map(ad)
     from . import steer
     steer.write_boundary(store, repo)
     return said
+
+
+def write_map(ad: Path) -> None:
+    """The small map a session loads, of the stores as they are now."""
+    from . import common, project
+    from .serve import maps
+    common.write_text(Path(ad) / project.STORE_MAP, maps.render(stores_mod.load_all(root_of(ad)), "small"))
 
 
 # ---------------------------------------------------------------- the verb

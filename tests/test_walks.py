@@ -185,10 +185,8 @@ def test_the_footer_names_the_weakest_label_the_walk_printed(lumen):
     assert "· weakest: deterministic" in call(lumen, "trace", "head:U1", "power")
 
 
-def test_the_label_rule_ships_in_the_skill_and_the_server_instructions():
+def test_the_label_rule_ships_in_the_0x_server_instructions():
     from embarch_atlas import mcp_server
-    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
-    assert "weakest provenance the atlas printed" in skill and "is labelled `llm-unverified`, never `llm-verified`" in skill
     assert "weakest prov the atlas printed" in mcp_server.INSTRUCTIONS and "never verified" in mcp_server.INSTRUCTIONS
 
 
@@ -241,12 +239,6 @@ def test_strap_conditions_read_generically():
     assert derive.strap_condition("SA0 pulled down to ground", "SA0", pins) == ("low", None, None)
 
 
-def test_the_skill_says_a_yes_no_question_is_answered_as_asked():
-    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
-    assert "**Answer a yes/no question as asked.**" in skill
-    assert "never \"yes, indirectly\" or \"yes, but\n  only\"" in skill and "goes in the basis, stated apart from the verdict" in skill
-
-
 def test_a_switch_node_walks_to_the_parts_its_rail_powers(lumen):
     out = call(lumen, "dt_node", "sns_switch")
     assert "main:U8 switches net:main:3V3_SNS = net:head:3V3_SNS: powers head:U1 ALS17 (VDD), main:U7 IMX330 (VDD, VDDIO)" in out
@@ -270,9 +262,6 @@ def test_a_clean_tree_footer_says_the_working_tree_was_checked(lumen):
     assert "3 fresh, 0 stale; the working tree was checked against the build" in call(lumen, "dt_node", "sns_switch")
 
 
-def test_the_skill_says_a_printed_fact_is_checked_and_to_look_up_what_the_answer_rests_on():
+def test_the_0x_server_says_a_printed_fact_is_checked_and_to_look_up_what_the_answer_rests_on():
     from embarch_atlas import mcp_server
-    skill = (Path(__file__).resolve().parents[1] / "plugin" / "skills" / "atlas-use" / "SKILL.md").read_text()
-    assert "A printed fact is checked to its provenance" in skill and "Outside this question:" in skill
-    assert "Write \"not checked\" only\n  for what no lookup holds" in skill
     assert "make it instead" in mcp_server.INSTRUCTIONS and "working-tree check" in mcp_server.INSTRUCTIONS

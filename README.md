@@ -22,8 +22,9 @@ For one board and one firmware commit, an atlas under `<fw>/embarch/atlas/` (git
   strap, pinctrl vs net names, DT values vs BOM, driver register constants vs the
   datasheet's register map, SVD vs reference manual, a blind second reading of the facts
   the join depends on.
-- **Queries** over all of it: `embarch-atlas q ...` and the same forty-four tools as an MCP
-  server.
+- **Six lookups** for the agent over one fact store per firmware state, as an MCP server: `about`, `net`, `fw`,
+  `code`, `search`, `findings`. Every row has its cite, how it is known and whether it is still fresh, and code
+  computes the trust label of each answer. `embarch-atlas q ...` still answers from the files of atlas 0.x.
 - **Derive helpers** outside the build: `embarch-atlas derive strain-budget <file>` turns a load case, a section and
   a bridge readout into section modulus, strain, deflection, bridge output and noise-limited resolution, each
   `(derived)` with its formula; it reads no atlas.
@@ -41,35 +42,33 @@ Python 3.12+, poppler (`pdftotext`, `pdfinfo`, `pdftoppm`), `uv`, and a Zephyr w
 workspace for the builds.
 
 ```sh
-./install.py            # .venv and the `embarch-atlas` command in ~/.local/bin
-./install.py --check    # drift report
+./install.py                  # .venv, the `embarch-atlas` command in ~/.local/bin, and the Claude Code plugin
+./install.py --check          # drift report
+./install.py --remove-plugin  # takes the skills and hooks out again: the first step back to atlas 0.x
 ```
 
-The skills and the two hooks ship as a Claude Code plugin, `plugin/`, listed in the EmbArch marketplace
-(`claude plugin install embarch-atlas@embarch`, which `embarch setup` runs in each Claude login it is told
-about). Its hook calls `embarch-atlas hand-read-hook` from `PATH` before each tool call: a read the atlas answers
-is denied once, with the lookup to make, and a firmware build or flash by hand is denied every time, by the rules
-in `plugin/rules/` with their cases beside them (`embarch-atlas bypass` says what it did). A skill copy an earlier
-`install.py` left in the login's `skills/` folder shows in `--check`; `./install.py --remove-skill-copies`
-deletes it.
+The skills and the hooks are the Claude Code plugin in `plugin/`. The installer copies it to
+`~/.local/share/embarch-atlas` and installs that copy in one login (`CLAUDE_CONFIG_DIR`, else `~/.claude`), and removes the
+skill copies of atlas 0.x. A read the atlas answers is denied once, with the lookup to make; a firmware build or flash
+by hand is denied every time, by the rules in `plugin/rules/` with their cases beside them (`embarch-atlas bypass`
+says what it did). At the end of a turn the engineer sees the answer's computed label.
 
 ## Use
 
 In the firmware repo:
 
 ```sh
-embarch-atlas init .    # atlas.toml; wires CLAUDE.local.md (the map loads every session) and .mcp.json, both git-excluded
+embarch-atlas init .    # atlas.toml; wires CLAUDE.local.md (a small map loads every session) and .mcp.json, both git-excluded
 ```
 
-Fill `embarch/atlas/atlas.toml` (boards, targets, the MCU's SVD path), drop the documents
-into the sources dir (`embarch/hardware/` by default), then in Claude Code:
+Drop the documents into the sources dir (`embarch/hardware/` by default), then in Claude Code:
 
 | Skill | Does |
 |---|---|
-| `/atlas-translate-docs` | inventory, schematic netlist, the missing-documents questions, and one distillation per document, each checked and frozen |
-| `/atlas-build <target> [commit]` | a worktree build at the commit, the joins, the mismatch report, `MAP.md`, the second look |
-| `/atlas-update <target> [commit]` | the next atlas, reusing every unchanged translation and verdict, and a diff |
-| `atlas-use` | loaded by the agent itself: how to answer a hardware question from the atlas |
+| `/atlas-build [<sources folder>]` | makes the atlas: a script reads what it can, asks the engineer the rest and lists the pages an LLM has to read |
+| `/atlas-update` | the same command after a changed document, schematic or build |
+| `/atlas-translate-docs` | reads the listed pages into page-cited, checked records |
+| `atlas-use` | loaded by the agent itself: how to use the lookups, and what to relay to the engineer |
 
 `embarch-atlas --help` lists every deterministic step the skills call.
 

@@ -56,7 +56,7 @@ sources folder ("Where documents come from").
 | `atlas-build` | a sources folder and a repository | the first run of `update`, the engineer's answers, the second look; the atlas of a commit nobody built |
 | `atlas-update` | a changed document, schematic, translator or build | the same command again: what a script can redo is redone, the rest is listed page by page |
 | `atlas-translate-docs` | the pages `update` lists | their records, sections and cards in `docs/`, checked and frozen |
-| `atlas-use` | a hardware question in a repo with an atlas | the protocol MAP → card → section → page, cite everything |
+| `atlas-use` | a hardware question in a repo with an atlas | what the server does not say itself: what to leave open, and `relay` for what the engineer settles |
 
 All four call the `embarch-atlas` CLI for every deterministic step, and a session may invoke any of them
 (owner decision, 2026-11-10): the first three no longer carry `disable-model-invocation: true`, so "update the
@@ -64,7 +64,11 @@ atlas" said in a session starts `atlas-update` rather than the session following
 all-or-nothing, so a session may also start one on its own judgement, a trade-off the owner accepted. Most bumps
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
 loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the
-blocking hook and its hand-build rules; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
+hooks and the hand-build rules. `install.py` copies `plugin/` to `~/.local/share/embarch-atlas`, a marketplace of one named
+`embarch-atlas-local`, and installs it from there into one login, so a checkout that moves changes no session; `--check` compares the
+two. It takes out the skill copies of atlas 0.x, but for one edited by hand, and leaves the plugin alone where another marketplace
+installed it. Atlas 0.x's installer knows nothing of the plugin, so the way back starts with `install.py --remove-plugin`. The label
+hook ends in `|| true`: 0.x has no such verb, and exit 2 would keep a turn from ending.
 
 `atlas-build`'s `reference/map-and-story.md` carries the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
@@ -799,7 +803,12 @@ rule a configuration value can break. `join` evaluates every one against the pin
 
 ## How a session sees the atlas
 
-- **The map loads every session** (owner decision). `<fw>/CLAUDE.local.md` holds
+**In 1.0** the session loads `embarch/atlas/STORES.md`, the small map each load writes from the store it made (`states.write_map`), and
+`.mcp.json` holds the same command as in 0.x, `embarch-atlas --atlas-dir <dir> mcp`, which now serves the six lookups. `init` puts the import of
+`STORES.md` in the place of `MAP.md`'s; `MAP.md` stays as 0.x left it. The 0.x server starts only with `--atlas`, `--no-live` or `--without`,
+for the eval's 0.x arms. The rest of this section is 0.x's.
+
+- **The map loads every session** (owner decision). `<fw>/CLAUDE.local.md` held
   `@embarch/atlas/MAP.md`. Claude Code auto-loads `CLAUDE.local.md` from the repo
   root and resolves the import relative to it
   (https://code.claude.com/docs/en/memory.md). The MAP is byte-stable, so it stays
@@ -808,14 +817,11 @@ rule a configuration value can break. `join` evaluates every one against the pin
   `embarch/atlas/MAP.md` (never over an existing one) saying no atlas is built, not to answer hardware
   questions from memory, and to run `/atlas-translate-docs` then `/atlas-build`. Its first line is not an
   atlas header, so `mark_map` leaves it alone and the first `join` that makes an atlas current replaces it.
-  The `atlas-use` skill's step 1 knows the placeholder: it says no atlas is built, names the same two
-  steps and stops before step 2; `tests/test_project.py` reads both and fails if the steps drift.
 - **A linked worktree does not carry the atlas** (the folder is git-excluded), and neither `CLAUDE.local.md`'s
   import nor `embarch/atlas/MAP.md` exists there. The atlas folder is looked up in this order: `--atlas-dir`;
   `<git toplevel>/embarch/atlas` when it exists; else, in a linked worktree whose git common dir belongs to
   a main clone that has one, that main clone's `embarch/atlas` (`common.atlas_dir`, so the CLI and the MCP
-  server resolve it with no flag). Outside a worktree nothing changes. The `atlas-use` skill fires on an atlas
-  in the main clone too and tells the session to read that clone's `MAP.md`, since the auto-loaded import is not there.
+  server resolve it with no flag). Outside a worktree nothing changes.
 - When an atlas becomes current (its commit equals HEAD), `embarch/atlas/MAP.md` is
   replaced by that atlas's MAP. When HEAD moves past it (or a source changes), `status`
   puts a `> **Stale:**` line first in that MAP with the reasons and `/atlas-update`; the line
@@ -1679,7 +1685,7 @@ An atlas id is `<target>@<commit12>`.
 | `live shell <command> [--role R] [--timeout-ms N]` | `live` | one command on the board's shell through embarch-core |
 | `live write-back --seq N [--seq M ...] (--fact ID \| --entity TEXT) --value V [--unit U] [--note T] [--build DIR]` | `live` | write a live finding as a `measured` fact (`via: live`): the receipt is read from Core's call-log entries, the image named read back / as last flashed by Core / unknown; exit 1 when refused |
 | `live stacks [--build DIR] [--role R]` | `live` | every thread's stack peak on the board, joined to its stack symbol and option once the flash matches the ELF |
-| `mcp` | `mcp_server` | the forty-six tools as an MCP server over stdio, and `reg_read` when Core answers; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench; `--without TOOL` (repeatable) leaves a lookup out, so an eval arm can measure what it adds |
+| `mcp` | `mcp_server` | the six lookups as an MCP server over stdio, on `states/` of the project. With one of its flags the server of 0.x: the forty-six tools, and `reg_read` when Core answers; `--atlas` names the atlas; `--no-live` lists no live tool and never asks Core, so a sandboxed session (the agent eval) cannot reach a bench; `--without TOOL` (repeatable) leaves a lookup out, so an eval arm can measure what it adds |
 
 ### When `update` stops
 

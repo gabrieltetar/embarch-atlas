@@ -190,6 +190,6 @@ re-checks; it does not re-ask the model.
   numbers and the field names in its clause. A per-instance field (`TEIF1`) is found on the page in
   the RM's generic form (`TEIFx`), so it needs no extra register-section cite. List markers, `Tier N`, token counts, section references and backticked
   identifiers are not numeric claims. Write ordinals as the page does ("eighth", not "8th").
-- A quirk written into a must file also gets a `quirk` record, so the mismatch report and
-  `find_fact` see it.
+- A quirk written into a must file also gets a `quirk` record, so the
+  lookups see it.
 - After `update` regroups the worklist, re-freeze frozen work with `--sections`, not `--item`.
