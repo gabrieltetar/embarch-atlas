@@ -5,6 +5,7 @@ a worktree of its own and then loaded like any finished build, so both ways give
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -15,7 +16,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from .factstore import readers
 from .factstore import store as st
@@ -36,7 +37,8 @@ NO_BUILD = "no build of this target was loaded yet"
 FIELDS = {"nrf5": ("dir", "make", "target_name"), "stm32cube": ("configuration", "ioc", "project_paths", "drives"),
           "cmsis": ("configuration",)}      # what a target of atlas.toml, or a build's record, says of an image for its reader
 ROLES = {"zephyr": "platform", "platform": "sdk"}
-HARDWARE_INPUTS = ("atlas.toml", "inventory", "boards", "docs", ANSWERS)
+HARDWARE_INPUTS = ("atlas.toml", "inventory", "boards", "docs", "cache/llm", ANSWERS)
+NOT_READ = ("worklist.json", "carried.json")        # what `update` leaves beside a document for the translator
 PLATFORMS = {"zephyr": "zephyr", "nrf5": "nRF5 SDK", "stm32cube": "STM32Cube", "cmsis": "CMSIS"}
 
 
@@ -245,17 +247,43 @@ def place(ad: Path, state: str, make: Callable[[Path], None]) -> Path:
     return out
 
 
-def made_from(ad: Path, bdir: Path, rec: Mapping[str, Any], state: str) -> str:
-    """The build, the documents' translations and the code a store comes from, by time and size: the same again is not loaded twice."""
-    from .serve.cache import code_key
+def hardware_key(ad: Path) -> str:
+    """The boards' and documents' translations, and the code that reads them, by content."""
+    from .serve.cache import code_key, file_sha
     rows = []
     for name in HARDWARE_INPUTS:
         top = Path(ad) / name
-        for p in sorted(top.rglob("*")) if top.is_dir() else [top]:
-            if p.is_file():
-                s = p.stat()
-                rows.append([str(p), s.st_mtime_ns, s.st_size])
-    return st.digest(st.canon([state, str(bdir), dict(rec), code_key(), rows]))
+        rows += [[p.relative_to(ad).as_posix(), file_sha(p)] for p in (sorted(top.rglob("*")) if top.is_dir() else [top]) if p.is_file() and p.name not in NOT_READ]
+    return st.digest(st.canon([code_key(), rows]))
+
+
+def made_from(bdir: Path, rec: Mapping[str, Any], state: str, hardware: str) -> str:
+    """The build and the hardware side a store comes from: the same again is not loaded twice."""
+    return st.digest(st.canon([state, str(bdir), dict(rec), hardware]))
+
+
+@contextlib.contextmanager
+def one_at_a_time(ad: Path) -> Iterator[None]:
+    """One load or update of an atlas at a time: the next one waits for its turn."""
+    root_of(ad).mkdir(parents=True, exist_ok=True)
+    with open(root_of(ad) / ".lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def boards_of(ad: Path) -> list[str]:
+    from . import boardfiles
+    return boardfiles.labels(ad)
+
+
+def renew_boards(ad: Path, cfg: Mapping[str, Any]) -> list[str]:
+    """Translate again each board an older translator made; what is still an older one's is returned, and said."""
+    from . import translate
+    rows = translate.boards(ad, cfg, drawings=False)
+    for row in rows:
+        if row.state != translate.SAME:
+            log(row.line())
+    return [row.line() for row in rows if row.state in translate.BEHIND]
 
 
 def load(atlas_dir: Path, build_dir: Path, fw: Path | None = None, target: str | None = None) -> Path:
@@ -273,10 +301,9 @@ def load(atlas_dir: Path, build_dir: Path, fw: Path | None = None, target: str |
     if key is None:
         raise Refused(f"{fw} has no commit: a firmware state is a commit, and the edits on it")
     state = f"{slug(row['name'])}@{key}"
-    root_of(ad).mkdir(parents=True, exist_ok=True)
-    with open(root_of(ad) / ".lock", "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)        # one load at a time: the next build waits for its turn
-        source = made_from(ad, bdir, rec, state)
+    with one_at_a_time(ad):
+        old_boards, hardware = renew_boards(ad, cfg), hardware_key(ad)
+        source = made_from(bdir, rec, state, hardware)
         if st.read_json(folder(ad, state) / LOADED).get("made_from") == source:
             return folder(ad, state)
 
@@ -293,7 +320,8 @@ def load(atlas_dir: Path, build_dir: Path, fw: Path | None = None, target: str |
             settle(out, bdir)
             keep_build(image["binding"], zdir, out)
             st.write_text(out / LOADED, json.dumps({"target": row["name"], "build_dir": str(bdir), "finished_at": rec["finished_at"],
-                                                    "made_from": source}, indent=1, sort_keys=True) + "\n")
+                                                    "fw": str(fw), "made_from": source, "hardware": hardware,
+                                                    "old_boards": old_boards}, indent=1, sort_keys=True) + "\n")
         out = place(ad, state, make)
         shutil.rmtree(folder(ad, f"{slug(row['name'])}@{HARDWARE}"), ignore_errors=True)
     return out
@@ -307,7 +335,14 @@ def hardware(atlas_dir: Path, target: str | None = None) -> Path:
     row = target_row(cfg, target)
     fw = project.fw_dir(ad, cfg).resolve()
     request = request_for(ad, cfg, row, HARDWARE, {"binding": row.get("binding", "zephyr"), "unbuilt": NO_BUILD})
-    return place(ad, f"{slug(row['name'])}@{HARDWARE}", lambda out: (readers.build({"fw": fw}, request, out), settle(out, fw)))
+    with one_at_a_time(ad):
+        loaded = {"target": row["name"], "old_boards": renew_boards(ad, cfg), "hardware": hardware_key(ad)}
+
+        def make(out: Path) -> None:
+            readers.build({"fw": fw}, request, out)
+            settle(out, fw)
+            st.write_text(out / LOADED, json.dumps(loaded, indent=1, sort_keys=True) + "\n")
+        return place(ad, f"{slug(row['name'])}@{HARDWARE}", make)
 
 
 def build(atlas_dir: Path, commit: str, target: str | None = None) -> Path:

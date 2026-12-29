@@ -9,7 +9,7 @@ An RM is too big to distil whole, and most of it is already structured elsewhere
   "only when", "must", "cleared by hardware", "Note: ..." sentence verbatim into `rule` records keyed
   by SVD register and field names, and renders them to `s/<chapter>.fields.md`. You do not rewrite them.
 - **You distil the prose of the sections in use**, lazily: only the items in `docs/<rm>/worklist.json`
-  that have no frozen distillation yet. atlas-build writes the worklist from the build (in use =
+  that have no frozen distillation yet. `embarch-atlas update` writes the worklist from the loaded builds (in use =
   instantiated in the ELF, or touched by SoC code, plus the fixed cross-cutting core); a peripheral
   that is only DT-okay is a mismatch item, not in use, and is not in the worklist.
 - **The per-page text layer is kept whole** (`pages/p<NNN>.txt`). Nothing is distilled from it that
@@ -22,7 +22,7 @@ Output, all under `docs/<rm_doc_id>/`:
 | `doc.json`, `pages/`, `toc.md` | `doc prep` |
 | `outline.json` | `mcu rm-outline`: sections, page ranges, token costs, register-section flags |
 | `records/conflict.jsonl`, `records/quirk.jsonl` (class `variant`), `records/rule.jsonl`, `s/<ch>.fields.md`, `vote.md` | `mcu vote` (SVD vs RM vs header; each record cites an RM page and `refs` the SVD ids) |
-| `worklist.json` | `mcu rm-sections <atlas>` (atlas-build step 4) |
+| `worklist.json` | `embarch-atlas update` |
 | `s/<item>.md` | you: one tier-2 file per work item, at most 4K tokens |
 | `s/<ch>.card.md` | you: the chapter card, at most 1.5K tokens |
 | `s/<ch>.must.md` | you: programming sequences and must-notes for the chapter |
@@ -65,7 +65,7 @@ board happens to run, no "this build does not use X". Write what the RM says for
 - [ ] 5 chapter   s/<ch>.card.md and s/<ch>.must.md once the chapter's items are written (or update them)
 - [ ] 6 check     embarch-atlas mcu rm-check <rm> --chapter <ch>; fix; repeat
 - [ ] 7 freeze    embarch-atlas mcu rm-freeze <rm> --item <item> --model <model>   (and the card/must files)
-- [ ] 8 recheck   embarch-atlas mcu rm-sections <atlas>: the items you did now show frozen
+- [ ] 8 recheck   embarch-atlas update: the items you did are off the list
 ```
 
 ### 2. The worklist
@@ -185,11 +185,11 @@ re-checks; it does not re-ask the model.
 - Freeze a chapter's card and must file with `--sections <chapter>`; section files with their unit
   ids. A must file has the same 4K-token cap as a section file.
 - A newer freeze of the same files supersedes the older entry automatically (kept, never deleted);
-  `rm-freeze --retire <entry>` marks one superseded by hand. `rm-sections` lists stale entries.
+  `rm-freeze --retire <entry>` marks one superseded by hand. the worklist lists stale entries.
 - Numbers: a tag covers only its own clause (as in `doc check` M); an `[SVD]` cite covers the
   numbers and the field names in its clause. A per-instance field (`TEIF1`) is found on the page in
   the RM's generic form (`TEIFx`), so it needs no extra register-section cite. List markers, `Tier N`, token counts, section references and backticked
   identifiers are not numeric claims. Write ordinals as the page does ("eighth", not "8th").
 - A quirk written into a must file also gets a `quirk` record, so the mismatch report and
   `find_fact` see it.
-- After `rm-sections` regroups the worklist, re-freeze frozen work with `--sections`, not `--item`.
+- After `update` regroups the worklist, re-freeze frozen work with `--sections`, not `--item`.

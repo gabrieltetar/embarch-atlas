@@ -53,9 +53,9 @@ sources folder ("Where documents come from").
 
 | Skill | Input | Output |
 |---|---|---|
-| `atlas-translate-docs` | the documents the engineer dropped | `docs/` (board-independent distillations; a standard's only for the sections asked for), `boards/` (schematic analysis), `inventory/` (manifest, questions) |
-| `atlas-build` | a target + a firmware commit | `atlases/<target>@<commit12>/`: build artifacts, joins, pin/net map, mismatch report, MAP.md; the second look on facts it uses |
-| `atlas-update` | a new commit or changed documents | a new atlas that reuses every unchanged translation and verdict; a diff against the previous atlas |
+| `atlas-build` | a sources folder and a repository | the first run of `update`, the engineer's answers, the second look; the atlas of a commit nobody built |
+| `atlas-update` | a changed document, schematic, translator or build | the same command again: what a script can redo is redone, the rest is listed page by page |
+| `atlas-translate-docs` | the pages `update` lists | their records, sections and cards in `docs/`, checked and frozen |
 | `atlas-use` | a hardware question in a repo with an atlas | the protocol MAP → card → section → page, cite everything |
 
 All four call the `embarch-atlas` CLI for every deterministic step, and a session may invoke any of them
@@ -66,7 +66,7 @@ need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atl
 loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the
 blocking hook and its hand-build rules; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
 
-`atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
+`atlas-build`'s `reference/map-and-story.md` carries the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
 and never answers one**, and records the engineer's answers exactly as given (`story answer`, MCP `story_answer`). The
 groups and features worklists carry the engineer-confirmed part of the story (`story`: purpose, chains, tiers), so later
@@ -97,7 +97,9 @@ docs/<doc_id>/                  one per datasheet / RM / PRD / SVD, board-indepe
   toc.md, toc.json              outline: section id | title | pages | tier-2 file | tokens
   pages/p<NNN>.txt              text layer per page (pdftotext -layout), 1-based physical page
   pages/pages.json              page classes (image-heavy, figure, equation, table-heavy, register, pua-glyphs,
-                                overline) and hashes; running headers/footers/logos ignored
+                                overline) and hashes; running headers/footers/logos ignored; `content`, what the page
+                                says without them, tells a changed page from one that moved
+  carried.json                  what came over from the previous translation, and the pages left ("Update")
   pages/p<NNN>.bbox.json        word boxes, when a step needs positions
   records/<kind>.jsonl          LLM records, one file per kind (schemas/record.schema.json)
   records/<producer>.jsonl      deterministic records (e.g. regparse.jsonl)
@@ -106,6 +108,9 @@ docs/<doc_id>/                  one per datasheet / RM / PRD / SVD, board-indepe
   s/invariants.md               the `check` records (expressions, not numeric claims)
   facts.txt                     one fact per line (rendered from records)
   checks.json                   last check report
+superseded/<doc_id>-<sha12>/    the translation of a file that was replaced: the draft its changed pages start from
+second-look/                    the queue and batches of the facts a second reader can still settle
+update.json                     the last report of `update`
 docs/<rm_doc>/                  the reference manual adds: outline.json, worklist.json,
                                 availability.json, rm_regs.json, rm_checks.json, vote.md/.json,
                                 s/<ch>.card.md, s/<ch>.must.md, s/<ch>.fields.md
@@ -1190,7 +1195,7 @@ lookup, so the lookup count stays 23. Exit 0 / 1 / 2 (clean / differs / refused)
 ### `boards/<label>/netlist.json`
 
 ```json
-{"board": "B", "source": {"file": "...", "sha256": "..."}, "method": "smartpdf-outline",
+{"board": "B", "source": {"file": "...", "sha256": "..."}, "method": "smartpdf-outline", "translator": "<16 hex>",
  "sheets": {"<sheet>": {"page": 3, "parent": null}},
  "components": {"U3": {"mpn": "...", "value": "...", "dni": false, "dni_evidence": [], "parts": ["U3"],
                        "sheets": ["..."], "pins": {"1": {"name": "PA0", "name_source": "pdf-text", "net": "NET_A"}}, "pages": [7]}},
@@ -1659,6 +1664,7 @@ An atlas id is `<target>@<commit12>`.
 | `codecheck <atlas>` | `codecheck` | driver register constants (addresses, masks, resets, comment claims) vs the datasheet's register/field records, joined by (address, bit range); also run by `join` |
 | `diff <atlas> <atlas> [--isolate [--fetch]]` | `diff` | what changed between two atlases; `--isolate` (by hand only) builds B's commit on A's platform once, so each changed finding is measured as changed with the platform or with the firmware |
 | `update <target> [commit]` | `update` | bump, one at a time (the bump lock; a second is refused, exit 3), its outcome and reason in `bump/state.json`: stop while a translation is behind its source (below), build, join, RM worklist, a second-look queue whose batches hold only the diff (new or changed facts, told by `(id, key)`; only the previous atlas's unchanged backlog is counted), the diff written into the new atlas |
+| `update [--fw <repo>] [--sources <folder>] [--json]` | `renew` | makes the atlas or brings it up to date with no LLM, and lists the pages one has to read with their cost ("Update"); exit 1 when a step failed, 3 while another update runs |
 | `hook install <target>... [--debounce S]` / `hook uninstall` / `hook run <target>...` | `bump` | opt-in bump on HEAD moves (below): write or remove the `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` hooks; `run` is what a hook starts, detached |
 | `declare-group <board> <group> [--confirm] [--new] [--name] [--purpose] [--rename SLUG] [--merge G..] [--split REF.. --into SLUG] [--move REF..] [--home F\|none] [--serves F..] [--drop-serves F..] [--cite DOC:PAGE..]` | `mapcli` | the engineer's edits to `boards/<board>/groups.json` ("Who writes the map files") |
 | `declare-feature <feature> [--confirm] [--new] [--name] [--purpose] [--kind] [--parent] [--rename] [--link KIND=ID..] [--unlink ..] [--basis TEXT] [--feature-basis TEXT..] [--cite ..] [--product]` | `mapcli` | the engineer's edits to `features.json`; confirming also confirms the links that name it |
@@ -4211,7 +4217,8 @@ id, its bare name, or a target of one image; one the state does not hold is an e
 another state, or whose store is refused, is named in the footer as not covered while the others answer. An image two stores both have is
 served from the one loaded last. The hook judges by the boundary of each of these stores.
 
-**Beside a store**: `loaded.json` (the build it came from), and for Zephyr and nRF5 `build/`, the files of the build the freshness check
+**Beside a store**: `loaded.json` (the build and tree it came from, `hardware`, the digest of the boards and documents it was made
+from, and `old_boards`, the boards still an older translator's), and for Zephyr and nRF5 `build/`, the files of the build the freshness check
 reads, since the next build writes over the folder. Neither is in the content hash.
 
 **Beside the stores**: `.cache/` holds the index and freshness entries the next server starts from, and the verdict of the check under
@@ -4221,6 +4228,35 @@ the hash of the store's files and of the code that judges them, so a start hashe
 **Eviction**, after each load: the 8 stores loaded last stay, and any store a checkout of the repository answers from, and any with a
 `signed.json`, which whoever signs a report that cites the store puts there. A load also removes the files under `session/` that nothing
 wrote to for 30 days: what a reply printed is read by its own session only.
+
+### Update (`renew.py`, `translate.py`)
+
+`update` with no target is the one path that makes an atlas and keeps it current. It asks no LLM. In order: the inventory, the boards,
+the documents, the SVD, the manual's outline and vote, connectors and groups, missing documents, the stores, then what is left.
+A step that fails is named and the others go on. Nothing changed: nothing is written again.
+
+**Boards.** `translator` in a netlist is a digest of the code that decides its content (`smartpdf.TRANSLATOR_CODE`) and of the PyMuPDF
+version. Where it is not today's, `update` and every load translate the board again from the PDF with the netlist's sha256: the
+declared one, the copy in `files/`, or any in the sources. With none, the netlist stays, and `update`, the load's `old_boards` and its log
+say so. `update` also translates a declared board that has no netlist, or whose PDF changed. The line names the pads now on
+another net, and the confirmed reworks and second looks that no longer hold. `pin_names.json`, `reworks.json`, `groups.json`, the answers
+and the verdicts are never written; pin names are applied to the new netlist.
+
+**Documents.** A new or changed file is prepped. The previous translation of the same document (its id, an older revision's, or the same
+file name) moves to `superseded/`, and each record and section whose pages all have the same `content` comes back at the pages they
+are on now, cites included. `carried.json` holds `from`, `kept`, `redo` (what rested on a changed page), `read` (the pages with no equal in
+the old file) and `pages` (old to new). With nothing to read or redo the translation is frozen again at once. A document is
+translated when its newest freeze names its file's sha256. A reference manual is not moved: its sections are kept by the
+hash of their pages, in place, so a new revision whose running header changed is read again.
+
+**Stores.** A held store whose `hardware` is not today's is loaded again from its build folder, if the folder and the tree are still
+that state's; otherwise it is named, and its facts from what changed read stale. A target never built gets `<target>@hardware`.
+
+**The report**, also in `update.json`: what changed; `read`, per document the pages, those viewed as images, tokens and why; the second
+look's facts; questions for the engineer; `cost`, the seconds, and the pages and tokens still to read (o200k tokens of the text,
+and 1500 for a page viewed as an image). A document no part of the boards uses is named and not listed for reading.
+
+**Not seen**: a figure redrawn with the same words, number of paths and share of images.
 
 ### Who owns which file
 
@@ -4238,6 +4274,7 @@ P1 file is a contract change and goes in alone.
 | P7 blocking hook | `steer.py`, `plugin/rules/` |
 | P8 mismatch | `factstore/{rules,crosschecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/findings.py`, `waivers.py` (0.x), `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
+| P11 build and update | `renew.py`, `translate.py`, `plugin/skills/{atlas-build,atlas-update,atlas-translate-docs}/` |
 
 ### Mismatch (`factstore/rules.py`, `crosschecks.py`)
 

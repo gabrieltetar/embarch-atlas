@@ -34,7 +34,8 @@ STORE_FILES = (st.MANIFEST, *st.contract()["fact_files"], *st.contract()["conten
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE_SKIP = ("__pycache__",)
 ATLAS_CONFIG = "atlas.toml"     # beside it, what the atlas writes and no source of a store is read from
-ATLAS_OWN = ("states", ".work", "session", "worktrees", "cache", "atlases", "worklist.jsonl", "refused.jsonl", "current.json")
+ATLAS_OWN = ("states", ".work", "session", "worktrees", "cache", "atlases", "superseded", "second-look", "update.json", "worklist.jsonl",
+             "refused.jsonl", "current.json")
 SYSTEM_DIRS = ("/proc", "/sys", "/dev")
 CHUNK = 1 << 20
 FILE, DIR, LINK, MISSING = "f", "d", "l", "x"

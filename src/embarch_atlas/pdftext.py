@@ -19,6 +19,7 @@ shows them as nothing and a quote typed from it lacks them.
 from __future__ import annotations
 
 import bisect
+import json
 import math
 import os
 import re
@@ -576,6 +577,12 @@ def page_classes(page: Any, text: str, words: list, layer: dict | None = None) -
     return cls, ev
 
 
+def page_content(body: list, row: dict) -> str:
+    """What a page says, whatever its number and its running header: its body words, and for a page read as an image how much is drawn."""
+    drawn = [row.get("paths"), row.get("image_frac")] if image_read_reasons(row) else []
+    return common.sha256_text(json.dumps([" ".join(w[4] for w in body), *drawn]))[:16]
+
+
 NEEDS_IMAGE = ("image-heavy", "figure", "equation")
 
 
@@ -1015,7 +1022,8 @@ def prep(pdf: Path, atlas: Path, doc_id: str | None = None, bbox: bool = False, 
         tok = common.count_tokens(t)
         page_tokens.append(tok or 0)
         cls, ev = page_classes(pg, t, words, lp)
-        pinfo.append(dict(page=i, tokens=tok, chars=len(t), sha256=common.sha256_text(t), classes=cls, **ev))
+        row = dict(page=i, tokens=tok, chars=len(t), sha256=common.sha256_text(t), classes=cls, **ev)
+        pinfo.append({**row, "content": page_content(lp["body"], row)})
         if bbox:
             common.write_json(page_file(docdir, i, ".bbox.json"), {
                 "page": i, "width": round(pg.rect.width, 2), "height": round(pg.rect.height, 2),
