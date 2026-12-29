@@ -21,7 +21,7 @@ from ..ledger import Ledger, code_hash, file_hash
 from ..reader import Versions
 
 BINDINGS = {"zephyr": "zephyr", "nrf5": "nrf5_sdk", "stm32cube": "stm32cube", "cmsis": "cmsis"}
-MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_version")
+MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_versions")
 REQUEST = "request.json"
 IMPORT = st.IMPORT
 EXCLUDE = ("embarch/",)
@@ -139,6 +139,7 @@ def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -
     if hw_request:
         fw = str(hw_request.get("fw_root", "fw"))
         hw = import_hardware(L, {**hw_request, "fw_path": str(roots[fw]) if fw in roots else hw_request.get("fw_path")})
+        L.account = hw.account
     configs = hardware_configs(request, hw)
     images = [make_image(L, roots, request, i, hw, configs) for i in request.get("images") or []]
     exclude = tuple((request.get("state") or {}).get("exclude") or EXCLUDE)
@@ -164,9 +165,11 @@ def build(roots: Mapping[str, Path], request: Mapping[str, Any], out: Path, ledg
         record[GLOBS] = glob_matches([s for s in sources if s["kind"] == "set"], roots, request)
     st.write(out, manifest, sources, facts, found, L.cost, record)
     st.write_text(out / REQUEST, json.dumps(request, sort_keys=True, indent=1, ensure_ascii=False, default=str) + "\n")
-    if L.unhomed or L.hashes:
-        st.write_text(out / IMPORT, json.dumps({"unhomed": L.unhomed_rows(), "documents": L.hashes}, sort_keys=True, indent=1,
-                                               ensure_ascii=False) + "\n")
+    imported = {"unhomed": L.unhomed_rows(), "documents": L.hashes, "account": L.account, "withheld": L.withheld}
+    if any(imported.values()):
+        st.write_text(out / IMPORT, json.dumps(imported, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
+    else:
+        (out / IMPORT).unlink(missing_ok=True)
     if L.refused:
         st.write_text(out / st.REFUSED, st.lines(L.refused_rows()))
     else:
@@ -185,13 +188,15 @@ def resolve(source: Mapping[str, Any], roots: Mapping[str, Path]) -> Path | None
 def versions(store: st.Store, roots: Mapping[str, Path]) -> Versions:
     found: dict[str, str | None] = {}
     unseen: list[str] = []
-    bindings = {i["binding"] for i in store.manifest.get("images") or [] if i.get("built")}
+    bindings = sorted({i["binding"] for i in store.manifest.get("images") or [] if i.get("built")})
+    made = [s for s in store.sources.values() if s["kind"] in ("slice", "tool")]
+    for binding in bindings:
+        got = module(binding).source_versions([s for s in made if found.get(s["id"]) is None], roots, stored_request(store))
+        found.update({sid: v for sid, v in got.items() if v})
     for s in sorted(store.sources.values(), key=lambda s: s["id"]):
         if s["kind"] in ("file", "document", "translation", "declaration"):
             path = resolve(s, roots)
             found[s["id"]] = file_hash(path) if path is not None else None
-        elif s["kind"] in ("slice", "tool"):
-            found[s["id"]] = next((v for v in (module(b).source_version(s, roots) for b in sorted(bindings)) if v), None)
         if s["kind"] not in ("set", "output") and found.get(s["id"]) is None:
             unseen.append(s["id"])
     found.update(set_versions(store, found))

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .. import store as st
+from .cmsis import LinkMap
 
 NAME = "nrf5"
 VERSION = "0.1.0"
@@ -234,6 +235,10 @@ class Image:
     def path(self) -> Path:
         return self.root / self.dir
 
+    def at(self, name: str) -> str:
+        """The path under the firmware root of a file named from the image's folder, which may be the root itself."""
+        return os.path.normpath(f"{self.dir}/{name}")
+
     def rel(self, f: str) -> str | None:
         p = os.path.normpath(f if os.path.isabs(f) else os.path.join(str(self.path), f))
         root = os.path.normpath(str(self.root))
@@ -246,7 +251,7 @@ class Image:
 
     def sdk(self) -> str:
         sdk_root = self.make.get("SDK_ROOT") or SDK_LINK
-        return self.rel(sdk_root) or f"{self.dir}/{SDK_LINK}"
+        return self.rel(sdk_root) or self.at(SDK_LINK)
 
 
 def load_image(root: Path, name: str, spec: Mapping[str, Any], roots: Mapping[str, Path]) -> Image:
@@ -1004,6 +1009,15 @@ class Symbol:
     bind: str
     section: str
     file: str | None
+    nth: int = 1
+    obj: str | None = None          # the source file its object is made from, by the link map, when the symbol table names none
+
+    @property
+    def ident(self) -> str:
+        return self.name + (f"#{self.file}" if self.file else "") + (f"!{self.nth}" if self.nth > 1 else "")
+
+
+SYMBOL_KINDS = {"FUNC": "function", "OBJECT": "object", "TLS": "object", "COMMON": "object", "NOTYPE": "symbol"}
 
 
 def run_tool(img: Image, tool: str, *args: str) -> str:
@@ -1037,6 +1051,17 @@ def sections_of(img: Image, path: Path) -> list[dict]:
     return out
 
 
+def place_symbols(img: Image, symbols: list[Symbol]) -> None:
+    """The object a global symbol lies in, from the link map: a symbol table names a file for local symbols only."""
+    if not map_path(img).is_file():
+        return
+    placed = LinkMap(map_path(img))
+    for s in symbols:
+        at = placed.at(s.addr) if s.file is None and s.section not in ("ABS", "COM") else None
+        if at is not None:
+            s.obj = at.obj.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".o")
+
+
 def symbols_of(img: Image, path: Path) -> list[Symbol]:
     if not path.is_file():
         return []
@@ -1044,6 +1069,7 @@ def symbols_of(img: Image, path: Path) -> list[Symbol]:
     raw = run_tool(img, "readelf", "-sW", str(path))
     demangled = run_tool(img, "readelf", "-sWC", str(path))
     out, current = [], None
+    seen: dict[tuple[str, str | None], int] = {}
     for line, nice in zip(raw.splitlines(), demangled.splitlines()):
         m = SYMBOL_ROW.match(line)
         if not m:
@@ -1052,12 +1078,14 @@ def symbols_of(img: Image, path: Path) -> list[Symbol]:
         if kind == "FILE":
             current = name.strip()
             continue
-        if kind not in ("FUNC", "OBJECT") or ndx == "UND":
+        if kind not in SYMBOL_KINDS or ndx == "UND" or name.startswith("$"):        # $t, $d: the assembler's own marks
             continue
+        file = current if bind == "LOCAL" else None
+        nth = seen[(name.strip(), file)] = seen.get((name.strip(), file), 0) + 1
         n = SYMBOL_ROW.match(nice)
-        out.append(Symbol(name.strip(), (n.group(6).strip() if n else name.strip()), "function" if kind == "FUNC" else "object",
+        out.append(Symbol(name.strip(), (n.group(6).strip() if n else name.strip()), SYMBOL_KINDS[kind],
                           int(addr, 16) & ~1 if kind == "FUNC" else int(addr, 16), int(size), bind,
-                          sections.get(int(ndx), ndx) if ndx.isdigit() else ndx, current if bind == "LOCAL" else None))
+                          sections.get(int(ndx), ndx) if ndx.isdigit() else ndx, file, nth))
     return out
 
 
@@ -1311,7 +1339,7 @@ class Analysis:
 
 
 def project_file(img: Image, path: str) -> bool:
-    return path.startswith(img.dir + "/") and not path.startswith(img.sdk() + "/")
+    return (img.at(".") == "." or path.startswith(img.at(".") + "/")) and not path.startswith(("/", "<")) and not path.startswith(img.sdk() + "/")
 
 
 def dep_inputs(img: Image) -> list[str]:
@@ -1322,7 +1350,7 @@ def dep_inputs(img: Image) -> list[str]:
             rel = img.rel(f) or relocated(img, f)
             if rel and not rel.endswith((".o", ".d")):
                 out.add(rel)
-    out.add(f"{img.dir}/{MAKEFILE}")
+    out.add(img.at(MAKEFILE))
     linker = img.make.get("LINKER_SCRIPT", f"{img.make.get('OUTPUT_DIRECTORY')}/{img.target}.out").split()
     for x in linker[:1]:
         rel = img.rel(x)
@@ -1482,6 +1510,7 @@ def analyse(img: Image) -> Analysis:
     ex = extract(img)
     elf = elf_path(img)
     symbols = symbols_of(img, elf)
+    place_symbols(img, symbols)
     mark_linked(ex, symbols)
     idioms = project_idioms(ex, img)
     events = local_events(ex, img, idioms)
@@ -1549,9 +1578,8 @@ def groups_of(an: Analysis) -> dict[str, Any]:
         for seq, r in enumerate(row["rows"]):
             g[f"fn:{key}>{row_ident(an, r, seen)}"] = {**r, "seq": seq}
     for s in an.symbols:
-        key = f"symbol:{s.name}" + (f"#{s.file}" if s.file else "")
-        g[key] = {"name": s.name, "demangled": s.demangled, "type": s.type, "addr": s.addr, "size": s.size, "section": s.section,
-                  "file": s.file}
+        g[f"symbol:{s.ident}"] = {"name": s.name, "demangled": s.demangled, "type": s.type, "addr": s.addr, "size": s.size, "section": s.section,
+                  "file": s.file or s.obj}
     for key, rows in an.config.items():
         g[key] = rows
     for name, row in an.data.items():
@@ -1570,18 +1598,19 @@ def group_version(content: Any) -> str:
     return st.digest(st.canon(content))
 
 
-_CACHE: dict[tuple[str, str, str], tuple[list[tuple[str, int, int]], Analysis]] = {}
+_CACHE: dict[tuple[str, ...], tuple[list[tuple[str, int, int]], Analysis]] = {}
 
 
 def fingerprint(img: Image, files: Iterable[str]) -> list[tuple[str, int, int]]:
     out = []
+    root = str(img.root)
     for f in files:
         try:
-            s = (img.root / f).stat()
+            s = os.stat(f"{root}/{f}")
             out.append((f, s.st_mtime_ns, s.st_size))
         except OSError:
             out.append((f, -1, -1))
-    for p in (elf_path(img), map_path(img)):
+    for p in (elf_path(img), map_path(img), *([img.bin / f"{PREFIX}-gcc"] if img.bin else [])):
         try:
             s = p.stat()
             out.append((str(p), s.st_mtime_ns, s.st_size))
@@ -1591,7 +1620,7 @@ def fingerprint(img: Image, files: Iterable[str]) -> list[tuple[str, int, int]]:
 
 
 def cached_analysis(img: Image) -> Analysis:
-    key = (str(img.root), img.dir, img.outputs, str(img.build))
+    key = (str(img.root), img.dir, img.target, img.outputs, str(img.build), str(img.bin), st.canon(img.preset))
     held = _CACHE.get(key)
     if held is not None and fingerprint(img, held[1].inputs) == held[0]:
         return held[1]
@@ -1653,22 +1682,21 @@ class Emitter:
         return sid
 
     def tool(self) -> str:
-        path = str(self.img.bin / f"{PREFIX}-gcc") if self.img.bin else f"{PREFIX}-gcc"
-        return self.L.source({"id": f"src:tool:{self.slug}:compiler", "kind": "tool", "role": "compiler", "path": path,
-                              "label": self.an.tool, "version": st.digest(f"{path}\n{self.an.tool}")})
+        return self.L.source({"id": f"src:tool:{self.slug}:compiler", "kind": "tool", "role": "compiler", "path": f"{PREFIX}-gcc",
+                              "label": self.an.tool, "version": st.digest(self.an.tool)})
 
     def sources(self) -> None:
         pairs = [(p, x) for p, x in ((p, self.file(p)) for p in self.an.inputs) if x]
         members = [x for _, x in pairs]
         tool = self.tool()
         inc = [self.img.rel(d) for d in self.img.make.get("INC_FOLDERS").split()]
-        roots = sorted({f"{self.fw}:{d}/*" for d in inc if d} | {f"{self.fw}:{self.img.dir}/{MAKEFILE}"})
+        roots = sorted({f"{self.fw}:{d}/*" for d in inc if d} | {f"{self.fw}:{self.img.at(MAKEFILE)}"})
         self.sources_set = self.L.set_source(f"src:set:{self.slug}:sources", "sources", members + [tool], roots, f"{self.img.dir}:sources")
         config = [m for p, m in pairs if CONFIG_FILE.search(p) or p.endswith(f"/{MAKEFILE}")]
         self.config_set = self.L.set_source(f"src:set:{self.slug}:config", "config", config + [tool], roots, f"{self.img.dir}:config")
         out = self.img.outputs
-        self.elf = self.output("elf", f"{self.img.dir}/{out}/{self.img.target}.out", elf_path(self.img))
-        self.map = self.output("map", f"{self.img.dir}/{out}/{self.img.target}.map", map_path(self.img))
+        self.elf = self.output("elf", self.img.at(f"{out}/{self.img.target}.out"), elf_path(self.img))
+        self.map = self.output("map", self.img.at(f"{out}/{self.img.target}.map"), map_path(self.img))
         self.pp = {}
         for u in self.an.ex.units:
             if u["preprocessed"]:
@@ -1688,7 +1716,7 @@ class Emitter:
         if sid not in self.L.sources:
             of = self.config_set if key.startswith("macro:") else self.sources_set
             self.L.source({"id": sid, "kind": "slice", "role": GROUP_ROLE.get(key.split(":")[0], "initializer"), "of": of, "key": key,
-                           "path": f"{self.img.dir}/{self.img.outputs}", "version": group_version(group_content(self.an, key))})
+                           "path": self.img.at(self.img.outputs), "version": group_version(group_content(self.an, key))})
         return sid
 
     def cites(self, origins: Iterable[Iterable[Any]], fns: Iterable[str] = ()) -> list[dict]:
@@ -1800,8 +1828,8 @@ def macro_value(row: Mapping[str, Any]) -> Any:
 
 
 def emit_macros(e: Emitter) -> dict[str, int]:
-    counts = {"sym": 0, "const": 0}
-    makefile = f"{e.img.dir}/{MAKEFILE}"
+    counts = {"sym": 0, "const": 0, "sym-left": 0}
+    makefile = e.img.at(MAKEFILE)
     mk_lines = (e.img.root / makefile).read_bytes().decode(st.UTF8, "replace").splitlines() if (e.img.root / makefile).is_file() else []
     for key in sorted(k for k in e.an.groups if k.startswith(("macro:", "const:"))):
         row = e.an.groups[key]
@@ -1815,6 +1843,8 @@ def emit_macros(e: Emitter) -> dict[str, int]:
             cites = e.cites([(row["file"], row["line"])])
             origin = row["file"]
         if not cites:
+            counts["sym-left"] += kind == "macro"
+            e.L.unhome(f"binding.{NAME}", e.slug, "a macro defined outside the firmware tree", name)
             continue
         value = macro_value(row)
         if kind == "macro":
@@ -1837,7 +1867,7 @@ def symbol_addresses(e: Emitter) -> dict[str, str]:
     out = {}
     for s in e.an.symbols:
         part = st.esc(s.name) if names[s.name] == 1 else f"{st.esc(s.name)}#{st.esc((s.file or 'global').removesuffix('.o'))}"
-        out[f"{s.name}#{s.file}"] = f"symb:{e.slug}:{part}"
+        out[s.ident] = f"symb:{e.slug}:{part}" + (f"!{s.nth}" if s.nth > 1 else "")
     return out
 
 
@@ -1848,24 +1878,28 @@ def unit_address(e: Emitter, path: str) -> str:
 def emit_code(e: Emitter) -> dict[str, int]:
     L, an = e.L, e.an
     counts: dict[str, int] = {}
-    makefile = e.file(f"{e.img.dir}/{MAKEFILE}")
+    makefile = e.file(e.img.at(MAKEFILE))
     by_base = {}
+    link_map = map_path(e.img).read_bytes().decode(st.UTF8, "replace") if e.map else ""
     for u in an.ex.units:
-        L.fact(unit_address(e, u["unit"]), {"path": u["unit"], "linked": True}, [{"src": makefile, "key": "SRC_FILES"}], "deterministic",
-               image=e.image_id, deps=[e.slice(f"unit:{u['unit']}")])
-        by_base.setdefault(u["unit"].rsplit("/", 1)[-1] + ".o", []).append(u["unit"])
+        a, base = unit_address(e, u["unit"]), u["unit"].rsplit("/", 1)[-1]
+        if L.get(a):
+            continue
+        if e.map:
+            L.fact(a, {"path": u["unit"], "linked": f"/{base}.o" in link_map}, [{"src": makefile, "key": "SRC_FILES"}, {"src": e.map, "key": f"{base}.o"}],
+                   "deterministic", image=e.image_id, deps=[e.slice(f"unit:{u['unit']}"), e.map])
+        else:
+            L.gap(a, {"path": u["unit"]}, "the build left no link map to say whether it is linked", [makefile], image=e.image_id)
+        by_base.setdefault(base, []).append(u["unit"])
         counts["unit"] = counts.get("unit", 0) + 1
     addresses = symbol_addresses(e)
     by_name: dict[str, str] = {}
     for s in an.symbols:
-        a = addresses[f"{s.name}#{s.file}"]
-        unit = by_base.get(s.file or "", [])
+        a = addresses[s.ident]
+        unit = by_base.get(s.file or s.obj or "", [])
         v = {"name": s.name, "type": s.type, "demangled": s.demangled if s.demangled != s.name else None, "addr": f"0x{s.addr:x}",
              "size": s.size, "section": s.section, "unit": unit_address(e, unit[0]) if len(unit) == 1 else None}
-        if L.get(a):
-            continue
-        key = f"symbol:{s.name}" + (f"#{s.file}" if s.file else "")
-        L.fact(a, v, [{"src": e.elf, "key": s.name}], "deterministic", image=e.image_id, deps=[e.slice(key)])
+        L.fact(a, v, [{"src": e.elf, "key": s.name}], "deterministic", image=e.image_id, deps=[e.slice(f"symbol:{s.ident}")])
         counts["symb"] = counts.get("symb", 0) + 1
         by_name.setdefault(s.name, a)
         by_name.setdefault(short_name(s.demangled), a)
@@ -1875,7 +1909,8 @@ def emit_code(e: Emitter) -> dict[str, int]:
         if symb is None:
             symb = f"symb:{e.slug}:{st.esc(row['name'])}"
             if L.get(symb) is None:
-                L.fact(symb, {"name": row["name"], "type": "function", "unit": unit_address(e, row["unit"]) if L.get(unit_address(e, row["unit"])) else None},
+                L.fact(symb, {"name": row["name"], "type": "function", "unit": unit_address(e, row["unit"]) if L.get(unit_address(e, row["unit"])) else None,
+                              "linked": False if an.symbols and not row["linked"] else None},
                        e.cites([(row["unit"], row["line"])]), "deterministic", image=e.image_id, deps=[dep])
                 counts["symb"] = counts.get("symb", 0) + 1
         part = symb.split(":", 2)[2]
@@ -1940,7 +1975,7 @@ def emit_code(e: Emitter) -> dict[str, int]:
         if src is None:
             continue
         cite = {"src": src, "line": r["line"]} if what == "region" else {"src": src, "key": r["name"]}
-        L.fact(f"link:{e.slug}:{st.esc(r['name'])}", v, [cite], "deterministic", image=e.image_id, deps=[e.slice(key)])
+        L.fact(L.unused(f"link:{e.slug}:{st.esc(r['name'])}"), v, [cite], "deterministic", image=e.image_id, deps=[e.slice(key)])
         counts["link"] = counts.get("link", 0) + 1
     return counts
 
@@ -1959,7 +1994,7 @@ def identity(e: Emitter, image: Mapping[str, Any]) -> dict:
     platform = {"name": "nRF5 SDK", "version": sdk_version(img), "root": e.fw, "path": img.sdk(), "inputs": st.digest(st.canon(sdk_files))}
     defines = sorted(x for x in shlex.split(img.make.get("CFLAGS", img.target)) if x.startswith("-D"))
     return {"image": image["name"], "binding": NAME, "platform": platform, "toolchain": {"name": f"{PREFIX}-gcc", "version": an.tool},
-            "recipe": image.get("recipe") or {"by": "project", "steps": [f"make {img.target}"]}, "makefile": f"{img.dir}/{MAKEFILE}",
+            "recipe": image.get("recipe") or {"by": "project", "steps": [f"make {img.target}"]}, "makefile": img.at(MAKEFILE),
             "target": img.target, "defines": defines}
 
 
@@ -1975,6 +2010,29 @@ def image_spec(image: Mapping[str, Any]) -> dict:
     return spec
 
 
+def cover(e: Emitter, counts: Mapping[str, int]) -> None:
+    an, ex = e.an, e.an.ex
+    held = lambda *groups: sum(1 for k in an.groups if k.startswith(groups))
+    for unit in ex.failed:
+        e.L.unhome(f"binding.{NAME}", e.slug, "a unit that did not preprocess: its macros and functions are not read", unit)
+    project = [m for m in ex.macros.values() if project_file(an.img, m.file)]
+    unread = {"units that did not preprocess": len(ex.failed)}
+    sym_left = {**unread, "config macros defined outside the firmware tree": counts["sym-left"]}
+    const_left = {**unread, "macros that take arguments": sum(m.params is not None for m in project),
+                  "macros with no body": sum(not m.body and m.params is None for m in project),
+                  "macros of the SDK and the toolchain": len(ex.macros) - len(project), "enumerators": len(ex.enums)}
+    for kind, sources, records, left in (("sym", [e.config_set], held("macro:"), sym_left),
+                                         ("const", [e.sources_set], held("const:", "data:"), const_left),
+                                         ("unit", [e.sources_set], len(ex.units), None), ("symb", [e.elf], len(an.symbols), None),
+                                         ("link", [e.map, e.elf], held("link:"), None)):
+        if all(sources):
+            e.L.cover(kind, e.image_id, sources, records, left)
+        else:
+            e.L.unhome(f"binding.{NAME}", e.slug, f"no {kind} is covered: the build left no {'link map' if e.elf else 'ELF'}")
+    for kind in ("regop", "call", "assign"):
+        e.L.read(kind, e.image_id, sum(r["kind"] == kind for row in an.fn_table.values() for r in row["rows"]))
+
+
 def read(ctx: Any, image: Mapping[str, Any]) -> dict:
     fw = str((ctx.request.get("hardware") or {}).get("fw_root") or FW)
     root = Path(ctx.roots[fw])
@@ -1988,42 +2046,43 @@ def read(ctx: Any, image: Mapping[str, Any]) -> dict:
         counts.update(emit_clocks(e))
     counts.update(emit_macros(e))
     counts.update(emit_code(e))
-    held = lambda *groups: sum(1 for k in an.groups if k.startswith(groups))
-    for kind, sources, records in (("sym", [e.config_set], held("macro:")), ("const", [e.sources_set], held("const:", "data:")),
-                                   ("unit", [e.sources_set], len(an.ex.units)), ("symb", [e.elf], len(an.symbols)),
-                                   ("link", [e.map, e.elf], held("link:"))):
-        if all(sources):
-            e.L.cover(kind, e.image_id, sources, records)
-    READ_COUNTS[(str(root), image["name"])] = counts
+    cover(e, counts)
     return {"identity": identity(e, image), "built": bool(e.elf), "outputs": [x for x in (e.elf, e.map) if x]}
 
 
-READ_COUNTS: dict[tuple[str, str], dict] = {}
+def image_of(request: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
+    return next((i for i in request.get("images") or [] if i.get("name") == name and i.get("binding") == NAME), None)
 
 
-def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
-    sid = str(source.get("id"))
-    parts = sid.split(":", 3)
-    if len(parts) < 4 or FW not in roots:
-        return None
-    kind, image = parts[1], parts[2]
-    if kind == "tool":
-        bin_dir = toolchain_bin(roots, str(Path(str(source.get("path"))).parent))
-        if bin_dir is None:
-            return None
-        path = str(bin_dir / f"{PREFIX}-gcc")
-        return st.digest(f"{path}\n{tool_text(bin_dir)}")
-    if kind != "slice":
-        return None
-    folder = str(source.get("path") or "")
-    dir_name, _, outputs = folder.rpartition("/")
-    spec = image_spec({"name": image, "dir": dir_name or image, "output_dir": outputs or DEFAULT_OUTPUT})
-    try:
-        img = load_image(Path(roots[FW]), image, spec, roots)
-        an = cached_analysis(img)
-    except (OSError, ValueError):
-        return None
-    return group_version(group_content(an, str(source.get("key"))))
+FROM_SOURCE = ("macro:", "const:")          # the groups the sources alone decide; the others need the linked image too
+
+
+def source_versions(sources: Iterable[Mapping[str, Any]], roots: Mapping[str, Path], request: Mapping[str, Any]) -> dict[str, str | None]:
+    """The slices and tools of each image as they are now, from one analysis of it, set up as the build of the store was."""
+    fw = str((request.get("hardware") or {}).get("fw_root") or FW)
+    by_image: dict[str, list[Mapping[str, Any]]] = {}
+    for s in sources:
+        by_image.setdefault(str(s["id"]).split(":", 3)[2], []).append(s)
+    out: dict[str, str | None] = {}
+    for name, rows in sorted(by_image.items()):
+        image = image_of(request, name)
+        if image is None or fw not in roots:
+            continue
+        try:
+            img = load_image(Path(roots[fw]), name, image_spec(image), roots)
+            an = cached_analysis(img)
+        except (OSError, ValueError):
+            continue
+        if img.bin is None:
+            continue
+        linked = elf_path(img).is_file()
+        for s in rows:
+            key = str(s.get("key"))
+            if s["kind"] == "tool":
+                out[s["id"]] = st.digest(an.tool)
+            elif linked or key.startswith(FROM_SOURCE):
+                out[s["id"]] = group_version(group_content(an, key))
+    return out
 
 
 ADDR_OF = re.compile(r"&\s*\(\s*\(\s*(NRF_\w+_Type)\s*\*\s*\)\s*(0x[0-9A-Fa-f]+)[uUlL]*\s*\)\s*->\s*"
@@ -2123,7 +2182,9 @@ def data_objects(img: Image, ex: Extract, symbols: list[Symbol], sections: list[
 def relocated(img: Image, path: str) -> str | None:
     if not os.path.isabs(path) or img.build is None:
         return None
-    marker = f"/{img.dir}/"
+    if img.at(".") == ".":
+        return None
+    marker = f"/{img.at('.')}/"
     for at in sorted({path.find(marker), path.rfind(marker)} - {-1}):
         rest = path[at + len(marker):]
         if (img.path / rest).is_file():
@@ -2266,10 +2327,13 @@ def emit_clocks(e: Emitter) -> dict[str, int]:
             continue
         periph = f"periph:{e.chip_name}:{st.esc(inst)}"
         reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{ENABLE}"
-        if L.get(periph) is None or L.get(reg_a) is None:
+        if L.get(periph) is None:
+            L.unhome(f"binding.{NAME}", e.slug, "an ENABLE write to a peripheral the silicon facts do not hold", inst)
             continue
         fields = [f for f in fields_of(e, reg_a) if "Disabled" in (f["v"].get("values") or {})]
         if len(fields) != 1:
+            L.gap(f"use:{e.slug}:periph:{st.esc(inst)}#enabled", {"aspect": "periph", "subject": periph, "setting": "enabled", "basis": "read",
+                  "how": HOW}, "ENABLE is written, but the silicon facts do not say which value of it means disabled", [dep], image=e.image_id)
             continue
         f = fields[0]
         mask = ((1 << f["v"]["width"]) - 1)

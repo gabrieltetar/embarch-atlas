@@ -32,6 +32,8 @@ class Ledger:
         self.hashes: list[dict] = []
         self.records: dict[tuple[str, str], int] = {}
         self.refused: list[dict] = []
+        self.withheld: list[dict] = []
+        self.account: list[dict] = []           # what the hardware import held where, or left and why
 
     def source(self, row: Mapping[str, Any]) -> str:
         row = {k: v for k, v in row.items() if v is not None}
@@ -117,13 +119,27 @@ class Ledger:
     def get(self, address: str) -> dict | None:
         return self.facts.get(address + "|*")
 
+    def unused(self, address: str) -> str:
+        """The address, its name numbered when another fact has it: a section named as a memory region is."""
+        n, free = 1, address
+        while self.get(free):
+            n += 1
+            free = address + st.esc(f" ({n})")
+        return free
+
     def read(self, kind: str, of: str, records: int = 1) -> None:
         """Count records of a kind a source held, before any of them is dropped: `of` is an image, a board, a chip or a source."""
         self.records[(kind, of)] = self.records.get((kind, of), 0) + records
 
-    def cover(self, kind: str, of: str, sources: Iterable[str], records: int) -> None:
-        """Every record of a kind is in the store: an absence may be concluded. `records` is how many the sources held."""
+    def cover(self, kind: str, of: str, sources: Iterable[str], records: int, left: Mapping[str, int] | None = None) -> None:
+        """Every record of a kind is in the store: an absence may be concluded. `records` is how many the sources held.
+
+        `left` says what is not in the store, a count for each reason: with any, the coverage is withheld and `import.json` says why."""
         self.read(kind, of, records)
+        reasons = [{"kind": kind, "of": of, "reason": why, "records": n} for why, n in sorted((left or {}).items()) if n]
+        if reasons:
+            self.withheld += reasons
+            return
         row = self.coverage.setdefault((kind, of), {"kind": kind, "of": of, "sources": []})
         row["sources"] = sorted(set(row["sources"]) | set(sources))
 

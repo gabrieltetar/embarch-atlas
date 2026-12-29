@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -325,3 +326,60 @@ def test_a_symbol_whose_default_reads_the_devicetree_goes_stale_when_a_node_is_s
 def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
     _, store = made
     assert factstore_fixture.watched(store) >= {"node", "prop", "sym", "dev", "unit", "symb", "link"}
+
+
+def built(t: dict, out: Path) -> tuple[st.Store, dict]:
+    store = readers.build(t["roots"], t["request"], out)
+    assert st.check(store) == []
+    path = out / st.IMPORT
+    return store, json.loads(path.read_text()) if path.is_file() else {}
+
+
+def test_firmware_that_is_no_module_of_its_own_still_has_its_file_sources(made, tmp_path):
+    t, whole = made
+    (t["build"] / "zephyr_modules.txt").write_text("")
+    info = t["build"] / "build_info.yml"
+    info.write_text(re.sub(r" -- -DEXTRA_ZEPHYR_MODULES=[^']*", "", info.read_text()))
+    zf.write(t["fw"] / zf.APP / "CMakeLists.txt", "project(kelp)\n")
+    store, _ = built(t, tmp_path / "plain")
+    files = lambda s: {x["path"] for x in s.sources.values() if x["kind"] == "file" and x.get("root") == "fw"}
+    assert files(store) >= files(whole) and files(whole) and f"{zf.APP}/src/main.c" in files(store)
+    assert {f["a"] for f in store.select(kind="unit")} == {f["a"] for f in whole.select(kind="unit")}
+
+
+def test_generated_files_and_modules_are_units_and_a_file_in_no_tree_withholds_the_coverage(made, tmp_path):
+    t, _ = made
+    (t["build"] / "zephyr_modules.txt").open("a").write(f'"reef":"{zf.TOP}/modules/reef":"x"\n')
+    commands = t["build"] / "compile_commands.json"
+    rows = json.loads(commands.read_text())
+    base = rows[0]["directory"]
+    more = [(f"{base}/zephyr/isr_tables.c", "zephyr/isr_tables.c.obj"), (f"{zf.TOP}/modules/reef/reef.c", "modules/reef/reef.c.obj")]
+    rows += [{"directory": base, "command": f"cc -o {o} -c {f}", "file": f, "output": o} for f, o in more]
+    commands.write_text(json.dumps(rows))
+    store, _ = built(t, tmp_path / "more")
+    paths = {f["v"]["path"]: f["v"]["linked"] for f in store.select(kind="unit")}
+    assert paths["build/zephyr/isr_tables.c"] is False and paths["reef/reef.c"] is False and paths[f"{zf.APP}/src/main.c"] is True
+    assert ("unit", "img:kelp") in {(r["kind"], r["of"]) for r in store.manifest["coverage"]}
+    rows.append({"directory": base, "command": "cc -o x.obj -c /somewhere/x.c", "file": "/somewhere/x.c", "output": "x.obj"})
+    commands.write_text(json.dumps(rows))
+    store, said = built(t, tmp_path / "lost")
+    assert ("unit", "img:kelp") not in {(r["kind"], r["of"]) for r in store.manifest["coverage"]}
+    assert [r["kind"] for r in said["withheld"]] == ["unit"] and "x.c" in json.dumps(said["unhomed"])
+
+
+def test_a_device_the_devicetree_does_not_make_is_a_gap_not_silence(made, tmp_path, monkeypatch):
+    t, _ = made
+    ords = dict(zf.ORDS)
+    raw = (t["build"] / "zephyr" / "zephyr.elf").read_bytes()
+    last = f"__device_dts_ord_{max(ords.values())}".encode()
+    (t["build"] / "zephyr" / "zephyr.elf").write_bytes(raw.replace(last + b"\0", b"__device_net_stack_".ljust(len(last), b"x")[:len(last)] + b"\0"))
+    store, _ = built(t, tmp_path / "dev")
+    gap = [f for f in store.select(kind="dev") if f["status"] == "gap" and "net_stack" in json.dumps(f)]
+    assert len(gap) == 1 and gap[0]["gap"]["reason"]
+
+
+def test_a_symbol_without_a_type_is_held_as_the_label_it_is(made, tmp_path):
+    t, _ = made
+    factstore_fixture.untype(t["build"] / "zephyr" / "zephyr.elf", "z_init")
+    store, _ = built(t, tmp_path / "labels")
+    assert fact(store, "symb:kelp:z_init")["v"]["type"] == "symbol"

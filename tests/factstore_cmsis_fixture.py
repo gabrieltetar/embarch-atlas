@@ -304,6 +304,6 @@ def make(root: Path) -> dict:
     build_b = write_build(root / "build-b", t["fw"], "D:\\Other\\Lumen-B")
     request = json.loads(json.dumps(t["request"]))
     request["state"] = {"exclude": ["embarch/"]}
-    request["images"][0].update(unbuilt=None, outputs=str(build_a), configuration="Debug",
+    request["images"][0].update(unbuilt=None, outputs=str(build_a), configuration="Debug", emulate=False,
                                 recipe={"by": "project", "steps": ["the IDE's headless build of lumen/Debug"]})
     return {**t, "build_a": build_a, "build_b": build_b, "request": request}

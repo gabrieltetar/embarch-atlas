@@ -65,7 +65,7 @@ def test_the_contract_data_is_well_formed():
         assert set(kind["required"]) <= set(kind["fields"]), name
         for spec in kind["fields"].values():
             assert st.FIELD_TYPE.match(spec), (name, spec)
-    assert set(c["how"]) == set(c["bindings"]) | {"any", "inferred_only", "unused_at_step3"}
+    assert set(c["how"]) == set(c["bindings"]) | {"any", "inferred_only"}
     assert set(c["identity"]) == set(c["bindings"]) | {"common"}
     for frame in c["frame"].values():
         assert frame["required"] and not set(frame["required"]) & set(frame["optional"])

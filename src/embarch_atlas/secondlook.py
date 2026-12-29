@@ -19,6 +19,9 @@ An LLM `conflict` is the one kind a verdict promotes: `doc check` holds it at
 `llm-unverified` until a `confirmed` verdict is frozen under its current key
 (owner decision, 2026-11-17), and `record` checks its document again so it
 becomes `llm-verified` by the same rule.
+
+A schematic pad whose PDF netlist and drawing name different nets is queued too, under the key of
+`factstore/padlook.py`. The reader is asked for the net on the drawing and told neither name.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ import sys
 from pathlib import Path
 
 from embarch_atlas.common import read_json, read_jsonl, write_json, write_jsonl
+from embarch_atlas.factstore import padlook
 
 VERSION = "second-look/1"
 # The key a verdict is frozen under (DESIGN.md "the second look"): what the reader was asked and the
@@ -254,7 +258,8 @@ def mcu_record_used(r: dict, used_periph: set[str], chapter_pages: list[tuple[in
 
 # How much a wrong reading would hurt, per reason: facts the join reads feed every pin and
 # identity check; figure and unverified facts have no deterministic check at all.
-WEIGHTS = [("strap fact read by the join", 100), ("pin fact read by the join", 80), ("figure-only", 60),
+WEIGHTS = [("strap fact read by the join", 100), ("pin fact read by the join", 80),
+           ("the PDF's netlist and its drawing disagree", 80), ("figure-only", 60),
            ("llm-unverified", 50), ("unit not in the quoted row", 40), ("quirk", 30), ("conflict", 30),
            ("register semantics", 20),
            ("condition-bearing", 15), ("limit", 10), ("timing", 10)]
@@ -293,9 +298,9 @@ def batches(queue: list[dict], top: int, per_batch: int = 8) -> list[dict]:
     each page once. Order: the batch holding the highest priority first."""
     groups: dict[tuple, list[dict]] = {}
     for it in queue[:top]:
-        groups.setdefault((it["doc"], tuple(it["p"] or [])), []).append(it)
+        groups.setdefault((it["doc"], tuple(it["p"] or []), it.get("pdf") or ""), []).append(it)
     out = []
-    for (doc, pages), items in groups.items():
+    for (doc, pages, _), items in groups.items():
         for i in range(0, len(items), per_batch):
             chunk = items[i:i + per_batch]
             out.append({"doc": doc, "pages": list(pages), "pdf": chunk[0].get("pdf"),
@@ -356,6 +361,42 @@ def rank_used(queue: list[dict], ids: dict, pages: dict) -> list[dict]:
     return out
 
 
+def pad_record(ad: Path, it: dict) -> dict | None:
+    """What the netlist holds of a queued pad (`value` is its net), or None when the netlist or the drawing
+    changed since the pad was queued."""
+    from embarch_atlas import boardfiles, hw
+    for label in boardfiles.labels(ad):
+        for rev in boardfiles.revisions(ad, label):
+            if not str(it["id"]).startswith(padlook.pad_id(label, rev, "", "")[:-1]) \
+                    or not boardfiles.file(ad, label, "netlist.json", rev).is_file():
+                continue
+            netlist, _ = hw.base_board(ad, label, rev)
+            for ref, comp in netlist["components"].items():
+                for number, pin in (comp.get("pins") or {}).items():
+                    if padlook.pad_id(label, rev, ref, number) == it["id"] \
+                            and padlook.pad_key(netlist, label, rev, ref, number) == it["key"]:
+                        return {"id": it["id"], "kind": padlook.KIND, "value": pin.get("net"), "name": pin.get("name"),
+                                "outline_net": pin.get("outline_net"), "p": list(comp.get("pages") or [])}
+    return None
+
+
+def queue_pads(ad: Path, queue: list[dict], stats: dict) -> None:
+    """Append the disputed pads. One a verdict left disputed stays `proposed`; it is not asked again until its key changes."""
+    for it in padlook.disputed_pads(ad):
+        stats["needs_look"] += 1
+        if cache_path(ad, it["key"]).is_file():
+            stats["frozen"] += 1
+            stats["frozen_keys"].append((it["id"], it["key"]))
+            continue
+        pad = pad_record(ad, it) or {}
+        if pad.get("name") and pad["name"] in (pad["value"], pad["outline_net"]):   # the pin's name would give a net away
+            it["ask"] = it["ask"].replace(f" ({pad['name']})", "", 1)
+        for w in it["why"]:
+            stats["by_reason"][w] = stats["by_reason"].get(w, 0) + 1
+        stats["docs"][it["doc"]] = stats["docs"].get(it["doc"], 0) + 1
+        queue.append({**it, "pdf": _pdf(ad, {"file": it["pdf"]})})
+
+
 def build_queue(ad: Path, atlas: Path) -> tuple[list[dict], dict]:
     from embarch_atlas.join import Docs
     stamp = read_json(atlas / "atlas.json")
@@ -406,6 +447,7 @@ def build_queue(ad: Path, atlas: Path) -> tuple[list[dict], dict]:
                 stats["docs"][d] = stats["docs"].get(d, 0) + 1
                 queue.append({"id": r.get("id"), "doc": r.get("doc") or d, "kind": r.get("kind") or kind,
                               "p": _pages(r), "pdf": pdf, "src": r.get("src"), "why": why, "ask": ask(r), "key": key})
+    queue_pads(ad, queue, stats)
     for q in queue:
         q["priority"] = priority(q["why"])
     queue.sort(key=lambda q: (-q["priority"], q["doc"], (q["p"] or [0])[0], str(q["id"])))
@@ -549,7 +591,7 @@ def record(ad: Path, atlas: Path, verdicts_path: Path) -> dict:
                 q_on_page = _norm_ws(v["q"]) in _norm_ws(" ".join(texts))
                 if not q_on_page and it.get("src") != "figure":
                     warnings.append(f"{it['id']}: the second-look quote is not on p{pages} (paraphrase?)")
-        first = next((r for r in docs.docs.get(it["doc"], {}).get("records", {}).get(it["kind"], []) if r.get("id") == it["id"]), {})
+        first = first_reading(ad, docs, it) or {}
         entry = {**{k: v.get(k) for k in ("id", "verdict", "value", "unit", "cond", "q", "p", "reader", "why")},
                  "doc": it["doc"], "kind": it["kind"], "key": it["key"], "q_on_page": q_on_page, "recorded": now,
                  "first": {k: first.get(k) for k in ("min", "typ", "max", "nom", "unit", "cond", "reset", "value", "text")
@@ -609,7 +651,9 @@ an internal regulator output that only takes a bypass capacitor), or "unstated")
 register {"addr","width","reset","access"}; figure {"numbers":[every number on it with its unit]};
 bus {"byte_order": "lsb-first"|"msb-first"|"unstated", "reg_addr_bytes", "windows": [{"from","to","addr"}]}
 (addr as a 7-bit hex address; when the part answers at more than one bus address, one window per register
-range with the address that serves it, every range included; else no windows).
+range with the address that serves it, every range included; else no windows);
+pad {"net"} (a pin on a schematic sheet: follow the wire from that pin and copy the net name printed on it, letter for
+letter; null when the wire carries no printed name; a pin's own name inside the symbol is not a net name).
 "claim" is only for quirk, rule and conflict items: does the page support or contradict the statement?
 For a conflict item, "supports" means the passages really disagree; passages that differ only in
 wording, or that speak of different conditions, "contradict" it."""
@@ -865,11 +909,32 @@ def _strap_condition(first, second, diffs: list, soft: list, address: bool) -> N
         soft.append("values agree, wording differs: " + tmp[0])
 
 
+def compare_pad(first: dict, reading: dict) -> tuple[str, list[str]]:
+    """The net read off the sheet against the pad's net. Only the exact name confirms it; a name that differs in
+    spelling alone settles nothing."""
+    net, read = str(first.get("value") or "").strip(), str((reading.get("values") or {}).get("net") or "").strip()
+    pages = reading["p"] if isinstance(reading.get("p"), list) else [reading.get("p")]
+    if not net:
+        return "unresolved", ["the netlist or the drawing changed since the pad was queued, or the netlist names no net for it"]
+    if not read:
+        return "unresolved", ["the second reader found no net name printed on the wire"]
+    if not pages or not all(type(p) is int and p in first["p"] for p in pages):
+        return "unresolved", [f"read on page {reading.get('p')}, but the part is drawn on {first['p']}"]
+    if read == net:
+        return "confirmed", []
+    letters = lambda s: re.sub(r"[\W_]+", "", s).lower()   # noqa: E731
+    if letters(read) == letters(net) and read != first.get("outline_net"):
+        return "unresolved", [f"the netlist holds {net!r}, the second reader spells it {read!r}"]
+    return "conflict", [f"the drawing disagrees: the netlist holds {net!r}, the second reader sees {read!r} on the wire"]
+
+
 def compare_one(first: dict, reading: dict) -> tuple[str, list[str]]:
     """confirmed / conflict / unresolved, and why. Deterministic: no judgment here."""
     if not reading.get("found", True):
         return "unresolved", ["the second reader did not find it on the page"]
     k = first.get("kind")
+    if k == padlook.KIND:
+        return compare_pad(first, reading)
     vals = reading.get("values") or {}
     diffs, soft = [], []
     if k in ("quirk", "rule", "conflict"):
@@ -988,6 +1053,12 @@ def compare_one(first: dict, reading: dict) -> tuple[str, list[str]]:
     return ("unresolved", soft) if soft else ("confirmed", [])
 
 
+def first_reading(ad: Path, docs, it: dict) -> dict | None:
+    if it["kind"] == padlook.KIND:
+        return pad_record(ad, it)
+    return next((r for r in docs.docs.get(it["doc"], {}).get("records", {}).get(it["kind"], []) if r.get("id") == it["id"]), None)
+
+
 def compare(ad: Path, atlas: Path, readings_path: Path) -> list[dict]:
     from embarch_atlas.join import Docs
     queued = {str(q["id"]): q for q in read_jsonl(atlas / "second_look_queue.jsonl")}
@@ -997,11 +1068,10 @@ def compare(ad: Path, atlas: Path, readings_path: Path) -> list[dict]:
         it = queued.get(str(rd.get("id")))
         if not it:
             continue
-        first = next((r for r in docs.docs.get(it["doc"], {}).get("records", {}).get(it["kind"], [])
-                      if r.get("id") == it["id"]), {"kind": it["kind"]})
+        first = first_reading(ad, docs, it) or {"kind": it["kind"]}
         verdict, why = compare_one(first, rd)
         vals = rd.get("values") or {}
-        value = next((vals.get(f) for f in ("value", "typ", "max", "min", "reset") if vals.get(f) is not None), None)
+        value = next((vals.get(f) for f in ("net", "value", "typ", "max", "min", "reset") if vals.get(f) is not None), None)
         out.append({"id": it["id"], "verdict": verdict, "reader": "second-look", "p": rd.get("p"), "q": rd.get("q"),
                     "value": value, "unit": vals.get("unit"), "cond": vals.get("cond"), "why": why})
     return out

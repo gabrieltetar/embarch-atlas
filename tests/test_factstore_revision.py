@@ -652,4 +652,4 @@ def test_critic_15_the_kinds_no_tune_need_uses_are_marked_and_kept():
     c = st.contract()
     unused = sorted(k for k, v in c["kinds"].items() if v.get("step3") is False)
     assert unused == ["feat", "grp", "ifc", "mode", "strap", "tpass"]
-    assert c["how"]["unused_at_step3"] == ["emulated-init"] and len(c["kinds"]) == 51
+    assert "emulated-init" not in c["how"]["inferred_only"] and len(c["kinds"]) == 51

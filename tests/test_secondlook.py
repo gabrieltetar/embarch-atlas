@@ -447,3 +447,83 @@ def test_a_contradicted_conflict_stays_llm_unverified(tmp_path):
     res = _look(tmp_path, ad, atlas, cid, "contradicts")
     assert res["by_verdict"]["conflict"] == 1 and res["promoted"] == [] and res["held"] == []
     assert _conflict_prov(ad, cid) == "llm-unverified"
+
+
+# ---------------------------------------------------------------- disputed schematic pads
+
+def _disputed(ad, net="SENSE_A", outline="SENSE_B", name="IN", pages=(2,)):
+    path = ad / "boards" / "M" / "netlist.json"
+    nl = json.loads(path.read_text())
+    nl["source"] = {"file": "Kelp Main.pdf", "sha256": "ab" * 32}
+    nl["components"]["U77"] = {"mpn": "BUF-9", "pages": list(pages), "pins": {
+        "4": {"name": name, "net": net, "outline_net": outline, "disputed": True, "crosscheck": "disagree"}}}
+    nl["nets"][net] = {"pins": ["U77-4"]}
+    write_json(path, nl)
+    [row] = [q for q in sl.build_queue(ad, ad / "atlases" / next((ad / "atlases").iterdir()).name)[0] if q["kind"] == "pad"]
+    return row
+
+
+def _look_at_pad(tmp_path, ad, atlas, **reading):
+    q, _ = sl.build_queue(ad, atlas)
+    write_jsonl(atlas / "second_look_queue.jsonl", q)
+    pad = next(x for x in q if x["kind"] == "pad")
+    write_jsonl(tmp_path / "r.jsonl", [{"id": pad["id"], "reader": "second-look", "found": True, "p": 2, "q": None, **reading}])
+    return pad, sl.compare(ad, atlas, tmp_path / "r.jsonl")
+
+
+def test_a_disputed_pad_is_queued_and_its_reader_is_told_neither_net(tmp_path):
+    ad, atlas = _project(tmp_path)
+    pad = _disputed(ad)
+    assert pad["p"] == [2] and pad["pdf"].endswith("Kelp Main.pdf") and pad["priority"] == 80 and "(IN)" in pad["ask"]
+    [batch] = [b for b in sl.batches([pad], 5)]
+    prompt = sl.reader_prompt(batch)
+    assert "Kelp Main.pdf" in prompt and "Pages: [2]" in prompt and "U77" in prompt and 'pad {"net"}' in prompt
+    assert "SENSE_A" not in prompt and "SENSE_B" not in prompt
+    assert "SENSE_A" not in json.dumps(pad) and "SENSE_B" not in json.dumps(pad)
+    assert "SENSE_B" not in _disputed(ad, name="SENSE_B")["ask"]                # a pin named like the net gives it away
+
+
+def test_a_pad_reading_confirms_disagrees_or_settles_nothing(tmp_path):
+    ad, atlas = _project(tmp_path)
+    _disputed(ad)
+    for reading, verdict, says in [
+            ({"values": {"net": "SENSE_A"}}, "confirmed", ""),
+            ({"values": {"net": "SENSE_B"}}, "conflict", "the drawing disagrees"),
+            ({"values": {"net": "OTHER"}}, "conflict", "'OTHER'"),
+            ({"values": {"net": "Sense-A"}}, "unresolved", "spells"),
+            ({"values": {"net": None}}, "unresolved", "no net name"),
+            ({"values": {"net": "SENSE_A"}, "p": 9}, "unresolved", "page 9"),
+            ({"found": False}, "unresolved", "")]:
+        _, [row] = _look_at_pad(tmp_path, ad, atlas, **reading)
+        assert row["verdict"] == verdict and says in " ".join(row["why"]), reading
+
+
+def test_a_recorded_pad_verdict_settles_the_pad_or_keeps_it_disputed_without_asking_again(tmp_path):
+    from embarch_atlas import hw
+    from embarch_atlas.factstore import padlook
+    for net, settled in (("SENSE_A", True), ("SENSE_B", False)):
+        ad, atlas = _project(tmp_path / net)
+        _disputed(ad)
+        pad, rows = _look_at_pad(tmp_path, ad, atlas, values={"net": net})
+        write_jsonl(tmp_path / "v.jsonl", rows)
+        assert sl.record(ad, atlas, tmp_path / "v.jsonl")["added"] == 1
+        rev = pad["id"].split(":")[1].split("@", 1)[1]
+        found, why = padlook.verdict(ad, hw.base_board(ad, "M", rev)[0], "M", rev, "U77", "4")
+        assert bool(found) is settled and (settled or "conflict" in why)
+        q, st = sl.build_queue(ad, atlas)
+        assert not [x for x in q if x["kind"] == "pad"] and st["frozen"] == (0 if settled else 1)
+        _disputed(ad, outline="SENSE_C")                                       # the netlist changed: asked again
+
+
+def test_a_pad_whose_netlist_changed_since_the_queue_is_not_judged(tmp_path):
+    ad, atlas = _project(tmp_path)
+    _disputed(ad)
+    _look_at_pad(tmp_path, ad, atlas, values={"net": "SENSE_A"})
+    _disputed(ad, outline="SENSE_C")
+    [row] = sl.compare(ad, atlas, tmp_path / "r.jsonl")
+    assert row["verdict"] == "unresolved" and "changed since" in row["why"][0]
+
+
+def test_one_page_number_of_two_drawings_makes_two_batches():
+    q = [{"id": i, "doc": "sch:M", "p": [2], "pdf": f"{i}.pdf", "priority": 1, "ask": "", "key": i} for i in ("a", "b")]
+    assert sorted(b["pdf"] for b in sl.batches(q, 5)) == ["a.pdf", "b.pdf"]

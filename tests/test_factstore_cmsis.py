@@ -165,10 +165,10 @@ def test_a_header_edit_stales_every_unit_that_read_it(made):
 def test_the_toolchain_version_is_read_from_a_build_root_when_one_is_given(made):
     t, store = made
     tool = store.sources["src:tool:compiler"]
-    assert cmsis.source_version(tool, {"build": t["build_a"]}) == tool["version"]
-    assert cmsis.source_version(tool, {}) == tool["version"]
+    assert cmsis.source_versions([tool], {"build": t["build_a"]}, {}) == {tool["id"]: tool["version"]}
+    assert cmsis.source_versions([tool], {}, {}) == {tool["id"]: tool["version"]}
     (t["build_a"] / "makefile").write_text("# Toolchain: Another GNU Arm (9.9)\n")
-    assert cmsis.source_version(tool, {"build": t["build_a"]}) == st.digest("Another GNU Arm (9.9)")
+    assert cmsis.source_versions([tool], {"build": t["build_a"]}, {}) == {tool["id"]: st.digest("Another GNU Arm (9.9)")}
 
 
 def test_an_unchanged_tree_updates_to_the_same_store(made, tmp_path):
@@ -238,3 +238,59 @@ def test_a_peripheral_enable_line_rests_on_its_gate(made):
 def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
     _, store = made
     assert factstore_fixture.watched(store) >= {"const", "sym", "unit", "symb", "link", "remark", "idiom"}
+
+
+def rebuilt(t: dict, out: Path) -> tuple[st.Store, dict]:
+    store = readers.build(t["roots"], t["request"], out)
+    assert st.check(store) == []
+    path = out / st.IMPORT
+    return store, json.loads(path.read_text()) if path.is_file() else {}
+
+
+def test_an_object_whose_source_is_not_in_the_tree_is_a_gap_and_the_units_are_not_covered(tmp_path):
+    t = fx.make(tmp_path)
+    (t["build_a"] / "objects.list").open("a").write('"./Core/Src/vendor_blob.o"\n')
+    makefile = t["build_a"] / "Core" / "Src" / "subdir.mk"
+    makefile.write_text(makefile.read_text().replace("C_SRCS += \\\n", "C_SRCS += \\\n../Core/Src/vendor_blob.c \\\n", 1)
+                        .replace("OBJS += \\\n", "OBJS += \\\n./Core/Src/vendor_blob.o \\\n", 1))
+    store, imported = rebuilt(t, tmp_path / "store")
+    gap = [f for f in store.select(kind="unit") if f["status"] == "gap"]
+    assert len(gap) == 1 and "vendor_blob" in gap[0]["v"]["path"] and "not found" in gap[0]["gap"]["reason"]
+    covered = {r["kind"] for r in store.manifest["coverage"] if r["of"] == "img:probe"}
+    assert not covered & {"unit", "sym"} and {"unit", "sym"} <= {r["kind"] for r in imported["withheld"]}
+
+
+def test_a_define_the_commands_give_two_values_is_a_gap(tmp_path):
+    t = fx.make(tmp_path)
+    sub = t["build_a"] / "Core" / "Src" / "subdir.mk"
+    text = sub.read_text()
+    rule = text[text.index("Core/Src/%.o"):]
+    other = rule.replace("Core/Src/%.o Core/Src/%.su: ../Core/Src/%.c", "Core/Src/blink.o: ../Core/Src/blink.c").replace("LUMEN_BOARD=2", "LUMEN_BOARD=3")
+    sub.write_text(text + "\n" + other)
+    store, _ = rebuilt(t, tmp_path / "store")
+    assert fact(store, "sym:probe:LUMEN_BOARD")["status"] == "gap"
+
+
+def test_the_kinds_the_reader_leaves_parts_of_are_not_covered_and_the_store_says_why(made, tmp_path):
+    _, store = made
+    covered = {r["kind"] for r in store.manifest["coverage"] if r["of"] == "img:probe"}
+    withheld = json.loads((tmp_path / "store" / st.IMPORT).read_text())["withheld"]
+    assert "const" not in covered and "symb" in covered
+    assert {(r["kind"], r["of"]) for r in withheld} >= {("const", "img:probe")} and all(r["reason"] and r["records"] > 0 for r in withheld)
+
+
+def test_the_stores_import_file_holds_the_imports_account_of_the_documents(made, tmp_path):
+    from embarch_atlas.factstore import hwimport
+    from embarch_atlas.factstore.ledger import Ledger
+    t, _ = made
+    account = json.loads((tmp_path / "store" / st.IMPORT).read_text())["account"]
+    hw = t["request"]["hardware"]
+    direct = hwimport.import_hardware(Ledger(), {**hw, "fw_path": str(t["roots"].get(str(hw.get("fw_root", "fw"))) or hw.get("fw_path"))})
+    assert account and account == json.loads(json.dumps(direct.account))
+
+
+def test_a_symbol_without_a_type_is_held_as_the_label_it_is(tmp_path):
+    t = fx.make(tmp_path)
+    factstore_fixture.untype(t["build_a"] / f"{fx.ARTIFACT}.elf", "cadence_setup")
+    store, _ = rebuilt(t, tmp_path / "store")
+    assert fact(store, "symb:probe:cadence_setup")["v"]["type"] == "symbol"
