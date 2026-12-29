@@ -1,25 +1,26 @@
 from __future__ import annotations
 
-import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from . import probe
+from . import crosschecks, probe
 from . import store as st
+from .circuit import fitted, plain, view
+from .evaluation import absent_side, evaluation, named, not_run, pair_of, side, side_of  # noqa: F401  (part of this module's surface)
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 BRIDGE = "bridge"
 PIN_LABEL = "pin-label-vs-net"
 BOM = "bom-vs-schematic"
 STATED = "use-vs-stated"
-GENERIC = (PIN_LABEL, BOM, STATED)
-NAME = re.compile(r"[^A-Z0-9]")
+GENERIC = (PIN_LABEL, BOM, STATED, *(r.rule for r in crosschecks.RULES))
+CODE = ("rules.py", "crosschecks.py", "circuit.py", "evaluation.py", "probe.py")
 
 
 def reader() -> dict:
     here = Path(__file__).resolve().parent
-    code = st.digest(b"".join((here / name).read_bytes() for name in ("rules.py", "probe.py")))
+    code = st.digest(b"".join((here / name).read_bytes() for name in CODE))
     return {"name": "rules", "version": VERSION, "code": code, "planes": []}
 
 
@@ -27,41 +28,9 @@ def family(rule: str) -> str:
     return rule.partition(":")[0]
 
 
-def side_of(fact: Mapping[str, Any]) -> str:
-    return st.contract()["sides"][fact["plane"]]
-
-
-def side(fact: Mapping[str, Any], value: Any) -> dict:
-    return {"side": side_of(fact), "fact": fact["a"], "value": value, "cites": fact.get("cites") or []}
-
-
-def absent_side(kind: str, found: Mapping[str, Any]) -> dict:
-    row = {"side": st.contract()["sides"][st.contract()["kinds"][kind]["plane"]], "fact": found["fact"]["a"] if found.get("fact") else None,
-           "value": None, "cites": [], "absent": {"kind": kind, "searched": sorted(found["searched"])}}
-    if found.get("of"):
-        row["absent"]["of"] = found["of"]
-    return row
-
-
-def pair_of(sides: Iterable[Mapping[str, Any]]) -> str:
-    order = st.contract()["side_order"]
-    return "-".join(sorted((s["side"] for s in sides), key=order.index))
-
-
-def evaluation(rule: str, field: str | None, subject: Iterable[str], sides: list[dict], raised: bool, image: str | None,
-               read: Iterable[Mapping[str, Any]]) -> dict:
-    read = {st.fact_key(f): f for f in read}
-    return {"rule": rule, "field": field, "pair": pair_of(sides), "subject": sorted(set(subject)), "sides": sides, "raised": raised,
-            "image": image, "read": list(read.values())}
-
-
-def not_run(rule: str, subject: Iterable[str], reason: str, image: str | None = None, field: str | None = None) -> dict:
-    return {"rule": rule, "field": field, "subject": sorted(set(subject)), "reason": reason, "image": image}
-
-
 def compare(cmp: str, a: Any, b: Any, tol: str | None = None) -> bool | None:
     if cmp == "same-text":
-        return None if not isinstance(a, str) or not isinstance(b, str) else NAME.sub("", a.upper()) == NAME.sub("", b.upper())
+        return None if not isinstance(a, str) or not isinstance(b, str) else plain(a) == plain(b)
     if cmp == "within":
         if not st.is_quantity(a) or not isinstance(b, dict):
             return None
@@ -95,6 +64,7 @@ def paired(store: st.Store, image: str | None, config: str) -> bool:
     return image is None or config in store.image(image)["pairing"]["configs"]
 
 
+@named(BRIDGE, None, "a bridge between the two sides")
 def bridge_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     evaluations, skipped = [], []
     for bridge in store.select(kind="bridge", held=True):
@@ -105,14 +75,14 @@ def bridge_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             skipped.append(not_run(rule, [bridge["a"]], "the bridge is proposed: no rule asserts from a proposed fact", field=field))
             continue
         context = [bridge]
-        fitted = v.get("needs_fitted")
-        if fitted:
+        wanted = v.get("needs_fitted")
+        if wanted:
             parts = [p for p in store.select(kind="part", config=config, held=True)
-                     if p["v"].get("type") == fitted and p["v"].get("fitted") is not False]
+                     if p["v"].get("type") == wanted and fitted(p)]
             if not parts:
-                skipped.append(not_run(rule, [bridge["a"]], f"no fitted part of {fitted} in {config}", field=field))
+                skipped.append(not_run(rule, [bridge["a"]], f"no fitted part of {wanted} in {config}", field=field))
                 continue
-            context += parts + store.by_address.get(fitted, [])
+            context += parts + store.by_address.get(wanted, [])
         left = [v["a"], *(v.get("via") or [])]
         if v["cmp"] == "exists":
             solutions = probe.solve(store, left, None, config)
@@ -155,30 +125,36 @@ def bridge_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     return evaluations, skipped
 
 
+@named(PIN_LABEL, "schematic-firmware", "a pin the firmware labels with the name of a net")
 def pin_label_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
+    """A pin's label against the chip pins the net of that name reaches. A rail's name says no pin."""
     evaluations: list[dict] = []
-    for image in store.manifest["images"]:
-        if config not in image["pairing"]["configs"] or not image.get("built"):
-            continue
-        nets: dict[str, list[tuple[dict, dict]]] = {}
-        for pad in store.select(kind="pad", config=config, held=True):
-            net = store.get(pad["v"].get("net") or "", config)
-            if pad["v"].get("part") == image.get("part") and pad["v"].get("chip_pin") and net and net["status"] == "held" and net["v"].get("named"):
-                nets.setdefault(NAME.sub("", net["v"]["name"].upper()), []).append((pad, net))
-        part = store.by_address.get(image.get("part") or "", [])
-        for use in store.select(kind="use", image=image["id"], held=True):
+    c = view(store, config)
+    for image, uses in crosschecks.images(c):
+        nets: dict[str, dict[str, tuple[dict, dict]]] = {}
+        for pads in c.pads_for.values():
+            for pad in pads:
+                net = c.net(pad["v"].get("net"))
+                if pad["v"]["part"] == image["part"] and net and net["v"].get("named") and not c.is_rail(net["a"]):
+                    nets.setdefault(plain(net["v"]["name"]), {})[pad["a"]] = (pad, net)
+        for use in uses.values():
             label = use["v"].get("label")
-            found = nets.get(NAME.sub("", label.upper())) if use["v"]["aspect"] == "pin" and label else None
+            found = [x for _, x in sorted(nets.get(plain(label), {}).items())] if label and use["status"] == "held" and use["v"]["aspect"] == "pin" else []
             if not found:
                 continue
-            on = sorted({pad["v"]["chip_pin"] for pad, _ in found})
-            read = [use, *part] + [f for pair in found for f in pair]
+            reach = [c.reach(net["a"]) for _, net in found]
+            near = [p for r in reach for p in r.pads if p["v"]["part"] == image["part"] and p["v"].get("chip_pin")]
+            on = sorted({p["v"]["chip_pin"] for p in near})
+            read = [use, c.facts[image["part"]], *(f for pair in found for f in pair), *near, *(x for r in reach for x in r.through)]
             evaluations.append(evaluation(PIN_LABEL, "pin", [use["a"]], [side(use, use["v"]["subject"]), side(found[0][0], on)],
                                           use["v"]["subject"] not in on, image["id"], read))
     return evaluations, []
 
 
+@named(BOM, "schematic-schematic", "a bill of materials")
 def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
+    """The sheet against the bill of materials: value and part number where both fit the part, and a line only one of them has. A part
+    with neither a value nor a number, such as a test point or a fiducial, is not bought."""
     evaluations, skipped = [], []
     parts = {f["a"].partition(":")[2]: f for f in store.select(kind="part", config=config, held=True)}
     boms = {f["a"].partition(":")[2]: f for f in store.select(kind="bom", config=config, held=True)}
@@ -188,14 +164,16 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
         part, bom = parts[ref], boms[ref]
         for field in ("value", "mpn"):
             a, b = part["v"].get(field), bom["v"].get(field)
-            if a is None or b is None:
+            if a is None or b is None or not (fitted(part) and fitted(bom)):
                 continue
-            evaluations.append(evaluation(f"{BOM}:{field}", field, [part["a"]], [side(part, a), side(bom, b)], a != b, None, [part, bom]))
+            differs = plain(a) != plain(b) if field == "mpn" else a != b
+            evaluations.append(evaluation(f"{BOM}:{field}", field, [part["a"]], [side(part, a), side(bom, b)], differs, None, [part, bom]))
     boards = {b["board"] for b in store.config(config)["boards"]}
     for kind, have, lack in (("part", boms, parts), ("bom", parts, boms)):
         for ref in sorted(set(have) - set(lack)):
             fact = have[ref]
-            if ref.partition(":")[0] not in boards & {r.partition(":")[0] for r in lack} or fact["v"].get("fitted") is False:
+            if ref.partition(":")[0] not in boards & {r.partition(":")[0] for r in lack} or not fitted(fact) \
+                    or not (fact["v"].get("mpn") or fact["v"].get("value") or fact["v"].get("text")):
                 continue
             address = f"{kind}:{ref}"
             found = probe.absence(store, {"kind": kind, "a": address}, {}, None, config)
@@ -208,6 +186,7 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     return evaluations, skipped
 
 
+@named(STATED, "firmware-firmware", "a value the firmware states twice")
 def stated_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     evaluations: list[dict] = []
     for image in store.manifest["images"]:
@@ -224,7 +203,8 @@ def stated_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     return evaluations, []
 
 
-RULES: tuple[Callable[[st.Store, str], tuple[list[dict], list[dict]]], ...] = (bridge_rule, pin_label_rule, bom_rule, stated_rule)
+RULES: tuple[Callable[[st.Store, str], tuple[list[dict], list[dict]]], ...] = (bridge_rule, pin_label_rule, bom_rule, stated_rule,
+                                                                                                    *crosschecks.RULES)
 
 
 def identity(e: Mapping[str, Any]) -> tuple:
@@ -248,14 +228,16 @@ def net_pads(store: st.Store, config: str) -> dict[str, str]:
 
 
 def merged(evaluations: Iterable[dict]) -> list[dict]:
+    """One evaluation a rule and subject: a raised one before a passing one, the first by its sides among equals, with what all of them
+    read. A generic rule is silent where a bridge raises on two facts it read: one fault, one row."""
+    evaluations = list(evaluations)
+    bridged = [{s["fact"] for s in e["sides"]} for e in evaluations if e["raised"] and family(e["rule"]) == BRIDGE]
     out: dict[tuple, dict] = {}
-    for e in evaluations:
-        held = out.get(identity(e))
-        if held is None:
-            out[identity(e)] = dict(e, read=list(e["read"]))
+    for e in sorted(evaluations, key=lambda e: (not e["raised"], st.canon(e["sides"]))) if len({identity(e) for e in evaluations}) < len(evaluations) else evaluations:
+        read = {f["a"] for f in e["read"]} if bridged and e["raised"] and family(e["rule"]) != BRIDGE else None
+        if read is not None and any(facts <= read for facts in bridged):
             continue
-        if (held["raised"], held["sides"]) != (e["raised"], e["sides"]):
-            raise ValueError(f"two different evaluations of {e['rule']} share the subject {', '.join(e['subject'])}")
+        held = out.setdefault(identity(e), dict(e, read=[]))
         seen = {st.fact_key(f) for f in held["read"]}
         held["read"] += [f for f in e["read"] if st.fact_key(f) not in seen]
     return list(out.values())
@@ -270,19 +252,31 @@ def reworks(store: st.Store, e: Mapping[str, Any], config: str) -> list[str]:
     return sorted(seen)
 
 
+def resolved(store: st.Store, e: Mapping[str, Any], config: str) -> dict:
+    """A fault of the base that this configuration has no longer anything to judge: what it read then, as it stands here."""
+    now = {f["a"]: here for f in e["read"] if (here := store.get(f["a"], config)) is not None}
+    sides = [side(now[s["fact"]], now[s["fact"]]["v"]) if s["fact"] in now and "absent" not in s else s for s in e["sides"]]
+    return dict(e, raised=False, sides=sides, read=[now.get(f["a"], f) for f in e["read"]])
+
+
 def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
     judged: dict[str, tuple[list[dict], list[dict]]] = {}
     for config in store.manifest["hardware"]:
         evaluations, skipped = [], []
-        named = net_pads(store, config["id"])
+        first = net_pads(store, config["id"])
         for rule in rules:
             e, s = rule(store, config["id"])
+            if not e and not s:
+                s = [not_run(rule.rule, [], "nothing to judge: it needs " + rule.needs)]
             for row in [*e, *s]:
-                row["subject"] = sorted({named.get(a, a) for a in row["subject"]})
+                row["subject"] = sorted({first.get(a, a) for a in row["subject"]})
             for row in e:
                 weak = sorted(f["a"] for f in row["read"] if f.get("prov") == "proposed")
-                if weak:
-                    s.append(not_run(row["rule"], row["subject"], "rests on a proposed fact: " + ", ".join(weak), row["image"], row["field"]))
+                derived = {f["a"] for f in row["read"] if f.get("premises")}    # cited by the facts it was worked out from
+                bare = [x["fact"] for x in row["sides"] if not x["cites"] and "absent" not in x and x["fact"] not in derived]
+                if weak or bare:
+                    why = "rests on a proposed fact: " + ", ".join(weak) if weak else "a side has no cite: " + ", ".join(bare)
+                    s.append(not_run(row["rule"], row["subject"], why, row["image"], row["field"]))
                 else:
                     evaluations.append(row)
             skipped += s
@@ -290,8 +284,9 @@ def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
     out: dict[str, dict] = {}
     for config in store.manifest["hardware"]:
         evaluations, skipped = judged[config["id"]]
-        on_base = {identity(e) for e in judged.get(config.get("base") or "", ([], []))[0] if e["raised"]}
-        for e in evaluations:
+        on_base = {identity(e): e for e in judged.get(config.get("base") or "", ([], []))[0] if e["raised"]}
+        known = {identity(e) for e in [*evaluations, *skipped]}
+        for e in [*evaluations, *(resolved(store, e, config["id"]) for k, e in on_base.items() if k not in known)]:
             fixed_by = reworks(store, e, config["id"]) if not e["raised"] and identity(e) in on_base else []
             if not e["raised"] and not fixed_by:
                 continue

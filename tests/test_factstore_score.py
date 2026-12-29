@@ -94,7 +94,7 @@ def test_cases_are_raised_by_a_rule_or_a_bridge_comparable_or_short_of_a_side(sc
     assert by["bw-C03"]["result"] == "comparable" and by["bw-C04"]["result"] == "one-side" and by["bw-C05"]["result"] == "no-probe"
     assert c["bridges"] == [{"case": "bw-C06", "bridge": "bridge:bus-speed-vs-device-limit", "prov": "engineer-declared", "by": "engineer",
                              "verified_by": None}]
-    assert c["findings"] == {"raised": 16, "fixed": 1, "not-run": 2}
+    assert c["findings"] == {"raised": 16, "fixed": 1, "not-run": 18}
 
 
 def test_a_case_is_not_raised_by_a_finding_of_another_configuration():

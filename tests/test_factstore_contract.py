@@ -262,9 +262,9 @@ def source_field(sid: str, name: str, value):
     return change
 
 
-def finding_field(index: int, name: str, value):
+def finding_field(state: str, name: str, value):
     def change(m, s, by, f, d):
-        d[index][name] = value
+        next(x for x in d if x["state"] == state)[name] = value
     return change
 
 
@@ -312,9 +312,9 @@ REFUSED = [
     ("an output with no inputs", source_field("src:out:app:zephyr/.config", "from", "src:fw:app/prj.conf"), "names the set of inputs"),
     ("a set whose version ignores a member", source_field("src:fw:app/prj.conf", "version", fx.version("moved")), "does not hash its members"),
     ("a role outside the contract", source_field("src:fw:app/prj.conf", "role", "poem"), "is not a file role"),
-    ("a finding raised from a proposed fact", finding_field(0, "prov", "proposed"), "raised from a proposed fact"),
-    ("a finding whose key moved", finding_field(0, "subject", ["part:hull:D2"]), "the key is not rule|configuration|sorted subject"),
-    ("a rule not run with no reason", finding_field(8, "reason", ""), "not run, with no reason"),
+    ("a finding raised from a proposed fact", finding_field("raised", "prov", "proposed"), "raised from a proposed fact"),
+    ("a finding whose key moved", finding_field("raised", "subject", ["part:hull:D2"]), "the key is not rule|configuration|sorted subject"),
+    ("a rule not run with no reason", finding_field("not-run", "reason", ""), "not run, with no reason"),
 ]
 
 
