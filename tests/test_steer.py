@@ -351,3 +351,67 @@ def test_the_harness_counts_a_denial():
     from agenteval.metrics import ToolUse
     stopped = ToolUse("1", "Read", {"file_path": sf.DATASHEET}, once('about("LPS22HB")'), True)
     assert handreads.count([stopped])["denied"] == 1
+
+
+# ---------------------------------------------------------------- an engineer's answer is never stored unseen
+
+ROW = {"kind": "confirm", "fact": ["pad:hull:R7:1", "pad:hull:R7:2"], "by": "Ada", "on": "2031-05-06", "text": "yes; we west flash it so"}
+TEXT = json.dumps(ROW)
+
+
+def decided(site, tool, **inp) -> tuple[str, str]:
+    out = steer.hook(json.dumps(site.event(tool, **inp)))
+    said = json.loads(out)["hookSpecificOutput"] if out else {}
+    return said.get("permissionDecision", ""), said.get("permissionDecisionReason", "")
+
+
+@pytest.mark.parametrize("command", [
+    f"embarch-atlas relay answer '{TEXT}'", f"cd app && embarch-atlas --atlas-dir ../embarch/atlas relay answer '{TEXT}' && ls",
+    f"embarch-atlas relay answer <<'E'\n{TEXT}\nE", f"echo '{TEXT}' | embarch-atlas relay answer", f"python3 -m embarch_atlas.cli relay answer '{TEXT}'"])
+def test_a_relayed_answer_always_asks_and_shows_who_what_and_the_words(site, command):
+    for _ in range(2):
+        decision, card = decided(site, SHELL, command=command)
+        assert decision == "ask" and 'confirm, by Ada, 2031-05-06: "yes; we west flash it so"' in card
+        assert "- pad:hull:R7:1: pad 1 net=net:hull:LAMP_EN (deterministic)" in card and "- pad:hull:R7:2: " in card
+    assert site.did() == ["asked", "asked"]
+
+
+def test_a_waiver_asks_with_the_finding_it_names(site):
+    from embarch_atlas.factstore import waivers
+    key = f"bom-vs-schematic:value|{fx.BASE}|part:hull:R7"
+    row = {"finding": waivers.identity({"key": key}), "verdict": "wrong", "by": "Ada", "on": "2031-05-06", "text": "old BOM"}
+    decision, card = decided(site, SHELL, command=f"embarch-atlas relay waive '{json.dumps(row)}'")
+    assert decision == "ask" and "wrong, by Ada" in card and key in card
+
+
+@pytest.mark.parametrize("command", [
+    "embarch-atlas relay answer < /tmp/row.json", "cat row.json | embarch-atlas relay answer", "embarch-atlas relay answer \"$ROW\"",
+    f"sh -c \"embarch-atlas relay answer '{{}}'\"", "ID=$(embarch-atlas relay waive '{}')", "echo $(embarch-atlas relay waive '{}')",
+    "python3 -c 'from embarch_atlas import relay; relay.answer(d, r)'", "embarch-atlas relay answer <<E\n{\"text\": \"$(cat x)\"}\nE"])
+def test_an_answer_the_command_does_not_show_is_denied(site, command):
+    decision, why = decided(site, SHELL, command=command)
+    assert decision == "deny" and "the engineer must see the answer" in why
+
+
+def test_the_answers_file_is_not_written_by_hand_unseen(site):
+    for tool, inp in ((SHELL, {"command": f"echo '{TEXT}' >> embarch/atlas/engineer/answers.jsonl"}),
+                      ("Write", {"file_path": str(site.atlas / "engineer/waivers.jsonl"), "content": "{}"})):
+        assert decided(site, tool, **inp)[0] == "ask"
+
+
+@pytest.mark.parametrize("command", ["embarch-atlas relay open --json", "embarch-atlas relay draft '{\"why\": \"answer\"}'", "embarch-atlas relay rates",
+                                     "grep -rn 'embarch-atlas relay answer' docs", "git commit -m 'the relay answer times out'",
+                                     "cat embarch/atlas/engineer/answers.jsonl"])
+def test_what_stores_no_answer_asks_nothing(site, command):
+    assert decided(site, SHELL, command=command) == ("", "")
+
+
+def test_an_answer_asks_where_the_hook_finds_no_atlas_and_when_it_fails(site, tmp_path, monkeypatch):
+    event = {**site.event(SHELL, command=f"embarch-atlas relay answer '{TEXT}'"), "cwd": str(tmp_path)}
+    assert json.loads(steer.hook(json.dumps(event)))["hookSpecificOutput"]["permissionDecision"] == "ask"
+    monkeypatch.setattr(steer, "relays", lambda *a: 1 / 0)
+    assert decided(site, SHELL, command=f"embarch-atlas relay answer '{TEXT}'")[0] == "ask"
+
+
+def test_a_build_by_hand_beside_an_answer_is_still_denied(site):
+    assert decided(site, SHELL, command=f"west flash && embarch-atlas relay answer '{TEXT}'")[0] == "deny"

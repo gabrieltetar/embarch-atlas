@@ -695,6 +695,10 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
     t = str(thing or "").strip()
     if not t:
         return summary(ix, a)
+    if t.startswith("finding:"):
+        found = findings(ix, t, image)
+        found.tool, found.args = "about", a.args
+        return found
     cands = resolve(ix, t, image)
     if not cands or cands[0]["kind"] == "pinfn" and not is_address(t):
         named = pins_of_signal(ix, t, image)      # a peripheral signal no net is named after

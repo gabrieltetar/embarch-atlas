@@ -1,8 +1,8 @@
 """The hook that sends a call the atlas answers to the lookup that answers it. Package P7.
 
 `embarch-atlas hand-read-hook` runs before every read, search, shell command, web fetch, edit and lookup. It denies a call once, naming
-the lookup; the same call again passes and is logged. A firmware build by hand is denied every time (`plugin/rules/`). It never loads a
-store: `boundary.json` beside one, made once in the background, holds the verdict of its check and the names a call can be about. With
+the lookup; the same call again passes and is logged. A firmware build by hand is denied every time (`plugin/rules/`), and `relay answer` or
+`relay waive` is asked of the engineer every time, with what it would store in his name. It never loads a store: `boundary.json` beside one, made once in the background, holds the verdict of its check and the names a call can be about. With
 no such file, or on any error, the call passes."""
 from __future__ import annotations
 
@@ -62,6 +62,13 @@ DISASSEMBLY = ("-d", "-D", "-S", "--disassemble", "--disassemble-all", "--source
 BUILD_WORDS = re.compile(r"\b(west|make|ninja|cmake|nrfjprog|nrfutil|pyocd|openocd|probe-rs|JLink\w*|STM32_Programmer_CLI|stm32cubeide\w*)\b", re.I)
 RUNNERS = ("make", "gmake", "ninja", "cmake")
 PRODUCT_TARGETS = ("all", "flash")
+ANSWERS = ("answer", "waive")           # the verbs of `relay` that speak for the engineer
+INVOKED = re.compile(r"embarch[-_]atlas\b.*?\brelay\b\W+(?:import\W+)?(?:answer|waive)\b|\b(?:relay|waivers)\.(?:answer|waive)\b", re.S)
+ANSWER_FILE = re.compile(r"(?:^|/)engineer/(?:answers|waivers|corrections)\.jsonl$|atlas/engineer/?$")
+HERE_ROW = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2$", re.M | re.S)
+EXPANDED = re.compile(r"\$[A-Za-z_({]|`")
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+QUIET = GREPS + ("cat", "head", "tail", "sed", "less", "echo", "printf", "git", "gh")     # they print the verb or commit it, and run nothing
 
 
 # ---------------------------------------------------------------- the project, its commit and its store
@@ -938,26 +945,114 @@ def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> s
     return None
 
 
+# ---------------------------------------------------------------- an engineer's answer, never stored unseen
+
+class Relayed(NamedTuple):
+    action: str
+    row: dict | None        # None when the command does not show it
+    atlas: Path | None = None       # the one the command names
+
+
+def relays(command: str, cwd: str) -> list[Relayed]:
+    """The answers and waivers a shell line would store. A row counts as shown when it is there word for word: after the verb, in a
+    here-document, or echoed into it."""
+    if "relay" not in command:
+        return []
+    out, echoed, hidden = [], None, "$(" in command or "`" in command
+    here = [(m[3], bool(m[1])) for m in HERE_ROW.finditer(command)]
+    for s in segments(command, cwd):
+        name, text = os.path.basename(s.words[0]) if s.words else "", " ".join(s.words)
+        at_verb = next((n + 1 for n, w in enumerate(s.words) if w in ANSWERS and "relay" in s.words[:n]), None)
+        if name in QUIET:
+            echoed = shown_row(command, s.words[1:]) if name in ("echo", "printf") else None
+            continue
+        if at_verb:
+            row = shown_row(command, s.words[at_verb:]) or echoed
+            if row is None and here:
+                body, quoted = here.pop(0)
+                row = as_row(body) if quoted or not EXPANDED.search(body) else None
+            given = next((x for n, w in enumerate(s.words) if w.startswith("--atlas-dir") for x in [w.partition("=")[2] or s.words[n + 1]]), None)
+            out.append(Relayed(s.words[at_verb - 1], row, Path(at(s.folder, given)) if given else None))
+        elif INVOKED.search(text) or (name.rstrip("0123456789.") in SCRIPTS and INVOKED.search(command)):
+            out.append(Relayed("answer", None))
+        echoed = None
+    return out or ([Relayed("answer", None)] if hidden and INVOKED.search(command) else [])
+
+
+def as_row(text: str) -> dict | None:
+    try:
+        row = json.loads(text)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def shown_row(command: str, words: Iterable[str]) -> dict | None:
+    """The row among a command's words, unless the shell would still change it."""
+    return next((row for w in words if (row := as_row(w)) and (f"'{w}'" in command or not EXPANDED.search(w))), None)
+
+
+def relayed(event: Mapping[str, Any], atlas: Path | None) -> tuple[str, str] | None:
+    """What the engineer decides of a call that would store his answer: ("ask", what is stored), or ("deny", how to show it to him)."""
+    tool, inp = str(event.get("tool_name") or ""), event.get("tool_input") or {}
+    cwd = str(event.get("cwd") or os.getcwd())
+    command = str(inp.get("command") or "") if tool == "Bash" else ""
+    files = shell_looks(command, cwd)[1] if "engineer" in command else [str(inp.get("file_path") or "")] if tool in EDIT_TOOLS else []
+    found = relays(command, cwd)
+    if any(r.row is None for r in found):
+        return "deny", ("embarch-atlas: the engineer must see the answer he is asked to allow. Run `embarch-atlas relay answer '<row as JSON>'` "
+                        "(or `relay waive`) by itself, with the whole row in the command.")
+    if found:
+        return "ask", "\n\n".join(shown_card(r.atlas or atlas, r) for r in found)
+    if any(ANSWER_FILE.search(f) for f in files):
+        return "ask", "This writes the engineer's own answers by hand, past the checks of `embarch-atlas relay`."
+    return None
+
+
+def shown_card(atlas: Path | None, r: Relayed) -> str:
+    try:
+        from . import relay
+        return relay.card(atlas, r.action, r.row)
+    except Exception:       # no store, or a row the verb will refuse: he sees it as it is
+        return f"Store this as the engineer's own answer? relay {r.action} {json.dumps(r.row, ensure_ascii=False)}"
+
+
+def unquoted(event: Mapping[str, Any]) -> dict:
+    """The call without the engineer's words, which may name a build or a file."""
+    inp = event["tool_input"]
+    return {**event, "tool_input": {**inp, **({"command": QUOTED.sub("''", str(inp["command"]))} if inp.get("command") else {})}}
+
+
+def reply(decision: str, reason: str) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                              "permissionDecisionReason": reason}}, ensure_ascii=False)
+
+
 def hook(raw: str, atlas_dir: str | None = None, stores_dir: str | None = None) -> str:
-    """The hook's reply to one event. Whatever goes wrong, the call passes and the error is in the session's file."""
-    atlas = None
+    """The hook's reply to one event. Whatever goes wrong, the call passes and the error is in the session's file; an engineer's answer
+    is asked for all the same."""
+    atlas, event, asked = None, {}, None
     try:
         event = json.loads(raw or "{}")
         given = Path(atlas_dir) if atlas_dir else Path(stores_dir).parent if stores_dir else None
         where = project(event)
-        if given is None and where is None:
-            return ""
         repo, atlas = where if where else (Path(str(event.get("cwd") or os.getcwd())), given)
         atlas = given or atlas
-        reason = decide(event, atlas, Path(repo), Path(stores_dir) if stores_dir else atlas / STORES)
+        asked = relayed(event, atlas)
+        if atlas is None:
+            return reply(*asked) if asked else ""
+        reason = decide(unquoted(event) if asked else event, atlas, Path(repo), Path(stores_dir) if stores_dir else atlas / STORES)
+        if asked and not reason:
+            Session(atlas, event).add("asked" if asked[0] == "ask" else "hidden answer", tool=event.get("tool_name"))
     except Exception as e:
         try:
             Session(atlas, event).add("error", why=f"{type(e).__name__}: {e}")
         except Exception:
             print(f"embarch-atlas hand-read-hook: {type(e).__name__}: {e}", file=sys.stderr)
-        return ""
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                              "permissionDecisionReason": reason}}, ensure_ascii=False) if reason else ""
+        if asked is None and isinstance(event, dict) and INVOKED.search(str((event.get("tool_input") or {}).get("command") or "")):
+            asked = "ask", "This may store an answer in the engineer's name, and the hook could not read it."
+        reason = None
+    return reply("deny", reason) if reason else reply(*asked) if asked else ""
 
 
 def main(argv: list[str] | None = None) -> int:

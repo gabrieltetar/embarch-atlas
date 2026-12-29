@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from ..factstore import formats, waivers
 from ..factstore import store as st
+from ..factstore.waivers import identity
 from . import render
 from .answer import Answer
 from .view import Index
@@ -14,10 +15,6 @@ from .view import Index
 ORDER = ("raised", "lapsed", "fixed", "waived", "not-run")
 SEVERITIES = ("error", "warning", "unscored", "info")
 SIDE_CHARS = 48
-
-
-def identity(g: Mapping[str, Any]) -> str:
-    return "finding:" + st.digest(g["key"])[:8]
 
 
 def cite_of(store: st.Store, side: Mapping[str, Any], config: str) -> list[dict]:
@@ -72,7 +69,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     held = formats.rows(atlas_of(ix.state.primary), waivers.NAME) if ix.state.primary.root is not None else []
     waived = {w["finding"] for w in held}       # a waiver holds for one configuration, so a finding with one stands alone
     found = [(g, []) for g in rows if g["key"] in waived] + merged([g for g in rows if g["key"] not in waived], active)
-    s = str(scope or "").strip()
+    s, targets = str(scope or "").strip(), set()
     if s:
         targets = {f["a"] for f in resolve(ix, s)[:10]} if not s.startswith("bridge:") else set()
         low = s.lower()
@@ -97,7 +94,8 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     if not made:
         what = f"for {s!r}" if s else ""
         a.absent.append(f"finding {what} searched in the store's mismatch ledger for {', '.join(ix.state.image_ids()) or 'the state'}, none")
-    a.next = f'about("{s}")' if s else None
+    then = s if targets else first if s else None        # a rule or a finding's id is no thing `about` holds
+    a.next = f'about("{then}")' if then else None
     return a
 
 

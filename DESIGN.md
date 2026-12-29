@@ -4096,6 +4096,16 @@ anything is worked out from it; else it is a `rel` fact. A refused one is taken 
 `represents` is for `devparts.py`; a confirmed bridge is checked against the whole store and joins it. A claim about the firmware, of another configuration
 or of a fact that is gone is listed in `import.json` with why.
 
+**`engineer-confirmed` is an engineer's word on what he was shown, nothing more:**
+
+- **A confirmed claim signs its fact only when nothing else in it is a model's reading.** A net he gives a disputed pad settles the pad; one whose
+  name a model read stays `proposed`, as does a limit when he confirmed only which part it is of.
+- **`confirm` signs whole facts, at the values `relay answer` wrote down** (`values`). A fact that says something else since is not signed, and
+  `import.json` lists it. A declarations file written by hand may leave `values` out for a board or a document, never for the firmware.
+- **Of the firmware, only an inferred value.** An idiom is confirmed as one, with every value that follows from it. It holds in every later
+  build that infers the same. A confirmed value may stand above its premises, which still say when it is stale.
+- **An answer to a draft holds for the claim as drafted**: the draft's id is a hash of it, and a changed one is not taken.
+
 **Which part a device is** (`devparts.py`, for every binding). `rep:<image>:<device>` states it, with what shows it as premises and no better
 than the weakest of them. The compatible names the type, by its own number or its family's (`abc7xx`). Of several such parts the evidence
 is the bus, whose chip pins reach the part's pads through series parts, mated contacts and switches with a `tpass` record; the address
@@ -4120,8 +4130,8 @@ A pin record is matched by number, for the declared package, and gives no claim 
 **The account** (`hwaccount.py`) lists every record of the atlas's files again and sets each against the fact that holds it or the reason
 none does. One with neither reads "nothing reads this record". Files derived from others (geometry, graph, per-commit atlases) hold none.
 
-**A disputed pad** (`padlook.py`): the PDF's netlist and its drawing name different nets. It is `proposed` until a second look read the
-net off the sheet: a frozen `cache/llm/sl-<key>.json` with `kind: "pad"`, `verdict: "confirmed"`, `value` the pad's net and `p` a page of
+**A disputed pad** (`padlook.py`): the PDF's netlist and its drawing name different nets. It is `proposed` until an engineer confirms it, or a
+second look read the net off the sheet: a frozen `cache/llm/sl-<key>.json` with `kind: "pad"`, `verdict: "confirmed"`, `value` the pad's net and `p` a page of
 the part makes it `llm-verified`. The key covers the schematic's bytes, the pad, and the members of its nets, so a change of any lapses the
 verdict. `second-look queue` asks for each such pad: the reader sees the page and the pin and is told neither net. The exact net name
 confirms, another name is a conflict that leaves the pad `proposed`, and a name that differs in spelling alone settles nothing.
@@ -4136,7 +4146,7 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `printed` | `session/printed/<id>.json` | `{"id":"pr-0123456789ab","tool":"net","state":"fs-…","printed":[{"a":"pad:top:U1:2","how":"row","prov":"deterministic","mark":"fresh","cites":[{"src":"src:doc:top","page":2}]}]}` |
 | `ledger` | `session/ledger/<session>.jsonl` | `{"session":"s-1","agent":null,"record":{…a printed record…}}` |
 | `worklist` | `worklist.jsonl` | `{"id":"dr-0123456789ab","claim":{"subject":"part:top:C4","predicate":"decouples","object":"net:top:VDD"},"cites":[…],"why":"…"}`, or `bridge` in place of `claim` |
-| `answers` | `engineer/answers.jsonl` | `{"id":"a-1","kind":"draft","draft":"dr-0123456789ab","verdict":"confirmed","by":"Ada","on":"2031-05-06","text":"yes"}`; also `part`, `confirm`, `note`, `rework` |
+| `answers` | `engineer/answers.jsonl` | `{"id":"a-1","kind":"draft","draft":"dr-0123456789ab","verdict":"confirmed","by":"Ada","on":"2031-05-06","text":"yes"}`; also `part`, `confirm`, `note`, `rework`. `draft` and `fact` take one id or a list |
 | `corrections` | `engineer/corrections.jsonl` | `{"answer":"a-1","predicate":"on-net","fact":"pad:top:U1:2","was":"net:top:A","now":"net:top:B","prov":"llm-verified","on":"2031-05-06"}` |
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","verdict":"accepted","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
@@ -4261,7 +4271,7 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 - **A `proposed` link** of a feature or a circuit speaks against a finding and never for one.
 - **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
 
-**Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's key with `by`, `on` and `text`, and is refused without them. It
+**Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's printed id or its key with `by`, `on` and `text`, and is refused without them. It
 covers the hash of each fact under the finding, holds in one configuration, and reads `lapsed` with what changed. Its `verdict` is `accepted`, or `wrong` when the
 engineer says the finding is false.
 
@@ -4274,7 +4284,22 @@ it rests on. Its row is in the printed record, and the addresses it names are ho
 **Relay** (`relay.py`): `relay draft|answer|waive '<row as JSON>'`, `relay open`, `relay rates`. A draft with no cite, a source or address the
 store lacks, or a claim the store states already is refused; a refused claim is logged in `refused.jsonl`. An answer that changes a
 part's field or a predicate's one value, or refuses a claim the store proposed, adds a correction. The rate of a predicate is its corrected
-claims of those the newest store states. The next store reads the answers (`settled.py`).
+claims of those the newest store states. The next store reads the answers (`settled.py`). Whoever drafted a claim cannot settle it.
+
+**What waits for the engineer** is `relay open`, one list: text for the agent, `--json` for the Atlas tab. It reads the newest store of each target. A
+row's `answer` is what the verb takes, once `by`, `on` and `text` are added. What one answer can settle is one row, so sixteen pads on one renamed rail
+are one row.
+
+| Key | Holds |
+|---|---|
+| `drafts` | the drafts no answer names and no store states |
+| `pads` | the disputed pads still `proposed`, by net and by why it is in doubt: `facts`, `says`, `net`, `why`, `cites` with the page |
+| `values` | the inferred firmware values, by idiom or by the place in the source: `facts`, `says`, `why`, `cites` |
+| `waivers` | the lapsed ones: `finding`, `key`, `since`, and the `waiver` with who and which words |
+| `answers` | those no store holds: `left`, and `state` `waits for a build`, or `not taken` with `why` |
+
+To put a pad on another net than the one it is held on, draft `on-net` with the sheet's page, then relay the answer to the draft. A waiver counts at once,
+any other answer from the next load.
 
 **Idle on a Zephyr project**, for want of a record that states the input: `clock-vs-limit` (the reader holds no clock tree), `use-vs-stated` (only
 CubeMX states a value twice), `output-vs-output` but for the pins whose driver fixes the direction (`gpio-leds`, `gpio-keys`,
@@ -4322,8 +4347,12 @@ same call again passes and is logged as an override. Same means the same command
 | any document fetched from the web | a held fact cites it, and the URL ends in its file's or its part's name |
 | devicetree, `.conf` files, `.ioc` and init code, read or searched | the commit has a store, every file that states the fact is as built, and every name searched is held |
 | the compiled devicetree, `.config` and the ELF | the file is the build the store was made from; disassembly passes |
+| `relay answer` or `relay waive` with a row the command does not show | always; with the row in it, the engineer is asked |
 | a firmware build or flash by hand | always, unless `EMBARCH_HAND_BUILD=1` is in the command, which is logged |
 
+- **An engineer's answer is asked of him every time.** For `relay answer` and `relay waive` the hook returns `ask`, with a card: the verdict, who, when, the
+  words, and what each id stands for in the newest stores. A row from a file, a variable or a script is denied, since he would not see it. Writing
+  `engineer/*.jsonl` by hand asks too. This holds where the hook finds no atlas, and when it fails. A command hidden in a script file is not seen.
 - **Init code** is C where at least one line in ten of what is read states a binding fact: `pins.h` is, a driver is not. A search of a
   folder counts only when its filter, or the folder, holds binding sources alone.
 - **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
@@ -4337,13 +4366,13 @@ same call again passes and is logged as an override. Same means the same command
   command of the target in `atlas.toml`. It needs an atlas folder, not a store. The flash rule does not name the override, because the
   suite's own bench rule refuses it.
 
-**What it costs.** It loads no store. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
+**What it costs.** It loads no store; the card scans the newest ones by line. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
 their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
 boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
 70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
 
 **The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a lookup`, `after a miss`, `not held`
-(a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
+(a PDF no fact cites), `denied build`, `hand build`, `asked`, `hidden answer`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
 
 ### The harness (`scripts/agenteval/`)
 

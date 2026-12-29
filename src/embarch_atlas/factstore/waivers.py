@@ -17,6 +17,11 @@ NAME = "waivers"
 SCORES = Path(__file__).resolve().parent / "data" / "severity.toml"
 
 
+def identity(finding: Mapping[str, Any]) -> str:
+    """The id a reply prints for a finding, whose key is long."""
+    return "finding:" + st.digest(finding["key"])[:8]
+
+
 class Standing(NamedTuple):
     waiver: dict
     lapsed: str | None      # what changed since, or None where it holds
@@ -46,14 +51,17 @@ def _value(store: st.Store, key: str) -> str | None:
 
 
 def waive(atlas_dir: Path, store: st.Store, row: Mapping[str, Any]) -> str:
-    """Store an engineer's waiver of a raised finding with what it covers, and return its id. The `verdict` is `accepted`,
-    unless the row says `wrong`: the finding is false."""
+    """Store an engineer's waiver of a raised finding, named by its key or the id a reply prints, with what it covers, and return its id.
+    The `verdict` is `accepted`, unless the row says `wrong`: the finding is false."""
     row = {"verdict": "accepted", **row}
     if not all(isinstance(row.get(k), str) and row[k].strip() for k in ("by", "on", "text")):
         raise formats.Refused("waivers: an agent never decides one: by, on and text say who did, when and in which words")
-    finding = next((f for f in store.findings if f["key"] == row.get("finding") and f["state"] == "raised"), None)
-    if finding is None:
-        raise formats.Refused(f"waivers: {row.get('finding')} is no finding raised now")
+    named = [f for f in store.findings if row.get("finding") in (f["key"], identity(f)) and f["state"] == "raised"]
+    if len(named) != 1:
+        raise formats.Refused(f"waivers: {row.get('finding')} is " + ("several findings: give the key of one, " + ", ".join(f["key"] for f in named)
+                                                                      if named else "no finding raised now"))
+    [finding] = named
+    row["finding"] = finding["key"]
     held = standing(store, finding, formats.rows(atlas_dir, NAME))
     if held and not held.lapsed:
         raise formats.Refused(f"waivers: {held.waiver['id']} already covers it")

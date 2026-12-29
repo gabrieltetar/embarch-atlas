@@ -460,7 +460,8 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
         out += _imported_errors(fact, store)
     out += [f"premise {a} is not in the store" for a in fact.get("premises") or [] if a not in store.by_address]
     low = weakest(p["prov"] for p in premises if p.get("prov"))
-    if status == "held" and low and fact.get("prov") in c["provenance"] and rank(fact["prov"]) > rank(low):
+    vouched = fact.get("prov") == "engineer-confirmed"      # for the value itself; its premises still say when it goes stale
+    if status == "held" and low and not vouched and fact.get("prov") in c["provenance"] and rank(fact["prov"]) > rank(low):
         out.append(f"provenance {fact['prov']} is above its weakest premise ({low})")
     if fact.get("kind") == "use":
         out += _use_errors(fact, store, premises)

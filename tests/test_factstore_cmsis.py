@@ -294,3 +294,22 @@ def test_a_symbol_without_a_type_is_held_as_the_label_it_is(tmp_path):
     factstore_fixture.untype(t["build_a"] / f"{fx.ARTIFACT}.elf", "cadence_setup")
     store, _ = rebuilt(t, tmp_path / "store")
     assert fact(store, "symb:probe:cadence_setup")["v"]["type"] == "symbol"
+
+
+# ---------------------------------------------------------------- what an engineer confirms
+
+def test_an_inferred_value_is_an_engineers_once_he_confirmed_it(made, tmp_path):
+    from embarch_atlas import relay
+    t, store = made
+    atlas = Path(t["request"]["hardware"]["atlas"])
+    build = lambda n: readers.build(t["roots"], t["request"], atlas / "states" / f"probe@{n}")
+    build(1)
+    said = {"by": "Ada", "on": "2031-05-06", "text": "as we wrote it"}
+    line = next(f["a"] for f in store.by_kind["use"] if f["status"] == "held" and f["v"]["basis"] == "inferred" and f["v"]["how"] != "idiom")
+    relay.answer(atlas, {"id": "a-1", "kind": "confirm", "fact": line, **said})
+    relay.answer(atlas, {"id": "a-2", "kind": "confirm", "fact": "idiom:probe:pad_mode", **said})
+    t["request"]["hardware"]["declarations"] = str(atlas / "engineer" / "answers.jsonl")
+    after = build(2)
+    assert st.check(after) == []
+    assert {a: fact(after, a)["prov"] for a in (line, "idiom:probe:pad_mode", "use:probe:pin:PB3#function")} == dict.fromkeys(
+        (line, "idiom:probe:pad_mode", "use:probe:pin:PB3#function"), "engineer-confirmed")
