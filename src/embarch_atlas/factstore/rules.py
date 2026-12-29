@@ -9,13 +9,13 @@ from . import store as st
 from .circuit import fitted, plain, view
 from .evaluation import absent_side, evaluation, named, not_run, pair_of, side, side_of  # noqa: F401  (part of this module's surface)
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 BRIDGE = "bridge"
 PIN_LABEL = "pin-label-vs-net"
 BOM = "bom-vs-schematic"
 STATED = "use-vs-stated"
 GENERIC = (PIN_LABEL, BOM, STATED, *(r.rule for r in crosschecks.RULES))
-CODE = ("rules.py", "crosschecks.py", "circuit.py", "evaluation.py", "probe.py")
+CODE = ("rules.py", "crosschecks.py", "circuit.py", "straps.py", "evaluation.py", "probe.py")
 
 
 def reader() -> dict:

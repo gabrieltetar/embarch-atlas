@@ -652,7 +652,7 @@ def test_a_built_image_gets_a_gap_for_every_gated_peripheral_slot_its_reader_lef
     hw = hwimport.import_hardware(L, {**t["request"]["hardware"], "fw_path": str(t["fw"])})
     configs = readers.hardware_configs(t["request"], hw)
     entry = {"id": "img:probe", "name": "probe", "built": True, "chip": hw.chip, "part": hw.part, "outputs": [], "pairing": readers.pairing(hw, configs)}
-    readers.fill_slots(L, entry, configs)
+    readers.fill_slots(L, st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows()), entry)
     gaps = {f["a"]: f for f in L.facts.values() if f["kind"] == "use"}
     assert {"use:probe:periph:TIM2#enabled", "use:probe:periph:TIM2#clock"} <= set(gaps)
     assert gaps["use:probe:periph:TIM2#clock"]["gap"]["reason"] == readers.UNSAID

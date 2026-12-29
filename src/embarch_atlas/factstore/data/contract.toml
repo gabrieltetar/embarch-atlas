@@ -1,4 +1,4 @@
-version = "3.0.0"
+version = "3.1.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -334,8 +334,15 @@ required = ["name", "value", "origin"]
 [kinds.dev]
 plane = "binding"
 address = "dev:{i}:{n}"
-fields = { name = "s", driver = "s?", bus = "p:on-bus?", address = "s?", select = "p:uses-pin?", interrupts = "p:uses-pin[]", represents = "p:represents?" }
+fields = { name = "s", driver = "s?", bus = "p:on-bus?", address = "s?", select = "p:uses-pin?", interrupts = "p:uses-pin[]" }
 required = ["name"]
+
+[kinds.rep]
+plane = "binding"
+address = "rep:{i}:{n}"
+subject = "dev"
+fields = { dev = "a:dev", part = "p:represents?" }
+required = ["dev"]
 
 [kinds.idiom]
 plane = "binding"

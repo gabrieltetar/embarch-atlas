@@ -15,13 +15,13 @@ RANGE_TEXT = re.compile(r"^([A-Za-z]+)([0-9]+)\s*(?:-|\.\.)\s*(?:[A-Za-z]+)?([0-
 GLOB_CHARS = re.compile(r"[*?\[]")
 WORD = re.compile(r"[A-Za-z0-9_]+")
 PAGE_TEXT = re.compile(r"^(?:p|page\s*)(\d+)$", re.I)
-KIND_ORDER = ["part", "net", "pin", "pad", "node", "sym", "dev", "periph", "reg", "field", "symb", "const", "type", "treg", "clk", "irq",
+KIND_ORDER = ["part", "net", "pin", "pad", "node", "sym", "dev", "rep", "periph", "reg", "field", "symb", "const", "type", "treg", "clk", "irq",
               "prop", "use", "unit", "idiom", "req", "limit", "timing", "tpin", "tpass", "quirk", "strap", "std", "says", "note", "trait", "chip",
               "board", "mate", "bom", "assign", "regop", "call", "guard", "remark", "link", "bridge", "gate", "field", "formula", "grp",
               "rw", "feat", "ifc", "mode", "pinfn"]
 DOC_KINDS = ("limit", "timing", "tpin", "tpass", "strap", "quirk", "treg", "formula", "says", "trait", "std", "req", "note")
 STATEMENT_KINDS = ("assign", "regop", "call", "guard", "remark")
-FIRMWARE_KINDS = ("node", "prop", "sym", "dev", "idiom", "use", "unit", "symb", "const", "assign", "regop", "call", "remark", "guard", "link")
+FIRMWARE_KINDS = ("node", "prop", "sym", "dev", "rep", "idiom", "use", "unit", "symb", "const", "assign", "regop", "call", "remark", "guard", "link")
 ALSO_KINDS = ("part", "net", "pin", "pad", "node", "sym", "symb", "const", "reg", "field", "periph", "type", "dev", "treg", "clk", "irq",
               "unit", "chip", "board")
 PLANES = ("silicon", "board", "binding", "code", "product", "knowledge")
@@ -348,7 +348,7 @@ def pin(ix: Index, pin: str = "", image: str | None = None) -> Answer:
 def node_rows(ix: Index, node: Mapping[str, Any], a: Answer) -> None:
     a.rows.append(node)
     for d in ix.referrers(node["a"], "premises", "dev"):
-        a.rows.append(d)
+        a.rows += [d, *ix.referrers(d["a"], "dev", "rep")]
     for p in sorted(ix.referrers(node["a"], "node", "prop"), key=lambda f: f["a"]):
         a.rows.append(p)
 

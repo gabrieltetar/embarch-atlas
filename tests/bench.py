@@ -31,7 +31,8 @@ class Bench:
         self.use("PA2", function="gpio", direction="in", pull="none", label="rdy")
         self.fact("use:app:periph:I2C1#speed", aspect="periph", subject=f"periph:{CHIP}:I2C1", setting="speed", quantity=Q("400 kHz"), basis="read", how="devicetree")
         self.fact("node:app:/i2c/qz310@48", path="/i2c/qz310@48", status="okay")
-        self.fact("dev:app:/i2c/qz310@48", name="qz310@48", bus=f"periph:{CHIP}:I2C1", address="0x48", interrupts=[self.pin("PA2")], represents="part:kit:U2")
+        self.fact("dev:app:/i2c/qz310@48", name="qz310@48", bus=f"periph:{CHIP}:I2C1", address="0x48", interrupts=[self.pin("PA2")])
+        self.fact("rep:app:/i2c/qz310@48", dev="dev:app:/i2c/qz310@48", part="part:kit:U2")
         for name, number in (("SCL", "1"), ("SDA", "2"), ("INT", "3"), ("VDD", "4"), ("ADDR", "6")):
             self.fact(f"tpin:qz310:{name.lower()}", of=SENSOR, name=name, numbers=[number], function="pin " + name, **({"active": "low"} if name == "INT" else {}))
         self.fact("limit:qz310:scl", of=SENSOR, param="SCL clock frequency", max=Q("400 kHz"))
@@ -59,14 +60,14 @@ class Bench:
         self.rows[(address, config)] = row
         return row
 
-    def part(self, ref: str, pads: dict, **v) -> None:
+    def part(self, ref: str, pads: dict, on: str = "kit", **v) -> None:
         """`pads`: number -> (name, net). A pad of the chip named after a port is its chip pin."""
-        self.fact(f"part:kit:{ref}", ref=ref, **{"fitted": True, **v})
+        self.fact(f"part:{on}:{ref}", ref=ref, **{"fitted": True, **v})
         for number, (name, net) in pads.items():
             chip = {"chip_pin": self.pin(name)} if "chip" in v and name and name[0] == "P" else {}
-            self.fact(f"pad:kit:{ref}:{number}", part=f"part:kit:{ref}", number=number, net=net and f"net:kit:{net}", **({"name": name} if name else {}), **chip)
-            if net and (f"net:kit:{net}", None) not in self.rows:
-                self.fact(f"net:kit:{net}", name=net, named=True)
+            self.fact(f"pad:{on}:{ref}:{number}", part=f"part:{on}:{ref}", number=number, net=net and f"net:{on}:{net}", **({"name": name} if name else {}), **chip)
+            if net and (f"net:{on}:{net}", None) not in self.rows:
+                self.fact(f"net:{on}:{net}", name=net, named=True)
 
     def use(self, pin: str, is_: str = "held", label: str | None = None, **settings) -> None:
         for setting, value in settings.items():

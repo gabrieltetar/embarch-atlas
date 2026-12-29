@@ -11,6 +11,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple
 
 from . import store as st
+from . import straps
 from .circuit import View, as_int, fitted, ohms, plain, tokens, view
 from .evaluation import absent_side, evaluation, named, not_run, side
 
@@ -35,8 +36,6 @@ SELECT = re.compile(r"^(N?CS|CSN|CSB|N?SS)$")
 ROLES = ((re.compile(r"reset|rst"), re.compile(r"^N?(X?RST|RESET)(N|B)?$")),
          (re.compile(r"int|irq|alert|drdy"), re.compile(r"^N?(INT|IRQ|ALERT|DRDY)[A-Z0-9]*$")),
          (re.compile(r"enable|^en$"), re.compile(r"^(EN|ENABLE)$")))
-LOW, HIGH = {"low", "0", "gnd", "vss", "ground", "l"}, {"high", "1", "vdd", "vcc", "vio", "vddio", "h"}
-STRAPPED = re.compile(r"^0x[0-9a-f]{2}$", re.I)
 REGISTER = re.compile(r"_?(REG|ADDR|ADDRESS|REGISTER)$|^(REG|ADDR)_?")
 
 
@@ -71,12 +70,12 @@ def pins(uses: Mapping[tuple[str, str], dict], setting: str) -> list[dict]:
     return [f for (_, s), f in uses.items() if s == setting and held(f) and f["v"]["aspect"] == "pin"]
 
 
-def devices(c: View, image: Mapping[str, Any]) -> Iterator[tuple[dict, dict]]:
-    """Each device of an image with the part it represents."""
-    for dev in c.store.select(kind="dev", image=image["id"], held=True):
-        part = c.facts.get(dev["v"].get("represents") or "")
-        if part is not None:
-            yield dev, part
+def devices(c: View, image: Mapping[str, Any]) -> Iterator[tuple[dict, dict, dict]]:
+    """Each device of an image with the part it represents, and the fact that says so."""
+    for rep in c.store.select(kind="rep", image=image["id"], held=True):
+        dev, part = c.store.get(rep["v"]["dev"], c.config), c.facts.get(rep["v"].get("part") or "")
+        if held(dev) and part is not None:
+            yield dev, part, rep
 
 
 def left_out(c: View, part: Mapping[str, Any]) -> bool:
@@ -160,7 +159,7 @@ def signal_vs_pad(name: str, c: View) -> Iterator[dict]:
     """The bus signal a pin carries against the pad it lands on. A part counts only when its own pad for the signal is somewhere else,
     and a data pad named from the part's own view (`SDI`) only when the firmware makes that part a target of the bus."""
     for image, uses in images(c):
-        targets = {part["a"]: dev for dev, part in devices(c, image)}
+        targets = {part["a"]: (dev, rep) for dev, part, rep in devices(c, image)}
         for use in pins(uses, "signal"):
             role, at = role_of(use["v"].get("value")), c.chip_net(use["v"]["subject"], image["part"])
             if role is None or at is None:
@@ -177,7 +176,7 @@ def signal_vs_pad(name: str, c: View) -> Iterator[dict]:
                 right = any(c.names(p) & means(role) for p in pads)
                 own = [p for p in c.pads_of[part] if c.names(p) & means(role)]
                 if pads and own:
-                    target = [targets[part]] if part in targets else []
+                    target = targets.get(part, ())
                     records = [r for p in [*pads, *own] if (r := c.record(p))]
                     yield evaluation(name, "signal", [use["a"], part], [side(use, use["v"]["value"]), side(pads[0], pads[0]["v"].get("name"))], not right,
                                      image["id"], [use, at[0], c.facts[part], *target, *pads, *own, *reach.through, *records])
@@ -187,17 +186,17 @@ def signal_vs_pad(name: str, c: View) -> Iterator[dict]:
 def device_pin_vs_net(name: str, c: View) -> Iterator[dict]:
     """The chip pin a device is given against the one its part's pad reaches. Raised only when the pad does reach another chip pin."""
     for image, uses in images(c):
-        for dev, part in devices(c, image):
+        for dev, part, rep in devices(c, image):
             for fact, pin, is_role, subject in given_pins(c, dev, uses) if fitted(part) else ():
                 at = c.chip_net(pin, image["part"])
                 if at is None:
                     continue
-                reach = c.reach(at[1])
+                reach = c.trace(at[1])
                 mine = [p for p in reach.pads if p["v"]["part"] == part["a"]]
                 pads = [p for p in c.pads_of.get(part["a"], []) if p["v"].get("net") and any(is_role(n) for n in c.names(p))]
-                far = [(p, c.reach(p["v"]["net"])) for p in pads if not c.is_rail(p["v"]["net"])]
+                far = [(p, c.trace(p["v"]["net"])) for p in pads if not c.is_rail(p["v"]["net"])]
                 on = {q["v"]["chip_pin"]: (p, q, r) for p, r in far for q in r.pads if q["v"]["part"] == image["part"] and q["v"].get("chip_pin")}
-                read = [fact, dev, part, at[0], *reach.through]
+                read = [fact, dev, rep, part, at[0], *reach.through]
                 if mine:
                     yield evaluation(name, "pin", subject, [side(fact, pin), side(mine[0], [pin])], False, image["id"], [*read, *mine])
                 elif on:
@@ -218,11 +217,17 @@ def given_pins(c: View, dev: Mapping[str, Any], uses: Mapping[tuple[str, str], d
         refs = prop["v"].get("refs") or []
         if len(roles) == 1 and len(refs) == 1:
             yield prop, refs[0], lambda n, r=roles[0]: bool(r.match(n)), [prop["a"]]
-    bus = str(v.get("bus") or "").rpartition(":")[2]
-    for use in pins(uses, "signal") if bus else []:
+    for use, role in bus_lines(v.get("bus"), uses):
+        yield use, use["v"]["subject"], lambda n, r=role: n in BUS[r], [dev["a"], use["a"]]
+
+
+def bus_lines(bus: str | None, uses: Mapping[tuple[str, str], dict]) -> Iterator[tuple[dict, str]]:
+    """The chip-use lines that put a bus's signals on pins, each with its role on the bus."""
+    name = str(bus or "").rpartition(":")[2].replace("_", " ")
+    for use in pins(uses, "signal") if name else []:
         role = role_of(use["v"]["value"])
-        if role and re.match(rf"{re.escape(bus)}(?![0-9A-Za-z])", str(use["v"]["value"]).replace("_", " ")):
-            yield use, use["v"]["subject"], lambda n, r=role: n in BUS[r], [dev["a"], use["a"]]
+        if role and re.match(rf"{re.escape(name)}(?![0-9A-Za-z])", str(use["v"]["value"]).replace("_", " ")):
+            yield use, role
 
 
 @rule("pull-vs-pull", "schematic-firmware", "a pin with a pull in the firmware and a resistor to a rail on its net")
@@ -278,51 +283,17 @@ def bus_no_pull(name: str, c: View) -> Iterator[dict]:
 @rule("address-vs-strap", "schematic-firmware", "a device with a bus address, whose part's datasheet gives an address strap")
 def address_vs_strap(name: str, c: View) -> Iterator[dict]:
     for image, _ in images(c):
-        for dev, part in devices(c, image):
-            address = as_int(str(dev["v"].get("address") or ""))
-            straps = [(f, x) for f in c.documents("strap", part) for x in texts(f["v"]["selects"]) if STRAPPED.match(x)]
-            if address is None or not straps or not fitted(part):
+        for dev, part, rep in devices(c, image):
+            address, given = as_int(str(dev["v"].get("address") or "")), straps.address_of(c, part) if fitted(part) else None
+            if address is None or given is None:
                 continue
-            named = {n for f, _ in straps for n in tokens(f["v"]["pin"])}
-            pads = [p for p in c.pads_of.get(part["a"], []) if c.names(p) & named]
-            if len({plain(f["v"]["pin"]) for f, _ in straps}) != 1 or len(pads) != 1:
-                yield not_run(name, [dev["a"]], f"the address of {part['a']} is not set by one pad the sheet names", image["id"], "address")
+            if not given.sure:
+                yield not_run(name, [dev["a"]], given.why, image["id"], "address")
                 continue
-            level, read = tied(c, pads[0])
-            fits = [(f, x) for f, x in straps if level and condition(f["v"]["condition"]) == level]
-            if len(fits) != 1:
-                yield not_run(name, [dev["a"]], f"{pads[0]['a']} is not tied to a level the strap record names", image["id"], "address")
-                continue
-            strap, text = fits[0]       # a datasheet may print the address with its read/write bit
-            yield evaluation(name, "address", [dev["a"]], [side(dev, dev["v"]["address"]), side(pads[0], f"tied {level}: {text}", strap["cites"])],
-                             address not in (as_int(text), as_int(text) >> 1), image["id"], [dev, part, strap, *read])
-
-
-def texts(x: Any) -> list[str]:
-    return [v for v in (x.values() if isinstance(x, Mapping) else x if isinstance(x, list) else [x]) if isinstance(v, str)]
-
-
-def condition(text: str) -> str | None:
-    said = set(re.split(r"[^a-z0-9]+", text.lower()))
-    found = [level for level, names in (("low", LOW), ("high", HIGH)) if said & names]
-    return found[0] if len(found) == 1 else None
-
-
-def tied(c: View, pad: dict) -> tuple[str | None, list[dict]]:
-    """The level a pad is tied to, directly or through fitted resistors, and the facts that say so. Another pad on its net may drive it."""
-    net = pad["v"].get("net")
-    if c.is_rail(net):
-        return "low" if c.is_ground(net) else "high", [pad, *c.supply_facts(net)]
-    levels, read = set(), [pad]
-    for p in c.pads_on.get(net, []) if net else []:
-        part = c.facts.get(p["v"]["part"])
-        if p["a"] == pad["a"] or not fitted(part):
-            continue
-        far = [q["v"].get("net") for q in c.pads_of[part["a"]] if q["a"] != p["a"]]
-        ok = ohms(part) is not None and len(far) == 1 and c.is_rail(far[0])
-        levels.add(("low" if c.is_ground(far[0]) else "high") if ok else None)
-        read += [part, p, *(c.supply_facts(far[0]) if ok else [])]
-    return levels.pop() if len(levels) == 1 else None, read
+            row = given.rows[0]
+            pad, how = (row.pads[0], "tied " + ", ".join(straps.shown(t) for t in row.ties)) if row.pads else (part, "fixed")
+            yield evaluation(name, "address", [dev["a"]], [side(dev, dev["v"]["address"]), side(pad, f"{how}: 0x{row.value:02x}", row.fact["cites"])],
+                             given.is_at(address) is False, image["id"], [dev, rep, part, *given.read])
 
 
 @rule("active-level-vs-datasheet", "schematic-firmware", "a pin with an active level, on the net of a pad whose record gives one")
@@ -371,9 +342,9 @@ def output_vs_output(name: str, c: View) -> Iterator[dict]:
 @rule("device-vs-fitted", "schematic-firmware", "a device that represents a part of the board")
 def device_vs_fitted(name: str, c: View) -> Iterator[dict]:
     for image, _ in images(c):
-        for dev, part in devices(c, image):
+        for dev, part, rep in devices(c, image):
             yield evaluation(name, "fitted", [dev["a"]], [side(dev, dev["v"].get("driver") or dev["a"]), side(part, "fitted" if fitted(part) else "not fitted")],
-                             not fitted(part) and not left_out(c, part), image["id"], [dev, part])
+                             not fitted(part) and not left_out(c, part), image["id"], [dev, rep, part])
 
 
 # ---------------------------------------------------------------- schematic, schematic
@@ -473,7 +444,7 @@ def feature_no_code(name: str, c: View) -> Iterator[dict]:
 @rule("bus-speed-vs-limit", "firmware-reference", "a bus speed, and a device on it whose part has a clock limit")
 def bus_speed(name: str, c: View) -> Iterator[dict]:
     for image, uses in images(c):
-        for dev, part in devices(c, image):
+        for dev, part, rep in devices(c, image):
             own = next((p for p in c.shared.props.get("node:" + dev["a"].partition(":")[2], []) if p["v"]["name"] == "spi-max-frequency"), None)
             speed = own or uses.get((dev["v"].get("bus"), "speed"))
             q = speed["v"].get("quantity") if held(speed) else None
@@ -481,7 +452,7 @@ def bus_speed(name: str, c: View) -> Iterator[dict]:
                 q = st.quantity(f"{own['v']['value']} Hz")
             limits = [f for k in ("limit", "timing") for f in c.documents(k, part) if CLOCK_LIMIT.search(f["v"]["param"]) ]
             if fitted(part):
-                yield from against(name, image, speed, q, limits, [dev, part], top_only=True)
+                yield from against(name, image, speed, q, limits, [dev, rep, part], top_only=True)
 
 
 @rule("clock-vs-limit", "firmware-reference", "a clock's frequency, and a limit of the chip's datasheet on that clock")

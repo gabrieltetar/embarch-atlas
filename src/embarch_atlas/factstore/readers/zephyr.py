@@ -40,7 +40,12 @@ CMAKE = "CMakeLists.txt"
 GPIO_ACTIVE_LOW, GPIO_SINGLE_ENDED, GPIO_LINE_OPEN_DRAIN, GPIO_PULL_UP, GPIO_PULL_DOWN = 0x1, 0x2, 0x4, 0x10, 0x20
 PINMUX_ANALOG, PINMUX_GPIO = 0x10, 0x11
 SUPPLY_PIN = re.compile(r"^(VDD|VSS|VBAT|VREF|VDDA|VSSA|VDDIO|VCAP|VDDUSB)", re.I)
-PORT_PIN = re.compile(r"^P([A-Z])([0-9]{1,2})(?![0-9])")
+PORT_PIN = re.compile(r"^P(?:([A-Z])|([0-9])\.)([0-9]{1,2})(?![0-9])")
+GPIO_PORT = re.compile(r"^(?:GPIO([A-Z])|(?:GPIO_|GLOBAL_)?P([0-9])(?:_N?S)?)$")
+NRF_PINCTRL, NRF_MACRO = "nrf-pinctrl.h", re.compile(r"^#define\s+NRF_((?:FUN|PIN|DRIVE)_\w+)\s+(\d+|0x[0-9A-Fa-f]+)U?\s*$", re.M)
+BUS_COMPAT = re.compile(r"i2c|twi|spi|serial|uart|can|i3c|smbus")
+# What a peripheral that shares its base with others is called, by the word of the node's compatible.
+SHARED_BASE = (("i2c", "I2C"), ("twis", "TWIS"), ("twi", "TWI"), ("spis", "SPIS"), ("spi", "SPI"), ("uart", "UART"))
 UPPER_MACRO = re.compile(r"\b[A-Z_][A-Z0-9_]{2,}\b")
 IDENT = re.compile(r"[A-Za-z_]\w*")
 NUMBER = re.compile(r"^[-+]?(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]*|[1-9][0-9]*)[uUlL]*$")
@@ -92,6 +97,20 @@ PINCTRL_SETTING_PROPS = {"pull": ("bias-pull-up", "bias-pull-down", "bias-disabl
                          "speed": ("slew-rate",), "initial-level": ("output-high", "output-low")}
 LEAVE_OUT_PATH_MOVED = True
 MEMORY = re.compile(r"^(\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+\S+)?\s*$")
+
+
+def port_pin(port: Any, pin: int) -> str:
+    """The name the pins are looked up by: `PA4`, `P0.4`."""
+    return f"P{port}{'.' if str(port).isdigit() else ''}{pin}"
+
+
+def joined_cells(cells: Iterable[int]) -> int:
+    return functools.reduce(lambda high, low: high << 32 | low, cells, 0)
+
+
+def plain_model(compatible: str) -> str:
+    """`nrf-twim` is TWIM."""
+    return re.sub(r"[^A-Z0-9]", "", compatible.split(" ")[0].rpartition("-")[2].upper())
 
 
 def sid(root: str, rel: str) -> str:
@@ -1379,21 +1398,19 @@ class Reader:
         for f in sorted((f for f in facts if f["kind"] == "pin" and f["v"].get("chip") == self.chip), key=lambda f: f["a"]):
             name = str(f["v"]["name"])
             m = PORT_PIN.match(name)
-            self.pins.setdefault(f"P{m.group(1)}{int(m.group(2))}" if m else name.upper(), f["a"])
+            self.pins.setdefault(port_pin(m.group(1) or m.group(2), int(m.group(3))) if m else name.upper(), f["a"])
             self.pin_facts[f["a"]] = f
-        self.periph_by_base: dict[int, str] = {}
+        self.periph_by_base: dict[int, list[str]] = {}
         self.periph_names: dict[str, str] = {}
         for f in sorted((f for f in facts if f["kind"] == "periph" and f["v"].get("chip") == self.chip), key=lambda f: f["a"]):
             base = f["v"].get("base")
             if base:
-                self.periph_by_base.setdefault(int(base, 16), f["a"])
+                self.periph_by_base.setdefault(int(base, 16), []).append(f["a"])
             self.periph_names[str(f["v"]["name"])] = f["a"]
         self.irqs: dict[int, list[dict]] = {}
         for f in sorted((f for f in facts if f["kind"] == "irq" and f["v"].get("chip") == self.chip), key=lambda f: f["a"]):
             self.irqs.setdefault(int(f["v"]["number"]), []).append(f)
         self.regs = {f["a"] for f in facts if f["kind"] == "reg"}
-        self.types = {f["a"]: f for f in facts if f["kind"] == "type"}
-        self.parts = [f for f in facts if f["kind"] == "part"]
 
     def file(self, root: str, rel: str) -> str | None:
         key = (root, rel)
@@ -1621,24 +1638,43 @@ class Reader:
         return st.unesc(addr[len(prefix):]) if addr.startswith(prefix) else None
 
     def reg_base(self, path: str | None) -> int | None:
-        if not path or path not in self.nodes:
+        """Where a node's first register is on the CPU's bus: its `reg`, moved by the `ranges` of the buses it is nested in."""
+        node = self.nodes.get(path or "")
+        regs = self.ints(path, "reg") if node else []
+        if not regs:
             return None
-        regs = self.ints(path, "reg")
-        return regs[0] if regs else None
+        cells = lambda at, what, default: next(iter(self.ints(at, what)), default)
+        address, at = joined_cells(regs[:cells(node.parent, "#address-cells", 1)]), node.parent
+        while at and at in self.nodes:
+            ranges, up = self.ints(at, "ranges"), self.nodes[at].parent
+            if ranges and up:
+                inner, outer, size = cells(at, "#address-cells", 1), cells(up, "#address-cells", 1), cells(at, "#size-cells", 1)
+                step = inner + outer + size
+                rows = [ranges[k:k + step] for k in range(0, len(ranges) - step + 1, step)]
+                hit = next((r for r in rows if 0 <= address - joined_cells(r[:inner]) < joined_cells(r[inner + outer:])), None)
+                if hit is None:
+                    return None
+                address += joined_cells(hit[inner:inner + outer]) - joined_cells(hit[:inner])
+            at = up
+        return address
 
     def periph_of(self, path: str | None) -> str | None:
-        base = self.reg_base(path)
-        if base is None or not path or not path.startswith("/soc/"):
+        """The peripheral at a node's address. Of several there (a chip's TWI, SPI and UART may share one), the one the compatible names."""
+        if not path or not path.startswith("/soc/"):
             return None
-        return self.periph_by_base.get(base)
+        found = self.periph_by_base.get(self.reg_base(path), [])
+        if len(found) < 2:
+            return found[0] if found else None
+        model = " ".join(c.split(",", 1)[-1] for c in self.strings(path, "compatible"))
+        word = next((name for text, name in SHARED_BASE if text in model), None)
+        named = [p for p in found if word and re.match(rf"(GLOBAL_)?{word}(?!S)", p.rpartition(":")[2])]
+        exact = [p for p in named if re.match(r"(GLOBAL_)?" + plain_model(model) + r"\d", p.rpartition(":")[2])]
+        return (exact or named or [None])[0] if word else found[0]
 
     def gpio_pin(self, ctrl: str | None, pin: int) -> str | None:
-        periph = self.periph_of(ctrl)
-        if not periph:
-            return None
-        name = periph.rsplit(":", 1)[1]
-        m = re.match(r"^GPIO([A-Z])$", name)
-        return self.pins.get(f"P{m.group(1)}{pin}") if m else None
+        port = self.ints(ctrl, "port") if ctrl and any("nrf-gpio" in c for c in self.strings(ctrl, "compatible")) else []
+        m = GPIO_PORT.match((self.periph_of(ctrl) or "").rpartition(":")[2]) if not port else None
+        return self.pins.get(port_pin(port[0] if port else m.group(1) or m.group(2), pin)) if port or m else None
 
     def read_config(self) -> None:
         path = self.folder / CONFIG_OUT
@@ -1753,10 +1789,6 @@ class Reader:
         return out
 
     def read_devices(self) -> None:
-        by_type: dict[str, list[str]] = {}
-        for p in self.parts:
-            if p["v"].get("type"):
-                by_type.setdefault(p["v"]["type"], []).append(p["a"])
         for name in sorted(set(self.unnamed_devices)):
             self.L.gap(f"dev:{self.slug}:{st.esc(name)}", {"name": name}, "a device the image holds and the devicetree does not define: its driver "
                        "makes it in code, which the reader does not read", [self.elf_out], image=self.img)
@@ -1768,7 +1800,7 @@ class Reader:
             compat = self.strings(path, "compatible")
             parent = node.parent
             parent_compat = " ".join(self.strings(parent, "compatible")) if parent else ""
-            bus = self.periph_of(parent) if parent and re.search(r"i2c|spi|serial|uart|can|i3c|smbus", parent_compat) else None
+            bus = self.periph_of(parent) if parent and BUS_COMPAT.search(parent_compat) else None
             regs = self.ints(path, "reg")
             address = f"0x{regs[0]:x}" if bus and regs else None
             select = None
@@ -1783,21 +1815,15 @@ class Reader:
                         pin = self.gpio_pin(ctrl, cells[0]) if cells else None
                         if pin and pin not in interrupts:
                             interrupts.append(pin)
-            represents = None
-            model = compat[0].split(",", 1)[-1].lower() if compat else ""
-            hits = sorted({part for t, f in self.types.items() if model and str(f["v"].get("name", "")).lower() == model
-                           for part in by_type.get(t, [])})
-            if len(hits) == 1:
-                represents = hits[0]
             deps = [self.dt_slice(path, "status")] + [self.dt_slice(path, p) for p in ("compatible", "reg") if p in node.props]
             if parent:
                 deps.append(self.dt_slice(parent, "status"))
             deps.append(self.set_config)
             self.L.fact(f"dev:{self.slug}:{st.esc(path)}",
                         {"name": node.name, "driver": compat[0] if compat else None, "bus": bus, "address": address, "select": select,
-                         "interrupts": interrupts, "represents": represents},
+                         "interrupts": interrupts},
                         self.dev_cites(path), image=self.img, deps=deps,
-                        premises=[self.node_addr(path)] + ([represents] if represents else []))
+                        premises=[self.node_addr(path)])
 
     def line(self, aspect: str, subject: str | None, setting: str, value: Any = None, quantity: dict | None = None, basis: str = "read",
              how: str = "devicetree-property", cites: Iterable[dict] = (), deps: Iterable[str] = (), label: str | None = None) -> None:
@@ -1817,10 +1843,53 @@ class Reader:
                 for group, _ in self.entries(path, "pinctrl-0"):
                     if group:
                         self.pinctrl_group(path, group)
+                        for part in self.nodes[group].children if group in self.nodes else ():
+                            self.psel_group(path, group, part)
             for name in sorted(node.props):
                 if (name == "gpios" or name.endswith("-gpios")) and live:
                     for n, (ctrl, cells) in enumerate(self.entries(path, name)):
                         self.gpio_entry(path, name, ctrl, cells)
+
+    def nrf_macros(self) -> dict[str, int]:
+        """The numbers of the tree's own nRF pin control header: where a `psels` cell keeps its pin and its function changed between versions."""
+        if not hasattr(self, "_nrf"):
+            path = next((p for _, rel, p in dt_inputs(self.folder, self.roots) if rel.endswith(NRF_PINCTRL) and p.is_file()), None)
+            self._nrf = {name: int(value, 0) for name, value in NRF_MACRO.findall(read_text(path))} if path else {}
+        return self._nrf
+
+    def psel_group(self, owner: str, group: str, part: str) -> None:
+        cells, m = self.ints(part, "psels"), self.nrf_macros()
+        if not cells:
+            return
+        if not {"PIN_POS", "PIN_MSK", "FUN_POS", "FUN_MSK"} <= set(m):
+            self.note("a psels property whose encoding the build's header does not give")
+            return
+        names = {value: name.removeprefix("FUN_") for name, value in reversed(m.items()) if name.startswith("FUN_") and name not in ("FUN_POS", "FUN_MSK")}
+        periph = (self.periph_of(owner) or "").rpartition(":")[2]
+        base = [self.dt_slice(owner, "pinctrl-0"), self.dt_slice(part, "psels")]
+        cite, props = {"src": self.dts_out, "key": part}, self.nodes[part].props
+        drive = next((k for k, v in m.items() if k.startswith("DRIVE_") and k not in ("DRIVE_POS", "DRIVE_MSK")
+                      and v == next(iter(self.ints(part, "nordic,drive-mode")), 0)), "DRIVE_S0S1").removeprefix("DRIVE_")
+        for cell in cells:
+            number = cell >> m["PIN_POS"] & m["PIN_MSK"]
+            if number == m["PIN_MSK"]:
+                continue                # NRF_PSEL_DISCONNECTED
+            pin, function = self.pins.get(port_pin(number // 32, number % 32)), names.get(cell >> m["FUN_POS"] & m["FUN_MSK"])
+            if pin is None or function is None:
+                self.note("a psels cell names a pin or a function the chip's pin table or the header lacks")
+                continue
+            signal = f"{periph}_{function.partition('_')[2]}" if periph else function
+            args = lambda *more: dict(cites=[cite], deps=base + [self.dt_slice(part, p) for p in more], label=group.rsplit("/", 1)[-1])
+            self.line("pin", pin, "function", "alternate", **args())
+            self.line("pin", pin, "signal", signal, **args())
+            self.line("pin", pin, "pull", "up" if "bias-pull-up" in props else "down" if "bias-pull-down" in props else "none",
+                      **args("bias-pull-up", "bias-pull-down"))
+            opened = "TWI" in function and drive == "S0S1"      # the pin control driver opens the drain of a two-wire bus left at the default
+            self.line("pin", pin, "drive", "open-drain" if opened or drive.endswith("D1") else "open-source" if drive.startswith("D0") else "push-pull",
+                      basis="inferred" if opened else "read", **args("nordic,drive-mode"))
+            direction = next((d for suffix, d in SIGNAL_DIRECTION if signal.endswith(suffix)), None)
+            if direction:
+                self.line("pin", pin, "direction", direction, basis="inferred", **args())
 
     def pinctrl_group(self, owner: str, group: str) -> None:
         base = [self.dt_slice(owner, "pinctrl-0"), self.dt_slice(group, "pinmux")]

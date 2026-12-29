@@ -476,7 +476,7 @@ def test_redteam_25_critic_11_an_edit_case_carries_no_address_and_the_reader_ans
     told = sc.staleness(stores, [fx.EDIT], load)["rows"][0]
     coarse = sc.staleness(stores, [dict(fx.EDIT, versions={fx.DTS: fx.EDIT["versions"][fx.DTS]})], load)["rows"][0]
     assert (told["stale_named"], told["changed"], coarse["stale_named"], coarse["changed"]) == (11, 11, 11, 11)
-    assert told["kept_fresh"] > coarse["kept_fresh"] and coarse["marked_stale"] > told["marked_stale"] == 40
+    assert told["kept_fresh"] > coarse["kept_fresh"] and coarse["marked_stale"] > told["marked_stale"] == 41
     blind = sc.staleness(stores, [dict(fx.EDIT, versions={})], load)["rows"][0]
     assert blind["stale_named"] == 0 and len(blind["missed"]) == 11
     assert reader.ENTRY_POINTS == ("build", "versions", "update") and all(hasattr(reader.Reader, n) for n in reader.ENTRY_POINTS)
@@ -652,4 +652,4 @@ def test_critic_15_the_kinds_no_tune_need_uses_are_marked_and_kept():
     c = st.contract()
     unused = sorted(k for k, v in c["kinds"].items() if v.get("step3") is False)
     assert unused == ["feat", "grp", "ifc", "mode", "strap", "tpass"]
-    assert "emulated-init" not in c["how"]["inferred_only"] and len(c["kinds"]) == 51
+    assert "emulated-init" not in c["how"]["inferred_only"] and len(c["kinds"]) == 52

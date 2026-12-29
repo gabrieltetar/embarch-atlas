@@ -47,7 +47,7 @@ class Shared:
     """What no configuration changes, by what the rules look it up with."""
     def __init__(self, store: st.Store):
         self.of: dict[tuple[str, str], list[dict]] = {}         # (kind, the type or chip it documents) -> facts
-        for kind in ("limit", "timing", "tpin", "strap", "treg"):
+        for kind in ("limit", "timing", "tpin", "strap", "treg", "tpass"):
             for f in store.select(kind=kind, held=True):
                 self.of.setdefault((kind, f["v"]["of"]), []).append(f)
         self.uses: dict[str, dict[tuple[str, str], dict]] = {}   # image -> (subject, setting) -> the chip-use line, whatever its status
@@ -82,6 +82,7 @@ class View:
             self.claims.setdefault(f["v"]["predicate"], []).append(f)
         self.powering = {f["v"]["subject"]: f for f in self.claims.get("powers", [])}
         self._reach: dict[str, Reach] = {}
+        self._trace: dict[str, Reach] = {}
 
     # ---------------------------------------------------------------- nets
 
@@ -133,6 +134,42 @@ class View:
                     tuple(through.values()))
         self._reach[address] = out
         return out
+
+    def trace(self, address: str) -> Reach:
+        """`reach`, and on through a part of several channels where its datasheet pairs two pins that pair with nothing else."""
+        if address in self._trace:
+            return self._trace[address]
+        first = self.reach(address)
+        nets, pads, through = list(first.nets), list(first.pads), {f["a"]: f for f in first.through}
+        for pad in pads:
+            for far, by in self.paired(pad) if not self.is_rail(pad["v"]["net"]) else ():
+                to = far["v"].get("net")
+                if to and to not in nets and not self.is_rail(to):
+                    on = self.reach(to)
+                    nets += [n for n in on.nets if n not in nets]
+                    pads += [p for p in on.pads if p not in pads]
+                    through.update({f["a"]: f for f in [*by, *on.through]})
+        out = self._trace[address] = Reach(tuple(nets), tuple(pads), tuple(through.values()))
+        return out
+
+    def paired(self, pad: Mapping[str, Any]) -> list[tuple[dict, list[dict]]]:
+        """The one pad of its part a pad passes its signal to, and the facts that say so."""
+        part = self.facts.get(pad["v"]["part"])
+        rows = self.documents("tpass", part) if fitted(part) and not part["v"].get("chip") else []
+        if not rows:
+            return []
+        ends = {str(r["v"][k]): [p for p in self.pads_of[part["a"]] if p["v"]["number"] == str(r["v"][k]) or tokens(r["v"][k]) & self.names(p)]
+                for r in rows for k in ("from", "to")}
+        pairs = [(ends[str(a)], ends[str(b)], r) for r in rows for a, b in ((r["v"]["from"], r["v"]["to"]), (r["v"]["to"], r["v"]["from"]))]
+        mine = [(far, r) for near, far, r in pairs if pad in near]
+        if not mine or any(len(near) != 1 or len(far) != 1 for near, far, r in pairs if pad in near or pad in far):
+            return []
+        far = mine[0][0][0]
+        partners = [x for near, to, _ in pairs if far in near for x in to]
+        if any(to[0] != far for to, _ in mine) or any(x != pad for x in partners):
+            return []
+        records = [t for p in (pad, far) if (t := self.record(p))]
+        return [(far, [part, pad, far, mine[0][1], *records])]
 
     def is_series(self, part: Mapping[str, Any]) -> bool:
         value = part["v"].get("value")

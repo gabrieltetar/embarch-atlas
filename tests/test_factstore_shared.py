@@ -40,7 +40,9 @@ def test_a_bridge_whose_pattern_binds_one_pair_twice_gives_one_finding_with_both
     dev = next(f for f in facts if f["a"] == f"dev:app:{fx.BARO_NODE}")
     twin = copy.deepcopy(dev)
     twin["a"] = f"dev:app:{fx.BARO_NODE}-twin"
-    facts.append(twin)
+    rep = copy.deepcopy(next(f for f in facts if f["a"] == f"rep:app:{fx.BARO_NODE}"))
+    rep.update(a=rep["a"] + "-twin", v=dict(rep["v"], dev=twin["a"]))
+    facts += [twin, rep]
     found = rules.run(st.Store(store.manifest, list(store.sources.values()), facts))
     rows = [f for f in found if f["rule"] == "bridge:bus-speed-vs-device-limit" and f["config"] == fx.BASE]
     assert [(r["state"], r["subject"]) for r in rows] == [("raised", ["limit:lps22hb:scl-frequency", "use:app:periph:I2C1#speed"])]

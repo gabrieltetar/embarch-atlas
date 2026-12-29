@@ -73,7 +73,7 @@ def test_a_raised_finding_carries_two_cited_sides_and_its_weakest_provenance(sto
     speed = next(f for f in store.findings if f["key"] == SPEED.format(fx.BASE))
     assert [s["value"] for s in speed["sides"]] == [Q("1 MHz"), Q("400 kHz")]
     assert speed["prov"] == "llm-verified" and speed["image"] == "img:app"
-    assert speed["premises"] == ["bridge:bus-speed-vs-device-limit", f"dev:app:{fx.BARO_NODE}", "part:hull:U4"]
+    assert speed["premises"] == ["bridge:bus-speed-vs-device-limit", f"dev:app:{fx.BARO_NODE}", "part:hull:U4", f"rep:app:{fx.BARO_NODE}"]
     pin = next(f for f in store.findings if f["key"] == LAMP.format(fx.BASE, "PB3"))
     assert [s["side"] for s in pin["sides"]] == ["firmware", "schematic"] and pin["sides"][1]["value"] == [f"pin:{G0}:PB4"]
     assert pin["premises"] == ["net:hull:LAMP_EN", "part:hull:R7", "part:hull:U1"]

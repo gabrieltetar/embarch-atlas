@@ -14,7 +14,8 @@ from embarch_atlas.factstore import store as st
 
 STORE = fx.STORES / fx.STORE_NAME
 SPEED = {"kind": "use", "where": {"v.aspect": "periph", "v.setting": "speed"}, "bind": {"$bus": "v.subject"}, "field": "v.quantity"}
-VIA = [{"kind": "dev", "where": {"v.bus": {"var": "$bus"}}, "bind": {"$part": "v.represents"}},
+VIA = [{"kind": "dev", "where": {"v.bus": {"var": "$bus"}}, "bind": {"$dev": "a"}},
+       {"kind": "rep", "where": {"v.dev": {"var": "$dev"}}, "bind": {"$part": "v.part"}},
        {"kind": "part", "where": {"a": {"var": "$part"}, "v.fitted": True}, "bind": {"$type": "v.type"}}]
 LIMIT = {"kind": "limit", "where": {"v.of": {"var": "$type"}, "v.param": {"re": "(?i)scl"}}, "field": "v.max"}
 TABLE_7 = [{"src": "src:doc:lps22hb-datasheet", "page": 14, "label": "Table 7"}]

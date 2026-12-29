@@ -69,7 +69,8 @@ def with_firmware(store: st.Store) -> st.Store:
                 add(f"use:pl1:pin:{node['label']}#{setting}", {"aspect": "pin", "subject": f"pin:{chip}:{node['label']}", "setting": setting, "basis": "read",
                     "how": "devicetree", **({"value": value, "label": use["label"]} if use else {})}, "held" if use else "absent")
     add(f"dev:pl1:{FLASH}", {"name": "flash@0", "driver": "jedec,spi-nor", "bus": f"periph:{chip}:SPI1", "address": "0x0", "select": f"pin:{chip}:PA4",
-                             "interrupts": [], "represents": "part:main:U6"})
+                             "interrupts": []})
+    add(f"rep:pl1:{FLASH}", {"dev": f"dev:pl1:{FLASH}", "part": "part:main:U6"})
     images = [dict(i, built=True) for i in store.manifest["images"]]
     sources = [*store.sources.values(), {"id": DTS, "kind": "file", "role": "dts", "root": "fw", "path": "boards/pl1/pl1.dts", "version": st.digest("pl1.dts")}]
     return st.Store(dict(store.manifest, images=images), sources, facts)

@@ -9,6 +9,7 @@ import jsonschema
 import pytest
 
 import factstore_fixture
+import factstore_translation as tl
 import factstore_zephyr_fixture as zf
 from embarch_atlas.factstore import readers, reader
 from embarch_atlas.factstore import store as st
@@ -383,3 +384,93 @@ def test_a_symbol_without_a_type_is_held_as_the_label_it_is(made, tmp_path):
     factstore_fixture.untype(t["build"] / "zephyr" / "zephyr.elf", "z_init")
     store, _ = built(t, tmp_path / "labels")
     assert fact(store, "symb:kelp:z_init")["v"]["type"] == "symbol"
+
+
+NESTED = "/soc/peripheral@50000000/i2c@c7000"
+NRF_HEADER = "#define NRF_FUN_POS 24U\n#define NRF_FUN_MSK 0xFFU\n#define NRF_PIN_POS 0U\n#define NRF_PIN_MSK 0x1FFU\n#define NRF_FUN_TWIM_SCL 11U\n#define NRF_FUN_TWIM_SDA 12U\n"
+NESTED_DTS = """
+	pin-controller {
+		compatible = "nordic,nrf-pinctrl";
+		bus_default: bus_default {
+			group1 {
+				psels = < 0xc000022 0xb000023 >;
+				bias-pull-up;
+			};
+		};
+	};
+	soc {
+		peripheral@50000000 {
+			#address-cells = < 0x1 >;
+			#size-cells = < 0x1 >;
+			ranges = < 0x0 0x50000000 0x10000000 >;
+			gpio0: gpio@842500 {
+				compatible = "nordic,nrf-gpio";
+				reg = < 0x842500 0x300 >;
+				port = < 0x0 >;
+			};
+			i2c@c7000 {
+				compatible = "nordic,nrf-twim";
+				#address-cells = < 0x1 >;
+				#size-cells = < 0x0 >;
+				reg = < 0xc7000 0x1000 >;
+				clock-frequency = < 0x61a80 >;
+				pinctrl-0 = < &bus_default >;
+				pinctrl-names = "default";
+				sensor@48 {
+					compatible = "acme,qx7781";
+					reg = < 0x48 >;
+				};
+				sensor@49 {
+					compatible = "acme,qx7781";
+					reg = < 0x49 >;
+					alert-gpios = < &gpio0 0x4 0x1 >;
+				};
+			};
+		};
+	};
+};
+"""
+
+
+def nested(t: dict, tmp_path: Path, monkeypatch) -> st.Store:
+    """The tree with a bus below another bus node, its pins in `psels`, and two identical sensors on it."""
+    build = t["build"]
+    monkeypatch.setattr(zf, "ORDS", {**zf.ORDS, NESTED: 20, f"{NESTED}/sensor@48": 21, f"{NESTED}/sensor@49": 22})
+    dts = build / "zephyr" / "zephyr.dts"
+    dts.write_text(dts.read_text().rstrip().removesuffix("};") + NESTED_DTS.lstrip("\n"))
+    (build / "zephyr" / "include" / "generated" / "zephyr" / "devicetree_generated.h").write_text(zf.generated_header())
+    zf.elf(build / "zephyr" / "zephyr.elf")
+    header = "include/zephyr/dt-bindings/pinctrl/nrf-pinctrl.h"
+    zf.write(Path(t["roots"]["zephyr"]) / header, NRF_HEADER)
+    deps = build / "zephyr" / "zephyr.dts.d"
+    deps.write_text(deps.read_text().rstrip() + f" \\\n {zf.TOP}/zephyr/{header}\n")
+    svd = t["atlas"] / "docs" / "stm32l432-svd" / "peripherals.json"
+    data = json.loads(svd.read_text())
+    for name in ("SPIM7", "TWI7", "TWIM7", "TWIS7"):
+        data["peripherals"][name] = {**data["peripherals"]["I2C1"], "base": "0x500C7000", "desc": name}
+    svd.write_text(json.dumps(data))
+    netlist = t["atlas"] / "boards" / "Top" / "netlist.json"
+    top = json.loads(netlist.read_text())
+    top["components"]["U1"]["pins"].update({"6": tl.pin("P1.02", "SDA"), "7": tl.pin("P1.03", "SCL"), "8": tl.pin("P0.04", "ALERT")})
+    for ref, strap in (("U5", "GND"), ("U6", "VCC")):
+        top["components"][ref] = tl.component({"1": tl.pin("SDA", "SDA"), "2": tl.pin("SCL", "SCL"), "3": tl.pin("ADDR", strap), "4": tl.pin("VDD", "VCC")}, mpn=tl.SENSOR_MPN)
+    top["components"].pop("U2")
+    top["nets"].update(SDA=tl.net([]), SCL=tl.net([]), ALERT=tl.net([]))
+    netlist.write_text(json.dumps(top))
+    straps = t["atlas"] / "docs" / "qx7781@B" / "records" / "strap.jsonl"
+    tl.lines(straps, [tl.record("qx7781@B", "strap", f"qx7781.strap.ADDR.{c}", pin="ADDR", condition=c, value=v) for c, v in (("GND", "0x48"), ("VDD", "0x49"))])
+    return readers.build(t["roots"], t["request"], tmp_path / "nested")
+
+
+def test_a_device_below_a_nested_bus_has_its_bus_its_address_and_its_part(tmp_path, monkeypatch):
+    store = nested(zf.make(tmp_path), tmp_path, monkeypatch)
+    assert st.check(store) == []
+    dev = fact(store, f"dev:kelp:{NESTED}/sensor@49")
+    assert (dev["v"]["bus"], dev["v"]["address"]) == (f"periph:{CHIP}:TWIM7", "0x49")
+    assert dev["v"]["interrupts"] == [f"pin:{CHIP}:P0.04"]
+    use = lambda s: fact(store, f"use:kelp:pin:{s}")["v"]["value"]
+    assert (use("P1.02#signal"), use("P1.03#signal"), use("P1.02#pull")) == ("TWIM7_SDA", "TWIM7_SCL", "up")
+    assert fact(store, "use:kelp:periph:TWIM7#speed")["v"]["quantity"] == st.quantity("400 kHz")
+    rep = {n: fact(store, f"rep:kelp:{NESTED}/sensor@{n}") for n in (48, 49)}
+    assert [rep[n]["v"].get("part") for n in (48, 49)] == ["part:top:U5", "part:top:U6"]
+    assert {"strap:qx7781:qx7781.strap.ADDR.VDD", "pad:top:U6:3", "use:kelp:pin:P1.02#signal", dev["a"]} <= set(rep[49]["premises"])

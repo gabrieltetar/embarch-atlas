@@ -457,6 +457,7 @@ def bus(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         w.hop(d["a"])
         for n in d.get("premises") or []:
             w.add(ix.state.get(n))
+        w.add(*ix.referrers(d["a"], "dev", "rep"))
         for _, part in w.linked(d["a"], "represents"):
             w.add(ix.state.get(part))
             w.hop(part)

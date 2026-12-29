@@ -1,6 +1,6 @@
 {
- "content": "aeade5494f8d346e6a49029262004c7477db4928219f9769b017934c53ae34fa",
- "contract": "3.0.0",
+ "content": "32b6f7997a25899d8c8224bc25777ba2bd336c4a09bc9ba4b68ea96bda86dfb6",
+ "contract": "3.1.0",
  "coverage": [
   {
    "kind": "part",
@@ -32,13 +32,13 @@
   }
  ],
  "files": {
-  "facts/binding.jsonl": "7fa19d82185c05c2ad6ecd963351af2f5e2b2d0cc8c8e2578c61b7ff110d2c28",
+  "facts/binding.jsonl": "7bd81272524e5f151240d790d3a12f8b6ded6e33ba1696b4bceb356d925877e5",
   "facts/board.jsonl": "3abc2b49d63a6ca13dc3b34e4747fc78bd32c106fff1a40cc105fb6efa25948e",
   "facts/code.jsonl": "a4be6b8ea2307b1c16b8172e851a383bd26649f557243d8c9b214747f8589010",
-  "facts/knowledge.jsonl": "cf0e533a58ec12ccdd501a1f82d3bdc14ef8c3ff74833e6e31f680c9876a34ec",
+  "facts/knowledge.jsonl": "349001880e86b52c302ba4f8e03017a07dda504ea95bc84040a9422e01add424",
   "facts/product.jsonl": "aa63221208d67d11d8e9dee3a9d150586e4ed6f14aa25f7d87ca7170c8b48afe",
   "facts/silicon.jsonl": "17232096b5b2a1cb158e1e3cf1e0a13be86080bbbf418bd6ff6fa7c586ec9228",
-  "findings.jsonl": "02783b09af0fb74b98f5b38b3680d4eda39d7d8611ec017fa9cdc3883812eda9",
+  "findings.jsonl": "2f4354707f2909d60f0a7056eab304b8dc09189f592b17da9097bd87c0726ed5",
   "sources.jsonl": "b4854cba6b241e6893f70019e541455844c74579eb0b26fb3d88e03478c915cb"
  },
  "hardware": [
@@ -563,10 +563,10 @@
    "version": "0.1.0"
   },
   {
-   "code": "a0d6a711fba0cd3523ec853c249b61a4906386d8d4c16389996c95739770ae71",
+   "code": "6fa32e4f11ebb07a1ec7b56ce211510e12c56b0849d412458d63f7b4a5a357b1",
    "name": "rules",
    "planes": [],
-   "version": "0.5.0"
+   "version": "0.6.0"
   }
  ],
  "state": {
@@ -605,5 +605,5 @@
   ]
  },
  "target": "product",
- "version": "fm-3.0.0-d1baf3b4"
+ "version": "fm-3.1.0-21728b19"
 }

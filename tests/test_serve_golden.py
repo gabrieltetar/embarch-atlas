@@ -16,13 +16,16 @@ GONE = {
     r"walk \w+: ": "the same walk, printed again with its steps",
     r"pad:hull:U4:6 \| .* \[CS#: chip select, tie high for I2C\]": "the text was another pin's: the pad is RES, and only the number agreed",
     r"pad:hull:U4:7 \| .* \[INT_DRDY: interrupt or data ready\]": "the pin's record has its own row, with its page and provenance",
+    r"dev:app:\S+ \| .* represents=part:": "the part a device is has a fact of its own",
     r"end: in part: power walk: no part on these nets has its pin functions": "the power walk rests on claims, and says which is missing",
 }
 NEW = {
+    r"rep:app:\S+ \| dev=": "the part a device is has a fact of its own, with its evidence and its provenance",
     r"walk \w+: .+ \| by [a-z, -]+": "every walk names its steps",
     r"walk relations: ": "about prints a thing's relations; the other lookups do when their first fact starts no walk",
     r"pad:hull:U4:[67] \| [^\[]*$": "the pad says what the schematic says, and no more",
     r"tpin:lps22hb:INT_DRDY \| ": "the pin's record has its own row, with its page and provenance",
+    r"dev:app:\S+ \| (?!.* represents=)": "the part a device is has a fact of its own",
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
 }
 RESHAPED = "findings"         # its lines were text; each is a row now, with an id, both cites, a provenance and a freshness
@@ -66,10 +69,10 @@ def test_each_difference_from_the_settled_replies_has_a_reason(before, after):
 def rows(reply: str) -> list[str]:
     """The fact rows, each once and without the pin text a pad's row carried: before, a register write was listed under its register and
     again under its field."""
-    return list(dict.fromkeys(re.sub(r" \[(CS#|INT_DRDY): .*?\]", "", x) for x in reply.splitlines() if re.match(r"[a-z]+:\S+ \| ", x)))
+    return list(dict.fromkeys(re.sub(r" \[(CS#|INT_DRDY): .*?\]| represents=\S+", "", x) for x in reply.splitlines() if re.match(r"[a-z]+:\S+ \| ", x)))
 
 
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_no_row_moved_or_changed(before, after):
     if before["tool"] != RESHAPED and not any((before["tool"], k) in REFUSED for k in before["args"]):
-        assert rows(before["reply"]) == [x for x in rows(after["reply"]) if x in rows(before["reply"]) or not x.startswith("tpin:")]
+        assert rows(before["reply"]) == [x for x in rows(after["reply"]) if x in rows(before["reply"]) or not x.startswith(("tpin:", "rep:"))]

@@ -107,7 +107,7 @@ def test_a_case_is_not_raised_by_a_finding_of_another_configuration():
 
 def test_staleness_and_the_refresh_are_scored_from_two_stores_and_the_readers_versions(scored, stores):
     t = scored["staleness"]
-    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 198, 169, 40)
+    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 199, 169, 41)
     assert (t["refreshed"], t["refresh_ok"]) == (1, 1)
     row = t["rows"][0]
     assert row["state_moved"] is True and row["missed"] == [] and row["new_facts"] == 2 and row["refresh_differing"] == []
@@ -136,7 +136,7 @@ def test_cost_is_measured_imported_or_not_measured(scored, tmp_path):
 def test_a_store_alone_still_scores(stores):
     bare = sc.score(stores, "invented")
     assert bare["needs"]["counts"] == ZERO and bare["needs"]["held_share"] is None and bare["cases"]["cases"] == 0
-    assert bare["facts"]["binding"] == {"held": 55, "gap": 5, "absent": 30, "na": 1}
+    assert bare["facts"]["binding"] == {"held": 56, "gap": 5, "absent": 30, "na": 1}
 
 
 def test_the_table_has_one_row_a_family(scored):
@@ -145,7 +145,7 @@ def test_the_table_has_one_row_a_family(scored):
     cells = [c.strip() for c in lines[2].strip("|").split("|")]
     assert cells[0] == "invented" and cells[2] == "1, 1 (1 images unbuilt)" and cells[3] == "6 of 10 (1)"
     assert cells[4] == "2 of 4 (1 with a need outside)" and cells[5] == "75; 32, 5, 2, 5, 30, 1 over 4 images" and cells[6] == "1 of 1"
-    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 169 of 198, 40; 1 of 1"
+    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 169 of 199, 41; 1 of 1"
     assert cells[11] == "yes: needs held under 80 %" and scored["short"] == {"needs": True, "bytes": False, "short": True}
 
 

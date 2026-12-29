@@ -14,7 +14,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
 
-from .. import rules
+from .. import devparts, rules
 from .. import store as st
 from ..hwimport import Hardware, hardware_configs, import_hardware
 from ..ledger import Ledger, code_hash, file_hash
@@ -98,10 +98,7 @@ def pairing(hw: Hardware | None, configs: list[dict]) -> dict:
             "basis": {"by": "importer", "text": PAIRING_TEXT, "src": hw.config_source if hw else None}}
 
 
-def fill_slots(L: Ledger, entry: Mapping[str, Any], configs: list[dict]) -> None:
-    if not entry.get("built") or not entry["pairing"].get("default"):
-        return
-    store = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())
+def fill_slots(L: Ledger, store: st.Store, entry: Mapping[str, Any]) -> None:
     said: dict[tuple[str, str], set[str]] = {}
     for f in store.select(kind="use", image=entry["id"]):
         said.setdefault((str(f["v"].get("aspect")), str(f["v"].get("subject"))), set()).add(str(f["v"].get("setting")))
@@ -127,8 +124,11 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
             got = mod.read(ctx, image)
         entry.update(got)
         entry.setdefault("identity", identity_of(image, binding))
-        L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__)), mod.PLANES)
-        fill_slots(L, entry, configs)
+        L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__), *devparts.CODE), mod.PLANES)
+        if entry.get("built") and entry["pairing"].get("default"):
+            read = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())
+            devparts.write(L, read, entry)
+            fill_slots(L, read, entry)
     entry["ic"] = st.image_config_id(entry["identity"])
     return entry
 
