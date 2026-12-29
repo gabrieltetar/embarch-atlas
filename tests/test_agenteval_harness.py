@@ -168,7 +168,7 @@ atlas_dir = "{t["atlas"]}"
 atlas = "{t["atlas_id"]}"
 python = "{sys.executable}"
 atlas_src = "{REPO / "src"}"
-skill = "{REPO / "skills" / "atlas-use" / "SKILL.md"}"
+skill = "{REPO / "plugin" / "skills" / "atlas-use" / "SKILL.md"}"
 
 [sample]
 name = "pl1"
