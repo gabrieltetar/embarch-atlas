@@ -34,8 +34,10 @@ Detectors, first match wins per field:
 from __future__ import annotations
 
 import datetime as _dt
+import functools
 import gzip
 import hashlib
+import importlib.metadata
 import re
 import subprocess
 import sys
@@ -513,6 +515,36 @@ def inventory_pdf(path: Path, override: str | None = None, text_cache: Path | No
     return rec
 
 
+@functools.lru_cache(maxsize=1)
+def reader_digest() -> str:
+    """Of the code and the tools that decide what a PDF's entry says."""
+    h = hashlib.sha256()
+    for name in ("inventory.py", "pdftext.py", "project.py", "common.py"):
+        h.update((Path(__file__).parent / name).read_bytes())
+    tool = subprocess.run(["pdftotext", "-v"], capture_output=True, text=True)
+    h.update(f"{tool.stderr}{importlib.metadata.version('pymupdf')}".encode())
+    return h.hexdigest()
+
+
+def pdf_entry(path: Path, override: str | None, cache: Path | None) -> dict[str, Any]:
+    """`inventory_pdf`, or what it said of the same bytes under the same name, kept beside the page text."""
+    if cache is None:
+        return inventory_pdf(path, override)
+    kept = cache.with_name(cache.name.removesuffix(".txt.gz") + ".json")
+    name, held = f"{path.name} as {override}", {}
+    if cache.is_file() and kept.is_file():
+        try:
+            held = common.read_json(kept)
+        except ValueError:
+            pass
+    entries = held["entries"] if held.get("reader") == reader_digest() else {}
+    if name in entries:
+        return entries[name]
+    entry = inventory_pdf(path, override, cache)
+    common.write_json(kept, {"reader": reader_digest(), "entries": {**entries, name: entry}})
+    return entry
+
+
 def _docx_title(path: Path) -> str | None:
     """A Word file's title from `docProps/core.xml`; a `.doc` has no such part."""
     try:
@@ -617,7 +649,7 @@ def inventory_file(path: Path, rel: str, overrides: dict[str, dict[str, Any]] | 
     ext = path.suffix.lower()
     if ext == ".pdf":
         cache = text_cache_path(atlas_dir, rec["sha256"]) if atlas_dir else None
-        rec.update(inventory_pdf(path, override, cache))
+        rec.update(pdf_entry(path, override, cache))
     elif ext in (".xlsx", ".xlsm", ".xls", ".csv", ".ods"):
         rec.update(inventory_spreadsheet(path))
     elif ext in (".md", ".txt", ".rst"):
@@ -794,7 +826,8 @@ def _prune_text_cache(atlas_dir: Path, docs: list[dict[str, Any]], also: set[str
     keep = {text_cache_path(atlas_dir, d["sha256"]).name for d in docs}
     keep |= {text_cache_path(atlas_dir, sha).name for sha in also}
     folder = Path(atlas_dir) / "inventory" / TEXT_DIR
-    for f in folder.glob("*.txt.gz") if folder.is_dir() else []:
+    keep |= {name.removesuffix(".txt.gz") + ".json" for name in keep}
+    for f in [*folder.glob("*.txt.gz"), *folder.glob("*.json")] if folder.is_dir() else []:
         if f.name not in keep:
             f.unlink()
 

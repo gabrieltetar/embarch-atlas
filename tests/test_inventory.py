@@ -530,3 +530,19 @@ def test_the_header_form_does_not_match_prose():
     assert d["rev"] is None and d["doc_no"] is None
     two_lines = inv.detect_ids("datasheet", {}, ["Cell\nREV. B\nDOC NO. 7-2\n"])
     assert (two_lines["rev"], two_lines["doc_no"]) == ("B", "7-2")
+
+
+def test_a_pdf_is_read_again_only_when_it_its_name_or_the_reader_changed(world, monkeypatch):
+    adir, root = world
+    first = inv.run(adir, root)
+    read = []
+    real = inv.inventory_pdf
+    monkeypatch.setattr(inv, "inventory_pdf", lambda path, *a: read.append(path.name) or real(path, *a))
+    assert inv.run(adir, root)["documents"] == first["documents"] and read == []
+    pdf = next(p for p in root.rglob("*.pdf"))
+    pdf.rename(pdf.with_name("renamed.pdf"))
+    inv.run(adir, root)
+    assert read == ["renamed.pdf"]
+    read.clear()
+    monkeypatch.setattr(inv, "reader_digest", lambda: "another")
+    assert inv.run(adir, root)["documents"] and len(read) == len(list(root.rglob("*.pdf")))
