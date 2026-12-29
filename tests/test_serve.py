@@ -11,7 +11,7 @@ import pytest
 import factstore_fixture as fx
 from states_fixture import rehash
 from embarch_atlas.factstore.ledger import file_hash
-from embarch_atlas.serve import hook, lookups, maps, server, tools
+from embarch_atlas.serve import lookups, maps, server, tools
 from embarch_atlas.serve import stores as stores_mod
 
 FILES = {
@@ -203,27 +203,6 @@ def test_aliases_resolve_a_label_the_repository_cannot(tmp_path):
     repo, stores, head = make(tmp_path, at_head=False)
     state = stores_mod.select(stores_mod.load_all(stores), repo, {OTHER_COMMIT: head})
     assert state.matched and state.label == OTHER_COMMIT
-
-
-def test_the_hook_denies_once_per_kind_then_passes(tmp_path):
-    stores = tmp_path / "stores"
-    stores.mkdir()
-    read_pdf = {"tool_name": "Read", "tool_input": {"file_path": "/x/hardware/hull-schematic-A.pdf"}}
-    first = hook.decide(read_pdf, stores)
-    assert first["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "`part`, `net` or `search`" in first["hookSpecificOutput"]["permissionDecisionReason"]
-    assert hook.decide(read_pdf, stores) is None
-    bash = {"tool_name": "Bash", "tool_input": {"command": "grep LAMP build/zephyr/zephyr.dts"}}
-    assert hook.decide(bash, stores)["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert hook.decide({"tool_name": "mcp__embarch-atlas__about", "tool_input": {}}, stores) is None
-    assert hook.decide({"tool_name": "Read", "tool_input": {"file_path": "/x/app/src/beacon.c"}}, stores) is None
-
-
-def test_the_hook_passes_after_a_miss(tmp_path):
-    stores = tmp_path / "stores"
-    stores.mkdir()
-    (stores / "misses.jsonl").write_text('{"end": "not covered: x"}\n')
-    assert hook.decide({"tool_name": "Read", "tool_input": {"file_path": "build/zephyr/.config"}}, stores) is None
 
 
 def test_maps_name_boards_chip_images_documents_and_fit_their_budget(tmp_path):
