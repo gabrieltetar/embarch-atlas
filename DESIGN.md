@@ -4038,6 +4038,33 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### Firmware states (`states.py`)
+
+`<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or
+`<commit12>+<8 hex>` for a tree with edits: a digest of every file that differs from the commit. The atlas's folder and build folders
+are no part of a tree. `<target>@hardware` holds the boards and documents of a target nobody has built; its image says it is not built.
+
+**Two ways, one result.** `load --build-dir` makes the store of a finished build of the EmbArch build tool. `states build <commit>`
+builds a commit in a worktree of its own, then loads that folder the same way. Both write the same `store.json` and hashed files: the
+identity leaves out the build folder, the flags the tool adds and the order of the rest. Addresses in the image are the same only where
+the build is reproducible across folders. A dirty tree is loaded, never built. A load is refused when a file the build read, or an
+edited one, changed after `started_at` (`finished_at` without it), or when the build is of no target in `atlas.toml`.
+
+**The pick** (`serve/stores.py`), one store, never a mix: the working tree's by content, so an edit committed after its build stays
+covered; else the commit's; else the last of another edit at that commit; else not covered, naming the build that would load it, or why
+the last load failed, and the last store loaded serves its hardware. Of two targets at one state, the last loaded. Freshness is per
+fact. A store its check refuses ends not covered with its first error; the pick does not go on to another state.
+
+**Beside a store**: `loaded.json` (the build it came from), and for Zephyr `build/`, the text files of the build the freshness check
+reads, since the next build writes over the folder. Neither is in the content hash.
+
+**Beside the stores**: `.cache/` holds the index and freshness entries the next server starts from, and the verdict of the check under
+the hash of the store's files and of the code that judges them, so a start hashes and does not check. An index built twice has the same bytes.
+`failed.json` holds why the last load failed.
+
+**Eviction**, after each load: the 8 stores loaded last stay, and any store a checkout of the repository answers from, and any with a
+`signed.json`, which whoever signs a report that cites the store puts there.
+
 ### Who owns which file
 
 Paths are under `src/embarch_atlas/`, unless they start with a top folder. A package edits its own files and their tests. A change to a
@@ -4055,7 +4082,7 @@ P1 file is a contract change and goes in alone.
 | P8 mismatch | `factstore/{rules,probe}.py`, `serve/findings.py`, `waivers.py`, `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 
-`states.py`, `label.py`, `labelhook.py` and `relay.py` are stubs today: signatures, and the verbs `states`, `relay` and `label-hook`, which say
+`label.py`, `labelhook.py` and `relay.py` are stubs today: signatures, and the verbs `relay` and `label-hook`, which say
 "not built yet" and exit 1. The plugin already runs `label-hook` after each atlas call and at the end of a turn. Until P6 that is an
 error line Claude Code shows and does not act on.
 

@@ -11,7 +11,7 @@ from embarch_atlas import cli
 HOOKS = json.loads((Path(__file__).resolve().parents[1] / "plugin" / "hooks" / "hooks.json").read_text())["hooks"]
 
 
-@pytest.mark.parametrize("argv", [["states"], ["states", "check"], ["relay", "draft"], ["relay", "answer"], ["relay", "rates"], ["label-hook"]])
+@pytest.mark.parametrize("argv", [["relay", "draft"], ["relay", "answer"], ["relay", "rates"], ["label-hook"]])
 def test_a_stub_says_it_is_not_built_and_fails_without_blocking(argv, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO('{"hook_event_name": "Stop"}'))
     assert cli.main(argv) == 1      # 2 would block the call or the end of the turn
