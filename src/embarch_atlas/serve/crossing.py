@@ -12,6 +12,7 @@ NET_PADS = 32
 SUPPLY_ROLES = ("rail", "supply", "power", "ground")
 UNRECORDED_SHOWN = 4
 STOPS_SHOWN = 6
+WHEN_CHARS = 60
 
 
 @dataclass
@@ -30,6 +31,7 @@ class Crossing:
     near: dict
     far: dict
     used: list[dict]
+    when: str = ""      # the conditions the records put on this path, which do not change where it goes
 
     @property
     def key(self) -> tuple:
@@ -43,7 +45,7 @@ class Crossing:
 
     def line(self) -> str:
         return (f"cross signal: {self.near['v']['net']} at {self.near['a']}{named(self.near)} -> through {self.part['a']} -> "
-                f"{self.far['a']}{named(self.far)} at {self.far['v']['net']}, two nets | {self.rec['a']} | {render.cites(self.rec)} | "
+                f"{self.far['a']}{named(self.far)} at {self.far['v']['net']}, two nets{said(self.when)} | {self.rec['a']} | {render.cites(self.rec)} | "
                 f"{render.weakest(self.facts())}")
 
 
@@ -61,6 +63,10 @@ class Stop:
     def line(self) -> str:
         cite = f" | {self.rec['a']} | {render.cites(self.rec)} | {render.prov(self.rec)}" if self.rec else ""
         return f"stop signal: {self.text()}{cite}"
+
+
+def said(when: str) -> str:
+    return f", when {when}" if when else ""
 
 
 def norm(x: Any) -> str:
@@ -161,6 +167,22 @@ def not_followed(ix: Index, net: str) -> str | None:
     return f"{net} has {pads} pads, over the {NET_PADS} a crossing follows" if pads > NET_PADS else None
 
 
+def goes_one_way(mine: End, other: End, pairs: list[list[End]]) -> bool:
+    """Whether a condition on this pair says only if the signal passes, not where: over all the part's records each end has one partner."""
+    def one_partner(end: End) -> bool:
+        return len({b.pad["a"] if b.pad else norm(b.token) for x in pairs for a, b in (x, x[::-1])
+                    if end.pad["a"] in ([a.pad["a"]] if a.pad else a.near)}) == 1
+    return mine.pad is not None and other.pad is not None and one_partner(mine) and one_partner(other)
+
+
+def joined(found: list[Crossing]) -> Crossing:
+    """The records of one pair of pads as one crossing: every condition is shown and its record counts in the label."""
+    first, *rest = sorted(found, key=lambda c: not c.when)
+    first.used = first.used + [f for c in rest if c.when for f in (c.rec, *c.used)]
+    first.when = "; ".join(dict.fromkeys(c.when for c in (first, *rest) if c.when))
+    return first
+
+
 def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
     part = ix.state.get(str(pad["v"].get("part")))
     if part is None or part["a"] in ix.mcu_parts() or part["v"].get("chip"):
@@ -174,32 +196,29 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
     near_why = not_followed(ix, pad["v"]["net"])
     pairs: dict[str, list[Crossing]] = {}
     stops: list[Stop] = []
-    closed: set[str] = set()
-    for rec in sorted(recs, key=lambda r: (-render.rank(render.prov(r)), r["a"])):
-        ends = [resolve_end(str(rec["v"].get(k)), pads, tpins) for k in ("from", "to")]
+    recs.sort(key=lambda r: (-render.rank(render.prov(r)), r["a"]))
+    resolved = [[resolve_end(str(rec["v"].get(k)), pads, tpins) for k in ("from", "to")] for rec in recs]
+    for rec, ends in zip(recs, resolved):
         for mine, other in (ends, ends[::-1]):
             if pad["a"] not in mine.near or mine.pad is not None and mine.pad["a"] != pad["a"]:
                 continue
             why = None
             if near_why:
                 why = f"{near_why}, not crossed from"
-            elif rec["v"].get("when"):
-                why = f"the pair with pin {other.token} holds on a condition: {render.short(rec['v']['when'])}"
-                if other.pad is not None:
-                    closed.add(other.pad["a"])
             elif mine.pad is None or other.pad is None:
                 why = f"the pair with pin {other.token} is not followed: {mine.why or other.why}"
+            elif rec["v"].get("when") and not goes_one_way(mine, other, resolved):
+                why = f"which pin it pairs with depends on a condition: pin {other.token} when {render.short(rec['v']['when'])}"
             elif part["v"].get("fitted") is not True:
                 why = "the part is not fitted" if part["v"].get("fitted") is False else "the store does not say the part is fitted"
             if why:
                 stops.append(Stop(part, pad, why, rec, gap=not near_why and part["v"].get("fitted") is not False))
             elif other.pad["a"] != pad["a"]:
-                pairs.setdefault(other.pad["a"], []).append(Crossing(part, rec, pad, other.pad, mine.used + other.used))
+                pairs.setdefault(other.pad["a"], []).append(Crossing(part, rec, pad, other.pad, mine.used + other.used,
+                                                                       render.short(rec["v"].get("when") or "", WHEN_CHARS)))
     out = []
     for far, found in pairs.items():
-        if far in closed:       # another record puts a condition on the same two pads, and its stop says so
-            continue
-        c = found[0]
+        c = joined(found)
         net = c.far["v"].get("net")
         if not net:
             marked = ", marked no-connect on the sheet" if c.far["v"].get("no_connect") is True else ""

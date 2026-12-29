@@ -187,7 +187,10 @@ Field notes:
     with the package. Use the number only for a pin the datasheet gives no name. Write a `pin` record
     for each end too, with its numbers.
   - `when` is the condition the page puts on the path, as printed (`OE = H`, `S = L`). Leave it out
-    only when the page states none: an enable or select input is a condition, and the walk stops at it.
+    only when the page states none: an enable or select input is a condition. The walk crosses a pair
+    whose two pins have no other partner and prints its condition; where a pin has several partners
+    (a switch, a multiplexer) it stops and names the condition. So write **every** pair of such a
+    part: with one position recorded, the walk would take it for the only path.
   - `p` and `q` are the page and the words that state this pair, for each record on its own. A pair
     read off a drawing is `src: figure` and stays `llm-unverified` until the second look.
   - The order of the two pins says nothing of direction; that is the `dir` of their `pin` records.

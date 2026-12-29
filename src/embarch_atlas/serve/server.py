@@ -11,7 +11,7 @@ from typing import Any, Mapping, TextIO
 
 from . import answer as ans
 from . import cache as cache_mod
-from . import frozen, index, lookups, tools
+from . import crossing, frozen, index, lookups, tools
 from . import stores as stores_mod
 from .fresh import Freshness
 from .view import Index
@@ -176,7 +176,7 @@ def connected_row(ix: Index, args: Mapping[str, Any], a: ans.Answer) -> str:
         return f"connected: {b} is on {direct['v']['net']}"
     net = hit[0]["v"]["net"]
     through = next((w.far[net] for w in a.ran if net in w.far), None)
-    return f"connected: {b} is on {net}" + (f", another net, reached through {through.part['a']}" if through else "")
+    return f"connected: {b} is on {net}" + (f", another net, reached through {through.part['a']}{crossing.said(through.when)}" if through else "")
 
 
 def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:

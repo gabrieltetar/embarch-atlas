@@ -94,16 +94,34 @@ def test_a_pad_no_record_names_is_a_stated_stop(ask):
     assert marked(out, "stop") == ["stop signal: part:hull:U7 pad 4 (OE): none of the part's pass-through records names this pad"]
 
 
-def test_a_conditional_pair_stops_and_says_the_condition(ask):
-    out = ask(shifter([pair("A1", "B1", when="OE is high"), PAIRS[1]]), "REED_LV")
-    why = "part:hull:U7 pad 1 (A1): the pair with pin B1 holds on a condition: OE is high"
-    assert marked(out, "stop") == [f"stop signal: {why} | tpass:rungshift:A1.B1 | {DS} p3 | llm-verified"]
-    assert marked(out, "cross") == [] and "REED_HV" not in out and f"end: in part: signal walk: stops at {why} (logged)" in out
+@pytest.mark.parametrize("start", ["REED_LV", "REED_HV"])
+def test_a_condition_on_a_pair_with_no_other_partner_is_printed_and_crossed(ask, start):
+    out = ask(shifter([pair(a, b, when="OE = high") for a, b in CHANNELS]), start)
+    assert len(marked(out, "cross")) == 1 and ", two nets, when OE = high | tpass:rungshift:A1.B1 | " in marked(out, "cross")[0]
+    assert walked(out).endswith(" | when OE = high") and marked(out, "stop") == [] and "end: answered\n" in out
 
 
-def test_two_records_of_one_pair_where_one_has_a_condition_do_not_cross(ask):
-    out = ask(shifter([pair("A1", "B1"), pair("B1", "A1", when="OE is high", name="again")]), "REED_LV")
-    assert marked(out, "cross") == [] and "OE is high" in marked(out, "stop")[0] and "REED_HV" not in out
+SWITCH = [pair("A1", "B1", when="S = L"), pair("A1", "B2", when="S = H")]
+
+
+@pytest.mark.parametrize("start, said", [
+    ("REED_LV", ["pad 1 (A1): which pin it pairs with depends on a condition: pin B1 when S = L", "pin B2 when S = H"]),
+    ("REED_HV", ["pad 5 (B1): which pin it pairs with depends on a condition: pin A1 when S = L"])])
+def test_a_switch_stops_from_either_side_and_names_the_condition(ask, start, said):
+    out = ask(shifter(SWITCH), start)
+    assert marked(out, "cross") == [] and len(marked(out, "stop")) == len(said) and "when" not in walked(out)
+    assert all(x in s for x, s in zip(said, marked(out, "stop"))) and "end: in part: signal walk: stops at part:hull:U7" in out
+
+
+def test_a_switch_position_this_package_lacks_still_counts_as_a_partner(ask):
+    out = ask(shifter([SWITCH[0], pair("A1", "B9", when="S = H")]), "REED_LV")
+    assert marked(out, "cross") == [] and "depends on a condition: pin B1 when S = L" in marked(out, "stop")[0]
+
+
+def test_two_records_of_one_pair_are_one_crossing_with_the_condition_and_the_weaker_label(ask):
+    out = ask(shifter([pair("A1", "B1"), pair("B1", "A1", when="OE = high", name="again", prov="proposed")]), "REED_LV")
+    got = marked(out, "cross")
+    assert len(got) == 1 and "when OE = high | tpass:rungshift:again" in got[0] and got[0].endswith("| proposed")
 
 
 @pytest.mark.parametrize("start", ["REED_LV", "REED_HV", "RUNG_OE"])

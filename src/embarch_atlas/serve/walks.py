@@ -40,7 +40,8 @@ class Walk:
             self.path.append(address)
 
     def line(self) -> str:
-        return f"walk {self.name}: " + " > ".join(self.path) if self.path else f"walk {self.name}: none"
+        when = "; ".join(dict.fromkeys(c.when for c in self.crossed if c.when))
+        return f"walk {self.name}: " + (" > ".join(self.path) or "none") + (f" | when {when}" if when else "")
 
 
 def visible(f: Mapping[str, Any], image: str | None) -> bool:
