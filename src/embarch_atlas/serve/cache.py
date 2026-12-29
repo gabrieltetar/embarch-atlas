@@ -129,8 +129,8 @@ def refusal(root: Path, load: Callable[[], st.Store]) -> str | None:
     return reason
 
 
-def view_key(store: st.Store, matched: bool) -> str:
-    return st.digest(st.canon([code_key(), matched, store_key(store.root)]))
+def view_key(stores: Iterable[st.Store], matched: bool) -> str:
+    return st.digest(st.canon([code_key(), matched, [store_key(s.root) for s in stores]]))
 
 
 def view_path(folder: Path, key: str) -> Path:
@@ -139,13 +139,15 @@ def view_path(folder: Path, key: str) -> Path:
 
 def save_view(folder: Path, state: stores_mod.State, ix: Index) -> Path:
     """The state and its index, the same bytes for the same store: names and sets are written sorted, and what the pick says is left out."""
-    key = view_key(state.primary, state.matched)
+    key = view_key(state.stores, state.matched)
     sets = {name: {k: sorted(x[k]) for k in sorted(x)} for name, x in vars(ix).items()
             if isinstance(x, dict) and any(isinstance(v, set) for v in x.values())}
-    bare_store = copy.copy(state.primary)
-    bare_store.root, bare_store.cost, bare_store.build = None, {}, {}
+    bare_stores = [copy.copy(s) for s in state.stores]
+    for s in bare_stores:
+        s.root, s.cost, s.build = None, {}, {}
     bare, plain = copy.copy(state), copy.copy(ix)
-    bare.names, bare.stores, bare.head, bare.label, bare.held_labels, bare.why = [], [bare_store], None, "", [], None
+    bare.names, bare.stores, bare.head, bare.label, bare.held_labels, bare.why = [], bare_stores, None, "", [], None
+    bare.without = []
     plain.state = bare
     vars(plain).update({name: None for name in sets})
     path = view_path(folder, key)
@@ -155,11 +157,10 @@ def save_view(folder: Path, state: stores_mod.State, ix: Index) -> Path:
 
 def load_view(folder: Path, p: stores_mod.Pick, held: Mapping[str, st.Store]) -> tuple[stores_mod.State, Index] | None:
     """A saved view. One is saved only of a store that passed its check, and its key holds the store's bytes and the check's code."""
-    store = held[p.names[0]]
-    key = view_key(store, p.matched)
+    key = view_key([held[n] for n in p.names], p.matched)
     path = view_path(folder, key)
     if not path.is_file():
-        warn(f"no view entry {path.name} for the store {p.names[0]} as it is now; building the index in memory")
+        warn(f"no view entry {path.name} for the store {", ".join(p.names)} as it is now; building the index in memory")
         return None
     try:
         got = pickle.loads(path.read_bytes())
@@ -172,8 +173,10 @@ def load_view(folder: Path, p: stores_mod.Pick, held: Mapping[str, st.Store]) ->
     ix = got["index"]
     vars(ix).update({name: {k: set(v) for k, v in x.items()} for name, x in got["sets"].items()})
     state = ix.state
-    state.primary.root, state.primary.build = store.root, st.read_json(Path(store.root) / st.BUILD)
+    for s, name in zip(state.stores, p.names):
+        s.root, s.build = held[name].root, st.read_json(Path(held[name].root) / st.BUILD)
     state.names, state.head, state.label, state.held_labels, state.why = list(p.names), p.head, p.label, list(p.held_labels), p.why
+    state.without = list(p.without)
     return state, ix
 
 
@@ -437,16 +440,16 @@ def build(a: argparse.Namespace) -> dict:
     if state is None:
         raise SystemExit(f"no fact store the check passes under {srv.stores_dir}")
     out = {"view": str(save_view(a.out, state, Index(state)))}
-    [(path, entry)] = build_fresh(a.out, [(state.primary, srv.fresh.roots(state.primary))])
+    made = build_fresh(a.out, [(s, srv.fresh.roots(s)) for s in state.stores])
     out["fresh"] = [{"entry": str(path), "files": sum(len(t) for t in entry["trees"].values()),
-                     "outside": {k: len(v) for k, v in entry["outside"].items()}, "error": entry["error"]}]
+                     "outside": {k: len(v) for k, v in entry["outside"].items()}, "error": entry["error"]} for path, entry in made]
     out["build_s"], out["build_cpu_s"] = round(time.monotonic() - t0, 2), round(time.process_time() - c0, 2)
     return out
 
 
-def prune(folder: Path, keep: int, verdicts: int) -> None:
+def prune(folder: Path, keep: int, verdicts: int, targets: int = 1) -> None:
     """Keep the newest entries of each kind: an entry holds nothing a server cannot make again."""
-    for kind, keep in ((VIEW_DIR, keep), (FRESH_DIR, keep), (CHECK_DIR, verdicts)):
+    for kind, keep in ((VIEW_DIR, keep), (FRESH_DIR, keep * targets), (CHECK_DIR, verdicts)):
         entries = sorted((Path(folder) / kind).glob("*"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
         for path in entries[keep:]:
             path.unlink(missing_ok=True)

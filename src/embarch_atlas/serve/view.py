@@ -169,7 +169,7 @@ class Index:
 
     def mcu_parts(self) -> list[str]:
         if self._mcu is None:
-            imgs = self.state.primary.manifest.get("images") or [] if self.state.primary else []
+            imgs = self.state.all_images()
             self._mcu = sorted({i["part"] for i in imgs if i.get("part")})
         return self._mcu
 
@@ -178,7 +178,7 @@ class Index:
         if part not in self.mcu_parts():
             return None
         stated = ((self.state.get(part) or {}).get("v") or {}).get("chip")
-        built = {i["chip"] for i in self.state.primary.manifest["images"] if i.get("part") == part and i.get("chip")}
+        built = {i["chip"] for i in self.state.all_images() if i.get("part") == part and i.get("chip")}
         return stated or (built.pop() if len(built) == 1 else None)
 
     def chips(self) -> list[str]:

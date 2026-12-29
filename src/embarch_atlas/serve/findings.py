@@ -47,7 +47,7 @@ def finding_row(store: st.Store, g: Mapping[str, Any], held: list[dict], severit
     v.update({k: side_text(s) for k, s in zip(("a", "b"), sides)})
     v.update(why=g.get("reason"), of=None, about=",".join(g["subject"]) if not sides else None, by=",".join(g.get("fixed_by") or []),
              waiver=by and f"{by.waiver['by']} {by.waiver['on']}: {by.waiver['text']}", since=by and by.lapsed, config=None if everywhere else ",".join(sorted(configs)))
-    row = {"a": identity(g), "kind": "finding", "v": v, "status": "not-run" if state == "not-run" else "held", "prov": g.get("prov"), "state": state,
+    row = {"a": identity(g), "key": g["key"], "kind": "finding", "v": v, "status": "not-run" if state == "not-run" else "held", "prov": g.get("prov"), "state": state,
            "cites": [c for s in sides for c in cite_of(store, s, g["config"])], "scope": {"image": g.get("image"), "configs": None},
            "premises": sorted({*(s["fact"] for s in sides if s["fact"]), *(g.get("premises") or [])}), "severity": severity, "here": active in configs}
     searched = sorted({x for s in sides for x in (s.get("absent") or {}).get("searched", [])})
@@ -58,7 +58,7 @@ def merged(rows: list[Mapping[str, Any]], active: str | None) -> list[tuple[Mapp
     """One row for a finding that stands alike in several configurations, the active one's, with the names of the others."""
     groups: dict[str, list[Mapping[str, Any]]] = {}
     for g in sorted(rows, key=lambda g: (g["config"] != active, g["key"])):
-        groups.setdefault(st.canon([g["rule"], g["subject"], g["state"], g.get("sides"), g.get("reason")]), []).append(g)
+        groups.setdefault(st.canon([g["rule"], g.get("image"), g["subject"], g["state"], g.get("sides"), g.get("reason")]), []).append(g)
     return [(x[0], [g["config"] for g in x[1:]]) for x in groups.values()]
 
 
@@ -67,9 +67,9 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     a = Answer("findings", {"scope": scope}, image=image)
     if not fw_guard(ix, a):
         return a
-    store, active = ix.state.primary, ix.state.config()
+    active = ix.state.config(image)
     rows = [g for g in ix.state.findings if image in (None, g.get("image")) or g.get("image") is None]
-    held = formats.rows(atlas_of(store), waivers.NAME) if store.root is not None else []
+    held = formats.rows(atlas_of(ix.state.primary), waivers.NAME) if ix.state.primary.root is not None else []
     waived = {w["finding"] for w in held}       # a waiver holds for one configuration, so a finding with one stands alone
     found = [(g, []) for g in rows if g["key"] in waived] + merged([g for g in rows if g["key"] not in waived], active)
     s = str(scope or "").strip()
@@ -83,7 +83,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
                 return True
             return low in str(g.get("rule", "")).lower() or low in str(g.get("key", "")).lower() or low == identity(g)
         found = [(g, also) for g, also in found if hit(g)]
-    made = [finding_row(store, g, held, waivers.severity(g["rule"], held), also, active) for g, also in found]
+    made = [finding_row(ix.state.store_of(g), g, held, waivers.severity(g["rule"], held), also, active) for g, also in found]
     made.sort(key=lambda r: (ORDER.index(r["state"]), not r["here"], SEVERITIES.index(r["severity"]), next(iter(r["v"].values())), r["a"]))
     idle = [r for r in made if r["state"] == "not-run" and not r["premises"] and not r["v"]["about"]]
     a.rows = [r for r in made if r not in idle] if len(idle) > 1 else made

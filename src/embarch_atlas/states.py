@@ -368,7 +368,7 @@ def log(text: str) -> None:
 # ---------------------------------------------------------------- picking, checking, evicting
 
 def pick(atlas_dir: Path, repo: Path) -> Path | None:
-    """The store that answers for the repository as it is now, or None."""
+    """The store that answers for the repository as it is now, or None; of several targets', the one loaded last."""
     p = stores_mod.pick(stores_mod.load_manifests(root_of(atlas_dir)), Path(repo))
     return folder(atlas_dir, p.names[0]) if p is not None and p.matched else None
 
@@ -393,7 +393,7 @@ def evict(atlas_dir: Path, keep: int = KEEP, repo: Path | None = None) -> list[P
     ad = Path(atlas_dir)
     repo = Path(repo or project.fw_dir(ad, config_of(ad)))
     held = stores_mod.load_manifests(root_of(ad))
-    used = {p.names[0] for p in (stores_mod.pick(held, tree) for tree in checkouts(repo) if tree.is_dir()) if p is not None}
+    used = {n for p in (stores_mod.pick(held, tree) for tree in checkouts(repo) if tree.is_dir()) if p is not None for n in p.names}
     order = sorted(held, key=lambda n: ((held[n].root / st.MANIFEST).stat().st_mtime_ns, n), reverse=True)
     gone = [held[n].root for n in order[keep:] if n not in used and not (held[n].root / SIGNED).is_file()]
     for path in gone:
@@ -422,7 +422,8 @@ def after_load(ad: Path, store: Path, repo: Path) -> str:
         cache.build(cache.parser().parse_args(["--stores", str(root_of(ad)), "--repo", str(repo), "--out", str(held)]))
     except (OSError, ValueError, SystemExit) as e:
         log(f"no index was left for the next server: {e}")
-    cache.prune(held, KEEP_CACHED, KEEP * 2)
+    loaded = stores_mod.load_manifests(root_of(ad))
+    cache.prune(held, KEEP_CACHED, max(KEEP, len(loaded)) * 2, max(1, len(stores_mod.by_target(loaded))))
     from . import steer
     steer.write_boundary(store, repo)
     return said
@@ -444,7 +445,7 @@ def cmd_states(args) -> int:
             print("\n".join(f"evicted {p.name}" for p in evict(ad, KEEP, repo)) or "nothing to evict")
         elif args.action == "pick":
             p = stores_mod.pick(stores_mod.load_manifests(root_of(ad)), repo)
-            print(p.names[0] if p and p.matched else f"not covered: {p.why if p else 'no store is loaded'}")
+            print("\n".join(p.names) if p and p.matched else f"not covered: {p.why if p else 'no store is loaded'}")
         else:
             refused = 0
             for name, root in stores_mod.store_dirs(root_of(ad)).items():

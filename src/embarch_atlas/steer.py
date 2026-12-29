@@ -113,16 +113,26 @@ def commit_of(store: Path) -> str | None:
     return next((r.get("commit") for r in state.get("roots") or [] if r.get("role") == "firmware"), None) or state.get("label")
 
 
-def pick(stores: Path, repo: Path) -> tuple[Path, bool] | None:
-    """The store loaded last for the commit checked out, else the store loaded last: its hardware still holds."""
+def target_of(store: Path) -> str:
+    named, _, _ = store.name.rpartition("@")
+    return named or str(json.loads((store / "store.json").read_bytes()).get("target") or "")
+
+
+def picks(stores: Path, repo: Path) -> list[tuple[Path, bool]]:
+    """The store loaded last of each target for the commit checked out, else the store loaded last: its hardware still holds."""
     held = sorted((p.parent for p in stores.glob("*/store.json") if not p.parent.name.startswith(".")),
                   key=lambda s: ((s / "store.json").stat().st_mtime_ns, s.name), reverse=True)
     head = head_of(repo) if held else None
+    found: dict[str, Path] = {}
     for store in held if head else ():
         commit = commit_of(store)
         if commit and head.startswith(commit):
-            return store, True
-    return (held[0], False) if held else None
+            found.setdefault(target_of(store), store)
+    return [(store, True) for store in found.values()] or [(store, False) for store in held[:1]]
+
+
+def pick(stores: Path, repo: Path) -> tuple[Path, bool] | None:
+    return next(iter(picks(stores, repo)), None)
 
 
 # ---------------------------------------------------------------- the boundary: what one store answers for
@@ -856,19 +866,18 @@ def denial(hit: Hit, tool: str) -> str:
     return f"{DENIED}; {hit.lookup} answers this{more}. A repeat passes{', to edit it' if hit.row == 'source' and tool == 'Read' else ''}."
 
 
-def boundary_of(stores: Path, repo: Path) -> Boundary | None:
-    """The boundary to judge by: none without a store, for one its check refuses, or while it is being made."""
-    picked = pick(stores, repo)
-    if picked is None:
-        return None
-    try:
-        b = Boundary(*picked)
-        if b.head["signature"] == signature(picked[0]):
-            return None if b.head["refused"] else b
-    except (OSError, ValueError, KeyError):
-        pass
-    prepare(picked[0], repo)
-    return None
+def boundaries_of(stores: Path, repo: Path) -> Iterator[Boundary]:
+    """The boundaries to judge by, one a target: none without a store, for one its check refuses, or while it is being made."""
+    for store, matched in picks(stores, repo):
+        try:
+            b = Boundary(store, matched)
+            if b.head["signature"] == signature(store):
+                if not b.head["refused"]:
+                    yield b
+                continue
+        except (OSError, ValueError, KeyError):
+            pass
+        prepare(store, repo)
 
 
 def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
@@ -899,11 +908,15 @@ def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> s
         if re.search(r"\b(curl|wget)\b", command) else []
     if not looks and not urls:
         return None
-    b = boundary_of(stores, repo)
-    if b is None:
+    judged, hit, look = False, None, None
+    for b in boundaries_of(stores, repo):
+        judged = True
+        found = find(b, repo, looks)
+        hit, look = found if found else (web_hit(b, urls), None)
+        if hit:
+            break
+    if not judged:
         return None
-    found = find(b, repo, looks)
-    hit, look = found if found else (web_hit(b, urls), None)
     if hit is None:
         for path in {p for x in looks for p in x.paths if p.lower().endswith(".pdf") and os.path.isfile(p)}:
             session.add("not held", target=path)

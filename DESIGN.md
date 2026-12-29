@@ -4176,10 +4176,16 @@ outside the repository, `path`; and per binding
 is refused. It is also refused for an STM32Cube target whose HAL lies outside the repository: that reader names files by where the two
 folders lie, so the bytes would differ.
 
-**The pick** (`serve/stores.py`), one store, never a mix: the working tree's by content, so an edit committed after its build stays
+**The pick** (`serve/stores.py`), one store of each target, never two of one: the working tree's by content, so an edit committed after its build stays
 covered; else the commit's; else the last of another edit at that commit; else not covered, naming the build that would load it, or why
-the last load failed, and the last store loaded serves its hardware. Of two targets at one state, the last loaded. Freshness is per
-fact. A store its check refuses ends not covered with its first error; the pick does not go on to another state.
+the last load failed, and the last store loaded serves its hardware. Freshness is per fact. A store its check refuses ends not covered
+with its first error; the pick does not go on to another state.
+
+**Several targets at one state** are served together. A fact of the hardware is served once, from the store loaded last; firmware facts and
+findings stand under their own image, so with no `image` argument a reply shows every image's, each row naming its own. `image` takes the
+id, its bare name, or a target of one image; one the state does not hold is an error that lists those it does. A target held only at
+another state, or whose store is refused, is named in the footer as not covered while the others answer. An image two stores both have is
+served from the one loaded last. The hook judges by the boundary of each of these stores.
 
 **Beside a store**: `loaded.json` (the build it came from), and for Zephyr and nRF5 `build/`, the files of the build the freshness check
 reads, since the next build writes over the folder. Neither is in the content hash.
