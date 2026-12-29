@@ -6,6 +6,8 @@ from agenteval_project import git
 
 REPO = Path(__file__).resolve().parents[1]
 FAKE_MCP = REPO / "tests" / "agenteval_fake_mcp.py"
+from agenteval_plan import USAGE, login  # noqa: E402
+
 STUB = REPO / "tests" / "agenteval_stub_claude.py"
 IOC = "Mcu.Name=STM32WB55RGVx\nPA4.Signal=GPIO_Output\nPA4.GPIO_Label=LOG_FLASH_NCS\nSPI1.Mode=SPI_MODE_MASTER\n"
 GPIO_C = "void MX_GPIO_Init(void) { HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET); }\n"
@@ -80,7 +82,8 @@ def toml_value(v) -> str:
 
 def write_config(t: dict, arms=("A",), extra: str = "", build: str | None = None, sample: str = "", **ev) -> Path:
     settings = {"golden": t["golden"], "results": t["results"], "claude": f"{sys.executable} {STUB}",
-                "models": ["sonnet"], "repeats": 1, "parallel": 1, "wall_s": 20, "sandbox": "copy", **ev}
+                "models": ["sonnet"], "repeats": 1, "parallel": 1, "wall_s": 20, "sandbox": "copy", "stop_usd": 100,
+                "usage_check": USAGE, "config_dir": login(t["base"]), **ev}
     lines = ["[eval]"]
     for k, v in settings.items():
         lines.append(f"{k} = {toml_value(v)}")

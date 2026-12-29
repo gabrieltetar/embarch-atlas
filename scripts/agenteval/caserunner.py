@@ -10,13 +10,13 @@ import shlex
 import sys
 import tomllib
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import cases as cs
 from . import golden as golden_mod
+from . import guard as guard_mod
 from . import judge as judge_mod
 from . import metrics as met
 from . import runner as rn
@@ -27,7 +27,7 @@ CASE_COST_PER_RUN = {"opus": 0.70, "sonnet": 0.35}
 CASE_COST_DEFAULT = 0.70
 CASE_JUDGE_PER_CALL = 0.03
 CASE_SECONDS_PER_RUN = 300
-KEYS = {"tasks", "splits", "results", "base", "build_as", "wall_s", "budget_usd", "hide", "repo", "workspace"}
+KEYS = {"tasks", "splits", "results", "base", "build_as", "wall_s", "budget_usd", "stop_usd", "hide", "repo", "workspace"}
 REPO_KEYS = {"path", "build"}
 WORKSPACE_KEYS = {"root", "ro"}
 SCAN_LIMIT_BYTES = 64 * 1024 * 1024
@@ -58,6 +58,7 @@ class CasesConfig:
     build_as: str | None = None
     wall_s: float | None = None
     budget_usd: float | None = None
+    stop_usd: float | None = None
     hide: list[Path] = field(default_factory=list)
     repos: list[Repo] = field(default_factory=list)
     workspaces: list[Workspace] = field(default_factory=list)
@@ -124,6 +125,7 @@ def load_cases(path: Path, cfg: rn.Config, tasks: Path | None = None, base: Path
                        base=_path(base) or _path(raw.get("base")), build_as=str(build_as) if build_as else None,
                        wall_s=float(raw["wall_s"]) if "wall_s" in raw else None,
                        budget_usd=float(raw["budget_usd"]) if "budget_usd" in raw else None,
+                       stop_usd=float(raw["stop_usd"]) if "stop_usd" in raw else None,
                        hide=[_rel(x, cfg.sample.fw if cfg.sample else Path("/")) for x in hide],
                        repos=repos, workspaces=spaces)
 
@@ -212,11 +214,12 @@ class CaseRunner(rn.Runner):
             raise rn.EvalError("the cases mode needs a [sample]: a case's state is a commit of its repository")
         extra = [cfg.results, cc.tasks.parent, cfg.golden.parent]
         ccfg = dataclasses.replace(cfg, results=cc.results, answer_mode="fence", wall_s=cc.wall_s or cfg.wall_s,
-                                   budget_usd=cc.budget_usd or cfg.budget_usd,
+                                   budget_usd=cc.budget_usd or cfg.budget_usd, stop_usd=cc.stop_usd or cfg.stop_usd,
                                    hide=list(dict.fromkeys([*cfg.hide, *extra, *cc.hide])))
         super().__init__(ccfg, None, arms, models, repeats, [], log=log, splits=splits)
         self.eval_cfg, self.cc, self.ts = cfg, cc, ts
-        self.case_judge, self.judging_cases = judge_caller, judging
+        self.case_judge = self.guard.judged(judge_caller) if judge_caller is not None else None
+        self.judging_cases = judging
         chosen = ts.in_splits(self.splits)
         if cases:
             want = set(cases)
@@ -385,6 +388,8 @@ class CaseRunner(rn.Runner):
             out += [f"`claude --help` does not list {f}" for f in miss]
             if self.state()["cli_version"] is None:
                 out.append("`claude --version` printed no version")
+        if check_flags:
+            out += self.guard.problems()
         if not out:
             out += self.resume_problems()
         return out
@@ -419,16 +424,10 @@ class CaseRunner(rn.Runner):
                                f"the stored runs have {rn._have(have)}")
         return out
 
-    def estimate(self) -> dict:
-        items = self.items()
-        n = Counter(m for _, _, m, _ in items)
-        dollars = {m: n[m] * CASE_COST_PER_RUN.get(met.family_of(m), CASE_COST_DEFAULT) for m in self.models}
-        judge = len(items) * CASE_JUDGE_PER_CALL * (1 + 1 / judge_mod.SECOND_LOOK_EVERY)
-        total = sum(dollars.values()) + judge
-        return {"runs": len(items), "by_model": {m: n[m] for m in self.models}, "dollars": dollars, "judge": judge,
-                "total": total, "low": total / 2, "high": total * 2, "ceiling": len(items) * 2 * self.cfg.budget_usd + judge,
-                "hours": len(items) * CASE_SECONDS_PER_RUN / max(1, self.cfg.parallel) / 3600,
-                "by_arm": dict(Counter(a for _, a, _, _ in items))}
+    COSTS, COST_DEFAULT, JUDGE_COST, SECONDS = CASE_COST_PER_RUN, CASE_COST_DEFAULT, CASE_JUDGE_PER_CALL, CASE_SECONDS_PER_RUN
+
+    def is_judged(self, qid: str) -> bool:
+        return True
 
     def write_prompts(self) -> dict[tuple, Path]:
         d = self.cfg.results / "prompts"
@@ -492,7 +491,8 @@ class CaseRunner(rn.Runner):
                 else:
                     lines.append(f"    sandbox: {len(plan.hide_dirs)} hidden folders, {len(plan.hide_files)} hidden files; "
                                  f"build outputs placed: {', '.join(ctx.project.expected_outputs()) or 'none'}")
-        e = self.estimate()
+        items = self.items()
+        by_arm = Counter(a for _, a, _, _ in items)
         st = self.state()
         lines += ["", f"sample {s.name}: binding {s.binding}, family {s.family}, {s.fw}; pinned at {s.commit[:12]}",
                   f"harness {st['harness_commit'] or 'unknown'}; claude {self.cfg.claude}, version {st['cli_version'] or 'unknown'}"]
@@ -506,28 +506,23 @@ class CaseRunner(rn.Runner):
             for a in sorted({a for _, a in absent}):
                 ids = [c for c, x in absent if x == a]
                 lines.append(f"arm {a}: {cs.NO_FROZEN} for {len(ids)} of {len(self.scored)} scored cases")
-        lines.append(f"plan: {len(self.scored)} scored cases; cases per arm: {', '.join(f'{a} {n // max(1, len(self.models) * self.repeats)}' for a, n in sorted(e['by_arm'].items()))}; "
-                     f"x {len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {e['runs']} runs, "
+        lines.append(f"plan: {len(self.scored)} scored cases; cases per arm: {', '.join(f'{a} {n // max(1, len(self.models) * self.repeats)}' for a, n in sorted(by_arm.items()))}; "
+                     f"x {len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {len(items)} runs, "
                      f"{self.cfg.parallel} in parallel, {self.cfg.wall_s:g} s and ${self.cfg.budget_usd:g} cap per run")
-        cost = ", ".join(f"{m} {e['by_model'][m]} x ${CASE_COST_PER_RUN.get(met.family_of(m), CASE_COST_DEFAULT):.2f} = "
-                         f"${e['dollars'][m]:.0f}" for m in self.models)
-        lines.append(f"estimated cost: {cost}, judge about ${e['judge']:.2f}; total about ${e['total']:.0f} "
-                     f"(range ${e['low']:.0f} to ${e['high']:.0f}; ceiling ${e['ceiling']:.0f}, every run and its retry at the cap); "
-                     f"about {e['hours']:.1f} h of wall time")
         live = self.live_records()
         done = rn.final_records(live)
-        items = self.items()
-        lines.append(f"already finished: {sum(1 for i in items if rn.run_id(*i) in done)}; "
-                     f"to run: {sum(1 for i in items if rn.run_id(*i) not in done)}")
+        todo = [i for i in items if rn.run_id(*i) not in done]
+        lines.append(f"already finished: {len(items) - len(todo)}; to run: {len(todo)}")
+        lines += self.cost_lines(todo)
         for h, ch in sorted(self.accepted.items()):
             lines.append(f"harness: the stored runs at {h[:12]} are resumed by this harness under {rn.CHANGES_FILE}: {ch.get('why', '')}")
-        lines.append(f"quota stop at {self.cfg.quota_stop:.0%} used, or the first rate limit")
+        lines.append(f"quota stop at {self.cfg.quota_stop:.0%} of a window shorter than a week, or the first rate limit")
         if probs:
             lines.append("")
             lines += [f"refused: {p}" for p in probs]
         return "\n".join(lines) + "\n"
 
-    def one(self, item: tuple, attempt: int) -> dict:
+    def one(self, item: tuple, attempt: int, paid=lambda usd: None) -> dict:
         cid, arm, model, rep = item
         t, v = self.tby[cid], self.view_of[cid]
         sr = v.runner
@@ -548,6 +543,7 @@ class CaseRunner(rn.Runner):
         rc, timed_out, wall = sr.launch(argv, plan, text, run_dir)
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
         m = met.metrics(stream, ctx.arm.server)
+        paid(m["cost_usd"])
         extracted = cs.extract(stream.final_text())
         escapes, hidden, lookups = sbx.sort_touches(sbx.touches(stream.tool_uses, plan.cwd), plan)
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
@@ -574,24 +570,11 @@ class CaseRunner(rn.Runner):
             rec.update(rn.failure_fields(status, cause, detail, attempt))
         return rec
 
-    def run(self) -> int:
-        probs = self.problems()
-        if probs:
-            for p in probs:
-                self.log(f"refused: {p}")
-            return 2
-        records = self.live_records()
-        done = rn.final_records(records)
-        todo = [i for i in self.items() if rn.run_id(*i) not in done]
-        self.log(f"{len(done)} finished, {len(todo)} to run, {self.cfg.parallel} in parallel")
-        if todo:
-            self.mode()
-            for v in self.ready_views():
-                for name in v.runner.arm_names:
-                    v.runner.template(v.runner.context(name))
-        with ThreadPoolExecutor(max_workers=max(1, self.cfg.parallel)) as pool:
-            list(pool.map(lambda it: self.work(it, records), todo))
-        return 3 if self.stop.is_set() else 0
+    def make_templates(self) -> None:
+        self.mode()
+        for v in self.ready_views():
+            for name in v.runner.arm_names:
+                v.runner.template(v.runner.context(name))
 
 
 def probe(cr: CaseRunner, case: str | None = None) -> tuple[int, str]:
@@ -629,25 +612,32 @@ def grade(cr: CaseRunner, judge: bool, second_look: bool) -> str:
     if judge:
         for r in todo:
             j = cs.judge_case(cr.tby[r["case"]], r.get("answer"), cfg.judge_model, cr.case_judge, cache)
+            if cr.guard.stopped:
+                break
             append_judged(path, r["run_id"], cfg.judge_model, j)
             made += 1
         judged = cs.load_judged(path)
-    if second_look:
+
+    def picks() -> list[str]:
         rows = [{"run_id": r["run_id"], "qid": r["case"], "arm": r["arm"], "model_alias": r["model_alias"],
                  "judge": cs.first_reading(r, judged, cfg.judge_model)} for r in valid]
-        rows = [x for x in rows if x["judge"]]
-        for rid in judge_mod.second_look_ids(rows):
-            if cfg.second_model not in judged.get(rid, {}):
-                r = finals[rid]
-                j = cs.judge_case(cr.tby[r["case"]], r.get("answer"), cfg.second_model, cr.case_judge, cache)
-                append_judged(path, rid, cfg.second_model, j)
-                looked += 1
+        return [rid for rid in judge_mod.second_look_ids([x for x in rows if x["judge"]]) if cfg.second_model not in judged.get(rid, {})]
+
+    if second_look and not cr.guard.stopped:
+        for rid in picks():
+            r = finals[rid]
+            j = cs.judge_case(cr.tby[r["case"]], r.get("answer"), cfg.second_model, cr.case_judge, cache)
+            if cr.guard.stopped:
+                break
+            append_judged(path, rid, cfg.second_model, j)
+            looked += 1
         judged = cs.load_judged(path)
     left = sum(1 for r in valid if cs.first_reading(r, judged, cfg.judge_model) is None)
     dis = cs.disagreements(finals, judged, cfg.judge_model, cfg.second_model)
     return (f"{len(finals)} final runs, {len(valid)} valid; {made} judged now by {cfg.judge_model}, {looked} second looks by "
             f"{cfg.second_model}; {left} valid runs still unjudged\n"
-            f"second-look disagreements (the second look's reading is the verdict): {', '.join(dis) or 'none'}\n")
+            f"second-look disagreements (the second look's reading is the verdict): {', '.join(dis) or 'none'}\n"
+            f"{guard_mod.judge_line(cfg, left, len(picks()), CASE_JUDGE_PER_CALL)}\n")
 
 
 def case_set(cr: CaseRunner) -> cs.CaseSet:
@@ -661,6 +651,16 @@ def case_set(cr: CaseRunner) -> cs.CaseSet:
                       frozen=cfg.frozen_arm(present), labels={n: c.label for n, c in cfg.candidates.items()},
                       absent=cr.absent(), second=cs.disagreements(finals, judged, cfg.judge_model, cfg.second_model),
                       tasks_path=cr.ts.path, tasks_sha256=cr.ts.sha256, splits=cr.splits)
+
+
+def stored_set(path: Path, cfg: rn.Config, splits: list[str] | None) -> cs.CaseSet | None:
+    """The config's case runs for the gate report's D11, None when it has no [cases] table or no run yet."""
+    if "cases" not in tomllib.loads(Path(path).read_text()):
+        return None
+    cc = load_cases(path, cfg)
+    if not (cc.results / "runs.jsonl").exists():
+        return None
+    return case_set(CaseRunner(cfg, cc, cs.load(cc.tasks), cfg.arms, cfg.models, cfg.repeats, judging=False, splits=splits or cc.splits))
 
 
 def report_head(sets: list[cs.CaseSet]) -> list[str]:
@@ -740,8 +740,15 @@ def cmd_grade(a) -> int:
     except REFUSALS as e:
         print(f"config: {e}", file=sys.stderr)
         return 2
+    why = cr.guard.problems() if a.judge or a.second_look else []
+    for p in why:
+        print(f"refused: {p}", file=sys.stderr)
+    if why:
+        return 2
     print(grade(cr, a.judge, a.second_look), end="")
-    return 0
+    if cr.guard.stopped:
+        print(f"stopped: {cr.guard.stopped}; the same command goes on from here", file=sys.stderr)
+    return 3 if cr.guard.stopped else 0
 
 
 def cmd_report(a) -> int:

@@ -10,6 +10,7 @@ from agenteval import answer, arms, golden, runner
 REPO = Path(__file__).resolve().parents[1]
 PL1 = REPO / "tests" / "fixtures" / "pl1" / "golden.jsonl"
 STUB = REPO / "tests" / "agenteval_stub_claude.py"
+USAGE = REPO / "tests" / "agenteval_usage.py"
 LOOKUP = ["mcp__embarch-atlas__pin_trace", {"pin_or_net": "x"}, "src: pl1 prov=deterministic\n\nanswer"]
 BYHAND = ["Bash", {"command": "pdftotext embarch/hardware/pl1-main.pdf - | grep -n x"}, "x"]
 
@@ -63,11 +64,17 @@ def calls(tmp: Path) -> list[str]:
     return p.read_text().splitlines() if p.exists() else []
 
 
+def login(base: Path) -> Path:
+    d = base / "login"
+    d.mkdir(exist_ok=True)
+    return d
+
+
 def make_config(t: dict, golden_path: Path, results: Path, **kw) -> runner.Config:
     src = arms.Source(t["atlas"], t["atlas_id"], Path(sys.executable), REPO / "src", REPO / "plugin" / "skills" / "atlas-use" / "SKILL.md")
     cfg = runner.Config(golden=golden_path, results=results, sources={name: src for name in arms.ARMS},
                         claude=f"{sys.executable} {STUB}", models=["sonnet"], arms=["A", "B"], repeats=1, parallel=2,
-                        wall_s=3, sandbox="copy")
+                        wall_s=3, sandbox="copy", stop_usd=100, usage_check=USAGE, config_dir=login(t["base"]))
     for k, v in kw.items():
         setattr(cfg, k, v)
     return cfg

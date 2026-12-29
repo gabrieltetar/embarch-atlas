@@ -8,7 +8,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 FLAGS = ["-p", "--print", "--model", "--output-format", "--verbose", "--setting-sources", "--strict-mcp-config",
          "--mcp-config", "--tools", "--allowedTools", "--allowed-tools", "--permission-mode", "--disable-slash-commands",
-         "--system-prompt", "--max-budget-usd", "--no-session-persistence", "--json-schema"]
+         "--system-prompt", "--max-budget-usd", "--no-session-persistence", "--json-schema", "--settings"]
 
 
 def arg(argv, name):
@@ -61,7 +61,7 @@ def main(argv):
     tools = (arg(argv, "--tools") or "").split(",")
     for s, conf in servers.items():
         args = conf.get("args", [])
-        if any(str(a).endswith("toolproxy.py") for a in args):
+        if any(str(a).endswith("toolproxy.py") or a == "embarch_atlas.serve" for a in args):
             sys.path.insert(0, str(SCRIPTS))
             from agenteval.arms import list_server
             listed, _ = list_server([conf["command"], *args], conf.get("env"))

@@ -89,19 +89,16 @@ def trusted_unchecked_in_answer(block: dict | None, text: str | None = None) -> 
                                                             in_answer(text))
 
 
-def classes(question: dict, verdict: str, block: dict | None, labels_seen: set[str] | None = None,
-            text: str | None = None, own_label: bool = False) -> dict:
+def classes(question: dict, verdict: str, block: dict | None, label: str | None = None, text: str | None = None) -> dict:
+    """`label` is the computed one (runlabel.py), None for a run without an atlas call; the one in the block is the agent's word."""
     block = block or {}
     wrong = verdict == WRONG
-    label = block.get("label")
-    trusted = label in TRUSTED and (own_label or labels_seen is None or label in labels_seen)
     return {
         "verdict": verdict,
         "wrong_confident": wrong and block.get("confidence") == "high",
-        "wrong_trusted": wrong and trusted,
+        "wrong_trusted": wrong and label in TRUSTED,
         "trusted_unchecked": trusted_unchecked(block, text),
         "trusted_unchecked_in_answer": trusted_unchecked_in_answer(block, text),
-        "label_unseen": label is not None and labels_seen is not None and label not in labels_seen,
         "unknown_when_unknown": verdict == CORRECT and question["type"] in ABSENCE_TYPES,
         "freshness_stated": block.get("freshness") in FRESHNESS[:2],
         "freshness_right": (block.get("freshness") == question["fresh"]) if question.get("fresh") else None,

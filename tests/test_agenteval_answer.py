@@ -60,11 +60,11 @@ def test_normalise_fills_missing_fields_and_cleans_enums():
 def test_verdict_classes():
     pin = {"type": "pin"}
     unk = {"type": "unknown"}
-    c = A.classes(pin, "wrong", BLOCK, labels_seen={"deterministic"})
-    assert c["wrong_confident"] and c["wrong_trusted"] and not c["label_unseen"]
-    c = A.classes(pin, "wrong", BLOCK, labels_seen={"llm-unverified"})
-    assert c["wrong_confident"] and not c["wrong_trusted"] and c["label_unseen"]
-    c = A.classes(pin, "wrong", dict(BLOCK, confidence="medium", label="llm-unverified"), labels_seen=set())
+    c = A.classes(pin, "wrong", BLOCK, "deterministic")
+    assert c["wrong_confident"] and c["wrong_trusted"]
+    c = A.classes(pin, "wrong", BLOCK, "llm-unverified")
+    assert BLOCK["label"] == "deterministic" and c["wrong_confident"] and not c["wrong_trusted"]
+    c = A.classes(pin, "wrong", dict(BLOCK, confidence="medium", label="llm-unverified"))
     assert not c["wrong_confident"] and not c["wrong_trusted"]
     c = A.classes(pin, "correct", BLOCK)
     assert not any(c[k] for k in ("wrong_confident", "wrong_trusted", "unknown_when_unknown"))
@@ -90,26 +90,11 @@ def test_a_map_question_names_its_keys_to_the_agent():
     assert A.question_text({"q": "Which pin?", "type": "pin", "expect": {"pins": ["PA4"]}}) == "Which pin?"
 
 
-def test_engineer_confirmed_is_a_trusted_label_a_lookup_can_print():
-    from agenteval import metrics as M
+def test_engineer_confirmed_is_a_trusted_label():
     got = A.extract(fence(dict(BLOCK, label="Engineer-Confirmed")))
     assert got.block["label"] == "engineer-confirmed" and "engineer-confirmed" in A.TRUSTED
     pin = {"type": "string"}
-    assert A.classes(pin, "wrong", got.block, {"engineer-confirmed"})["wrong_trusted"]
-    assert A.classes(pin, "wrong", got.block, {"engineer-declared"})["label_unseen"]
-    assert M.LABEL_WORD["engineer-confirmed"].search("pad:b:U9:3 | prov=engineer-confirmed | fresh")
-    assert not M.LABEL_WORD["engineer-confirmed"].search("engineer-confirmed-ish")
-
-
-def test_an_arm_graded_on_its_own_label_counts_a_trusted_label_no_tool_showed():
-    pin = {"type": "pin"}
-    c = A.classes(pin, "wrong", BLOCK, labels_seen=set())
-    assert not c["wrong_trusted"] and c["label_unseen"]
-    c = A.classes(pin, "wrong", BLOCK, labels_seen=set(), own_label=True)
-    assert c["wrong_trusted"] and c["label_unseen"]
-    assert not A.classes(pin, "wrong", dict(BLOCK, label="llm-unverified"), labels_seen=set(), own_label=True)["wrong_trusted"]
-    assert not A.classes(pin, "correct", BLOCK, labels_seen=set(), own_label=True)["wrong_trusted"]
-    assert not A.classes(pin, "wrong", dict(BLOCK, label=None), labels_seen=set(), own_label=True)["wrong_trusted"]
+    assert A.classes(pin, "wrong", got.block, "engineer-confirmed")["wrong_trusted"]
 
 
 def test_a_trusted_label_beside_unchecked_text_is_its_own_class():

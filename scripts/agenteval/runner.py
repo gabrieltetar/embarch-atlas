@@ -22,8 +22,10 @@ from . import arms as arms_mod
 from . import gates as gates_mod
 from . import golden as golden_mod
 from . import grade as grade_mod
+from . import guard as guard_mod
 from . import judge as judge_mod
 from . import metrics as met
+from . import runlabel
 from . import sample as smp
 from . import sandbox as sbx
 
@@ -36,14 +38,18 @@ VALID, INVALID, RATE_LIMITED, CAPPED = "valid", "invalid", "rate-limited", met.C
 UNJUDGED = "unjudged"
 KILL_GRACE_S = 5
 PRELOAD_S = 120
+IN_VIEW_S = arms_mod.LIST_TIMEOUT_S + 60
+STORE_FILE = "store.json"
 FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
-STRIP_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_AGENT_.*|MCP_.*)$")
+STRIP_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_AGENT_.*|MCP_.*|ATLAS_.*)$")
 SUBTYPE_CAUSE = {"error_max_budget_usd": "budget", "error_max_turns": "turns",
                  "error_max_structured_output_retries": "no-answer"}
 SOURCE_KEYS = ("atlas_dir", "atlas", "python", "atlas_src", "skill")
 SUBSET_KEYS = ("multi_hop", "outside", "edited")
 EVERY_ARM_EXTRA = ("freshness.md",)
 HARNESS = Path(__file__).resolve().parents[1]
+CODE_REPO = HARNESS.parent
+CODE_DIR = Path.home() / ".cache" / "embarch-agenteval" / "code"
 STATE_KEYS = (("harness_commit", "the harness commit"), ("cli_version", "the CLI version"))
 CHANGES_FILE = "harness-changes.toml"
 DELETED = "deleted"
@@ -68,6 +74,10 @@ class Config:
     wall_s: float = 600
     budget_usd: float = 2.0
     quota_stop: float = 0.80
+    stop_usd: float | None = None
+    week_stop: float = 0.85
+    usage_check: Path | None = None
+    cost_from: list[Path] = field(default_factory=list)
     seed: int = 20261205
     answer_mode: str = "fence"
     judge_model: str = "sonnet"
@@ -110,9 +120,15 @@ class Config:
             return []
         return [m for m in dict.fromkeys([*models, self.judge_model, self.second_model]) if m not in self.model_ids]
 
-    @property
-    def own_label_arms(self) -> frozenset[str]:
-        return frozenset(n for n, c in self.candidates.items() if c.own_label)
+    def of_run(self, rec: dict, results: Path | None = None) -> dict:
+        """What the run's stream says: the computed label and the bytes of each lookup."""
+        c = self.candidates.get(rec.get("arm"))
+        return runlabel.of_run(results or self.results, rec, c.server if c else arms_mod.SERVER,
+                               self.sample.atlas_rel if self.sample else sbx.DEFAULT_ATLAS_REL)
+
+    def meaning(self) -> grade_mod.Meaning:
+        """The judge's stored readings of hedged answers; it calls no model."""
+        return judge_mod.meaning_grader(self.judge_model, None, self.results / "judge-cache")
 
     def frozen_arm(self, arms: list[str] | None = None) -> str | None:
         names = arms if arms is not None else self.arms
@@ -175,7 +191,7 @@ def load_config(path: Path) -> Config:
     for key in ("repeats", "parallel", "seed"):
         if key in ev:
             setattr(cfg, key, int(ev[key]))
-    for key in ("wall_s", "budget_usd", "quota_stop"):
+    for key in ("wall_s", "budget_usd", "quota_stop", "stop_usd", "week_stop"):
         if key in ev:
             setattr(cfg, key, float(ev[key]))
     for key in ("models", "arms"):
@@ -186,6 +202,8 @@ def load_config(path: Path) -> Config:
         raise EvalError("[models] maps each model alias to its full model id, a string")
     cfg.model_ids = {str(k): str(v) for k, v in ids.items()}
     cfg.config_dir = _path(ev.get("config_dir"))
+    cfg.usage_check = _path(ev.get("usage_check"))
+    cfg.cost_from = [_path(x) for x in ev.get("cost_from", [])]
     cfg.hide = [_path(h) for h in pj.get("hide", [])]
     cfg.ro = [_path(h) for h in pj.get("ro", [])]
     cfg.prompt_extra = [str(x) for x in ev.get("prompt_extra", [])]
@@ -535,7 +553,8 @@ class Runner:
         self.splits = list(splits or [])
         self.questions = questions
         self.qby = {q["id"]: q for q in questions}
-        self.judge_caller = judge_caller
+        self.guard = guard_mod.Guard(cfg, log)
+        self.judge_caller = judge_caller = self.guard.judged(judge_caller) if judge_caller is not None else None
         self.judging = judging
         self.meaning = (judge_mod.meaning_grader(cfg.judge_model, judge_caller, cfg.results / "judge-cache")
                         if judging and judge_caller is not None else None)
@@ -549,6 +568,8 @@ class Runner:
         self.templates: dict[str, Path] = {}
         self.overlay_ok: bool | None = None
         self.surfaces: dict[str, tuple[arms_mod.Surface | None, list[str]]] = {}
+        self.store_said: dict[str, str] = {}
+        self.code_problems: dict[str, str] = {}
         self._state: dict[str, str | None] | None = None
         self.accepted: dict[str, dict] = {}
         self.change_problems: dict[str, str] = {}
@@ -558,7 +579,12 @@ class Runner:
             if name in arms_mod.ARMS:
                 self.arm_table[name] = arms_mod.ARMS[name]
             elif name in self.cfg.candidates:
-                self.arm_table[name] = arms_mod.candidate_arm(self.cfg.candidates[name])
+                c = self.cfg.candidates[name]
+                try:
+                    c = arms_mod.with_code(c, CODE_DIR, CODE_REPO)
+                except arms_mod.CandidateError as e:
+                    self.code_problems[name] = str(e)
+                self.arm_table[name] = arms_mod.candidate_arm(c)
             else:
                 return None
         return self.arm_table[name]
@@ -570,7 +596,7 @@ class Runner:
         if arm.candidate is not None:
             if self.cfg.sample is None and self.cfg.base_source is None:
                 return f"arm {name} ({arm.label}) refused: a candidate needs a [sample] or a [project] atlas to find its repository"
-            return None
+            return f"arm {name} ({arm.label}) refused: {self.code_problems[name]}" if name in self.code_problems else None
         if name in self.cfg.sources:
             return None
         if arm.atlas or self.cfg.sample is None:
@@ -622,7 +648,7 @@ class Runner:
                 if p.is_file():
                     system += "\n\n" + p.read_text().rstrip("\n")
         ctx = ArmContext(arm, src, project, system, missing, self.cfg.dirty, self.cfg.bench,
-                         atlas_src_commit=source_state(src.atlas_src) if src else None)
+                         atlas_src_commit=source_state(src.atlas_src) if src else arm.candidate.commit if arm.candidate else None)
         self.contexts[name] = ctx
         if arm.candidate is not None and not ctx.missing:
             ctx.missing += self.candidate_surface(ctx)[1]
@@ -641,14 +667,13 @@ class Runner:
             run_dir.mkdir(parents=True)
             plan = self.plan_for(ctx, run_dir, mode)
             sbx.prepare(plan)
+            states, problems = self.stores_at(c, plan)
             spec = arms_mod.listing_spec(c, plan.atlas_path if c.store else None, plan.cwd)
+            spec["about"] = next((x["about"] for x in states if x["about"]), None)
             argv = [str(c.python), "-I", "-c", arms_mod.LIST_IN_VIEW, str(arms_mod.PROXY.parent.parent), json.dumps(spec)]
-            r = subprocess.run(sbx.command(plan, argv), capture_output=True, text=True, timeout=arms_mod.LIST_TIMEOUT_S + 60,
-                               env=agent_env(self.cfg), cwd=str(plan.cwd) if plan.mode == sbx.COPY else None)
-            if r.returncode:
-                raise arms_mod.CandidateError(" | ".join(r.stderr.strip().splitlines()[-2:])[:300] or f"exit {r.returncode}")
-            listed = json.loads(r.stdout.strip().splitlines()[-1])
-            out = arms_mod.surface_of(c, list(listed.get("tools") or []), listed.get("instructions"))
+            listed = json.loads(self.in_view(plan, argv).strip().splitlines()[-1])
+            surface, more = arms_mod.surface_of(c, list(listed.get("tools") or []), listed.get("instructions"))
+            out = (surface, problems + more + self.reply_problems(c, plan, states, listed.get("reply")))
         except (OSError, ValueError, IndexError, subprocess.SubprocessError, sbx.SandboxError, arms_mod.CandidateError) as e:
             out = (None, [f"the server did not list its tools inside the run sandbox: {e}"])
         finally:
@@ -656,6 +681,54 @@ class Runner:
                 sbx.remove(run_dir)
         self.surfaces[name] = out
         return out
+
+    def in_view(self, plan: sbx.Plan, argv: list[str], env: dict | None = None) -> str:
+        r = subprocess.run(sbx.command(plan, argv), capture_output=True, text=True, timeout=IN_VIEW_S, env={**agent_env(self.cfg), **(env or {})},
+                           cwd=str(plan.cwd) if plan.mode == sbx.COPY else None)
+        if r.returncode:
+            raise arms_mod.CandidateError(" | ".join(r.stderr.strip().splitlines()[-2:])[:300] or f"exit {r.returncode}")
+        return r.stdout
+
+    def stores_at(self, c: arms_mod.Candidate, plan: sbx.Plan) -> tuple[list[dict], list[str]]:
+        """The stores a candidate serves at the pinned commit, checked by the candidate's own code, and what is wrong with them."""
+        if c.store is None:
+            return [], []
+        real = Path(arms_mod.served_folder(c, c.store, plan.cwd))
+        if not any(next(real.glob(g), None) for g in (STORE_FILE, f"*/{STORE_FILE}")):
+            self.store_said[c.name] = f"not checked: {real} holds no {STORE_FILE}"
+            return [], [f"no fact store under {real}"] if c.surface else []
+        served = arms_mod.served_folder(c, plan.atlas_path, plan.cwd)
+        python = c.command[0] if Path(c.command[0]).name.startswith("python") else str(c.python)
+        try:
+            rows = json.loads(self.in_view(plan, [python, "-c", arms_mod.CHECK_STORES, served, plan.project.commit],
+                                           arms_mod.candidate_env(c, plan.atlas_path, plan.cwd)))
+        except (ValueError, arms_mod.CandidateError) as e:
+            return [], [f"its stores could not be checked: {e}"]
+        want = plan.project.commit
+        at = [r for r in rows if r["commit"] == want and (not r["edited"] or self.cfg.dirty)]
+        if not at:
+            have = sorted({str(r["commit"])[:12] + (" with edits" if r["edited"] else "") for r in rows})
+            return [], [f"no store at the sample's commit {want[:12]}; it holds {', '.join(have)}"]
+        self.store_said[c.name] = f"{len(at)} at {want[:12]}, each passes its check: {', '.join(r['name'] for r in at)}"
+        return at, [f"the check refuses the store {r['name']}: {len(r['errors'])} errors, first: {r['errors'][0][:200]}" for r in at if r["errors"]]
+
+    def reply_problems(self, c: arms_mod.Candidate, plan: sbx.Plan, states: list[dict], reply: dict | None) -> list[str]:
+        """What is wrong with the server's answer to one lookup on a thing the checked store holds."""
+        if not states:
+            return []
+        if reply is None:
+            return ["the server answered no lookup: it lists no `about`, or the store holds no part and no pin"] if c.surface else []
+        text = arms_mod.reply_text(reply)
+        if reply.get("isError") or not text.strip():
+            return [f"the server failed one lookup: {text.strip()[:200] or 'an empty answer'}"]
+        if c.surface:
+            rid = runlabel.lb.record_id(text)
+            record = runlabel.lb.read_record(runlabel.atlas_of(plan.run_dir, plan.project.atlas_rel), rid) if rid else None
+            if record is None:
+                return ["the server left no record of what one lookup printed, so no answer could have a label"]
+            if record.get("state") not in {r["id"] for r in states}:
+                return [f"the server answers from the state {record.get('state')}, not from the sample's commit"]
+        return []
 
     def shield_for(self, ctx: ArmContext) -> list[Path]:
         c = ctx.arm.candidate
@@ -780,6 +853,8 @@ class Runner:
             out += [f"`claude --help` does not list {f}" for f in miss]
             if self.state()["cli_version"] is None:
                 out.append("`claude --version` printed no version")
+        if check_flags:
+            out += self.guard.problems()
         if not out:
             out += self.resume_problems()
         return out
@@ -787,15 +862,19 @@ class Runner:
     def items(self) -> list[tuple]:
         return plan_items(self.questions, self.arm_names, self.models, self.repeats, self.cfg.seed)
 
-    def estimate(self) -> dict:
-        n = {m: len(self.questions) * len(self.arm_names) * self.repeats for m in self.models}
-        dollars = {m: n[m] * COST_PER_RUN.get(met.family_of(m), COST_PER_RUN_DEFAULT) for m in self.models}
-        judged = sum(1 for q in self.questions if q["type"] == "judge") * len(self.arm_names) * self.repeats * len(self.models)
-        judge = judged * JUDGE_PER_CALL * (1 + 1 / judge_mod.SECOND_LOOK_EVERY)
-        runs = sum(n.values())
-        return {"runs": runs, "by_model": n, "dollars": dollars, "judge": judge, "total": sum(dollars.values()) + judge,
-                "low": (sum(dollars.values()) + judge) / 2, "high": (sum(dollars.values()) + judge) * 2,
-                "hours": runs * SECONDS_PER_RUN / max(1, self.cfg.parallel) / 3600}
+    COSTS, COST_DEFAULT, JUDGE_COST, SECONDS = COST_PER_RUN, COST_PER_RUN_DEFAULT, JUDGE_PER_CALL, SECONDS_PER_RUN
+
+    def is_judged(self, qid: str) -> bool:
+        return self.qby[qid]["type"] == "judge"
+
+    def cost_lines(self, todo: list[tuple]) -> list[str]:
+        """The runs left and what they should cost, from what stored runs cost."""
+        texts, runs = guard_mod.estimate(todo, guard_mod.stored(self.cfg.results, self.cfg.cost_from), self.COSTS, self.COST_DEFAULT)
+        judge = sum(self.is_judged(i[0]) for i in todo) * self.JUDGE_COST * (1 + 1 / judge_mod.SECOND_LOOK_EVERY)
+        hours = len(todo) * self.SECONDS / max(1, self.cfg.parallel) / 3600
+        return [f"estimated cost of the {len(todo)} runs left: " + ("; ".join(texts) or "none")
+                + f"; judge about ${judge:.2f}; total about ${runs + judge:.2f}; about {hours:.1f} h of wall time",
+                guard_mod.budget_line(self.cfg)]
 
     def write_prompts(self) -> dict[str, Path]:
         d = self.cfg.results / "prompts"
@@ -837,8 +916,8 @@ class Runner:
                 lines += [f"    - {src} at {dest}" for src, dest in ctx.project.outputs]
             if ctx.arm.candidate is not None:
                 lines += ["  " + l for l in describe_candidate(ctx.arm.candidate, self.candidate_surface(ctx)[0])]
+                lines += [f"  stores: {self.store_said[name]}"] if name in self.store_said else []
             lines.append(f"  system prompt: {paths[name]} ({len(ctx.system.encode())} bytes, sha256 {system_sha(ctx.system)[:16]})")
-        e = self.estimate()
         lines.append("")
         if self.cfg.sample:
             s = self.cfg.sample
@@ -847,8 +926,9 @@ class Runner:
         lines.append(f"harness {st['harness_commit'] or 'unknown'}; claude {self.cfg.claude}, version {st['cli_version'] or 'unknown'}")
         for name in self.ready_arms():
             ctx = self.context(name)
-            if ctx.source is not None:
-                lines.append(f"arm {name} atlas source {ctx.source.atlas_src} at {ctx.atlas_src_commit or 'unknown'}")
+            if ctx.source is not None or ctx.atlas_src_commit:
+                where = ctx.source.atlas_src if ctx.source else ctx.arm.candidate.code
+                lines.append(f"arm {name} atlas source {where} at {ctx.atlas_src_commit or 'unknown'}")
         lines.append(f"golden set {self.gs.path} sha256 {self.gs.sha256}")
         lines.append("splits: " + (", ".join(self.splits) if self.splits else "all rows") +
                      f"; {len(self.questions)} of {len(self.gs.questions)} questions")
@@ -856,22 +936,20 @@ class Runner:
             how = "named in [subsets]" if k in self.cfg.subsets else f"derived: {gates_mod.SUBSET_RULES[k]}"
             lines.append(f"gate subset {k}: {len(v)} ({', '.join(v) or '-'}), {how}")
         lines.append(f"plan: {len(self.questions)} questions x {len(self.arm_names)} arms ({', '.join(self.arm_names)}) x "
-                     f"{len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {e['runs']} runs, "
+                     f"{len(self.models)} models ({', '.join(self.models)}) x {self.repeats} repeats = {len(self.items())} runs, "
                      f"{self.cfg.parallel} in parallel, {self.cfg.wall_s:g} s and ${self.cfg.budget_usd:g} cap per run")
-        cost = ", ".join(f"{m} {e['by_model'][m]} x ${COST_PER_RUN.get(met.family_of(m), COST_PER_RUN_DEFAULT):.2f} = ${e['dollars'][m]:.0f}" for m in self.models)
-        lines.append(f"estimated cost: {cost}, judge about ${e['judge']:.2f}; total about ${e['total']:.0f} "
-                     f"(range ${e['low']:.0f} to ${e['high']:.0f}); about {e['hours']:.1f} h of wall time")
         live = self.live_records()
         done = final_records(live)
         todo = [i for i in self.items() if run_id(*i) not in done]
         lines.append(f"already finished: {len(self.items()) - len(todo)}; to run: {len(todo)}")
+        lines += self.cost_lines(todo)
         moved = reclassified_lines(live)
         if moved:
             lines.append(f"stored attempts read under the {sbx.ESCAPE_RULE} rule: {len(moved)} changed")
             lines += [f"  - {m}" for m in moved]
         for h, ch in sorted(self.accepted.items()):
             lines.append(f"harness: the stored runs at {h[:12]} are resumed by this harness under {CHANGES_FILE}: {ch.get('why', '')}")
-        lines.append(f"quota stop at {self.cfg.quota_stop:.0%} used, or the first rate limit")
+        lines.append(f"quota stop at {self.cfg.quota_stop:.0%} of a window shorter than a week, or the first rate limit")
         if probs:
             lines.append("")
             lines += [f"refused: {p}" for p in probs]
@@ -939,7 +1017,7 @@ class Runner:
         verdict = j.verdict if j.verdict != "invalid" else UNJUDGED
         return verdict, f"judge {j.model}" + (f": {j.error}" if j.error else ""), j.to_json()
 
-    def one(self, item: tuple, attempt: int) -> dict:
+    def one(self, item: tuple, attempt: int, paid=lambda usd: None) -> dict:
         qid, arm, model, rep = item
         q, ctx = self.qby[qid], self.context(arm)
         rid = run_id(*item)
@@ -957,6 +1035,7 @@ class Runner:
         rc, timed_out, wall = self.launch(argv, plan, ans.question_text(q), run_dir)
         stream = met.parse((run_dir / "stream.jsonl").read_text(errors="replace").splitlines())
         m = met.metrics(stream, ctx.arm.server)
+        paid(m["cost_usd"])
         extracted = ans.extract(stream.final_text(), (stream.result or {}).get("structured_output"))
         escapes, hidden, lookups = sbx.sort_touches(sbx.touches(stream.tool_uses, plan.cwd), plan)
         stderr = (run_dir / "stderr.txt").read_text(errors="replace")[-2000:]
@@ -980,9 +1059,8 @@ class Runner:
             rec.update(final=True, verdict=verdict, reason=reason, judge=j)
         else:
             rec.update(failure_fields(status, cause, detail, attempt))
-        labels = set(m["labels_seen"])
-        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, labels, stream.final_text(),
-                                     own_label=arm in self.cfg.own_label_arms)
+        rec["label"] = self.cfg.of_run(rec)["label"]
+        rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, rec["label"]["label"], stream.final_text())
         return rec
 
     def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:
@@ -1010,11 +1088,13 @@ class Runner:
         return {"exit": r.returncode, "state": state}
 
     def note_quota(self, rec: dict) -> None:
-        used = rec["metrics"].get("quota_used")
+        used, week = rec["metrics"].get("quota_used"), rec["metrics"].get("quota_week")
         if rec["status"] == RATE_LIMITED:
             self.halt("rate limit")
         elif used is not None and used >= self.cfg.quota_stop:
             self.halt(f"quota {used:.0%} used")
+        elif week is not None and week >= self.cfg.week_stop:
+            self.halt(f"weekly usage {week:.0%}, the stop is {self.cfg.week_stop:.0%}")
 
     def halt(self, why: str) -> None:
         with self.lock:
@@ -1027,7 +1107,12 @@ class Runner:
         rid = run_id(*item)
         attempt = attempts_used(records, rid) + 1
         while not self.stop.is_set() and attempt <= 2:
-            rec = self.one(item, attempt)
+            try:
+                token = self.guard.open(rid, self.cfg.budget_usd)
+            except guard_mod.Stopped as e:
+                self.halt(str(e))
+                return
+            rec = self.one(item, attempt, lambda usd: self.guard.close(token, usd))
             self.write(rec)
             self.log(f"{rid} a{attempt}: {rec['status']}" + (f" ({rec['cause']})" if rec["cause"] else "")
                      + (f" -> {rec['verdict']}" if rec.get("final") else ""))
@@ -1035,6 +1120,11 @@ class Runner:
             if rec.get("final") or rec["status"] == RATE_LIMITED:
                 return
             attempt += 1
+
+    def make_templates(self) -> None:
+        self.mode()
+        for name in self.arm_names:
+            self.template(self.context(name))
 
     def run(self) -> int:
         probs = self.problems()
@@ -1047,9 +1137,12 @@ class Runner:
         todo = [i for i in self.items() if run_id(*i) not in done]
         self.log(f"{len(done)} finished, {len(todo)} to run, {self.cfg.parallel} in parallel")
         if todo:
-            self.mode()
-            for name in self.arm_names:
-                self.template(self.context(name))
+            try:
+                self.guard.check_week()
+            except guard_mod.Stopped as e:
+                self.halt(str(e))
+                return 3
+            self.make_templates()
         with ThreadPoolExecutor(max_workers=max(1, self.cfg.parallel)) as pool:
             list(pool.map(lambda it: self.work(it, records), todo))
         return 3 if self.stop.is_set() else 0
@@ -1108,6 +1201,8 @@ def atlas_against_sample(src: arms_mod.Source, s: smp.Sample) -> list[str]:
 
 def describe_candidate(c: arms_mod.Candidate, surface: arms_mod.Surface | None) -> list[str]:
     out = [f"candidate server {c.server}: {arms_mod.shell_words(c)}" + (f"; store {c.store} at the atlas folder" if c.store else "; no store")]
+    if c.code:
+        out.append(f"code: {c.code} at {c.commit or 'no checkout'}, from a checkout of its own")
     prof = "every tool the server lists" if c.tools is None else f"{len(c.tools)} tools"
     out.append(f"toolset profile: {prof}, descriptions {c.descriptions}, server instructions {c.instructions}")
     if surface:
@@ -1116,12 +1211,12 @@ def describe_candidate(c: arms_mod.Candidate, surface: arms_mod.Surface | None) 
                    f"{surface.instruction_bytes} bytes of server instructions")
     if c.hook:
         out.append(f"hook: {c.hook}")
+    if c.hooks:
+        out.append(f"plugin hooks: {', '.join(c.hooks)}" + ("" if c.blocking_hook else "; the blocking ones are left out (blocking_hook = false)"))
     if c.preload:
         out.append("preload before each question: " + " ".join(c.preload))
     if c.miss_log:
         out.append(f"miss log: {c.miss_log}, read from the store's run layer")
-    if c.own_label:
-        out.append(f"labels from {c.labels_from}: D6 counts a wrong answer on its own trusted label, shown by a tool or not")
     return out
 
 

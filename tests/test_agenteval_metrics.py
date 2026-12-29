@@ -43,8 +43,7 @@ def test_synthetic_stream_gives_the_expected_counts():
     assert m["tokens"] == {"input": 1200, "output": 800, "cache_write": 30000, "cache_read": 150000}
     assert m["cost_usd"] == 0.17 and m["cost_by_model"] == {"claude-sonnet-5-5": 0.17}
     assert m["model"] == "claude-sonnet-5-5" and m["turns"] == 8 and m["duration_ms"] == 42000
-    assert m["labels_seen"] == ["deterministic", "llm-unverified"]
-    assert m["quota_used"] == 0.31 and not m["quota_rejected"]
+    assert m["quota_used"] == 0.12 and m["quota_week"] == 0.31 and not m["quota_rejected"]
     assert m["mcp_status"] == {"embarch-atlas": "connected"} and m["cli_version"] == "9.9.9"
     assert m["tool_errors"] == 1 and m["bad_lines"] == 2
     assert s.final_text().rstrip().endswith("```")
@@ -80,7 +79,7 @@ def test_an_empty_stream_gives_zeros_not_errors():
 
 def test_rate_limit_is_read_from_the_stream():
     s = M.parse(lines([rate(0.95, 0.5, status="rejected"), result("", is_error=True, api_error_status=429)]))
-    assert M.quota(s) == (0.95, True) and M.rate_limited(s)
+    assert M.quota(s) == (0.95, 0.5, True) and M.rate_limited(s)
     assert not M.rate_limited(M.parse(lines([rate(0.2, 0.3), result("x")])))
 
 
