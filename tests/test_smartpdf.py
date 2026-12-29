@@ -412,3 +412,161 @@ def test_cli_writes_issues_md_and_prints_path(pdf, tmp_path, capsys):
     assert text.startswith("# Extraction issues, board T")
     assert all(f"| {i}" in text for i in nl["issues"])
     assert str(out / "issues.md") in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- nets under a bus entry, and a flat pin list
+
+BUS_TOC = [
+    [1, "Prints", 1],
+    [2, "Shell.SchDoc(Shell)", 1],
+    [3, "Logic.SchDoc(Logic)", 1],
+    [4, "Components", 1],
+    [5, "U4", 1], [6, "U4-1", 1], [6, "U4-2", 1], [6, "U4-3", 1],
+    [5, "J2", 1], [6, "J2-1", 1], [6, "J2-2", 1],
+    [4, "Nets", 1],
+    [5, "QX[0..1]", 1],
+    [6, "QX0", 1],
+    [7, "Pins", 1], [8, "U4-1", 1], [8, "J2-1", 1],
+    [7, "NetLabels", 1], [8, "QX", 1], [8, "QX", 1],
+    [7, "Ports", 1], [8, "QX0", 1],
+    [6, "QX1", 1],
+    [7, "Pins", 1], [8, "U4-2", 1], [8, "J2-2", 1],
+    [6, "NetLabels", 1], [7, "QX", 1],
+    [6, "Ports", 1], [7, "QX[0..1]", 1],
+    [5, "GND", 1], [6, "Pins", 1], [7, "U4-3", 1],
+    [3, "Nets", 1],
+    [4, "QX[0..1]", 1], [5, "QX0", 1], [5, "QX1", 1],
+    [1, "Assembly Drawings", 2],
+    [2, "Board View", 2],
+    [3, "Components", 2],
+    [4, "U4", 2], [5, "U4-1", 2], [5, "U4-2", 2], [5, "U4-3", 2],
+    [4, "J2", 2], [5, "J2-1", 2], [5, "J2-2", 2],
+    [3, "Nets", 2],
+    [4, "QX0", 2], [5, "J2-1", 2], [5, "U4-1", 2], [5, "U4-2", 2],
+    [4, "GND", 2], [5, "U4-3", 2],
+]
+
+
+def build_bus_pdf(path: Path) -> Path:
+    doc = pymupdf.open()
+    doc.new_page(width=600, height=400)
+    doc.new_page(width=600, height=400)
+    doc.set_toc(BUS_TOC)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_bus_members_are_nets_of_the_sheet():
+    sheets = sp.read_outline(BUS_TOC)
+    nets = sheets["Logic"]["nets"]
+    assert nets["QX0"] == {"pins": ["U4-1", "J2-1"], "labels": 2, "ports": 1, "port_names": ["QX0"], "bus": "QX[0..1]"}
+    assert nets["QX1"] == {"pins": ["U4-2", "J2-2"], "labels": 0, "ports": 0, "port_names": [], "bus": "QX[0..1]"}
+    assert set(sheets["Logic"]["buses"]) == {"QX[0..1]"}
+    assert set(sheets["Shell"]["nets"]) == {"QX0", "QX1"}
+    assert not sheets["Shell"]["nets"]["QX0"]["pins"] and not sheets["Shell"]["unread_pins"]
+    assert not sheets["Logic"]["unread_pins"]
+
+
+def test_a_flat_pin_list_is_reported_and_never_changes_the_netlist(tmp_path):
+    sheets = sp.read_outline(BUS_TOC)
+    assert sheets["Board View"]["unread_pins"] == {"QX0": ["J2-1", "U4-1", "U4-2"], "GND": ["U4-3"]}
+    assert not sheets["Board View"]["nets"]["QX0"]["pins"]
+    nl, _ = sp.parse(build_bus_pdf(tmp_path / "bus.pdf"), "T", "bus.pdf", geometry=False)
+    C, N = nl["components"], nl["nets"]
+    assert N["QX0"]["pins"] == ["J2-1", "U4-1"] and N["QX1"]["pins"] == ["J2-2", "U4-2"]
+    assert C["U4"]["pins"]["2"]["net"] == "QX1" and C["J2"]["pins"]["1"]["net"] == "QX0"
+    assert nl["counts"]["pins_on_net"] == nl["counts"]["pins"] == 5
+    unread = [i for i in nl["issues"] if "listed flat" in i]
+    assert unread == ["Board View: 4 pin(s) listed flat under 2 net(s), with no Pins group, are not read into the "
+                      "netlist (the layout's view of each net, as on a PCB assembly page; the sheets' Pins groups "
+                      "are the netlist)"]
+    assert "T: net-pins-unread net=- sheet=Board View page=2 | Board View: 4 pin(s)" in sp.render_issues_md(nl)
+
+
+# ---------------------------------------------------------------- popups matched by printed designators
+
+PRINTED_SHEETS = {
+    "Front": {"page": 1, "components": {
+        "U5": ["U5-1", "U5-2", "U5-3", "U5-4"],
+        "K2": ["K2-1", "K2-2"],
+        "R7": ["R7-1", "R7-2"],
+        "R8": ["R8-1", "R8-2"],
+        "C4": ["C4-1", "C4-2"],
+        "Y1": ["Y1-1", "Y1-2"],
+        "TP3": ["TP3-1"],
+    }, "nets": {
+        "VLINE": {"pins": ["U5-1", "K2-1", "R7-1", "R8-1", "C4-1"]},
+        "GND": {"pins": ["U5-2", "K2-2", "R7-2", "R8-2", "C4-2", "TP3-1"]},
+        "TICK_A": {"pins": ["U5-3", "Y1-1"]},
+        "TICK_B": {"pins": ["U5-4", "Y1-2"]},
+    }},
+}
+
+
+LABEL_FS = 6.0
+
+
+def build_printed_pdf(path: Path) -> Path:
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=400)
+    visible(page, 205, 99, "U5", LABEL_FS)
+    visible(page, 202, 166, "K2", LABEL_FS)
+    visible(page, 62, 247, "R7", LABEL_FS)
+    visible(page, 62, 255, "1K", LABEL_FS)
+    visible(page, 62, 270, "R8", LABEL_FS)
+    visible(page, 62, 278, "47K", LABEL_FS)
+    visible(page, 330, 300, "C4", LABEL_FS)
+    visible(page, 402, 248, "Y1", LABEL_FS, (0.749, 0.745, 0.737))
+    visible(page, 405, 259, "DNF", LABEL_FS, (1, 0, 0))
+    visible(page, 500, 350, "TP3", LABEL_FS)
+    pops = [
+        ((200, 100, 300, 200), {"Comment": "PRT-9000X", "Value": "PRT-9000X", "Manufacturer": "Nobody Inc",
+                                "Manufacturer_Part_Number": "PRT-9000X-TR", "Pin Info": ""}),
+        ((180, 150, 192, 175), {"Comment": "Capacitor", "Value": "220nF", "Manufacturer_Part_Number": "CAP220N"}),
+        ((60, 260, 92, 265), {"Comment": "Resistor", "Value": "1K", "Manufacturer_Part_Number": "RES1K"}),
+        ((60, 282, 92, 286), {"Comment": "Resistor", "Value": "47K", "Manufacturer_Part_Number": "RES47K"}),
+        ((328, 302, 341, 327), {"Comment": "Capacitor", "Value": "100nF", "Manufacturer_Part_Number": "CAP100N"}),
+        ((400, 250, 430, 262), {"Comment": "XTAL", "Value": "32K768", "Manufacturer_Part_Number": "XT32K"}),
+        ((520, 40, 540, 50), {"Comment": "Spare", "Value": "Spare"}),
+    ]
+    add_popups(doc, page, pops)
+    doc.set_toc(outline(PRINTED_SHEETS)[:-2])
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_least_total_pairs_beats_the_nearest_first_pick():
+    assert sp.least_total_pairs([[15.3, 37.3], [2.7, 14.3]]) == [(0, 0), (1, 1)]
+    assert sp.least_total_pairs([[1.0, 2.0], [1.5, 99.0]], 40.0) == [(0, 1), (1, 0)]
+    assert sp.least_total_pairs([[1.0, 50.0]], 40.0) == [(0, 0)]
+    assert sp.least_total_pairs([[50.0]], 40.0) == []
+    assert sp.least_total_pairs([[1.0], [2.0]]) == [(0, 0)]
+    assert sp.least_total_pairs([[5.0, 1.0, 9.0]]) == [(0, 1)]
+    assert sp.least_total_pairs([]) == []
+
+
+def test_popups_without_anchors_or_designator_go_to_the_printed_designator(tmp_path):
+    nl, bom = sp.parse(build_printed_pdf(tmp_path / "printed.pdf"), "T", "printed.pdf", geometry=False)
+    C = nl["components"]
+    assert (C["U5"]["mpn"], C["U5"]["value"]) == ("PRT-9000X-TR", "PRT-9000X")
+    assert (C["K2"]["mpn"], C["K2"]["value"]) == ("CAP220N", "220nF")
+    assert (C["R7"]["value"], C["R8"]["value"]) == ("1K", "47K")
+    assert C["C4"]["value"] == "100nF" and not C["C4"]["dni"]
+    assert C["Y1"]["value"] == "32K768" and C["Y1"]["dni"]
+    assert C["Y1"]["dni_evidence"] == ["drawn-grey", "printed DNF"]
+    assert C["TP3"]["mpn"] is None and C["TP3"]["value"] is None
+    assert next(e for e in bom if e["ref"] == "U5")["manufacturer"] == "Nobody Inc"
+    c = nl["counts"]
+    assert (c["popups_on_pages"], c["popups_matched"], c["parts_with_mpn"], c["parts_dni"]) == (7, 6, 6, 1)
+    assert [i for i in nl["issues"] if "popup" in i] == [
+        "Front: 1 of 7 popup(s) on page 1 matched no part; parts with no popup, so no value, MPN or DNI parameter: TP3",
+        "Front: popup for K2 is matched by its printed designator, which sits as near another popup's rectangle "
+        "(0.0 pt) as its own (13.7 pt)",
+        "Front: popup for R8 is matched by its printed designator, which sits as near another popup's rectangle "
+        "(2.7 pt) as its own (14.3 pt)"]
+    md = sp.render_issues_md(nl)
+    assert "T: popup-unmatched net=- sheet=Front page=1 | Front: 1 of 7 popup(s)" in md
+    assert "T: popup-ambiguous net=- sheet=Front page=1 | Front: popup for K2 " in md
+    assert "T: popup-ambiguous net=- sheet=Front page=1 | Front: popup for R8 " in md
