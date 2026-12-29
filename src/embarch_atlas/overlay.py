@@ -186,6 +186,10 @@ def _rebuild_net(nl: dict, name: str) -> None:
     if pins:
         N = nets.setdefault(name, {"pins": [], "sheets": [], "labels": 0, "ports": 0, "auto": False, "aliases": []})
         N["pins"] = pins
+        if len(pins) > 1:           # the sheet's no-connect marker says nothing of a pin the rework wires
+            for pid in pins:
+                r, p = split_pin_id(pid, nl["components"])
+                nl["components"][r]["pins"][p].pop("no_connect", None)
     else:
         nets.pop(name, None)
 

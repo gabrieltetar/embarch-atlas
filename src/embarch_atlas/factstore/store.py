@@ -531,6 +531,8 @@ def _shape_errors(fact: Mapping[str, Any]) -> list[str]:
                 out.append(f"field {name}: values maps each name to its integer")
             if any(k in x and not isinstance(x[k], str) for k in ("text", "access", "reset")):
                 out.append(f"field {name}: text, access and reset are strings")
+    if kind == "pad" and v.get("no_connect") is False:
+        out.append("no_connect is true or not written: a marker that was not read is not known to be missing")
     if kind == "guard" and v.get("then") not in c["guard_then"]:
         out.append(f"then {v.get('then')!r} is not one of {', '.join(c['guard_then'])}")
     if kind == "symb" and v.get("linked") is False and v.get("addr") is not None:

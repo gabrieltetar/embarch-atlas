@@ -818,3 +818,21 @@ def test_a_pad_whose_net_two_sources_dispute_is_proposed_and_its_name_is_not(tmp
     assert fact(store, "pin:stm32l432:PC14")["prov"] == "deterministic"
     imported = json.loads((tmp_path / "store" / readers.IMPORT).read_text())
     assert unhomed(imported, "components.*.pins.*.outline_net (the drawing's net kept, as proposed)")[0]["example"] == "U1-2=SENSE"
+
+
+def test_a_no_connect_marker_is_the_pads_own_field_and_is_never_false(tmp_path):
+    t = tl.make(tmp_path)
+    path = t["atlas"] / "boards" / "Top" / "netlist.json"
+    held = json.loads(path.read_text())
+    held["components"]["R1"]["pins"]["2"]["no_connect"] = True
+    held["components"]["F1"]["pins"]["2"]["no_connect"] = False
+    tl.put(path, held)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    pad = fact(store, "pad:top:R1:2")
+    assert pad["v"]["no_connect"] is True and pad["v"]["net"] == "net:top:NetR1_2"
+    assert pad["prov"] == "deterministic" and pad["cites"] == [{"src": "src:doc:top.schematic", "page": 2}]
+    assert not list(validator("fact").iter_errors(pad))
+    assert [f["a"] for f in store.facts if "no_connect" in f["v"]] == ["pad:top:R1:2"]
+    wrong = {**pad, "v": {**pad["v"], "no_connect": False}}
+    assert any("no_connect" in e for e in st.fact_errors(wrong, store))

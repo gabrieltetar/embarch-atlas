@@ -613,6 +613,79 @@ def test_a_low_confidence_pin_is_never_moved(tmp_path):
     assert geom.power_port_moves(o, tr) == []
 
 
+def build_open_pins(path: Path, *, marks: bool = True, rgb: tuple = (1.0, 0.0, 0.0)) -> Path:
+    """U7: pins 1-3 open, pin 1 marked on its hot end, pin 2 on the end of its wire, pin 3 under a thick cross;
+    pins 4 and 5 are wired to R41 and R42, a marker on pin 4 and one beside R42's body."""
+    doc = pymupdf.open()
+    S = Sheet(doc.new_page(width=600, height=400), ALT, set(), set())
+
+    def cross(at, half: float = 2.9, width: float = 0.24):
+        x, y = at
+        S.page.draw_line((x - half, y - half), (x + half, y + half), color=rgb, width=width)
+        S.page.draw_line((x - half, y + half), (x + half, y - half), color=rgb, width=width)
+
+    S.page.draw_rect((200, 60, 260, 260), color=(0, 0, 0), width=0.72)
+    for n, y in enumerate((80, 120, 160, 200, 240), 1):
+        S.pin("U7", str(n), (280, y), (260, y))
+    S.designator("U7", (205, 55))
+    S.wire((280, 120), (310, 120), (310, 130))
+    for ref, y in (("R41", 200), ("R42", 240)):
+        S.wire((280, y), (360, y))
+        S.resistor(ref, (360, y))
+    if marks:
+        cross((280, 80))
+        cross((310, 130))
+        cross((280, 160), half=8, width=2.0)
+        cross((280, 200))
+        cross((380, 225))
+    doc.set_toc(toc({"Open": {"page": 1, "components": {"U7": [f"U7-{n}" for n in range(1, 6)], **{r: [f"{r}-1", f"{r}-2"] for r in ("R41", "R42")}},
+                              "nets": {"NetU7_1": {"pins": ["U7-1"]}, "NetU7_2": {"pins": ["U7-2"]}, "NetR41_1": {"pins": ["U7-4", "R41-1"]},
+                                       "NetR42_1": {"pins": ["U7-5", "R42-1"]}, "NetR41_2": {"pins": ["R41-2"]}, "NetR42_2": {"pins": ["R42-2"]}}}}))
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def marked(nl: dict) -> list[str]:
+    assert all(P.get("no_connect", True) is True for C in nl["components"].values() for P in C["pins"].values())
+    return [f"{ref}-{pin}" for ref, C in nl["components"].items() for pin, P in C["pins"].items() if "no_connect" in P]
+
+
+def test_a_no_connect_marker_on_a_pin_left_open_is_read_and_one_on_a_wired_pin_is_an_issue(tmp_path):
+    p = build_open_pins(tmp_path / "open.pdf")
+    nl, _ = sp.parse(p, "T")
+    assert marked(nl) == ["U7-1", "U7-2"] and nl["counts"]["geometry"]["pins_no_connect"] == 2
+    iss = [i for i in nl["issues"] if "no-connect" in i]
+    assert iss == ["geometry no-connect marker on net NetR41_1, sheet Open page 1: the marker at (280.0, 200.0) is on U7-4, "
+                   "which connects to R41-1"]
+    assert sp.classify_issue(iss[0], nl["sheets"]) == {"kind": "no-connect-on-net", "net": "NetR41_1", "sheet": "Open", "page": "1"}
+    assert nl["nets"]["NetR41_1"]["crosscheck"] == "agree" and disputed(nl) == []
+    seen = geom.trace(p, outline_of(p))["pages"][1]
+    # every pin of U7 is on one side, so the marker, not the body, says which end of the open pin is the hot one
+    assert seen["pins"]["U7-1"]["at"] == [280.0, 80.0] and seen["pins"]["U7-1"]["basis"][-1] == "hot-marker"
+    assert [(m["on"], m["pins"]) for m in seen["no_connects"]] == [("pin", ["U7-1"]), ("pin", ["U7-4"]), ("wire", ["U7-2"]), (None, [])]
+
+
+def test_no_marker_or_another_styles_marker_leaves_the_field_out(tmp_path):
+    for case, kw in (("none", {"marks": False}), ("blue", {"rgb": (0.0, 0.0, 1.0)})):
+        nl, _ = sp.parse(build_open_pins(tmp_path / f"{case}.pdf", **kw), "T")
+        assert marked(nl) == [] and not any("no-connect" in i for i in nl["issues"]), case
+    nl, _ = sp.parse(build_open_pins(tmp_path / "off.pdf"), "T", geometry=False)
+    assert marked(nl) == []
+
+
+def test_a_no_connect_marker_needs_a_pin_with_a_position_and_no_net_to_other_pins(tmp_path):
+    p = build_open_pins(tmp_path / "open.pdf")
+    nl, _ = sp.parse(p, "T")
+    tr = geom.trace(p, outline_of(p))
+    assert geom.no_connects(nl, tr)[0] == ["U7-1", "U7-2"]
+    tr["pages"][1]["pins"]["U7-1"]["conf"] = "low"
+    assert geom.no_connects(nl, tr)[0] == ["U7-2"] and len(geom.no_connects(nl, tr)[1]) == 1
+    nl["nets"]["NetU7_2"]["pins"].append("J9-3")          # the netlist joins it on another sheet
+    pins, issues = geom.no_connects(nl, tr)
+    assert pins == [] and any("is on U7-2's wire, which connects to J9-3" in i for i in issues)
+
+
 def test_cli_writes_geometry_json_deterministically(pdf, tmp_path):
     adir = tmp_path / "atlas"
     assert cli.main(["--atlas-dir", str(adir), "schematic", str(pdf), "--board", "T"]) == 0

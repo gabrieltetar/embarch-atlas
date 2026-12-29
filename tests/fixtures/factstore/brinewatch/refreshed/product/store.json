@@ -1,6 +1,6 @@
 {
- "content": "8826d329ee21c50192c3fe841509a2d1a6fec3325ea79c8d33fa61a38e93eb50",
- "contract": "2.5.0",
+ "content": "a9973619c9490343a26aca7f19be98f799cc16dc583ca2873853ae31f67cf7ba",
+ "contract": "2.6.0",
  "coverage": [
   {
    "kind": "part",
@@ -570,5 +570,5 @@
   ]
  },
  "target": "product",
- "version": "fm-2.5.0-65586e50"
+ "version": "fm-2.6.0-08658815"
 }

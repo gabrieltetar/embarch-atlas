@@ -15,17 +15,20 @@ shows in the drawing:
 - **pins**: a pin is the thin segment inside its invisible anchor word
   (`PI<ref>0<pin>`, render mode 3); a line centred in the word's box goes before
   one that only reaches into it, such as a neighbour pin's. Its hot end is the
-  end that touches a wire, port or power port, else the end away from the part's
-  body. The anchor gives the pin's *identity* (which part, which pin), resolved against the outline's
-  component pin list when there is one: that, and nothing about nets, is what
-  geometry takes from rung 2. A pin with no anchor cannot be named, and is
-  reported as unanchored.
+  end that touches a wire, port or power port, else the end with a no-connect
+  marker, else the end away from the part's body. The anchor gives the pin's
+  *identity* (which part, which pin), resolved against the outline's component
+  pin list when there is one: that, and nothing about nets, is what geometry
+  takes from rung 2. A pin with no anchor cannot be named, and is reported as
+  unanchored.
 - a **net label** names the wire (or pin end) its hotspot lies on: the bottom
   corner where its text starts;
 - a **port** joins everything touching any edge of its flag, and names it;
 - a **power port** is a small group of power-coloured strokes with an end on a
   wire end or a pin end; its name is the nearest free word of the power colour;
-- **the same name on one sheet is one net** (labels, ports and power ports alike).
+- **the same name on one sheet is one net** (labels, ports and power ports alike);
+- a **no-connect marker** is a small thin red cross centred on a pin's hot end or on the free
+  end of its wire. It joins nothing; it says the pin is left open on purpose.
 
 Every colour, width and distance is a `Style` field. `ALTIUM` holds the defaults,
 measured on one house style (one design team's Altium Smart PDF exports, two
@@ -84,6 +87,10 @@ class Style:
     power_max: float = 40.0        # a stroke group bigger than this is a symbol body, not a power port
     power_name_radius: float = 12.0
     dot_max: float = 6.0           # a junction dot's diameter at most
+    nc_rgb: RGB = (1.0, 0.0, 0.0)  # measured: a no-connect marker, two crossing diagonal strokes 0.24 wide
+    nc_max_width: float = 0.6      # the not-fitted cross has the same colour and shape, but is 1.0 wide or more
+    nc_size: tuple[float, float] = (4.5, 7.5)  # a marker's width and height; measured: 5.7-5.8
+    nc_even: float = 0.3           # its strokes' sizes and centres agree within this
 
 
 ALTIUM = Style()
@@ -289,6 +296,25 @@ def is_pin_line(p: Path, st: Style) -> bool:
     (black, blue on passives, grey when not fitted), so the anchor decides which is a pin."""
     return (p.kind == "s" and len(p.segs) == 1 and not p.curves and not p.other and p.width <= st.pin_max_width
             and not is_wire(p, st))
+
+
+def no_connect_marks(paths: list[Path], st: Style) -> list[Pt]:
+    """The centres of the page's no-connect markers: two crossing diagonals of one size and one centre."""
+    falling: list[tuple[Pt, float, float]] = []
+    rising: list[tuple[Pt, float, float]] = []
+    for p in paths:
+        if p.kind != "s" or not p.only_lines or p.width > st.nc_max_width or not col_eq(p.stroke, st.nc_rgb, st.colour_tol):
+            continue
+        for (x1, y1), (x2, y2) in p.segs:
+            w, h = abs(x2 - x1), abs(y2 - y1)
+            if all(st.nc_size[0] <= d <= st.nc_size[1] for d in (w, h)):
+                (falling if (x2 - x1) * (y2 - y1) > 0 else rising).append((((x1 + x2) / 2, (y1 + y2) / 2), w, h))
+    out: list[Pt] = []
+    for c, w, h in falling:
+        if any(near(c, d, st.nc_even) and near((w, h), (v, k), st.nc_even) for d, v, k in rising) \
+                and not any(near(c, q, st.nc_even) for q in out):
+            out.append(c)
+    return sorted(out)
 
 
 # ---------------------------------------------------------------- style detection
@@ -545,6 +571,11 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
             return True
         return any(on_segment(q, e, st.port_snap) for p in ports if _box_contains(p.rect, q, 1.5) for e in p.segs)
 
+    crosses = no_connect_marks(pd.paths, st)
+
+    def marked(q: Pt) -> bool:
+        return any(near(q, c, st.pin_snap) for c in crosses)
+
     # ---- pin identity and hot ends
     if parts is not None:
         boxes, owner, doubtful, unanchored = hinted_pins(parts, pd.anchors)
@@ -614,6 +645,9 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
         elif ta != tb:
             hot = a if ta else b
             basis.append("hot-touch")
+        elif marked(a) != marked(b):        # an open pin of a part with pins on one side only: the body does not tell
+            hot = a if marked(a) else b
+            basis.append("hot-marker")
         else:
             bc = body.get(owner[pid], c)
             hot = a if math.dist(a, bc) > math.dist(b, bc) else b
@@ -772,6 +806,18 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
         nets.append({"pins": sorted(ps, key=sp.natural_key), "labels": sorted(nm["label"]),
                      "ports": sorted(nm["port"]), "power": sorted(nm["power"])})
     nets.sort(key=lambda n: sp.natural_key(n["pins"][0]))
+
+    # ---- no-connect markers: on a pin's hot end, else on a wire end that meets nothing
+    marks: list[dict[str, Any]] = []
+    for c in crosses:
+        on, ps = "pin", pins_at(c, st.pin_snap)
+        if not ps:
+            free = [i // 2 for i in eg.near(c) if near(c, wends[i], st.pin_snap) and len(wires_at(wends[i], st.snap)) == 1
+                    and not any(near(wends[i], e, st.power_snap) for e in pends)
+                    and not any(on_segment(wends[i], e, st.port_snap) for p in ports if _box_contains(p.rect, wends[i], 1.5)
+                                for e in p.segs)]
+            on, ps = ("wire", clusters.get(uf.f(("w", free[0])), [])) if free else (None, [])
+        marks.append({"at": [round(c[0], 2), round(c[1], 2)], "on": on, "pins": sorted(ps, key=sp.natural_key)})
     confs = Counter(P["conf"] for P in pins.values())
     counts = {
         "wire_segments": len(wires), "junction_dots": len(dots), "pin_lines": len(pin_lines),
@@ -780,9 +826,10 @@ def trace_page(pd: PageData, st: Style, parts: dict[str, list[tuple[str, str]]] 
         "labels_on_wire": n_labels, "ports": len(ports), "ports_connected": n_ports_connected,
         "power_ports": sum(1 for P in power if P["name"]), "power_ports_inferred_name": n_inferred,
         "power_ports_unnamed": sum(1 for P in power if not P["name"]), "nets": len(nets),
+        "no_connect_markers": len(marks),
     }
     return {"page": pd.number, "traced": bool(wires), "pins": pins, "unanchored": unanchored, "nets": nets,
-            "counts": counts}
+            "no_connects": marks, "counts": counts}
 
 
 # ---------------------------------------------------------------- the whole PDF
@@ -1065,6 +1112,41 @@ def apply(nl: dict[str, Any], xc: dict[str, Any], tr: dict[str, Any]) -> None:
     if c.get("nets_agree", 0) and not c.get("nets_disagree", 0):
         if not nl["method"].endswith("+" + GEOMETRY):
             nl["method"] = nl["method"] + "+" + GEOMETRY
+
+
+def no_connects(nl: dict[str, Any], tr: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """The pins a no-connect marker leaves open, and an issue for each marker on a pin that does connect.
+
+    A pin counts when it has a position of its own, is alone on its traced net with no port or power port there, and the
+    netlist gives it no net or a net of one pin. A marker nothing can be said about (on no pin, or on one with no
+    position) is neither.
+    """
+    comps, nets = nl["components"], nl["nets"]
+    found: set[str] = set()
+    issues: list[str] = []
+    for pg, T in sorted(tr["pages"].items()):
+        if not T["traced"]:
+            continue
+        placed = placed_pins(T)
+        sheet = ", ".join(sorted((s for s, n in tr["sheets"].items() if n == pg), key=sp.natural_key))
+        for M in T["no_connects"]:
+            pid = next((p for p in M["pins"] if p in placed), None)
+            if pid is None:
+                continue
+            ref, pin = sp.split_pin_id(pid, comps)
+            net = comps.get(ref, {}).get("pins", {}).get(pin, {}).get("net")
+            listed = [p for p in (nets.get(net) or {"pins": []})["pins"] if p != pid]
+            G = next(n for n in T["nets"] if pid in n["pins"])
+            drawn = [p for p in G["pins"] if p != pid]
+            if listed or G["ports"] or G["power"] or any(p in placed for p in drawn):
+                others = sorted({*listed, *drawn}, key=sp.natural_key)
+                to = others[:4] + (["..."] if len(others) > 4 else []) + [f"port {x}" for x in G["ports"] + G["power"]]
+                issues.append(f"geometry no-connect marker on net {net or '-'}, sheet {sheet} page {pg}: the marker at "
+                              f"{_fmt_at(M['at'])} is on {pid}{chr(39) + 's wire' if M['on'] == 'wire' else ''}, which connects to "
+                              + ", ".join(to))
+            elif not drawn:
+                found.add(pid)
+    return sorted(found, key=sp.natural_key), issues
 
 
 def report(tr: dict[str, Any], xc: dict[str, Any] | None, board: str, source: dict[str, Any]) -> dict[str, Any]:

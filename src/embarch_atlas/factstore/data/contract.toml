@@ -1,4 +1,4 @@
-version = "2.5.0"
+version = "2.6.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -34,6 +34,7 @@ source = "the source text of a const, an assign or a regop is expr where the rea
 "treg.fields" = "a map from each field's name, as the datasheet spells it, to {lsb, width, access?, reset?, text?, step?, values?}; step is a quantity (what one count is worth), values a map from name to integer: v.fields.<name>.step"
 seq = "the position of the statement in its function, in source order, counted over the function's assign, regop, call and guard facts together; a probe compares two of them and names neither"
 "remark.on" = "what the text describes when it is not a comment in a function: a devicetree binding's property (the unit is the binding file) or a declaration"
+"pad.no_connect" = "true for a pad the sheet draws a no-connect marker on; no field means no marker was read, so it is never false"
 "symb.linked" = "false for a symbol a linked unit defines and the linker dropped: no addr, section is its input section"
 
 [address]
@@ -207,7 +208,7 @@ required = ["ref", "fitted"]
 [kinds.pad]
 plane = "board"
 address = "pad:{b}:{n}:{n}"
-fields = { part = "a:part", number = "s", name = "s?", net = "a:net?", chip_pin = "a:pin?" }
+fields = { part = "a:part", number = "s", name = "s?", net = "a:net?", chip_pin = "a:pin?", no_connect = "b?" }
 required = ["part", "number", "net"]
 
 [kinds.net]

@@ -77,6 +77,17 @@ def test_a_cut_then_a_wire_of_the_same_pins_gives_the_base_connectivity(tmp_path
     assert overlay.content_key({"main": {"netlist": cut}}) != overlay.content_key({"main": {"netlist": nl}})
 
 
+def test_a_wire_to_a_pin_the_sheet_marks_no_connect_takes_the_mark_off(tmp_path):
+    nl, bom = nl_bom(base(tmp_path))
+    nl["components"]["U1"]["pins"]["11"].update(net="NetU1_11", no_connect=True)
+    nl["nets"]["PH_TEMP_ADC"]["pins"].remove("U1-11")
+    nl["nets"]["NetU1_11"] = {"pins": ["U1-11"], "sheets": [], "labels": 0, "ports": 0, "auto": True, "aliases": []}
+    res = overlay.apply(nl, bom, [("rw:main:x", [{"op": "wire", "join": ["U1-11", "PH_TEMP_ADC"], "expect": {}}])])
+    assert not res["skipped"]
+    wired = res["netlist"]["components"]["U1"]["pins"]["11"]
+    assert wired["net"] == "PH_TEMP_ADC" and "no_connect" not in wired
+
+
 def test_the_proposed_temperature_rework_moves_the_probe_to_another_pin(tmp_path):
     ad = base(tmp_path)
     eff = hw.effective(ad, hw.resolve(ad, "main@A+temp-adc")[0])

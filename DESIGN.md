@@ -1088,6 +1088,10 @@ First match wins; each rung cross-checks the one above.
    each keeps the outline's net as `outline_net`, and a `geometry power port` issue says so.
    A pin traced to the same point as another pin of its part, or with `low` confidence, never moves,
    and is no evidence in the cross-check (`geometry-missing`).
+   A no-connect marker (a small thin red cross; another tool's style goes undetected) on a pin's hot end or on the free
+   end of its wire sets `no_connect: true` on the pin, only when the pin is alone on its traced net and the netlist gives
+   it no net or a one-pin net; on a pin that connects it is an `issues` line (`no-connect-on-net`). The field is never
+   false: without it, whether a marker is drawn is unknown. The fact store's pad carries it as `no_connect`.
    It is not yet a fallback for a PDF without an embedded netlist: pin identity still comes
    from the anchor words.
 4. Vision on crops (Claude Code `Read` of a rendered crop), facts `llm-unverified`

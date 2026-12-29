@@ -33,7 +33,8 @@ Derived here, with the rule stated where it is applied:
 Rung 3 (`geom.py`, geometry traced from the drawing) runs after this one as its
 independent cross-check: every net and pin gets `crosscheck`, disagreements go
 to `issues`, and `method` gains `+geometry` when a net agrees and none
-disagrees.
+disagrees. It also reads the drawing's no-connect markers: a pin left open by one
+gets `no_connect: true`.
 
 A PDF without net bookmarks is refused: the geometric rung does not yet run on
 its own (it names pins from the anchors and the outline's pin list), the vision
@@ -1079,6 +1080,12 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
     if tr is not None:
         xc = geom.crosscheck(sheets, tr)
         geom.apply(netlist, xc, tr)
+        marked, on_net = geom.no_connects(netlist, tr)
+        for pid in marked:
+            ref, pin = split_pin_id(pid, refs)
+            phys[ref]["pins"][pin]["no_connect"] = True
+        counts["geometry"]["pins_no_connect"] = len(marked)
+        netlist["issues"] = sorted(set(netlist["issues"]) | set(on_net), key=natural_key)
         geo = geom.report(tr, xc, board, netlist["source"])
     doc.close()
     return netlist, bom, geo
@@ -1169,6 +1176,7 @@ def render_parts_md(nl: dict[str, Any], bom: list[dict[str, Any]]) -> str:
 _ISSUE_PATTERNS = (   # (kind, regex with optional net / sheets / page groups), first match wins
     ("geometry-disagrees", re.compile(r"^geometry disagrees on net (?P<net>.+?), sheet (?P<sheets>.+?) page (?P<page>\d+): ")),
     ("geometry-power-port", re.compile(r"^geometry power port .+? on net (?P<net>.+?), sheet (?P<sheets>.+?) page (?P<page>\d+): ")),
+    ("no-connect-on-net", re.compile(r"^geometry no-connect marker on net (?P<net>.+?), sheet (?P<sheets>.+?) page (?P<page>\d+): ")),
     ("geometry-unanchored", re.compile(r"^geometry: \d+ pin\(s\) on page (?P<page>\d+) have no anchor word")),
     ("port-no-partner", re.compile(r"^port .+? on sheet (?P<sheets>.+?) \(net (?P<net>.+?)\) has no partner")),
     ("label-only-join", re.compile(r"^net (?P<net>.+?) reaches sheet\(s\) (?P<sheets>.+?) only through a net label")),

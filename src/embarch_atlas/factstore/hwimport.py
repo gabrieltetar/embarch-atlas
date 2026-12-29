@@ -715,6 +715,8 @@ class Importer:
                 self.L.unhome("board", f"boards/*/{PIN_NAMES}", "pins (a name other than the netlist's, the netlist's kept)",
                               f"{ref}-{number}={overlay[1].get('name')}")
             v = {"part": part, "number": str(number), "name": name, "net": net_address}
+            if pin.get("no_connect") is True:
+                v["no_connect"] = True
             if is_mcu and name:
                 v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
             if pin.get("disputed") or pin.get("outline_net"):   # the netlist and the drawing disagree on the pad's net
