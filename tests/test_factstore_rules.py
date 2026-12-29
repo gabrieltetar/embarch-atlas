@@ -18,6 +18,8 @@ FLOOR = "bridge:temperature-floor|{}|limit:lps22hb:operating-temperature,req:REQ
 RATE = "bridge:lamp-rate-remark|{}|" + fx.REMARK + ",use:app:periph:TIM3#frequency"
 R7 = "bom-vs-schematic:value|{}|part:hull:R7"
 
+NOTHING = ("clock-vs-limit", "mate-vs-rail", "pull-vs-pull", "rail-vs-limit", "register-vs-datasheet")
+
 
 @pytest.fixture(scope="module")
 def store() -> st.Store:
@@ -48,7 +50,11 @@ def test_each_pair_shape_is_raised_from_the_store(store):
         FLOOR.format(fx.BASE): "raised",
         LAMP.format(fx.BASE, "PB3"): "raised",
         f"use-vs-stated|{fx.BASE}|sym:probe:PA5.GPIO_PuPd,use:probe:pin:PA5#pull": "raised",
+        f"feature-no-code|{fx.BASE}|feat:beacon": "not-run",
+        f"feature-vs-fitted|{fx.BASE}|feat:beacon": "not-run",
+        **{f"{r}|{fx.BASE}|": "not-run" for r in NOTHING},
     }
+    assert all(by[f"{r}|{fx.BASE}|"]["reason"].startswith("nothing to judge: it needs ") for r in NOTHING)
     pairs = {f["pair"] for f in store.findings if f["state"] == "raised"}
     assert pairs == {"schematic-schematic", "firmware-reference", "firmware-firmware", "design-reference", "schematic-firmware"}
 
@@ -70,7 +76,7 @@ def test_a_raised_finding_carries_two_cited_sides_and_its_weakest_provenance(sto
     assert speed["premises"] == ["bridge:bus-speed-vs-device-limit", f"dev:app:{fx.BARO_NODE}", "part:hull:U4"]
     pin = next(f for f in store.findings if f["key"] == LAMP.format(fx.BASE, "PB3"))
     assert [s["side"] for s in pin["sides"]] == ["firmware", "schematic"] and pin["sides"][1]["value"] == [f"pin:{G0}:PB4"]
-    assert pin["premises"] == ["net:hull:LAMP_EN", "part:hull:U1"]
+    assert pin["premises"] == ["net:hull:LAMP_EN", "part:hull:R7", "part:hull:U1"]
 
 
 def test_a_fault_a_confirmed_rework_resolves_reads_fixed(store):

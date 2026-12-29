@@ -1,0 +1,10 @@
+# How far a finding is believed. A rule's share of right findings gives its severity once `least` of them are judged.
+least = 3
+
+[share]
+error = 0.9
+warning = 0.5
+info = 0.0
+
+# rule = the mined cases it raised in the last scored run (`score.py`, the rows with result raised-rule). None was scored yet.
+[caught]

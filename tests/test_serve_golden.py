@@ -25,6 +25,7 @@ NEW = {
     r"tpin:lps22hb:INT_DRDY \| ": "the pin's record has its own row, with its page and provenance",
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
 }
+RESHAPED = "findings"         # its lines were text; each is a row now, with an id, both cites, a provenance and a freshness
 REFUSED = {("about", "board")}        # an argument the lookup does not take: the old reply left it out and answered for every board
 FOOT_GONE = {r"unchecked: ": "every root by name, on every reply", r"next: about\(\"reg:": "the next call repeated this one", r"next: about\(\"lps22hb\"\)": "the next call repeated this one",
              r"next: findings\(\"node:app:/leds/lamp_en\"\)": "a node on a pin now starts the signal walk"}
@@ -48,6 +49,11 @@ def unexplained(before: list[str], after: list[str], gone: dict, new: dict) -> l
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_each_difference_from_the_settled_replies_has_a_reason(before, after):
     assert (before["tool"], before["args"]) == (after["tool"], after["args"])
+    if before["tool"] == RESHAPED:
+        old, now = before["reply"], after["reply"]
+        ruled = {x.split(" | ")[0] for x in old.splitlines() if "| raised |" in x or "| fixed |" in x}
+        assert ruled and all(f"={x} " in now for x in ruled)
+        return
     if any((before["tool"], k) in REFUSED for k in before["args"]):
         assert after["reply"] == "unknown argument board: about takes thing, via, image, offset"
         return
@@ -65,5 +71,5 @@ def rows(reply: str) -> list[str]:
 
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_no_row_moved_or_changed(before, after):
-    if not any((before["tool"], k) in REFUSED for k in before["args"]):
+    if before["tool"] != RESHAPED and not any((before["tool"], k) in REFUSED for k in before["args"]):
         assert rows(before["reply"]) == [x for x in rows(after["reply"]) if x in rows(before["reply"]) or not x.startswith("tpin:")]

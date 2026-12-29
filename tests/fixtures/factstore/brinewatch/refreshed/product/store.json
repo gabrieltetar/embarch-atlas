@@ -1,5 +1,5 @@
 {
- "content": "497bac428ed97144b3591c97f045c68e27a8a6bfc36c087abb470f459e263311",
+ "content": "855c16757a2fc4c115af286295514823890c4bccd9c8d0b89a4c97ca46af1900",
  "contract": "3.0.0",
  "coverage": [
   {
@@ -38,7 +38,7 @@
   "facts/knowledge.jsonl": "cf0e533a58ec12ccdd501a1f82d3bdc14ef8c3ff74833e6e31f680c9876a34ec",
   "facts/product.jsonl": "aa63221208d67d11d8e9dee3a9d150586e4ed6f14aa25f7d87ca7170c8b48afe",
   "facts/silicon.jsonl": "17232096b5b2a1cb158e1e3cf1e0a13be86080bbbf418bd6ff6fa7c586ec9228",
-  "findings.jsonl": "f977f4648e108550e247878bfd34d87a724a97626c641063d11f21567aa1b6fa",
+  "findings.jsonl": "cf132826299a11e5e6a3429bd3ca98b96d4baa14770f2c704fb9c14eff92bcb8",
   "sources.jsonl": "8d6a1c753389ed7379880903f9962bf243de7ae821d47543163b53be015b16a3"
  },
  "hardware": [
@@ -563,10 +563,10 @@
    "version": "0.1.0"
   },
   {
-   "code": "d89d8a5bf8df24bea4a7c9f58f7ecc8e94e94ea2d0e717cd11e332c37a56bd72",
+   "code": "a0d6a711fba0cd3523ec853c249b61a4906386d8d4c16389996c95739770ae71",
    "name": "rules",
    "planes": [],
-   "version": "0.4.0"
+   "version": "0.5.0"
   }
  ],
  "state": {
@@ -610,5 +610,5 @@
   ]
  },
  "target": "product",
- "version": "fm-3.0.0-45bd42e4"
+ "version": "fm-3.0.0-d1baf3b4"
 }

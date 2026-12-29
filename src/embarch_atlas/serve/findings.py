@@ -1,33 +1,77 @@
-"""The `findings` lookup: the store's mismatch ledger, by scope."""
+"""The `findings` lookup: the store's mismatch ledger, by scope. A finding is a row like a fact's: its id, what the two sides state, both
+cites, the weakest provenance under it, and whether what it rests on is still so."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Mapping
 
+from ..factstore import formats, waivers
+from ..factstore import store as st
 from . import render
 from .answer import Answer
 from .view import Index
 
+ORDER = ("raised", "lapsed", "fixed", "waived", "not-run")
+SEVERITIES = ("error", "warning", "unscored", "info")
+SIDE_CHARS = 48
 
-def finding_row(ix: Index, g: Mapping[str, Any]) -> str:
-    state = g.get("state")
-    proposed = [p for p in g.get("premises") or [] if (ix.state.get(p) or {}).get("prov") == "proposed"]
-    if state == "raised" and proposed:
-        state = "not-run (rests on a proposed fact: " + proposed[0] + ")"
-    sides = []
-    for s in g.get("sides") or []:
-        val = render.short(s.get("value"), 80)
-        cite = "; ".join(render.cite_text(c) for c in sorted(s.get("cites") or [], key=render.cite_rank)[:1])
-        sides.append(f"{s.get('side')}: {s.get('fact') or '-'} = {val} ({cite})")
-    body = " vs ".join(sides) if sides else str(g.get("reason") or "")
-    return " | ".join([str(g.get("rule")), str(state), body, str(g.get("prov") or "-"), str(g.get("config") or "-")])
+
+def identity(g: Mapping[str, Any]) -> str:
+    return "finding:" + st.digest(g["key"])[:8]
+
+
+def cite_of(store: st.Store, side: Mapping[str, Any], config: str) -> list[dict]:
+    """A side's best cite. A value worked out from others is cited by the first of those."""
+    cites = side.get("cites") or []
+    fact = store.get(side["fact"], config) if side.get("fact") and not cites and "absent" not in side else None
+    if fact:
+        cites = next((f["cites"] for f in store.premise_closure(fact, config) if f.get("cites")), [])
+    return sorted(cites, key=render.cite_rank)[:1]
+
+
+def side_text(side: Mapping[str, Any]) -> str:
+    if "absent" in side:
+        return f"no {side['absent']['kind']} of {side['absent'].get('of') or side.get('fact') or 'the store'}, searched"
+    x = side.get("value")
+    return f"{side['fact']} = {render.short(', '.join(x) if isinstance(x, list) and all(isinstance(y, str) for y in x) else x, SIDE_CHARS)}"
+
+
+def finding_row(store: st.Store, g: Mapping[str, Any], held: list[dict], severity: str, also: list[str], active: str | None) -> dict:
+    """The row of one finding, in the shape of a fact so that it prints, goes stale and is recorded like one."""
+    sides = g.get("sides") or []
+    by = waivers.standing(store, g, held) if g["state"] == "raised" else None
+    state = g["state"] if by is None else "lapsed" if by.lapsed else "waived"
+    configs = {g["config"], *also}
+    everywhere = configs == {c["id"] for c in store.manifest["hardware"]}
+    v: dict[str, Any] = {state: g["rule"] + (f" ({severity})" if state in ("raised", "lapsed") else "")}
+    v.update({k: side_text(s) for k, s in zip(("a", "b"), sides)})
+    v.update(why=g.get("reason"), of=None, about=",".join(g["subject"]) if not sides else None, by=",".join(g.get("fixed_by") or []),
+             waiver=by and f"{by.waiver['by']} {by.waiver['on']}: {by.waiver['text']}", since=by and by.lapsed, config=None if everywhere else ",".join(sorted(configs)))
+    row = {"a": identity(g), "kind": "finding", "v": v, "status": "not-run" if state == "not-run" else "held", "prov": g.get("prov"), "state": state,
+           "cites": [c for s in sides for c in cite_of(store, s, g["config"])], "scope": {"image": g.get("image"), "configs": None},
+           "premises": sorted({*(s["fact"] for s in sides if s["fact"]), *(g.get("premises") or [])}), "severity": severity, "here": active in configs}
+    searched = sorted({x for s in sides for x in (s.get("absent") or {}).get("searched", [])})
+    return {**row, "absent": {"searched": searched}} if searched else row
+
+
+def merged(rows: list[Mapping[str, Any]], active: str | None) -> list[tuple[Mapping[str, Any], list[str]]]:
+    """One row for a finding that stands alike in several configurations, the active one's, with the names of the others."""
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for g in sorted(rows, key=lambda g: (g["config"] != active, g["key"])):
+        groups.setdefault(st.canon([g["rule"], g["subject"], g["state"], g.get("sides"), g.get("reason")]), []).append(g)
+    return [(x[0], [g["config"] for g in x[1:]]) for x in groups.values()]
 
 
 def findings(ix: Index, scope: str | None = None, image: str | None = None) -> Answer:
-    from .lookups import fw_guard, resolve      # lookups lists this one among its own
+    from .lookups import fw_guard, resolve, walk_under      # lookups lists this one among its own
     a = Answer("findings", {"scope": scope}, image=image)
     if not fw_guard(ix, a):
         return a
+    store, active = ix.state.primary, ix.state.config()
     rows = [g for g in ix.state.findings if image in (None, g.get("image")) or g.get("image") is None]
+    held = formats.rows(atlas_of(store), waivers.NAME) if store.root is not None else []
+    waived = {w["finding"] for w in held}       # a waiver holds for one configuration, so a finding with one stands alone
+    found = [(g, []) for g in rows if g["key"] in waived] + merged([g for g in rows if g["key"] not in waived], active)
     s = str(scope or "").strip()
     if s:
         targets = {f["a"] for f in resolve(ix, s)[:10]} if not s.startswith("bridge:") else set()
@@ -37,13 +81,26 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
             addrs = list(g.get("subject") or []) + [x.get("fact") for x in g.get("sides") or [] if x.get("fact")] + list(g.get("premises") or [])
             if any(x in targets or any(x.startswith(t + ":") or x.startswith(t + "#") for t in targets) for x in addrs):
                 return True
-            return low in str(g.get("rule", "")).lower() or low in str(g.get("key", "")).lower()
-        rows = [g for g in rows if hit(g)]
-    order = {"raised": 0, "fixed": 1, "not-run": 2}
-    rows.sort(key=lambda g: (order.get(g.get("state"), 3), str(g.get("rule")), g["key"]))
-    a.rows = [finding_row(ix, g) for g in rows]
-    if not a.rows:
+            return low in str(g.get("rule", "")).lower() or low in str(g.get("key", "")).lower() or low == identity(g)
+        found = [(g, also) for g, also in found if hit(g)]
+    made = [finding_row(store, g, held, waivers.severity(g["rule"], held), also, active) for g, also in found]
+    made.sort(key=lambda r: (ORDER.index(r["state"]), not r["here"], SEVERITIES.index(r["severity"]), next(iter(r["v"].values())), r["a"]))
+    idle = [r for r in made if r["state"] == "not-run" and not r["premises"] and not r["v"]["about"]]
+    a.rows = [r for r in made if r not in idle] if len(idle) > 1 else made
+    if len(idle) > 1:
+        a.notes.append("not run, nothing to judge: " + ", ".join(sorted({r["v"]["not-run"] for r in idle})))
+    first = next((x["fact"] for g, _ in found if g["state"] != "not-run" for x in g["sides"] if x["fact"]), None)
+    fact = s and first and ix.state.get(first)
+    if fact:
+        under = walk_under(ix, Answer("findings", {}, rows=[fact]), image)
+        a.walks, a.ran = under.walks, under.ran
+    if not made:
         what = f"for {s!r}" if s else ""
         a.absent.append(f"finding {what} searched in the store's mismatch ledger for {', '.join(ix.state.image_ids()) or 'the state'}, none")
     a.next = f'about("{s}")' if s else None
     return a
+
+
+def atlas_of(store: st.Store) -> Path:
+    """The atlas folder the stores folder lies in: the server writes its records there too."""
+    return Path(store.root).parent.parent

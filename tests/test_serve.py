@@ -151,7 +151,7 @@ def test_gap_and_absent_facts_are_stated(tmp_path):
 def test_findings_print_both_sides(tmp_path):
     repo, stores, _ = make(tmp_path)
     text, _ = srv(repo, stores, rows=40).call("findings", {})
-    assert " vs " in text and "| raised |" in text
+    assert " | raised=" in text and " a=part:hull:R7 = 330 Ohm b=bom:hull:R7 = 470 Ohm" in text
 
 
 def test_search_ranks_a_part_types_documents_when_its_name_comes_first(tmp_path):

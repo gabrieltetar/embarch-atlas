@@ -526,7 +526,7 @@ def test_critic_2_a_designator_on_one_side_only_is_a_finding_with_an_absence_and
         m["coverage"] = [c for c in m["coverage"] if c["kind"] != "part"]
     after = [x for x in findings_after(uncovered) if x["subject"] == ["bom:hull:U9"] and x["config"] == fx.BASE]
     assert [(x["state"], x["reason"]) for x in after] == [("not-run", "nothing says every part of the board was read")]
-    assert not any(x["subject"][0].startswith("part:mast:") for x in store.findings)
+    assert not any(a.startswith("part:mast:") for x in store.findings for a in x["subject"])
 
 
 def test_critic_2_a_bridge_may_ask_that_something_exists():
