@@ -167,7 +167,7 @@ CANDIDATE_KEYS = {"label", "command", "env", "store", "tools", "descriptions", "
                   "preload", "server", "python", "miss_log", "code"}
 RETIRED_KEYS = {"labels_from"}      # stored configs hold it; D6 reads the computed label whatever it says
 SURFACE = "1.0"
-SURFACE_KEYS = {"surface", "label", "code", "python", "store", "states", "args", "prompt", "blocking_hook"}
+SURFACE_KEYS = {"surface", "label", "code", "python", "store", "args", "prompt", "blocking_hook"}
 SIX = ("about", "net", "fw", "code", "search", "findings")
 STATES = "states"
 PROXY = Path(toolproxy.__file__).resolve()
@@ -266,17 +266,16 @@ def load_surface(name: str, raw: dict) -> Candidate:
     missing = [k for k in ("code", "python", "store") if not raw.get(k)]
     if missing:
         raise CandidateError(f"candidate {name}: the {SURFACE} surface needs {', '.join(missing)}")
-    states, args, blocking = str(raw.get("states") or STATES), raw.get("args", []), raw.get("blocking_hook", True)
-    if os.path.isabs(states) or any(x in ("..", ".") for x in states.split("/")):
-        raise CandidateError(f"candidate {name}: states is a folder inside the store")
+    args, blocking = raw.get("args", []), raw.get("blocking_hook", True)
     if not (isinstance(args, list) and all(isinstance(x, str) for x in args)) or not isinstance(blocking, bool):
         raise CandidateError(f"candidate {name}: args is a list of strings, blocking_hook true or false")
     python = _expand(raw["python"])
     return Candidate(
         name=name, label=str(raw.get("label") or f"the {SURFACE} surface"), env={"PYTHONPATH": "{code}/src"},
-        command=[python, "-m", "embarch_atlas.serve", "--stores", "{store}/" + states, "--repo", "{fw}", *map(_expand, args)],
+        command=[python, "-m", "embarch_atlas.serve", "--stores", f"{{store}}/{STATES}", "--repo", "{fw}", *map(_expand, args)],
+        preload=[python, "-m", "embarch_atlas.cli", "--atlas-dir", "{store}", "boundary"] if blocking else None,
         store=Path(_expand(raw["store"])), tools=list(SIX), prompt=[Path(_expand(p)) for p in raw.get("prompt", [])],
-        python=Path(python), miss_log=f"{states}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking)
+        python=Path(python), miss_log=f"{STATES}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking)
 
 
 # ---- the code a candidate runs: one commit of the atlas repository, from a checkout of its own
@@ -476,6 +475,21 @@ for p in sorted([*root.glob(st.MANIFEST), *root.glob("*/" + st.MANIFEST)]):
         row.update(errors=[str(e) for e in st.check(s)], about=next((f["a"] for k in ("part", "pin") for f in s.select(kind=k)), None))
     out.append(row)
 print(json.dumps(out))
+"""
+# Run by the candidate's own code after `boundary`: why its blocking hook would block nothing. The file beside the store is void for other
+# code than the one that made it, so the one a load left does not serve a checkout: each run makes its own, in its own layer.
+CHECK_BOUNDARY = r"""
+import json, sys
+from pathlib import Path
+from embarch_atlas import steer
+picked = steer.pick(Path(sys.argv[1]), Path(sys.argv[2]))
+file = picked[0] / steer.BOUNDARY if picked else None
+if file is None or not file.is_file():
+    print("no boundary.json beside the store")
+else:
+    with open(file, encoding="utf-8") as f:
+        head = json.loads(f.readline())
+    print(head["refused"] or ("" if head["signature"] == steer.signature(picked[0]) else "boundary.json is of another store or other code"))
 """
 PATH_SPLIT = re.compile(r"[=" + re.escape(os.pathsep) + r"]")
 WRITABLE_SYSTEM_ROOTS = ("/tmp", "/var/tmp", "/run")

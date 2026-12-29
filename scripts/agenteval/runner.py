@@ -668,6 +668,7 @@ class Runner:
             plan = self.plan_for(ctx, run_dir, mode)
             sbx.prepare(plan)
             states, problems = self.stores_at(c, plan)
+            problems += self.hook_problems(c, plan) if states else []
             spec = arms_mod.listing_spec(c, plan.atlas_path if c.store else None, plan.cwd)
             spec["about"] = next((x["about"] for x in states if x["about"]), None)
             argv = [str(c.python), "-I", "-c", arms_mod.LIST_IN_VIEW, str(arms_mod.PROXY.parent.parent), json.dumps(spec)]
@@ -711,6 +712,19 @@ class Runner:
             return [], [f"no store at the sample's commit {want[:12]}; it holds {', '.join(have)}"]
         self.store_said[c.name] = f"{len(at)} at {want[:12]}, each passes its check: {', '.join(r['name'] for r in at)}"
         return at, [f"the check refuses the store {r['name']}: {len(r['errors'])} errors, first: {r['errors'][0][:200]}" for r in at if r["errors"]]
+
+    def hook_problems(self, c: arms_mod.Candidate, plan: sbx.Plan) -> list[str]:
+        """Why the 1.0 surface's blocking hook would let every call through."""
+        if not (c.surface and c.blocking_hook):
+            return []
+        env = arms_mod.candidate_env(c, plan.atlas_path, plan.cwd)
+        try:
+            self.in_view(plan, [arms_mod.fill(x, plan.atlas_path, plan.cwd) for x in c.preload], env)
+            why = self.in_view(plan, [str(c.python), "-c", arms_mod.CHECK_BOUNDARY, arms_mod.served_folder(c, plan.atlas_path, plan.cwd),
+                                      str(plan.cwd)], env).strip()
+        except arms_mod.CandidateError as e:
+            why = str(e)
+        return [f"the blocking hook would block nothing: {why}"] if why else []
 
     def reply_problems(self, c: arms_mod.Candidate, plan: sbx.Plan, states: list[dict], reply: dict | None) -> list[str]:
         """What is wrong with the server's answer to one lookup on a thing the checked store holds."""

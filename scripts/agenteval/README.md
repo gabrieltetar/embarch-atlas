@@ -45,15 +45,14 @@ The same table with other keys. The server runs as it is, straight from the sess
 
 | Key | Meaning |
 |---|---|
-| `code`, `python`, `store` | the commit to run, the Python that runs it, and the project's atlas folder (it holds `atlas.toml`); all three are needed |
-| `states` | the folder of stores inside it (default `states`) |
+| `code`, `python`, `store` | the commit to run, the Python that runs it, and the project's atlas folder (it holds `atlas.toml` and `states/`); all three are needed |
 | `args` | more server arguments, such as `--root name=path` |
 | `prompt`, `label` | as for any candidate; the map is made beforehand with `python -m embarch_atlas.serve.maps` |
-| `blocking_hook` | false leaves out the `PreToolUse` hooks, which can deny a call (default true) |
+| `blocking_hook` | false leaves out the `PreToolUse` hooks, which can deny a call (default true). With it, `embarch-atlas boundary` runs in each run's own layer before the question: the `boundary.json` a load leaves beside the store is void for any other checkout of the code, and the hook lets every call through until it has a valid one |
 
 There is no key for tools, descriptions or instructions, and a server that lists any other lookup is refused.
 
-**Before a run**, and in every dry run, the harness starts each candidate's server once inside the sandbox. It refuses the arm when no store is at the sample's commit, when that store fails its own check, when the server does not answer one lookup on something the store holds, or (on the 1.0 surface) when the reply leaves no record to compute a label from, or comes from another state.
+**Before a run**, and in every dry run, the harness starts each candidate's server once inside the sandbox. It refuses the arm when no store is at the sample's commit, when that store fails its own check, when the server does not answer one lookup on something the store holds, or (on the 1.0 surface) when the reply leaves no record to compute a label from, or comes from another state. It also refuses the arm when the blocking hook would block nothing: no valid `boundary.json` beside the store, or one that says the store is refused.
 
 ## What a paid run may spend
 
