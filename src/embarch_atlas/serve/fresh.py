@@ -77,9 +77,11 @@ def roots_for(store: st.Store, repo: Path, extra: Mapping[str, str], build: Path
         folder = kept or zephyr_build(repo, build)
         if folder is not None:
             roots = {**zephyr_roots(folder, request), **roots}
-    for name, path in (request.get("reads") or {}).items():
-        if Path(path).is_dir():
-            roots.setdefault(name, Path(path))
+    if "nrf5" in bindings and kept_build(store) is not None:
+        roots.update({f"{BUILD_ROOT}.{i['name']}": kept_build(store) for i in store.manifest["images"]})
+    toolchain = request.get("toolchain")
+    if toolchain and Path(toolchain).is_dir():
+        roots["toolchain"] = Path(toolchain)
     return {**roots, **{k: Path(v) for k, v in extra.items()}}
 
 

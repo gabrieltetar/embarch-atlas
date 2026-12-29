@@ -270,7 +270,8 @@ def build_that_loads(stores: Mapping[str, st.Store], repo: Path) -> str:
     if key and failed.get("state") == key:
         return f"the last build of this state was not loaded: {failed.get('why')}"
     text = f"build {targets} with the EmbArch build tool to load this state"
-    return text if key is None or EDITED in key else f"{text}, or run `embarch-atlas states build {key}`"
+    others = {i.get("binding") for s in stores.values() for i in s.manifest.get("images") or []} - {"zephyr"}
+    return text if key is None or EDITED in key or others else f"{text}, or run `embarch-atlas states build {key}`"
 
 
 def pick(stores: Mapping[str, st.Store], repo: Path, aliases: Mapping[str, str] | None = None,

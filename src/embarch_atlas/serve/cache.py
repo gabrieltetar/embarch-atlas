@@ -50,6 +50,12 @@ def warn(text: str) -> None:
     sys.stderr.flush()
 
 
+def beside(stores: Path) -> Path | None:
+    """The entries a load left beside the stores, for a server that is told of no other folder."""
+    folder = Path(stores) / HELD_DIR
+    return folder if (folder / VIEW_DIR).is_dir() else None
+
+
 def file_sha(path: str | Path) -> str | None:
     h = hashlib.sha256()
     try:

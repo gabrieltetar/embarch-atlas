@@ -4050,12 +4050,27 @@ identity leaves out the build folder, the flags the tool adds and the order of t
 the build is reproducible across folders. A dirty tree is loaded, never built. A load is refused when a file the build read, or an
 edited one, changed after `started_at` (`finished_at` without it), or when the build is of no target in `atlas.toml`.
 
+**What a build hands over.** `embarch-build.json` in its folder: `success`, `finished_at`, better also `started_at` and `target`. A
+Zephyr folder says the rest itself. For the others the `[[targets]]` row of `atlas.toml` says it, or the record, which wins:
+`binding` (they must agree); `toolchain`, the folder of the compiler (nrf5); `platform` with `name`, `version` and, for an SDK or HAL
+outside the repository, `path`; and per binding
+
+| `binding` | Fields | The build folder |
+|---|---|---|
+| `nrf5` | `dir` (of the Makefile), `make` (variables given on its command line), `target_name` | the `OUTPUT_DIRECTORY` |
+| `stm32cube` | `configuration`, `ioc`, `project_paths`, `drives` | the configuration's, with its makefiles, ELF and map |
+| `cmsis` | `configuration` | the same |
+
+`states build` runs, for these three, the row's `build` command from the top of the commit's worktree and loads `outputs`; without both it
+is refused. It is also refused for an STM32Cube target whose HAL lies outside the repository: that reader names files by where the two
+folders lie, so the bytes would differ.
+
 **The pick** (`serve/stores.py`), one store, never a mix: the working tree's by content, so an edit committed after its build stays
 covered; else the commit's; else the last of another edit at that commit; else not covered, naming the build that would load it, or why
 the last load failed, and the last store loaded serves its hardware. Of two targets at one state, the last loaded. Freshness is per
 fact. A store its check refuses ends not covered with its first error; the pick does not go on to another state.
 
-**Beside a store**: `loaded.json` (the build it came from), and for Zephyr `build/`, the text files of the build the freshness check
+**Beside a store**: `loaded.json` (the build it came from), and for Zephyr and nRF5 `build/`, the files of the build the freshness check
 reads, since the next build writes over the folder. Neither is in the content hash.
 
 **Beside the stores**: `.cache/` holds the index and freshness entries the next server starts from, and the verdict of the check under

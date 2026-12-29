@@ -9,7 +9,9 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +31,9 @@ LOADED = "loaded.json"      # beside a store: the build it was made from
 SIGNED = "signed.json"      # beside a store a signed report cites: whoever signs puts it there, and the store is never evicted
 ANSWERS = "engineer/answers.jsonl"
 NO_BUILD = "no build of this target was loaded yet"
+FIELDS = {"nrf5": ("dir", "make", "target_name"), "stm32cube": ("configuration", "ioc", "project_paths", "drives"),
+          "cmsis": ("configuration",)}      # what a target of atlas.toml, or a build's record, says of an image for its reader
+ROLES = {"zephyr": "platform", "platform": "sdk"}
 HARDWARE_INPUTS = ("atlas.toml", "inventory", "boards", "docs", ANSWERS)
 PLATFORMS = {"zephyr": "zephyr", "nrf5": "nRF5 SDK", "stm32cube": "STM32Cube", "cmsis": "CMSIS"}
 
@@ -133,17 +138,45 @@ def zephyr_identity(identity: dict, bdir: Path) -> dict:
     return {**identity, "defines": defines, "sysbuild": sysbuild, "recipe": {"by": "project", "steps": [" ".join(step)]}}
 
 
-def finished_build(ad: Path, bdir: Path, fw: Path, cfg: Mapping[str, Any], rec: Mapping[str, Any], zdir: Path,
+def other_build(cfg: Mapping[str, Any], bdir: Path, fw: Path, rec: Mapping[str, Any], name: str | None) -> tuple[dict, dict, dict]:
+    """nRF5 SDK, STM32Cube and bare CMSIS: the folder does not say what it is, so the target of atlas.toml does, or the record."""
+    row = target_row(cfg, name)
+    said = {k: v for k, v in {**row, **rec}.items() if k in ("binding", "toolchain", "platform", *(x for f in FIELDS.values() for x in f))}
+    binding = said.get("binding")
+    if binding not in FIELDS or row.get("binding", binding) != binding:
+        raise Refused(f"{bdir} is no Zephyr build: its record or target {row['name']} of atlas.toml says which `binding` it is, one of "
+                      f"{', '.join(FIELDS)}, and they agree")
+    if rec.get("source_dir") and os.path.realpath(rec["source_dir"]) != os.path.realpath(fw):
+        raise Refused(f"{bdir} was built from {rec['source_dir']}, not from this working tree ({fw})")
+    fields = {k: said[k] for k in FIELDS[binding] if k in said}
+    platform = dict(said.get("platform") or {})
+    roots = {"platform": Path(platform.pop("path"))} if platform.get("path") else {}
+    image = {"binding": binding, "platform": {**platform, **({"root": "platform"} if roots else {})}}
+    if row.get("build"):
+        image["recipe"] = {"by": "project", "steps": [command_text(row["build"])]}
+    if binding == "nrf5":
+        make = {"OUTPUT_DIRECTORY": os.path.relpath(bdir, fw / fields.get("dir", ".")), **(fields.get("make") or {})}
+        fields.update(dir=fields.get("dir", "."), make=make)
+    if said.get("toolchain"):
+        roots["toolchain"] = Path(said["toolchain"])
+    return row, {**image, **({"stm32cube": fields} if binding == "stm32cube" else fields)}, roots
+
+
+def command_text(command: str | list[str]) -> str:
+    return command if isinstance(command, str) else shlex.join(command)
+
+
+def finished_build(bdir: Path, fw: Path, cfg: Mapping[str, Any], rec: Mapping[str, Any], zdir: Path,
                    name: str | None) -> tuple[dict, dict, dict]:
     """The target of atlas.toml, the image to ask the readers for and the roots they read, from a finished build's folder and record."""
     name = name or rec.get("target")
-    if zephyr_folder(bdir):
-        return zephyr_build(cfg, bdir, zdir, fw, name)
-    raise Refused(f"{bdir} is no Zephyr build, and its record names no binding")
+    return zephyr_build(cfg, bdir, zdir, fw, name) if zephyr_folder(bdir) else other_build(cfg, bdir, fw, rec, name)
 
 
 def keep_build(binding: str, zdir: Path, out: Path) -> None:
-    """The text files of the build the freshness check reads: the next build writes over the folder."""
+    """The files of the build the freshness check reads: the next build writes over the folder."""
+    if binding == "nrf5":
+        shutil.copytree(zdir, out / KEPT, ignore=shutil.ignore_patterns("*.o", "*.hex", "*.bin"))
     if binding != "zephyr":
         return
     from .factstore.readers import zephyr as zr
@@ -233,7 +266,7 @@ def load(atlas_dir: Path, build_dir: Path, fw: Path | None = None, target: str |
     cfg = config_of(ad)
     fw = Path(fw or project.fw_dir(ad, cfg)).resolve()
     rec, zdir = check_folder(bdir, fw)
-    row, image, roots = finished_build(ad, bdir, fw, cfg, rec, zdir, target)
+    row, image, roots = finished_build(bdir, fw, cfg, rec, zdir, target)
     key = stores_mod.tree_key(fw)
     if key is None:
         raise Refused(f"{fw} has no commit: a firmware state is a commit, and the edits on it")
@@ -247,9 +280,11 @@ def load(atlas_dir: Path, build_dir: Path, fw: Path | None = None, target: str |
 
         def make(out: Path) -> None:
             request = request_for(ad, cfg, row, key, {**image, "outputs": str(zdir)})
-            request["roots"].update({name: "platform" if name == "zephyr" else "module" for name in roots})
+            request["roots"].update({name: ROLES.get(name, "module") for name in roots if name != "toolchain"})
             request["state"] = {"exclude": excluded(fw, bdir)}
-            store = readers.build({"fw": fw, **roots}, request, out)
+            request["toolchain"] = str(roots["toolchain"]) if "toolchain" in roots else None
+            builds = {f"build.{slug(row['name'])}": bdir} if image["binding"] == "nrf5" else {}
+            store = readers.build({"fw": fw, **roots, **builds}, request, out)
             late = edited_since(store, fw, float(rec.get("started_at") or rec["finished_at"]))
             if late:
                 raise Refused(f"{', '.join(late[:3])}{' and more' if len(late) > 3 else ''} changed after this build started or ended: build again")
@@ -279,6 +314,8 @@ def build(atlas_dir: Path, commit: str, target: str | None = None) -> Path:
     from .common import no_build, read_json
     ad = Path(atlas_dir).resolve()
     row = target_row(config_of(ad), target)
+    if row.get("binding", "zephyr") != "zephyr":
+        return declared_build(ad, row, commit)
     cfg = B.target_config(ad, row["name"])
     atlas = B.run_build(ad, cfg, commit, log=log)
     stamp = read_json(atlas / "atlas.json")
@@ -290,11 +327,37 @@ def build(atlas_dir: Path, commit: str, target: str | None = None) -> Path:
     return load(ad, record(ad / stamp["build"]["dir"]), ad / stamp["build"]["worktree"], row["name"])
 
 
-def record(bdir: Path) -> Path:
-    """Leave the record the EmbArch build tool leaves, unless this folder has one."""
-    from .load import BENCH_RECORD
-    if not (bdir / BENCH_RECORD).is_file():
-        (bdir / BENCH_RECORD).write_text(json.dumps({"success": True, "finished_at": time.time()}) + "\n")
+def declared_build(ad: Path, row: Mapping[str, Any], commit: str) -> Path:
+    """Run the build command a target of another binding declares, `build` leaving `outputs`, both from the repository's top."""
+    from . import build as B
+    from . import project
+    from .load import bench_record
+    if not row.get("build") or not row.get("outputs"):
+        raise Refused(f"target {row['name']} declares no `build` command and `outputs` folder in atlas.toml: build it with the EmbArch "
+                      "build tool, which loads it")
+    if row["binding"] == "stm32cube" and (row.get("platform") or {}).get("path"):
+        raise Refused(f"target {row['name']} has its HAL outside the repository, and the STM32Cube reader names files by where the two lie: "
+                      "a commit built elsewhere would not give the same store. Build it with the EmbArch build tool, which loads it")
+    cfg = config_of(ad)
+    name, repo = project.configured_fw(ad, cfg).name, project.fw_dir(ad, cfg)
+    full = B.resolve_commit(repo, commit)
+    tree, command = ad / ".work" / full[:12] / name, command_text(row["build"])
+    if (bench_record(tree / row["outputs"]) or {}).get("command") != command:
+        tree = B.ensure_worktree(repo, ad, full, name)
+        done = subprocess.run(shlex.split(command), cwd=tree, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if done.returncode or not (tree / row["outputs"]).is_dir():
+            last = "\n".join((done.stdout + done.stderr).splitlines()[-20:])
+            raise B.BuildError(f"`{command}` at {full[:12]} ended with {done.returncode} and "
+                               f"{'left' if (tree / row['outputs']).is_dir() else 'no'} {row['outputs']}:\n{last}")
+    return load(ad, record(tree / row["outputs"], command), tree, row["name"])
+
+
+def record(bdir: Path, command: str | None = None) -> Path:
+    """Leave the record the EmbArch build tool leaves, unless this folder has one of the same command."""
+    from .load import BENCH_RECORD, bench_record
+    held = bench_record(bdir)
+    if held is None or held.get("command") != command:
+        (bdir / BENCH_RECORD).write_text(json.dumps({"success": True, "finished_at": time.time(), "command": command}) + "\n")
     return bdir
 
 
