@@ -582,6 +582,45 @@ def test_a_chip_with_no_enable_register_gets_no_gate_a_trait_saying_so_and_a_ful
     assert trait["prov"] == "deterministic" and store.covered("gate", CHIP) is not None
 
 
+def svd_records(t: dict, name: str, change) -> None:
+    path = t["atlas"] / "docs" / "stm32l432-svd" / "records" / f"{name}.jsonl"
+    tl.lines(path, change([json.loads(x) for x in path.read_text().splitlines()]))
+
+
+def covered_kinds(store: st.Store) -> set[str]:
+    return {k for k in ("reg", "field", "gate") if store.covered(k, CHIP)}
+
+
+@pytest.mark.parametrize("device, part", [("abc123xx", "ABC123"), ("abc123", "ABC-123"), ("xyz9", "ABC123")])
+def test_svd_registers_are_read_whatever_device_name_their_ids_carry(tmp_path, device, part):
+    t = tl.make(tmp_path)
+    clocked(t)
+    doc = t["atlas"] / "docs" / "stm32l432-svd" / "doc.json"
+    tl.put(doc, {**json.loads(doc.read_text()), "part": part})
+    for name in ("register", "field"):
+        svd_records(t, name, lambda rows: [{**r, **{k: r[k].replace("stm32l432.", f"{device}.", 1) for k in ("id", "reg") if k in r}} for r in rows])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    assert fact(store, "reg:stm32l432:TIM2:PSC")["imported"]["key"] == f"{device}.reg.TIM2.PSC"
+    assert fact(store, "gate:stm32l432:TIM2")["v"]["field"] == "field:stm32l432:RCC:APB1ENR1:TIM2EN"
+    assert covered_kinds(store) == {"reg", "field"} and store.get("trait:stm32l432:no-peripheral-clock-gate") is None
+
+
+@pytest.mark.parametrize("name, change, covered", [
+    ("register", lambda rows: [{**r, "addr": None} for r in rows], set()),
+    ("register", lambda rows: [{**r, "addr": None} if r["name"] == "CR" else r for r in rows], set()),
+    ("field", lambda rows: [{**r, "bits": None} for r in rows], {"reg"}),
+    ("field", lambda rows: [{**r, "bits": None} if r["name"] == "HSION" else r for r in rows], {"reg"}),
+], ids=["every register", "one register", "every field", "one field"])
+def test_a_dropped_svd_record_withholds_its_kinds_coverage_and_the_no_gate_conclusion(tmp_path, name, change, covered):
+    t = tl.make(tmp_path)
+    clocked(t, enables=False)
+    svd_records(t, name, change)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == [] and covered_kinds(store) == covered
+    assert store.get("trait:stm32l432:no-peripheral-clock-gate") is None
+
+
 def test_a_built_image_gets_a_gap_for_every_gated_peripheral_slot_its_reader_left_unsaid(tmp_path):
     t = tl.make(tmp_path)
     clocked(t)

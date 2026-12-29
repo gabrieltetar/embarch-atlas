@@ -1023,18 +1023,20 @@ class Importer:
 
     def import_svd(self, d: Doc, records: list[tuple[str, dict]], trs: Mapping[str, str]) -> None:
         chip = self.chip.split(":", 1)[1]
-        prefix = f"{d.meta.get('part', '').lower()}.reg."
         periphs = {p["v"]["name"]: p for p in self.L.facts.values() if p["kind"] == "periph"}
         regs: dict[str, str] = {}
+        dropped: set[str] = set()
         for name, rec in records:
             if rec.get("kind") != "register":
                 continue
             rid = str(rec.get("id"))
-            pname = rid[len(prefix):].split(".")[0] if rid.lower().startswith(prefix) else None
+            # `<device slug>.reg.<PERIPH>.<REG>`: the slug holds no dot and need not equal the document's `part`.
+            pname = rid.partition(".reg.")[2].split(".")[0]
             periph = periphs.get(pname)
             addr, base = int_of(rec.get("addr")), int_of((periph or {"v": {}})["v"].get("base"))
             if periph is None or addr is None or base is None:
                 self.L.unhome("silicon", f"docs/*/records/{name}", "register (no peripheral or address)", rid)
+                dropped.add("reg")
                 continue
             address = f"reg:{chip}:{st.esc(pname)}:{st.esc(str(rec['name']))}"
             self.L.fact(address, {"periph": periph["a"], "name": rec["name"], "offset": f"0x{addr - base:x}", "reset": hex_of(rec.get("reset")),
@@ -1054,6 +1056,7 @@ class Importer:
             bits = [b for b in rec.get("bits") or [] if isinstance(b, int)]
             if reg is None or len(bits) != 2:
                 self.L.unhome("silicon", f"docs/*/records/{name}", "field (no register or bits)", rec.get("id"))
+                dropped.add("field")
                 continue
             address = f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}"
             self.L.fact(address,
@@ -1065,9 +1068,11 @@ class Importer:
             for k in ("desc", "access", "reset"):
                 if rec.get(k):
                     self.L.unhome("silicon", f"docs/*/records/{name}", f"field.{k}", rec[k])
-        self.L.cover("reg", self.chip, [d.source] + list(trs.values()))
-        self.L.cover("field", self.chip, [d.source] + list(trs.values()))
-        if not self.enable_registers:
+        # Coverage lets a reader answer "it does not exist", so one dropped record of a kind withholds that kind's row.
+        for kind in ("reg", "field"):
+            if kind not in dropped:
+                self.L.cover(kind, self.chip, [d.source] + list(trs.values()))
+        if not dropped and not self.enable_registers:
             self.L.fact(f"trait:{chip}:{NO_GATE}", {"chip": self.chip, "text": NO_GATE_TEXT}, [{"src": d.source, "key": "RCC"}],
                         "deterministic", deps=[d.source] + list(trs.values()))
             self.L.cover("gate", self.chip, [d.source] + list(trs.values()))
