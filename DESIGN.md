@@ -1078,7 +1078,7 @@ First match wins; each rung cross-checks the one above.
    each net and pin is marked `crosscheck: agree | disagree | geometry-missing`, `method`
    gains `+geometry` when nets agree and none disagree, and disagreements go to `issues`.
    A pin's `crosscheck` covers its whole sheet net; `disputed: true` marks only the pins a disagreement is about: those
-   outside a split net's largest traced group (both halves on a tie, none when no group holds half of the net: the
+   outside a split net's largest traced group, pads stacked on one point counting once (both halves on a tie, none when no group holds half of the net: the
    trace fell apart), and those of the smaller of two nets the drawing joins (both on a tie). A pad with `disputed` or
    `outline_net` enters the fact store as `proposed`.
    Geometry changes the outline's netlist in one case only, a power-port name conflict: a
@@ -1086,8 +1086,8 @@ First match wins; each rung cross-checks the one above.
    other than the net's (no net label or port, no pin of a third net) and another group
    carries the net's own name as a power port. That group's pins move to the drawn name,
    each keeps the outline's net as `outline_net`, and a `geometry power port` issue says so.
-   A pin traced to the same point as another pin of its part, or with `low` confidence, never moves,
-   and is no evidence in the cross-check (`geometry-missing`).
+   A pin with `low` confidence, or traced to the same point as a pin of its part on another net, never moves, and is no
+   evidence in the cross-check (`geometry-missing`). Pads of one net stacked on one point are ordinary evidence.
    A no-connect marker (a small thin red cross; another tool's style goes undetected) on a pin's hot end or on the free
    end of its wire sets `no_connect: true` on the pin, only when the pin is alone on its traced net and the netlist gives
    it no net or a one-pin net; on a pin that connects it is an `issues` line (`no-connect-on-net`). The field is never

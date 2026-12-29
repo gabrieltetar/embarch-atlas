@@ -926,31 +926,46 @@ def _fmt_at(at: list[float] | None) -> str:
     return f"({at[0]:.1f}, {at[1]:.1f})" if at else "(?)"
 
 
-def placed_pins(T: dict[str, Any]) -> set[str]:
-    """The pins of a traced page with a position of their own. A pin read at the same point as another pin of its
-    part, or with low confidence, has none: it is no evidence against the outline."""
-    spots = Counter((P["part"], *P["at"]) for P in T["pins"].values())
-    return {p for p, P in T["pins"].items() if P["conf"] != "low" and spots[(P["part"], *P["at"])] == 1}
+def pin_spots(T: dict[str, Any]) -> dict[str, tuple]:
+    """Pin -> the part and point it was traced to; pads of one part stacked on one point share it."""
+    return {p: (P["part"], *P["at"]) for p, P in T["pins"].items()}
 
 
-def disputed_pins(t_of: dict[str, str], g_of: dict[str, int]) -> set[str]:
+def placed_pins(T: dict[str, Any], t_of: dict[str, str]) -> set[str]:
+    """The pins of a traced page whose position is evidence; `t_of` is the outline's net of each pin.
+
+    A pin with low confidence is none, nor is one read at the same point as a pin of its part on another net (a pin with
+    no net is on one of its own). Pads of one net are stacked on one point on purpose, and count.
+    """
+    spot = pin_spots(T)
+    nets: dict[tuple, set[tuple]] = defaultdict(set)
+    for p, at in spot.items():
+        nets[at].add(("net", t_of[p]) if t_of.get(p) else ("pin", p))
+    return {p for p, P in T["pins"].items() if P["conf"] != "low" and len(nets[spot[p]]) == 1}
+
+
+def disputed_pins(t_of: dict[str, str], g_of: dict[str, int], spot: dict[str, tuple]) -> set[str]:
     """The pins a disagreement is about, among those the outline (`t_of`: pin -> net) and the drawing (`g_of`: pin ->
-    traced net) both place.
+    traced net) both place. Groups are sized by points (`spot`), not pins: a stack of pads is drawn once, so it is
+    one vote.
 
     - a split net: the pins outside its largest traced group, or all of them when two groups hold half each. When no
       group holds half of the net, the trace fell apart (ground symbols whose names it could not read, say) and points
       at no pin: the split alone disputes none.
-    - nets the drawing joins: the pins of the net with fewer pins in the traced net, all on a tie. A pin outside its
+    - nets the drawing joins: the pins of the net with fewer points in the traced net, all on a tie. A pin outside its
       own net's largest group is disputed already, and says nothing against the net it was traced to.
     """
+    def votes(ps: set[str]) -> int:
+        return len({spot[p] for p in ps})
+
     groups: dict[str, dict[int, set[str]]] = defaultdict(lambda: defaultdict(set))
     for p, g in g_of.items():
         groups[t_of[p]][g].add(p)
     out: set[str] = set()
     here: dict[int, list[set[str]]] = defaultdict(list)   # traced net -> the pins of each outline net at home in it
     for gs in groups.values():
-        most, total = max(len(ps) for ps in gs.values()), sum(len(ps) for ps in gs.values())
-        largest = [g for g, ps in gs.items() if len(ps) == most]
+        most, total = max(map(votes, gs.values())), sum(map(votes, gs.values()))
+        largest = [g for g, ps in gs.items() if votes(ps) == most]
         if 2 * most < total:
             home = list(gs)
         else:
@@ -960,23 +975,23 @@ def disputed_pins(t_of: dict[str, str], g_of: dict[str, int]) -> set[str]:
             here[g].append(gs[g])
     for sets in here.values():
         if len(sets) > 1:
-            most = max(len(ps) for ps in sets)
-            alone = sum(len(ps) == most for ps in sets) == 1
-            out |= {p for ps in sets if len(ps) < most or not alone for p in ps}
+            most = max(map(votes, sets))
+            alone = sum(votes(ps) == most for ps in sets) == 1
+            out |= {p for ps in sets if votes(ps) < most or not alone for p in ps}
     return out
 
 
 def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[str, Any]:
     """Per sheet net and per pin pair: does the geometry partition the located pins as the outline does?
 
-    A pin is located when the trace gives it a position of its own (`placed_pins`).
+    A pin is located when the trace gives it a position that is evidence (`placed_pins`).
 
     A sheet net (the outline's net on one sheet, with at least one pin there):
     - `agree`: every pin located, all in one geometry net that holds no other pin;
     - `disagree`: its located pins are split over several geometry nets, or their
       geometry net also holds pins of another outline net (a false pin pair);
-    - `geometry-missing`: no disagreement, but a pin was not located (no anchor, or no
-      position of its own), or the page has no wires to trace.
+    - `geometry-missing`: no disagreement, but a pin was not located (no anchor, or a
+      position that is no evidence), or the page has no wires to trace.
     A board net rolls up its sheet nets: any disagree -> disagree, else any missing -> missing.
     Pairs count pins both located on one page: `false_pairs` joined by geometry but not by
     the outline, `missed_pairs` the reverse. A pin's own mark covers its whole sheet net;
@@ -1003,16 +1018,16 @@ def crosscheck(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> dict[s
                     sheet_of.setdefault(net, s)
         if not truth:
             continue
+        t_of = {p: net for net, ps in truth.items() for p in ps}
         g_of: dict[str, int] = {}
         if T["traced"]:
-            placed = placed_pins(T)
+            placed = placed_pins(T, t_of)
             for gi, n in enumerate(T["nets"]):
                 for p in n["pins"]:
                     if p in placed:
                         g_of[p] = gi
-        t_of = {p: net for net, ps in truth.items() for p in ps}
         located = {p for p in t_of if p in g_of}
-        disputed |= disputed_pins(t_of, {p: g_of[p] for p in located})
+        disputed |= disputed_pins(t_of, {p: g_of[p] for p in located}, pin_spots(T))
         cell: Counter = Counter((t_of[p], g_of[p]) for p in located)
         t_n: Counter = Counter(t_of[p] for p in located)
         g_n: Counter = Counter(g_of[p] for p in located)
@@ -1097,7 +1112,7 @@ def power_port_moves(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> 
             continue
         g_of = {p: gi for gi, n in enumerate(T["nets"]) for p in n["pins"]}
         t_of = {p: net for s in by_page[pg] for net, N in outline[s]["nets"].items() for p in N["pins"]}
-        placed = placed_pins(T)
+        placed = placed_pins(T, t_of)
         for s in sorted(by_page[pg], key=sp.natural_key):
             for net in sorted(outline[s]["nets"], key=sp.natural_key):
                 groups: dict[int, list[str]] = defaultdict(list)
@@ -1173,19 +1188,19 @@ def no_connects(nl: dict[str, Any], tr: dict[str, Any]) -> tuple[list[str], list
     position) is neither.
     """
     comps, nets = nl["components"], nl["nets"]
+    net_of = {f"{ref}-{pin}": P.get("net") for ref, C in comps.items() for pin, P in C["pins"].items()}
     found: set[str] = set()
     issues: list[str] = []
     for pg, T in sorted(tr["pages"].items()):
         if not T["traced"]:
             continue
-        placed = placed_pins(T)
+        placed = placed_pins(T, net_of)
         sheet = ", ".join(sorted((s for s, n in tr["sheets"].items() if n == pg), key=sp.natural_key))
         for M in T["no_connects"]:
             pid = next((p for p in M["pins"] if p in placed), None)
             if pid is None:
                 continue
-            ref, pin = sp.split_pin_id(pid, comps)
-            net = comps.get(ref, {}).get("pins", {}).get(pin, {}).get("net")
+            net = net_of.get(pid)
             listed = [p for p in (nets.get(net) or {"pins": []})["pins"] if p != pid]
             G = next(n for n in T["nets"] if pid in n["pins"])
             drawn = [p for p in G["pins"] if p != pid]

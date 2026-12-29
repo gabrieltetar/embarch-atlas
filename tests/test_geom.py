@@ -574,10 +574,14 @@ def test_a_dispute_marks_the_pins_it_is_about_and_not_their_whole_net(tmp_path, 
     assert disputed(nl) == ["R5-2"]
 
 
-def cross(nets: dict[str, list[str]], traced: list[list[str]], low: set[str] = frozenset()) -> dict:
-    """The cross-check of a one-page outline (net -> pins) and a trace given as groups of pins."""
+def cross(nets: dict[str, list[str]], traced: list[list[str]], low: set[str] = frozenset(), stacks: tuple = ()) -> dict:
+    """The cross-check of a one-page outline (net -> pins) and a trace given as groups of pins; the pins of each of
+    `stacks` are drawn on one point."""
     pins = {p: {"at": [10.0 * i, 0.0], "conf": "low" if p in low else "high", "part": p.split("-")[0]}
             for i, p in enumerate(p for g in traced for p in g)}
+    for stack in stacks:
+        for p in stack:
+            pins[p]["at"] = pins[stack[0]]["at"]
     T = {"traced": True, "unanchored": [], "pins": pins,
          "nets": [{"pins": g, "labels": [], "ports": [], "power": []} for g in traced]}
     return geom.crosscheck({"S": {"nets": {n: {"pins": ps} for n, ps in nets.items()}}}, {"sheets": {"S": 1}, "pages": {1: T}})
@@ -594,6 +598,20 @@ def test_the_disputed_pins_of_joined_nets_and_of_a_pin_with_no_position():
     assert low["disputed"] == [] and low["issues"] == []
     assert low["pins"] == {**{p: "agree" for p in a + b}, "R5-1": "geometry-missing"}
     assert low["nets"] == {"A": "geometry-missing", "B": "agree"}
+
+
+def test_pads_of_one_net_stacked_on_one_point_are_evidence_and_one_vote():
+    q = ["Q1-5", "Q1-6", "Q1-7"]
+    xc = cross({"DRN": q + ["R1-1"], "SRC": ["Q1-1"]}, [q + ["R1-1"], ["Q1-1"]], stacks=(q,))
+    assert set(xc["pins"].values()) == set(xc["nets"].values()) == {"agree"} and xc["disputed"] == []
+    # on two nets, or on none, the stack has no position to go by
+    for nets in ({"DRN": q[:2] + ["R1-1"], "SRC": [q[2]]}, {"DRN": q[:2] + ["R1-1"]}):
+        xc = cross(nets, [q + ["R1-1"]], stacks=(q,))
+        assert {xc["pins"][p] for ps in nets.values() for p in ps if p != "R1-1"} == {"geometry-missing"}
+        assert xc["disputed"] == [] and xc["issues"] == []
+    # a stack is drawn once: against two other points it is the odd one, against a single one nothing says which is
+    assert cross({"DRN": q + ["R1-1", "R2-1"]}, [q, ["R1-1", "R2-1"]], stacks=(q,))["disputed"] == q
+    assert cross({"DRN": q + ["R1-1"]}, [q, ["R1-1"]], stacks=(q,))["disputed"] == q + ["R1-1"]
 
 
 def test_a_net_the_trace_broke_into_many_pieces_disputes_no_pin_by_the_split_alone():
@@ -678,6 +696,27 @@ def test_a_wire_group_drawn_on_another_power_port_takes_that_net(tmp_path):
     assert len(iss) == 1 and "R12-1, R13-1" in iss[0] and "net VRAW" in iss[0] and "page 1" in iss[0]
     assert sp.classify_issue(iss[0], nl["sheets"])["kind"] == "geometry-power-port"
     assert not any(i.startswith("geometry disagrees") for i in nl["issues"])
+
+
+@pytest.mark.parametrize("net,moved", [("VRAW", ["R12-1", "R12-3", "R13-1"]), ("VAUX", None)])
+def test_stacked_pads_move_together_when_they_are_on_one_net_and_not_at_all_when_not(tmp_path, net, moved):
+    p = build_rails(tmp_path / "rails.pdf")
+    doc = pymupdf.open(p)
+    Sheet(doc[0], ALT, set(), set()).pin("R12", "3", (340, 100), (350, 100))    # right on R12-1
+    sheets = copy.deepcopy(RAIL_SHEETS)
+    sheets["Rails"]["components"]["R12"].append("R12-3")
+    sheets["Rails"]["nets"].setdefault(net, {"pins": []})["pins"].append("R12-3")
+    doc.set_toc(toc(sheets))
+    doc.saveIncr()
+    doc.close()
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    P = tr["pages"][1]["pins"]
+    assert P["R12-1"]["at"] == P["R12-3"]["at"] and P["R12-1"]["conf"] == "high"
+    assert [m["pins"] for m in geom.power_port_moves(o, tr)] == ([moved] if moved else [])
+    pins = sp.parse(p, "T")[0]["components"]["R12"]["pins"]
+    assert [pins[n]["net"] for n in "13"] == (["+VREG"] * 2 if net == "VRAW" else ["VRAW", "VAUX"])
+    assert [pins[n]["crosscheck"] for n in "13"] == (["agree"] * 2 if net == "VRAW" else ["geometry-missing"] * 2)
 
 
 def test_the_outline_stays_without_geometry_or_without_a_plain_power_port_conflict(tmp_path):
