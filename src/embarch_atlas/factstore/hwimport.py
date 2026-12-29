@@ -8,14 +8,14 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from .. import answers, boardfiles, hw, interfaces, overlay
-from . import formats, hwaccount, hwconfigs, hwproduct, padlook, settled
+from .. import answers, boardfiles, bomfile, hw, interfaces, overlay
+from . import formats, hwaccount, hwbom, hwconfigs, hwproduct, ordered, padlook, settled
 from . import store as st
 from .ledger import Ledger, code_hash, file_hash
 
 VERSION = "0.2.0"
 TOOL = "embarch-atlas"
-CODE = tuple(Path(m.__file__).resolve() for m in (hwaccount, hwconfigs, hwproduct, padlook, settled)) + (Path(__file__).resolve(),)
+CODE = tuple(Path(m.__file__).resolve() for m in (bomfile, hwaccount, hwbom, hwconfigs, hwproduct, ordered, padlook, settled)) + (Path(__file__).resolve(),)
 CONFIG = "atlas.toml"
 NETLIST = "netlist.json"
 BOM = "bom.json"
@@ -339,6 +339,7 @@ class Importer:
         self.read_files: dict[Path, Any] = {}
         self.fields_set: set[tuple[str, str]] = set()           # (part, declared field) an overlay set in the drawing at hand
         self.declared: list[tuple[str, dict]] = []              # (board label, row) of the declarations file's reworks that give a configuration
+        self.bills: dict[tuple[str, str], hwbom.Bill] = {}      # (board label, revision) -> the list it is ordered from, as found
         self.product = hwproduct.Product(self)
         self.board_labels: dict[str, str] = {}
         self.schematic_of: dict[str, str] = {}
@@ -921,6 +922,7 @@ class Importer:
         self.net_roles(b)
         self.import_board_notes(b, label, rev, schematic)
         self.product.groups(self.L, b, label, rev)
+        hwbom.bring(self, b, label, rev, bare.get("components") or {})
         for kind, records in (("part", len(components)), ("pad", sum(len(c.get("pins") or {}) for c in components.values())),
                               ("net", len(netlist.get("nets") or {}))):
             self.L.cover(kind, f"board:{b}", deps, records)

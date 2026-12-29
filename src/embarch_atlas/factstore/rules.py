@@ -4,18 +4,18 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from . import crosschecks, probe
+from . import crosschecks, ordered, probe
 from . import store as st
 from .circuit import fitted, plain, view
 from .evaluation import absent_side, evaluation, named, not_run, pair_of, side, side_of  # noqa: F401  (part of this module's surface)
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 BRIDGE = "bridge"
 PIN_LABEL = "pin-label-vs-net"
 BOM = "bom-vs-schematic"
 STATED = "use-vs-stated"
 GENERIC = (PIN_LABEL, BOM, STATED, *(r.rule for r in crosschecks.RULES))
-CODE = ("rules.py", "crosschecks.py", "circuit.py", "straps.py", "evaluation.py", "probe.py")
+CODE = ("rules.py", "crosschecks.py", "circuit.py", "straps.py", "evaluation.py", "probe.py", "ordered.py")
 
 
 def reader() -> dict:
@@ -154,12 +154,15 @@ def pin_label_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]
 @named(BOM, "schematic-schematic", "a bill of materials")
 def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
     """The sheet against the bill of materials: value and part number where both fit the part, and a line only one of them has. A part
-    with neither a value nor a number, such as a test point or a fiducial, is not bought."""
+    with neither a value nor a number, such as a test point or a fiducial, is not bought. The list the board is ordered from is compared in
+    `ordered.py`."""
     evaluations, skipped = [], []
     parts = {f["a"].partition(":")[2]: f for f in store.select(kind="part", config=config, held=True)}
-    boms = {f["a"].partition(":")[2]: f for f in store.select(kind="bom", config=config, held=True)}
+    boms = {f["a"].partition(":")[2]: f for f in store.select(kind="bom", config=config, held=True)
+            if not f["a"].endswith(ordered.ORDERED)}
+    judged, unjudged = ordered.compare(store, config)
     if not boms:
-        return [], [not_run(BOM, [], f"no bill of materials in {config}")]
+        return judged, unjudged or ([] if judged else [not_run(BOM, [], f"no bill of materials in {config}")])
     for ref in sorted(set(parts) & set(boms)):
         part, bom = parts[ref], boms[ref]
         for field in ("value", "mpn"):
@@ -169,9 +172,12 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             differs = plain(a) != plain(b) if field == "mpn" else a != b
             evaluations.append(evaluation(f"{BOM}:{field}", field, [part["a"]], [side(part, a), side(bom, b)], differs, None, [part, bom]))
     boards, unread = {b["board"] for b in store.config(config)["boards"]}, set()
+    ordered_for = {f["a"].split(":")[1] for f in store.select(kind="bom", config=config, held=True) if f["a"].endswith(ordered.ORDERED)}
     for kind, have, lack in (("part", boms, parts), ("bom", parts, boms)):
         for ref in sorted(set(have) - set(lack)):
             fact = have[ref]
+            if kind == "bom" and ref.partition(":")[0] in ordered_for:
+                continue        # what is not ordered is read off that list, not off the drawing's own
             if ref.partition(":")[0] not in boards & {r.partition(":")[0] for r in lack} or not fitted(fact) \
                     or not (fact["v"].get("mpn") or fact["v"].get("value") or fact["v"].get("text")):
                 continue
@@ -184,7 +190,7 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             sides = [side(fact, fact["v"].get("mpn") or fact["v"].get("text") or ref), absent_side(kind, found)]
             evaluations.append(evaluation(f"{BOM}:present", "present", [fact["a"]], sides, True, None, read))
     skipped += [not_run(f"{BOM}:present", [board], f"nothing says every {kind} of the board was read", field="present") for kind, board in sorted(unread)]
-    return evaluations, skipped
+    return evaluations + judged, skipped + unjudged
 
 
 @named(STATED, "firmware-firmware", "a value the firmware states twice")
@@ -286,7 +292,8 @@ def ledger(store: st.Store, rules: Iterable[Callable]) -> list[dict]:
                 bare = [x["fact"] for x in row["sides"] if not x["cites"] and "absent" not in x and x["fact"] not in derived]
                 if weak or bare:
                     why = "rests on a proposed fact: " + ", ".join(weak) if weak else "a side has no cite: " + ", ".join(bare)
-                    s.append(not_run(row["rule"], row["subject"], why, row["image"], row["field"]))
+                    why += "; if it holds, the two disagree" if row["raised"] else "; if it holds, the two agree"
+                    s.append({**not_run(row["rule"], row["subject"], why, row["image"], row["field"]), "sides": row["sides"], "raised": row["raised"]})
                 else:
                     evaluations.append(row)
             skipped += s
@@ -310,14 +317,16 @@ def ledger(store: st.Store, rules: Iterable[Callable]) -> list[dict]:
                     row[name] = e[name]
             if fixed_by:
                 row["fixed_by"] = fixed_by
+            elif e.get("reason"):
+                row["reason"] = e["reason"]
             if row["key"] in out:
                 raise ValueError(f"two evaluations share the finding key {row['key']}")
             out[row["key"]] = row
-        for s in skipped:
+        for s in sorted(skipped, key=lambda s: not s.get("raised")):
             row = {"rule": s["rule"], "subject": s["subject"], "config": config["id"], "state": "not-run",
                    "reason": s["reason"], "key": st.finding_key(s["rule"], config["id"], s["subject"])}
-            for name in ("image", "field"):
-                if s[name]:
+            for name in ("image", "field", "sides"):
+                if s.get(name):
                     row[name] = s[name]
             out.setdefault(row["key"], row)
     return [out[k] for k in sorted(out)]

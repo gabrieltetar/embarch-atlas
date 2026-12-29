@@ -64,3 +64,10 @@ def test_rules_with_nothing_to_judge_are_one_line_and_never_a_pass(hull):
     assert "not run, nothing to judge: active-level-vs-datasheet, " in out
     [r] = rows(hull, "clock-vs-limit")
     assert r[1].startswith("not-run=clock-vs-limit why=nothing to judge: it needs ") and r[3] == "not-run"
+
+
+def test_a_finding_that_could_not_be_judged_shows_both_values_and_says_it_is_no_pass(hull):
+    [r] = [x for x in rows(hull, "feature-vs-fitted") if "part:hull:R7" in x[1]]
+    assert r[1].startswith("not-run=feature-vs-fitted a=feat:beacon = Beacon lamp b=part:hull:R7 = fitted why=not judged, the two agree if it holds: rests on")
+    assert (r[2], r[3]) == ("-", "not-run")
+    assert "show two values the atlas could not judge" in sc.t6(*hull).call("findings", {"scope": "feature-vs-fitted"})[0]

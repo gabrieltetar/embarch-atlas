@@ -897,8 +897,10 @@ def test_an_ordered_part_is_held_against_the_sheet_by_what_its_description_state
     raised = [f for f in store.findings if f["state"] == "raised" and f["rule"].startswith("bom")]
     assert [(f["subject"], f["field"], [s["value"] for s in f["sides"]]) for f in raised] == [
         (["part:top:C1"], "value", [st.quantity("100 nF"), st.quantity("0.22 uF")])]
-    # a list drawn from the sheet names its own parts only: a part it leaves out is no finding, and one line says so
-    assert [f["subject"] for f in store.findings if f["rule"].startswith("bom") and f["state"] == "not-run"] == [["board:top"]]
+    # a list drawn from the sheet names its own parts only: a part it leaves out is no finding, and one line says so; another that
+    # no file the board is ordered from was supplied
+    assert [(f["rule"], f["subject"]) for f in store.findings if f["rule"].startswith("bom") and f["state"] == "not-run"] == [
+        ("bom-vs-schematic:ordered", ["board:top"]), ("bom-vs-schematic:present", ["board:top"])]
 
 
 @pytest.mark.parametrize("ref,text,want", [

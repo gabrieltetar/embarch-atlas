@@ -359,14 +359,14 @@ def test_no_rule_asserts_from_a_proposed_fact(b):
     b.edit(DEV, address="0x49")
     b.rows[("strap:qz310:low", None)]["prov"] = "proposed"
     [f] = [f for f in b.run() if f["rule"] == "address-vs-strap"]
-    assert f["state"] == "not-run" and f["reason"] == "rests on a proposed fact: strap:qz310:low"
+    assert f["state"] == "not-run" and f["reason"] == "rests on a proposed fact: strap:qz310:low; if it holds, the two disagree"
 
 
 def test_a_side_with_no_cite_is_not_run(b):
     b.edit(DEV, address="0x49")
     b.rows[(DEV, None)]["cites"] = []
     [f] = [f for f in b.run() if f["rule"] == "address-vs-strap"]
-    assert f["state"] == "not-run" and f["reason"] == "a side has no cite: " + DEV
+    assert f["state"] == "not-run" and f["reason"] == f"a side has no cite: {DEV}; if it holds, the two disagree"
 
 
 def test_one_fault_is_one_row_where_a_bridge_states_it_too(b):

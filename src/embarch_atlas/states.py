@@ -247,8 +247,12 @@ def place(ad: Path, state: str, make: Callable[[Path], None]) -> Path:
 
 def made_from(ad: Path, bdir: Path, rec: Mapping[str, Any], state: str) -> str:
     """The build, the documents' translations and the code a store comes from, by time and size: the same again is not loaded twice."""
+    from .bomfile import files
+    from .project import configured_fw
     from .serve.cache import code_key
-    rows = []
+    cfg = config_of(ad)
+    sheets = files(configured_fw(ad, cfg) / ((cfg.get("project") or {}).get("sources") or "embarch/hardware"))     # read as they are, not translated
+    rows = [[str(p), p.stat().st_mtime_ns, p.stat().st_size] for p in sheets]
     for name in HARDWARE_INPUTS:
         top = Path(ad) / name
         for p in sorted(top.rglob("*")) if top.is_dir() else [top]:

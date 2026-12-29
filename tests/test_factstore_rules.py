@@ -99,7 +99,8 @@ def test_a_rule_that_could_not_run_is_listed(store):
 def test_no_rule_asserts_from_a_proposed_side(store):
     by = rerun(store, lambda f: f["limit:lps22hb:scl-frequency"].update(prov="proposed"))
     row = by[SPEED.format(fx.BASE)]
-    assert row["state"] == "not-run" and row["reason"] == "rests on a proposed fact: limit:lps22hb:scl-frequency"
+    assert row["state"] == "not-run" and row["reason"] == "rests on a proposed fact: limit:lps22hb:scl-frequency; if it holds, the two disagree"
+    assert [s["fact"] for s in row["sides"]] == ["use:app:periph:I2C1#speed", "limit:lps22hb:scl-frequency"]
     by = rerun(store, lambda f: f["bom:hull:R7"].update(prov="proposed"))
     assert by[R7.format(fx.BASE)]["state"] == "not-run"
     by = rerun(store, lambda f: f["use:app:pin:PB3#function"].update(prov="proposed"))

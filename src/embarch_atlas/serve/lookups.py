@@ -4,6 +4,7 @@ import fnmatch
 import re
 from typing import Any, Callable, Iterable, Mapping
 
+from ..factstore import ordered
 from . import render, walks
 from .answer import Answer, Line
 from .findings import findings
@@ -186,8 +187,22 @@ def shown(a: Answer) -> set[str]:
     return {r["a"] for r in a.rows if isinstance(r, Mapping)} | {x for w in a.walks for x in addresses(w.text)}
 
 
+def order_row(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
+    """What the board's bill of materials orders for a part, where that is not what the sheet draws."""
+    board = part["a"].split(":")[1]
+    address = "bom:" + ordered.tail(part["a"]) + ordered.ORDERED
+    line = ix.state.get(address)
+    if line and (got := ordered.compared(part, line)):
+        what = ordered.KINDS[got[0]]
+        a.rows.append(line)
+        a.extra[id(line)] = (f"ordered: not as drawn in {what}", part.get("prov"))
+    elif line is None and ordered.is_bought(part) and ix.state.get(f"note:{board}:bill") and ix.state.primary.covered("bom", f"board:{board}"):
+        a.absent.append(f"{address} searched in the board's ordered list, none: the part is drawn and not ordered")
+
+
 def part_rows(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
     a.rows.append(part)
+    order_row(ix, part, a)
     t = walks.type_of_part(ix, part)
     if t and ix.state.get(t):
         a.rows.append(ix.state.get(t))
