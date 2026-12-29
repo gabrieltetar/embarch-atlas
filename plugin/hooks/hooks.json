@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__embarch-atlas__.*",
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit|WebFetch|mcp__embarch-atlas__.*",
         "hooks": [
           {
             "type": "command",
@@ -17,6 +17,29 @@
           {
             "type": "command",
             "command": "embarch-api hook --rules-dir \"${CLAUDE_PLUGIN_ROOT}/rules\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__embarch-atlas__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-atlas label-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "embarch-atlas label-hook",
             "timeout": 10
           }
         ]

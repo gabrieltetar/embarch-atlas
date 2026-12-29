@@ -72,9 +72,9 @@ def test_the_plugin_runs_the_hand_read_hook_from_path_on_every_tool_it_watches()
     h = hand_read_hook()
     assert h["type"] == "command" and h["command"] == "embarch-atlas hand-read-hook" and h["timeout"] >= 5
     tools = re.compile(h["matcher"])
-    for name in ("Read", "Grep", "Glob", "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__embarch-atlas__dt_node"):
+    for name in ("Read", "Grep", "Glob", "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "mcp__embarch-atlas__dt_node"):
         assert tools.fullmatch(name), name
-    for name in ("WebFetch", "mcp__embarch-api__build", "Task"):
+    for name in ("mcp__embarch-api__build", "Task"):
         assert not tools.fullmatch(name), name
 
 
