@@ -43,6 +43,7 @@ problem into a parse.
 """
 from __future__ import annotations
 
+import math
 import re
 import sys
 import time
@@ -55,8 +56,8 @@ from . import bomvals, common, pinnames, project
 METHOD = "smartpdf-outline"
 SECTIONS = ("Components", "Nets", "Ports")
 NET_KINDS = {"Pins": "pins", "Ports": "ports", "NetLabels": "labels"}
-MPN_KEYS = ("Manufacturer Part Number 1", "Manufacturer Part Number", "MPN", "Mfr Part Number",
-            "Manufacturer Part #", "Part Number")
+MPN_KEYS = ("Manufacturer Part Number 1", "Manufacturer Part Number", "Manufacturer_Part_Number", "MPN",
+            "Mfr Part Number", "Manufacturer Part #", "Part Number")
 MFR_KEYS = ("Manufacturer 1", "Manufacturer", "Mfr")
 VALUE_KEYS = ("Value", "Resistance", "Capacitance", "Inductance")
 EMPTY_VALUES = {"", "n/a", "na", "-", "none", "~", "*"}
@@ -69,6 +70,8 @@ RECT_SLACK = 3.0         # pt of slack when testing a point against a popup rect
 TEXT_LAYER = "text-layer"  # name_source of a pad name paired from rotated or off-axis words (recover_pad_names)
 PAD_NUMBER_REACH = 20.0  # pt (|dx|+|dy|) from a pad's anchor where its printed number is looked for
 MIN_NAMED_PINS = 3       # parts with fewer pins get no pin names (their text is values, not names)
+DESIGNATOR_REACH = 40.0
+PRINTED_DNI_WORDS = {"dnf", "dnp", "dni"}
 BIG_NET = 40             # nets.md lists only 3+-pin parts' pins for nets at least this big
 
 
@@ -162,8 +165,23 @@ def outline_tree(toc: list) -> list[dict[str, Any]]:
     return root
 
 
-def bus_members(net_node: dict[str, Any]) -> list[dict[str, Any]]:
-    return [c for c in net_node["children"] if c["title"] not in NET_KINDS]
+def outline_pin_titles(nodes: list[dict[str, Any]]) -> set[str]:
+    out: set[str] = set()
+    for node in nodes:
+        if node["title"] == "Components":
+            out |= {p["title"] for comp in node["children"] for p in comp["children"]}
+        out |= outline_pin_titles(node["children"])
+    return out
+
+
+def flat_pins(net_node: dict[str, Any], pin_titles: set[str]) -> list[str]:
+    """Pins listed right under a net, with no `Pins` group: a layout page's view of the net, never read into the netlist."""
+    return [c["title"] for c in net_node["children"] if not c["children"] and c["title"] in pin_titles]
+
+
+def bus_members(net_node: dict[str, Any], pin_titles: set[str] = frozenset()) -> list[dict[str, Any]]:
+    flat = set(flat_pins(net_node, pin_titles))
+    return [c for c in net_node["children"] if c["title"] not in NET_KINDS and c["title"] not in flat]
 
 
 def read_net(N: dict[str, Any], net_node: dict[str, Any]) -> None:
@@ -184,6 +202,8 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
     its parent is the nearest ancestor sheet.
     """
     sheets: dict[str, dict[str, Any]] = {}
+    tree = outline_tree(toc)
+    pin_titles = outline_pin_titles(tree)
 
     def visit(nodes, parent_sheet):
         for node in nodes:
@@ -194,12 +214,17 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
                 base, n = name, 2
                 while name in sheets:
                     name, n = f"{base}#{n}", n + 1
-                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": [], "buses": {}}
+                S = {"page": node["page"], "parent": parent_sheet, "components": {}, "nets": {}, "ports": [], "buses": {},
+                     "unread_pins": {}}
                 sheets[name] = S
                 for comp in (secs.get("Components") or {"children": []})["children"]:
                     S["components"][comp["title"]] = [physical_ref(comp["title"], p["title"]) for p in comp["children"]]
                 for net in (secs.get("Nets") or {"children": []})["children"]:
-                    members = bus_members(net)
+                    for entry in (net, *(c for c in net["children"] if c["title"] not in NET_KINDS)):
+                        flat = flat_pins(entry, pin_titles)
+                        if flat:
+                            S["unread_pins"].setdefault(entry["title"], []).extend(flat)
+                    members = bus_members(net, pin_titles)
                     if not members:
                         read_net(S["nets"].setdefault(net["title"], {"pins": [], "labels": 0, "ports": 0, "port_names": []}), net)
                         continue
@@ -212,7 +237,7 @@ def read_outline(toc: list) -> dict[str, dict[str, Any]]:
                 this = name
             visit([c for c in node["children"] if c["title"] not in SECTIONS or not secs], this)
 
-    visit(outline_tree(toc), None)
+    visit(tree, None)
     return sheets
 
 
@@ -727,6 +752,85 @@ def match_popups(parts: dict[str, list[tuple[str, str]]], pin_boxes: dict, co_bo
     return got
 
 
+def point_to_rect(pt: tuple[float, float], r: tuple) -> float:
+    return math.hypot(max(r[0] - pt[0], pt[0] - r[2], 0.0), max(r[1] - pt[1], pt[1] - r[3], 0.0))
+
+
+def least_total_pairs(cost: list[list[float]], limit: float = math.inf) -> list[tuple[int, int]]:
+    n = len(cost)
+    m = len(cost[0]) if n else 0
+    size = max(n, m)
+    if not n or not m:
+        return []
+    allowed = [c for row in cost for c in row if c <= limit]
+    barred = sum(allowed) + 1.0
+    a = [[cost[i][j] if i < n and j < m and cost[i][j] <= limit else barred for j in range(size)] for i in range(size)]
+    u, v = [0.0] * (size + 1), [0.0] * (size + 1)
+    owner, way = [0] * (size + 1), [0] * (size + 1)
+    for i in range(1, size + 1):
+        owner[0], j0 = i, 0
+        minv, used = [math.inf] * (size + 1), [False] * (size + 1)
+        while owner[j0]:
+            used[j0] = True
+            i0, delta, j1 = owner[j0], math.inf, 0
+            for j in range(1, size + 1):
+                if not used[j]:
+                    cur = a[i0 - 1][j - 1] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j], way[j] = cur, j0
+                    if minv[j] < delta:
+                        delta, j1 = minv[j], j
+            for j in range(size + 1):
+                if used[j]:
+                    u[owner[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+        while j0:
+            j1 = way[j0]
+            owner[j0] = owner[j1]
+            j0 = j1
+    return sorted((owner[j] - 1, j - 1) for j in range(1, size + 1)
+                  if owner[j] - 1 < n and j - 1 < m and cost[owner[j] - 1][j - 1] <= limit)
+
+
+def printed_designators(srefs: Iterable[str], words: list[tuple]) -> dict[str, list[tuple]]:
+    boxes: dict[str, list[tuple]] = {}
+    for w in words:
+        if w[4] in srefs:
+            boxes.setdefault(w[4], []).append(tuple(w[:4]))
+    return boxes
+
+
+def match_popups_by_designator(printed: dict[str, list[tuple]], popups: list[tuple[tuple, dict]], used: set[int]
+                               ) -> tuple[dict[str, int], dict[str, tuple[float, float]]]:
+    rows = sorted(printed, key=natural_key)
+    cols = [i for i in range(len(popups)) if i not in used]
+    dist = {(s, i): min(point_to_rect(centre(b), popups[i][0]) for b in printed[s])
+            for s in rows for i in range(len(popups))}
+    pairs = least_total_pairs([[dist[(s, i)] for i in cols] for s in rows], DESIGNATOR_REACH)
+    got = {rows[r]: cols[c] for r, c in pairs}
+    as_near: dict[str, tuple[float, float]] = {}
+    for s, i in got.items():
+        other = min((dist[(s, j)] for j in range(len(popups)) if j != i), default=math.inf)
+        if other <= dist[(s, i)]:
+            as_near[s] = (dist[(s, i)], other)
+    return got, as_near
+
+
+def printed_dni_marks(words: list[tuple], popups: list[tuple[tuple, dict]]) -> dict[int, list[str]]:
+    marks: dict[int, list[str]] = defaultdict(list)
+    for w in words:
+        if w[4].strip("()[]*").lower() not in PRINTED_DNI_WORDS:
+            continue
+        pt = centre(w[:4])
+        holders = sorted(((r[2] - r[0]) * (r[3] - r[1]), i) for i, (r, _) in enumerate(popups) if in_rect(pt, r, 0.0))
+        if holders:
+            marks[holders[0][1]].append(w[4])
+    return marks
+
+
 def pin_name_for(box: tuple, words: list[tuple], body: tuple[float, float] | None, pin: str,
                  exclude: set[str] = frozenset()) -> str | None:
     """The visible word just past the body end of a pin anchor, on the pin's axis, toward the body.
@@ -953,6 +1057,12 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
     refs = set(phys)
     channels = read_channels(sheets, sheet_repeats(doc, sheets), issues)
     nets, label_only = join_board_nets(sheets, issues, channel_links(sheets, channels, issues))
+    for sname in sorted(sheets, key=natural_key):
+        unread = sheets[sname]["unread_pins"]
+        if unread:
+            issues.append(f"{sname}: {sum(map(len, unread.values()))} pin(s) listed flat under {len(unread)} net(s), "
+                          "with no Pins group, are not read into the netlist (the layout's view of each net, as on a "
+                          "PCB assembly page; the sheets' Pins groups are the netlist)")
     for net, shs in sorted(label_only.items()):
         if len(nets[net]["sheets"]) > 1 and shs:
             issues.append(f"net {net} reaches sheet(s) {', '.join(sorted(shs, key=natural_key))} only through a net label "
@@ -991,7 +1101,20 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
         pops = page_popups(doc, page, funcs) if funcs else []
         popups_total += len(pops)
         got = match_popups(S["components"], pin_boxes, co_boxes, pops)
+        anchored = set(co_boxes) | {s for s, _ in pin_boxes}
+        printed = printed_designators({s for s in S["components"] if s not in anchored}, words)
+        by_name, as_near = match_popups_by_designator({s: b for s, b in printed.items() if s not in got}, pops,
+                                                      set(got.values()))
+        got.update(by_name)
         popups_matched += len(got)
+        for sref, (own, other) in sorted(as_near.items(), key=lambda kv: natural_key(kv[0])):
+            issues.append(f"{sname}: popup for {sref} is matched by its printed designator, which sits as near another "
+                          f"popup's rectangle ({other:.1f} pt) as its own ({own:.1f} pt)")
+        if len(got) < len(pops):
+            bare = ", ".join(s for s in sorted(S["components"], key=natural_key) if s not in got) or "none"
+            issues.append(f"{sname}: {len(pops) - len(got)} of {len(pops)} popup(s) on page {S['page']} matched no part; "
+                          f"parts with no popup, so no value, MPN or DNI parameter: {bare}")
+        marks = printed_dni_marks(words, pops)
         reds = red_diagonals(page)
         designators = set(S["components"]) | {p for pins in S["components"].values() for p, _ in pins}
         for sref, pins in S["components"].items():
@@ -1025,7 +1148,9 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
                         recovered.add((pref, pin))
                     for pin, reason in why.items():
                         unpaired[(pref, pin)] = f"{sname}: pad {pref}-{pin} has no name: {reason}"
-            dni_of[(sname, sref)] = drawn_dni(sref, rect, co_boxes.get(sref), words, reds)
+            co_box = co_boxes.get(sref) or (printed[sref][0] if sref in printed else None)
+            dni_of[(sname, sref)] = drawn_dni(sref, rect, co_box, words, reds) + (
+                [f"printed {t}" for t in marks.get(got[sref], [])] if sref in got else [])
 
     issues += [msg for key, msg in sorted(unpaired.items(), key=lambda kv: natural_key(kv[0][0] + "-" + kv[0][1]))
                if (key[0], key[1]) not in recovered]
@@ -1226,6 +1351,9 @@ _ISSUE_PATTERNS = (   # (kind, regex with optional net / sheets / page groups), 
     ("pad-name-unpaired", re.compile(r"^(?P<sheets>.+?): pad \S+ has no name: ")),
     ("pin-bookmark-designators", re.compile(r"^.+? on (?P<sheets>.+?): pin bookmarks name several designators")),
     ("channel-unjoined", re.compile(r"^channel (?P<sheets>[^\s:]+)[: ]")),
+    ("net-pins-unread", re.compile(r"^(?P<sheets>.+?): \d+ pin\(s\) listed flat under \d+ net\(s\)")),
+    ("popup-unmatched", re.compile(r"^(?P<sheets>.+?): \d+ of \d+ popup\(s\) on page (?P<page>\d+) matched no part")),
+    ("popup-ambiguous", re.compile(r"^(?P<sheets>.+?): popup for \S+ is matched by its printed designator")),
 )
 
 
