@@ -4289,7 +4289,9 @@ same call again passes and is logged as an override. Same means the same command
   folder counts only when its filter, or the folder, holds binding sources alone.
 - **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
 - **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
-- **After a miss**, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
+- **After any lookup**, the same agent's reads pass for ten minutes (`after a lookup`). In the first paid run all 11 denials came after a
+  lookup on the subject, and most were repeated by hand: they cost a turn and changed nothing.
+- **After a miss** longer ago, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
   the subject, or when the miss was the last lookup made and the file is of the kind it asked about. An older miss opens nothing else.
 - **Builds by hand**: the two rule files in `plugin/rules/` hold the pattern and the words. The hook reads them itself; the plugin calls no other program's
   hook, because one that is missing would block every shell command. The suite's engine can read the same files. nRF5 SDK, STM32Cube and CMSIS builds are known by the `build`
@@ -4301,7 +4303,7 @@ their versions, and the names a call can be about. It is made once a store, in t
 boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
 70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
 
-**The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a miss`, `not held`
+**The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a lookup`, `after a miss`, `not held`
 (a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
 
 ### The harness (`scripts/agenteval/`)

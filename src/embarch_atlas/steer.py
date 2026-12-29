@@ -35,6 +35,7 @@ WHOLE = {"devicetree": 'search("node:", plane="binding")', "config": 'search("CO
 LOCAL_DOCUMENTS = ("schematic", "datasheet")
 BINDING_FILES = (".dts", ".dtsi", ".overlay", ".conf", ".ioc", ".config", "_defconfig")
 SEARCH_KINDS = ("dts", "dtsi", "overlay", "conf", "ioc")
+ASKED_S = 600           # how long a lookup lets the same agent read by hand
 SHOWN = 6               # names in one lookup
 INIT_DENSITY = 10       # C code is init code where at least one line in so many states what the binding plane holds
 SCANNED = 200           # files looked at to tell that a folder holds binding sources only
@@ -722,6 +723,12 @@ def now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")       # as the server's miss log writes it
 
 
+def asked_lately(rows: list[dict], agent: str | None) -> bool:
+    """Whether this agent asked the atlas a moment ago. What it opens then is what the answer left it wanting; a denial only costs a turn."""
+    last = max((r["at"] for r in rows if r["did"] == "lookup" and r.get("agent") == agent), default=None)
+    return last is not None and 0 <= time.time() - time.mktime(time.strptime(last, "%Y-%m-%dT%H:%M:%S")) < ASKED_S
+
+
 def subject(text: Any) -> set[str]:
     words = " ".join(map(str, text)) if isinstance(text, list) else str(text)
     return {w.lower().removeprefix("config_") for w in words_of(words)}
@@ -908,6 +915,8 @@ def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> s
     said = {"row": hit.row, "call": tool, "target": hit.target, "lookup": hit.lookup, "key": key}
     if any(r["did"] == "denied" and r["key"] == key for r in rows):
         session.add("override", **said)
+    elif asked_lately(rows, session.agent):
+        session.add("after a lookup", **said)
     elif released(hit, look, missed(stores, rows)):
         session.add("after a miss", **said)
     else:

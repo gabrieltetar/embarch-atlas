@@ -228,7 +228,19 @@ def test_a_plane_with_no_facts_blocks_nothing(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- the order of events
 
-def test_a_miss_opens_the_reads_of_its_subject_only(site):
+def test_a_read_soon_after_any_lookup_of_the_same_agent_passes(site):
+    assert site.call("mcp__embarch-atlas__about", thing="R7") is None
+    assert site.read(sf.DATASHEET) is None and site.read(sf.CONF) is None
+    assert site.did() == ["lookup", "after a lookup", "after a lookup"]
+
+
+@pytest.fixture
+def long_ago(monkeypatch):
+    """Every lookup is past the time in which it lets the agent read by hand."""
+    monkeypatch.setattr(steer, "ASKED_S", 0)
+
+
+def test_a_miss_opens_the_reads_of_its_subject_only(site, long_ago):
     other = f"grep CONFIG_BEACON_PERIOD_MS {sf.OUT_CONF}"
     assert site.bash(f"grep CONFIG_ODD {sf.OUT_CONF}")
     site.miss("fw", name="CONFIG_ODD")
@@ -243,7 +255,7 @@ def test_a_miss_of_another_session_opens_nothing(site):
     assert site.bash(f"grep CONFIG_ODD {sf.OUT_CONF}")
 
 
-def test_a_read_that_names_nothing_is_opened_by_the_last_lookup_not_by_an_old_one(site):
+def test_a_read_that_names_nothing_is_opened_by_the_last_lookup_not_by_an_old_one(site, long_ago):
     site.miss("fw", name="CONFIG_ODD")
     assert site.read(sf.CONF) is None
     assert site.read(sf.DTS), "a configuration symbol is in no devicetree"
@@ -251,13 +263,13 @@ def test_a_read_that_names_nothing_is_opened_by_the_last_lookup_not_by_an_old_on
     assert site.read(sf.CONF)
 
 
-def test_a_document_is_opened_by_a_miss_on_its_part(site):
+def test_a_document_is_opened_by_a_miss_on_its_part(site, long_ago):
     site.miss("about", end="in part: no supply role", thing="U4", via="power")
     assert site.read(sf.DATASHEET) is None and site.read(sf.SCHEMATIC) is None
     assert site.read("hardware/datasheets/stm32g071rb.pdf")
 
 
-def test_a_lookup_asked_again_and_answered_closes_what_its_miss_opened(site, monkeypatch):
+def test_a_lookup_asked_again_and_answered_closes_what_its_miss_opened(site, monkeypatch, long_ago):
     site.miss("fw", name="CONFIG_ODD")
     monkeypatch.setattr(steer, "now", lambda: "2999-01-01T00:00:00")
     assert site.call("mcp__embarch-atlas__fw", name="CONFIG_ODD") is None
