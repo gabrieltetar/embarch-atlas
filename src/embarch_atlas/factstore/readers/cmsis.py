@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import itertools
 import posixpath
 import re
 import struct
@@ -8,8 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from .. import emulate
 from .. import store as st
-from ..ledger import file_hash
+from ..ledger import code_hash, file_hash
 
 NAME = "cmsis"
 VERSION = "0.1.0"
@@ -26,6 +28,7 @@ LINKER = re.compile(r"-T\"?([^\"\s]+)\"?")
 DEFINE = re.compile(r"(?<!\S)-D([A-Za-z_]\w*)(?:=(\S+))?")
 INCLUDE = re.compile(r"(?<!\S)-I\"?([^\"\s]+)\"?")
 PATTERN_RULE = re.compile(r"^(\S+)/%\.o\b[^:\n]*:\s*\.\./(\S+)/%\.(\w+)\b", re.M)
+FILE_RULE = re.compile(r"^([^%:\s]+\.o)(?:[ \t]+[^%:\s]+)*:[ \t]+\.\./[^%\n]*$", re.M)          # a file with settings of its own
 LIST_VAR = re.compile(r"^(\w+)\s*\+=\s*\\\n((?:[^\n]*\\\n)*[^\n]*)", re.M)
 PROJECT_NAME = re.compile(r"<name>([^<]+)</name>")
 FUNC_HEAD = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
@@ -34,7 +37,10 @@ SOURCE_ROLES = {".c": "tu", ".cpp": "tu", ".cc": "tu", ".cxx": "tu", ".s": "tu",
                 ".ld": "linker", ".cproject": "project", ".project": "project"}
 LANG = {".c": "c", ".cpp": "c++", ".cc": "c++", ".cxx": "c++", ".s": "asm", ".S": "asm"}
 PROJECT_FILES = (".cproject", ".project")
-SYMBOL_TYPES = {1: "object", 2: "function"}
+SYMBOL_TYPES = {0: "symbol", 1: "object", 2: "function", 5: "object", 6: "object"}
+ABSOLUTE = 0xFFF1
+STATEMENTS = ("regop", "assign", "guard", "call")
+NO_SOURCE = "the object is linked, but the source it is made from is not found in the firmware tree"
 CODE_SECTION = re.compile(r"^\.text\.(.+)$")
 DATA_SECTION = re.compile(r"^\.(?:rodata|data|bss)\.(.+)$")
 SKIP_SECTION = re.compile(r"^\.(?:group|debug|comment|ARM|stab)")
@@ -139,6 +145,7 @@ class Build:
         linker = LINKER.search(makefile)
         self.linker = tree.resolve(linker.group(1)) if linker else None
         self.rules: dict[tuple[str, str], str] = {}
+        self.own_rules: dict[str, str] = {}
         sources: dict[str, str] = {}
         self.subdirs = sorted(p.relative_to(self.folder).as_posix() for p in self.folder.rglob(SUBDIR))
         for rel in self.subdirs:
@@ -146,12 +153,15 @@ class Build:
             for m in PATTERN_RULE.finditer(text):
                 recipe = text[m.end():].split("\n", 2)[1] if "\n" in text[m.end():] else ""
                 self.rules[(m.group(1), m.group(3))] = recipe.strip()
+            for m in FILE_RULE.finditer(text):
+                self.own_rules[posixpath.normpath(m.group(1))] = text[m.end() + 1:].split("\n", 1)[0].strip()
             for m in LIST_VAR.finditer(text):
                 if m.group(1).endswith("_SRCS"):
                     for item in m.group(2).replace("\\\n", " ").split():
                         if item.startswith("../"):
                             sources[posixpath.splitext(item[3:])[0]] = item
         self.units: list[Unit] = []
+        self.unread: list[str] = []         # objects of the link whose source is not in the firmware tree
         for line in read_text(self.folder / OBJECTS).splitlines():
             obj = line.strip().strip('"')
             if not obj:
@@ -161,9 +171,10 @@ class Build:
             src_text = sources.get(stem)
             src = tree.resolve(src_text) if src_text else None
             if src is None:
+                self.unread.append(obj)
                 continue
             ext = posixpath.splitext(src)[1]
-            flags = self.rules.get((posixpath.dirname(obj), ext.lstrip(".")), "")
+            flags = self.own_rules.get(obj) or self.rules.get((posixpath.dirname(obj), ext.lstrip(".")), "")
             unit = Unit(src, obj, LANG.get(ext, "other"), flags)
             dep = self.folder / (stem + ".d")
             if dep.is_file():
@@ -220,8 +231,8 @@ class Elf:
                 name_off, value, size, info, _, shndx = struct.unpack_from("<IIIBBH", data, s["offset"] + 16 * k)
                 kind, bind = info & 0xF, info >> 4
                 name = self._str(strtab["offset"], name_off)
-                section = self.sections[shndx]["name"] if 0 < shndx < len(self.sections) else ""
-                self.symbols.append(Symbol(name, value & ~1 if kind == 2 else value, size, SYMBOL_TYPES.get(kind, "other" if kind else "label"),
+                section = self.sections[shndx]["name"] if 0 < shndx < len(self.sections) else "*ABS*" if shndx == ABSOLUTE else ""
+                self.symbols.append(Symbol(name, value & ~1 if kind == 2 else value, size, SYMBOL_TYPES.get(kind, "other"),
                                            bind, section))
 
     def _str(self, base: int, off: int) -> str:
@@ -255,6 +266,7 @@ class LinkMap:
         self.placed = [p for p in self._sections(layout) if p.size]
         self.placed.sort(key=lambda p: (p.addr, p.size))
         self.starts = [p.addr for p in self.placed]
+        self.ends = list(itertools.accumulate((p.addr + p.size for p in self.placed), max))      # nothing up to k reaches further
         self.regions = []
         for line in memory.splitlines():
             m = MAP_REGION.match(line)
@@ -280,7 +292,7 @@ class LinkMap:
 
     def at(self, addr: int) -> Placed | None:
         k = bisect.bisect_right(self.starts, addr) - 1
-        while k >= 0 and self.placed[k].addr <= addr:
+        while k >= 0 and self.ends[k] > addr:
             p = self.placed[k]
             if addr < p.addr + p.size:
                 return p
@@ -371,6 +383,23 @@ IRQ_SUFFIX = "_IRQn"
 HANDLER_SUFFIX = "_IRQHandler"
 CORE_VECTORS = 16
 MAX_EXPAND = 12
+EMULATOR_LOG = "src:out:emulator-log"
+EMULATED = "emulated-init"
+NVIC_ISER = 0xE000E100
+NVIC_ICER = 0xE000E180
+NVIC_IPR = 0xE000E400
+NVIC_WORDS = 16
+NVIC_LINES = 32 * NVIC_WORDS
+PRIO_BITS = "__NVIC_PRIO_BITS"
+BYTE_BITS = 8
+PIN_REGISTERS = ("MODER", "OTYPER", "OSPEEDR", "PUPDR", "AFR")
+OUTPUT_FIELD = re.compile(r"^ODR?(\d+)$")
+VALUE_SETTINGS = {"PSC": "prescaler", "ARR": "period"}
+COPROCESSOR_ACCESS = 0xE000ED88
+UNGATED = ("RCC", "FLASH", "NVIC", "SCB", "STK", "FPU", "FPU_CPACR", "MPU")          # a write to these needs no peripheral clock
+CPU = {"cm0": "cortex-m0", "cm0+": "cortex-m0", "cm3": "cortex-m3", "cm4": "cortex-m4", "cm7": "cortex-m7", "cm33": "cortex-m33"}
+NOT_ASKED = "the request says not to run the init code"
+NO_EMULATOR = "the init code was not run: the emulator (unicorn) is not installed"
 
 
 def strip_code(text: str) -> tuple[str, list[tuple[int, str]]]:
@@ -880,19 +909,24 @@ class Reader:
         self.unit_set: dict[str, str] = {}
         self.file_id: dict[str, str] = {}
         self.symb_key: dict[int, str] = {}
+        self.symb_at: dict[str, int] = {}
         self.symb_name: dict[tuple[str, str | None], str] = {}
         self.writes: list[RegWrite] = []
         self.irq_calls: list[tuple[tuple, str, str, Any, str, int, str]] = []
         self.idioms: dict[str, str] = {}
         self.regops: dict[str, int] = {}
         self.order: dict[str, int] = {}
-        self.counts: dict[str, int] = {}
+
+    def unhomed(self, what: str, example: str) -> None:
+        self.L.unhome(f"binding.{NAME}", self.slug, what, example)
 
     def a(self, kind: str, *names: str) -> str:
         return f"{kind}:{self.slug}:" + ":".join(names)
 
     def fact(self, address: str, v: Mapping[str, Any], cites: list[dict], deps: Iterable[str], prov: str = "deterministic",
              premises: Iterable[str] | None = None) -> dict:
+        if st.kind_of(address) in STATEMENTS:
+            self.L.read(st.kind_of(address), self.img)
         return self.L.fact(address, v, cites, prov, image=self.img, deps=list(deps), premises=premises)
 
     def run(self) -> dict:
@@ -907,7 +941,9 @@ class Reader:
         self.call_order()
         self.source_plane()
         self.calls()
+        self.not_run = NOT_ASKED if self.image.get("emulate") is False else "" if emulate.available() else NO_EMULATOR
         self.chip_use()
+        self.emulated()
         configuration = self.image.get("configuration") or self.ctx.folder.name
         project = self.project_name()
         identity = {"image": self.image["name"], "binding": NAME, "platform": self.platform, "toolchain": self.build.toolchain,
@@ -955,7 +991,10 @@ class Reader:
         for u in self.build.units:
             self.fact(self.a("unit", st.esc(u.src)), {"path": u.src, "linked": True}, [{"src": "src:out:makefile", "key": u.obj}],
                       [self.unit_set[u.src]])
-        self.L.cover("unit", self.img, ["src:out:makefile"], len(self.build.units))
+        for obj in sorted(set(self.build.unread)):
+            self.L.gap(self.a("unit", st.esc(obj)), {"path": obj}, NO_SOURCE, ["src:out:makefile"], self.img)
+        self.L.cover("unit", self.img, ["src:out:makefile"], len(self.build.units) + len(self.build.unread),
+                     {NO_SOURCE: len(self.build.unread)})
 
     def unit_at(self, addr: int) -> str | None:
         placed = self.map.at(addr)
@@ -965,8 +1004,8 @@ class Reader:
     def symbols(self) -> None:
         rows = []
         for s in self.elf.symbols:
-            if s.kind in ("function", "object") and s.name and not s.name.startswith("$") and s.section:
-                rows.append((s.name, self.unit_at(s.addr), s, None))
+            if s.kind != "other" and s.name and not s.name.startswith("$") and s.section:
+                rows.append((s.name, self.unit_at(s.addr) if s.section != "*ABS*" else None, s, None))
         for p in self.map.discarded:
             m = CODE_SECTION.match(p.name) or DATA_SECTION.match(p.name)
             if not m or not p.obj.startswith("./") or SKIP_SECTION.match(p.name):
@@ -986,12 +1025,14 @@ class Reader:
                 key = f"{key}!{seen[key]}"
             address = self.a("symb", key)
             deps = [self.unit_set[unit]] if unit else [self.all]
-            v = {"name": name, "type": "function" if (s and s.kind == "function") or (p and p.name.startswith(".text")) else "object",
+            v = {"name": name, "type": s.kind if s else "function" if p.name.startswith(".text") else "object",
                  "demangled": demangle(name), "unit": self.a("unit", st.esc(unit)) if unit else None}
             if s:
                 v.update(addr=hex_text(s.addr), size=s.size, section=s.section, linked=True)
                 cites = [{"src": "src:out:elf", "key": name}]
-                self.symb_key.setdefault(s.addr, address)
+                if s.kind != "symbol" and s.addr not in self.symb_key:
+                    self.symb_key[s.addr] = address
+                    self.symb_at[address] = s.addr
             else:
                 v.update(section=p.name, linked=False, size=p.size)
                 cites = [{"src": "src:out:map", "key": p.name}]
@@ -1000,32 +1041,39 @@ class Reader:
             if v["demangled"]:
                 self.symb_name.setdefault((v["demangled"], unit), address)
             self.fact(address, v, cites, deps)
-        self.L.cover("symb", self.img, ["src:out:elf", "src:out:map"], sum(s.kind in ("function", "object") for s in self.elf.symbols))
+        self.L.cover("symb", self.img, ["src:out:elf"], len(rows))
 
     def links(self) -> None:
         for r in self.map.regions:
             self.fact(self.a("link", st.esc(r["name"])), {"name": r["name"], "what": "region", "state": r["attrs"] or "defined",
                                                            "addr": hex_text(r["addr"]), "size": r["size"]},
                       [{"src": "src:out:map", "key": r["name"]}], [self.all])
-        for s in self.elf.loaded():
-            if self.L.get(self.a("link", st.esc(s["name"]))) is None:
-                self.fact(self.a("link", st.esc(s["name"])), {"name": s["name"], "what": "section",
-                                                              "state": "loaded" if s["type"] == 1 else "allocated",
-                                                              "addr": hex_text(s["addr"]), "size": s["size"]},
-                          [{"src": "src:out:elf", "key": s["name"]}], [self.all])
-        self.L.cover("link", self.img, ["src:out:elf", "src:out:map"], len(self.map.regions) + len(list(self.elf.loaded())))
+        allocated = [s for s in self.elf.sections if s["flags"] & 2 and s["name"]]
+        for s in allocated:
+            self.fact(self.L.unused(self.a("link", st.esc(s["name"]))), {"name": s["name"], "what": "section", "state": "loaded" if s["type"] == 1 else "allocated",
+                                                     "addr": hex_text(s["addr"]), "size": s["size"]},
+                      [{"src": "src:out:elf", "key": s["name"]}], [self.all])
+        self.L.cover("link", self.img, ["src:out:elf", "src:out:map"], len(self.map.regions) + len(allocated))
 
     def defines(self) -> None:
         project = [self.file_id[p] for p in PROJECT_FILES if p in self.file_id] or [self.all]
-        seen = {}
+        seen: dict[str, dict[str | None, set[str]]] = {}
         for u in self.build.units:
             for name, value in u.defines:
-                seen.setdefault(name, value)
-        for name, value in sorted(seen.items()):
+                seen.setdefault(name, {}).setdefault(value, set()).add(u.src)
+        for name, values in sorted(seen.items()):
+            if len(values) > 1:
+                said = "; ".join(f"{1 if v is None else v} in {', '.join(sorted(us)[:3])}{' and more' if len(us) > 3 else ''}"
+                                 for v, us in sorted(values.items(), key=lambda x: str(x[0])))
+                self.L.gap(self.a("sym", st.esc(name)), {"name": name, "origin": "define"},
+                           f"the compile commands give it more than one value: {said}", ["src:out:makefile"], self.img)
+                continue
+            value = next(iter(values))
             v = 1 if value is None else (int(value, 0) if NUMBER.match(value) and not value.lower().startswith("0b") else value)
             self.fact(self.a("sym", st.esc(name)), {"name": name, "value": v, "origin": "define"},
                       [{"src": "src:out:makefile", "key": f"-D{name}"}], project)
-        self.L.cover("sym", self.img, ["src:out:makefile"], sum(len(u.defines) for u in self.build.units))
+        self.L.cover("sym", self.img, ["src:out:makefile"], sum(len(u.defines) for u in self.build.units),
+                     {"objects whose compile command is not read, their source being outside the tree": len(self.build.unread)})
 
     def call_order(self) -> None:
         by_name: dict[str, list[int]] = {}
@@ -1059,6 +1107,7 @@ class Reader:
             caller = self.symb_key.get(addr)
             unit = self.unit_at(addr)
             if caller is None or unit is None:
+                self.unhomed("a function of the listing with no unit of the firmware: its calls are not held", fn.name)
                 continue
             seen: dict[str, int] = {}
             for c in fn.calls:
@@ -1100,13 +1149,22 @@ class Reader:
                 self.remarks_in(u, f, fn)
         for f in headers + [self.parsed[u.src] for u in self.build.units if u.src in self.parsed]:
             self.macro_remarks(f)
-        self.L.cover("remark", self.img, [self.all], self.remarks_seen)
+        found = sum(len(f.comments) for f in self.parsed.values())
+        self.L.cover("remark", self.img, [self.all], found, {
+            "comments outside a linked function and off a macro's line, in the CMSIS headers, or of under three letters": found - self.remarks_held})
+        own = [m for f in self.parsed.values() if not cmsis_header(f.path) for m in f.macros]
+        params = [m for m in own if m.params is not None]
+        self.L.cover("const", self.img, [self.all], len(own) - len(params), {
+            "macros of the CMSIS headers": sum(len(f.macros) for f in self.parsed.values()) - len(own), "macros that take arguments": len(params),
+            "macros with no body": sum(m.params is None and not m.body for m in own), "constants of a function's own": self.locals_left})
+        self.L.cover("idiom", self.img, [self.all], len(self.idioms), {
+            "macros with arguments the reader does not know a register write in": len({m.name for m in params} - set(self.idioms))})
 
     def consts(self, headers: list[SourceFile]) -> None:
         bodies: dict[str, dict[str, Macro]] = {}
         files = list(headers) + [self.parsed[u.src] for u in self.build.units if u.src in self.parsed]
         for f in files:
-            if "/CMSIS/" in f"/{f.path}":
+            if cmsis_header(f.path):
                 continue
             for m in f.macros:
                 if m.params is None and m.body:
@@ -1122,20 +1180,21 @@ class Reader:
                 if value is not None and body != str(value):
                     v["expr"] = body
                 if value is None and NUMBER.match(body):
+                    self.unhomed("a constant whose number the reader does not evaluate", name)
                     continue
                 self.fact(address, v, [{"src": self.file_id[m.file], "line": m.line}], [self.file_id[m.file]])
         self.local_consts(self.base, None)
-        self.L.cover("const", self.img, [self.all], len(bodies))
 
     def local_consts(self, scope: Scope, f: SourceFile | None) -> None:
         for name, (path, line) in sorted(scope.enum_at.items()):
-            if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
+            if (f is None or path == f.path) and not cmsis_header(path) and path in self.file_id:
                 self.const(name, path, line, {"name": name, "value": scope.enums[name], "from": "enum"})
         bodies = [(fn.start, fn.end) for fn in functions_of(f)] if f is not None else []
         for name, (path, line, offset) in sorted(scope.initializer_at.items()):
             if any(s < offset < e for s, e in bodies):
+                self.locals_left += 1
                 continue
-            if (f is None or path == f.path) and "/CMSIS/" not in f"/{path}" and path in self.file_id:
+            if (f is None or path == f.path) and not cmsis_header(path) and path in self.file_id:
                 kind, values = scope.initializers[name]
                 out = []
                 for x in values:
@@ -1158,13 +1217,14 @@ class Reader:
                 return
         self.fact(address, v, [{"src": self.file_id[path], "line": line}], [self.file_id[path]])
 
-    remarks_seen = 0
+    remarks_held = 0
+    locals_left = 0
 
     def remark(self, path: str, owner: str, text: str, line: int, v: dict, seen: dict[str, int]) -> None:
         text = collapse(text.strip("/*! <").strip())
         if len(re.findall(r"[A-Za-z]", text)) < 3:
             return
-        self.remarks_seen += 1
+        self.remarks_held += 1
         key = f"{st.esc(path)}#{st.esc(owner)}~{st.text_hash(text)}"
         seen[key] = seen.get(key, 0) + 1
         address = self.a("remark", key + (f"!{seen[key]}" if seen[key] > 1 else ""))
@@ -1173,7 +1233,6 @@ class Reader:
     def remarks_in(self, u: Unit, f: SourceFile, fn: SourceFunction) -> None:
         symb = self.symb_name.get((fn.name, u.src)) or self.symb_name.get((fn.name.split("::")[-1], u.src))
         if symb is None:
-            self.remarks_seen += sum(fn.start < offset < fn.end for offset, _ in f.comments)
             return
         name = self.L.facts[symb + "|*"]["v"]["name"]
         seen: dict[str, int] = {}
@@ -1182,7 +1241,7 @@ class Reader:
                 self.remark(f.path, name, text, f.line_of(offset), {"in": symb}, seen)
 
     def macro_remarks(self, f: SourceFile) -> None:
-        if "/CMSIS/" in f"/{f.path}":
+        if cmsis_header(f.path):
             return
         lines = {m.line: m.name for m in f.macros}
         seen: dict[str, int] = {}
@@ -1193,7 +1252,7 @@ class Reader:
 
     def find_idioms(self, scope: Scope, files: list[SourceFile]) -> None:
         for f in files:
-            if "/CMSIS/" in f"/{f.path}":
+            if cmsis_header(f.path):
                 continue
             for m in f.macros:
                 if m.params is None or m.name in self.idioms:
@@ -1205,8 +1264,6 @@ class Reader:
                 self.fact(address, {"name": m.name, "form": "macro", "args": args[0], "sets": args[1]},
                           [{"src": self.file_id[f.path], "line": m.line}], [self.file_id[f.path]], prov="proposed")
                 self.idioms[m.name] = address
-        self.L.cover("idiom", self.img, [self.all], len(self.idioms))
-
     def idiom_args(self, scope: Scope, m: Macro) -> tuple[list[dict], list[str]] | None:
         params = [p for p in m.params or [] if p != "..."]
         body = scope.expand_calls(m.body, skip=list(REG_OPS) + [m.name])
@@ -1241,9 +1298,9 @@ class Reader:
     def read_function(self, u: Unit, f: SourceFile, scope: Scope, fn: SourceFunction) -> None:
         symb = self.symb_name.get((fn.name, u.src)) or self.symb_name.get((fn.name.split("::")[-1], u.src))
         if symb is None:
-            self.counts["functions without a symbol"] = self.counts.get("functions without a symbol", 0) + 1
+            self.unhomed("a function of the source with no symbol in the image or its map: its statements are not held", f"{f.path}#{fn.name}")
             return
-        fn_addr = next((a for a, k in self.symb_key.items() if k == symb), None)
+        fn_addr = self.symb_at.get(symb)
         rank = self.fn_order.get(fn_addr, len(self.fn_order) + (fn_addr or 0))
         items: list[tuple[int, int, str, Any]] = []
         for text, offset in statements_of(f, fn):
@@ -1251,6 +1308,7 @@ class Reader:
             chain: list[str] = []
             expanded = scope.expand_calls(text, chain=chain, skip=list(REG_OPS))
             if expanded is None:
+                self.unhomed("a statement whose macros do not expand", f"{f.path}:{line}")
                 continue
             idiom = next((self.idioms[c] for c in chain if c in self.idioms), None)
             for k, sub in enumerate(split_statements(expanded)):
@@ -1331,6 +1389,7 @@ class Reader:
         address = self.a("assign", symb.split(":", 2)[2] + ">" + key + (f"!{n}" if n > 1 else ""))
         v = {"in": symb, "target": target, "value": value, "expr": expr, "refs": refs, "seq": seq}
         if isinstance(value, str) and NUMBER.match(value):
+            self.unhomed("an assignment whose number the reader does not evaluate", f"{f.path}:{line}")
             return
         self.fact(address, v, [{"src": self.file_id[f.path], "line": line}], [self.unit_set[u.src]])
 
@@ -1680,7 +1739,237 @@ class Reader:
                                [self.all], self.img)
                 else:
                     self.L.gap(address, v, f"no statement the reader resolved sets this {aspect}'s {setting}: the writes found are "
-                               "runtime-indexed, go through a pointer the source does not fix, or are absent", [self.all], self.img)
+                               "runtime-indexed, go through a pointer the source does not fix, or are absent"
+                               + (f"; {self.not_run}" if self.not_run else ""), [self.all], self.img)
+
+    def emulated(self) -> None:
+        """The registers as the init code leaves them, from running it: they fill the slots the source does not decide."""
+        if self.not_run or not self.chip:
+            return
+        model = self.register_model()
+        core = str(self.L.facts[self.chip + "|*"]["v"].get("core") or "")
+        cpu = CPU.get(core.lower().replace("cortex-m", "cm"))
+        with self.L.timed("emulate", image=self.img):
+            try:
+                got = emulate.run(self.ctx.folder / f"{self.build.artifact}.elf", model.values(), self.periph_spans(),
+                                  [(r["addr"], r["size"]) for r in self.map.regions], cpu=cpu or "cortex-m7")
+            except Exception as e:          # an image the emulator cannot load is an image read from its source alone
+                self.unhomed("the init code was not run: the emulator failed", f"{type(e).__name__}: {e}")
+                return
+        self.L.reader("emulate", emulate.VERSION, code_hash(Path(emulate.__file__)), ["binding"])
+        names = {a: r.name for a, r in model.items()}
+        self.L.output(EMULATOR_LOG, "emulator-log", f"{self.build.artifact}.emulated", self.all, st.digest(st.canon(emulate.log(got, names))),
+                      str(self.ctx.folder), "reader")
+        self.outputs.append(EMULATOR_LOG)
+        self.guessed = emulate.unmodelled(got, model, self.plain_registers(), self.gates())
+        if not cpu:
+            self.guessed.append(f"the emulator has no model of the core {core or 'of this chip, which is not named'}")
+        for why in self.guessed:
+            self.unhomed("the emulated registers are proposed, not read", why)
+        self.merge_emulated(self.emulated_slots(got, model))
+
+    def plain_registers(self) -> set[int]:
+        """The registers that read back what was written: a port's configuration, and those that hold nothing but clock gates."""
+        out = {COPROCESSOR_ACCESS}
+        for addr, reg in self.reg_at.items():
+            fields = self.fields_of.get(reg, [])
+            port = GPIO_PERIPH.match(self.L.facts[reg + "|*"]["v"]["periph"].split(":")[-1])
+            if fields and (all(gpio_kind(f.split(":")[-1])[0] in PIN_REGISTERS for f in fields) if port else all(f in self.gate_of for f in fields)):
+                out.add(addr)
+        return out
+
+    def gates(self) -> dict[int, tuple[int, int] | None]:
+        """For each register of a peripheral with a clock gate, the word and the mask of the gate; None when the silicon facts name no gate."""
+        of: dict[str, tuple[int, int]] = {}
+        for field_addr, periph in self.gate_of.items():
+            v = self.L.facts[field_addr + "|*"]["v"]
+            if v["reg"] in self.reg_addr:
+                of[periph] = (self.reg_addr[v["reg"]], ((1 << v["width"]) - 1) << v["lsb"])
+        periphs = {addr: self.L.facts[reg + "|*"]["v"]["periph"] for addr, reg in self.reg_at.items()}
+        return {addr: of.get(p) for addr, p in periphs.items() if p.split(":")[-1] not in UNGATED}
+
+    def register_model(self) -> dict[int, emulate.Register]:
+        self.reg_addr = {reg: addr for addr, reg in self.reg_at.items()}
+        model = {}
+        for addr, reg in sorted(self.reg_at.items()):
+            v = self.L.facts[reg + "|*"]["v"]
+            periph = self.L.facts[v["periph"] + "|*"]["v"]
+            fields = [emulate.Field(fv["name"], fv["lsb"], fv["width"]) for fv in (self.L.facts[fa + "|*"]["v"] for fa in self.fields_of.get(reg, []))]
+            model[addr] = emulate.Register(addr, f"{periph['name']}.{v['name']}", int(str(v.get("reset") or "0x0"), 16), fields)
+        return model
+
+    def periph_spans(self) -> list[tuple[int, int]]:
+        spans: dict[int, int] = {}
+        for addr, reg in self.reg_at.items():
+            base = int(self.L.facts[self.L.facts[reg + "|*"]["v"]["periph"] + "|*"]["v"]["base"], 16)
+            spans[base] = max(spans.get(base, 0), addr - base + emulate.WORD)
+        return sorted(spans.items())
+
+    def emulated_slots(self, got: emulate.Run, model: Mapping[int, emulate.Register]) -> dict[str, dict]:
+        per_reg = got.by_register()
+        changed: dict[tuple[int, str], emulate.Write] = {}
+        for addr, writes in per_reg.items():
+            reg = model.get(addr)
+            before = reg.reset if reg else 0
+            for w in writes:
+                for f in reg.fields if reg else []:
+                    if emulate.field_of(before, f) != emulate.field_of(w.after, f):
+                        changed[(addr, f.name)] = w
+                before = w.after
+        out: dict[str, dict] = {}
+
+        def put(aspect: str, subject: str, setting: str, value: Any, w: emulate.Write, addr: int | None, extra: Iterable[str] = (),
+                key: str | None = None) -> None:
+            reg = self.reg_at.get(addr) if addr is not None else None
+            by = self.use_address("periph", self.L.facts[reg + "|*"]["v"]["periph"], "parameter." + self.L.facts[reg + "|*"]["v"]["name"]) \
+                if reg else None
+            out[self.use_address(aspect, subject, setting)] = {"aspect": aspect, "subject": subject, "setting": setting, "value": value,
+                                                               "write": w, "by": by, "extra": sorted(set(extra)),
+                                                               "key": key or (model[addr].name if addr in model else None)}
+
+        for addr, writes in sorted(per_reg.items()):
+            reg = self.reg_at.get(addr)
+            if reg is None:
+                continue
+            v = self.L.facts[reg + "|*"]["v"]
+            if st.esc(v["name"]) != v["name"]:
+                continue
+            put("periph", v["periph"], "parameter." + v["name"], got.values[addr], writes[-1], None, [v["periph"]], model[addr].name)
+            if v["name"] in VALUE_SETTINGS:
+                put("periph", v["periph"], VALUE_SETTINGS[v["name"]], got.values[addr], writes[-1], addr, [v["periph"]])
+        for field_addr, owner in sorted(list(self.gate_of.items()) + list(self.clock_of.items())):
+            fv = self.L.facts[field_addr + "|*"]["v"]
+            addr = self.reg_addr.get(fv["reg"])
+            w = changed.get((addr, fv["name"])) if addr is not None else None
+            if w is None:
+                continue
+            value = bool(emulate.field_of(got.values[addr], emulate.Field(fv["name"], fv["lsb"], fv["width"])))
+            if owner.startswith("periph:"):
+                put("periph", owner, "enabled", value, w, addr, [f"gate:{self.chip_name}:{owner.split(':', 2)[2]}"])
+            else:
+                put("clock", owner, "enabled", value, w, addr, [owner])
+        self.emulated_pins(got, model, per_reg, changed, put)
+        self.emulated_irqs(got, put)
+        return out
+
+    def emulated_pins(self, got: emulate.Run, model: Mapping[int, emulate.Register], per_reg: Mapping[int, list[emulate.Write]],
+                      changed: Mapping[tuple[int, str], emulate.Write], put: Any) -> None:
+        pins: dict[str, dict[str, tuple[int, emulate.Write | None, int]]] = {}
+        levels: dict[str, tuple[tuple[int, bool], str, emulate.Write, int]] = {}
+        where: dict[tuple[str, str], int] = {}
+        for addr, reg in sorted(model.items()):
+            port = GPIO_PERIPH.match(reg.name.split(".")[0])
+            if not port:
+                continue
+            writes = per_reg.get(addr, [])
+            for f in reg.fields:
+                kind, n = gpio_kind(f.name)
+                level_bit = OUTPUT_FIELD.match(f.name) if reg.name.split(".")[1] == "ODR" else None
+                if level_bit:
+                    kind, n = "OD", int(level_bit.group(1))
+                pin = f"pin:{self.chip_name}:P{port.group(1)}{n}" if kind else None
+                if pin is None or self.L.get(pin) is None:
+                    continue
+                if kind in ("BS", "BR", "OD"):
+                    for w in writes:
+                        bit = emulate.field_of(w.value << ((w.addr & 3) * BYTE_BITS), f)
+                        if kind == "OD" or bit:
+                            rank = (w.seq, kind == "BS")
+                            level = "high" if kind == "BS" or (kind == "OD" and bit) else "low"
+                            if pin not in levels or levels[pin][0] < rank:
+                                levels[pin] = (rank, level, w, addr)
+                    continue
+                if kind in PIN_REGISTERS:
+                    where[(pin, kind)] = addr
+                    pins.setdefault(pin, {})[kind] = (emulate.field_of(got.values[addr], f), changed.get((addr, f.name)) or (writes[-1] if writes else None),
+                                                      addr if (addr, f.name) in changed else -1)
+        for pin, got_fields in sorted(pins.items()):
+            if all(addr < 0 for _, _, addr in got_fields.values()) or "MODER" not in got_fields:
+                continue
+            mode, mode_w, _ = got_fields["MODER"]
+            if mode_w is None:
+                continue
+
+            def setting(kind: str) -> tuple[int, emulate.Write, int]:
+                value, w, _ = got_fields[kind]
+                return value, w or mode_w, where[(pin, kind)]
+
+            function, direction = MODE[mode]
+            m_addr = where[(pin, "MODER")]
+            put("pin", pin, "function", function, mode_w, m_addr)
+            if direction:
+                put("pin", pin, "direction", direction, mode_w, m_addr)
+            if mode in (0, 3):
+                put("pin", pin, "drive", "none", mode_w, m_addr)
+            elif "OTYPER" in got_fields and got_fields["OTYPER"][0] in DRIVE:
+                value, w, addr = setting("OTYPER")
+                put("pin", pin, "drive", DRIVE[value], w, addr)
+            if "PUPDR" in got_fields and got_fields["PUPDR"][0] in PULL:
+                value, w, addr = setting("PUPDR")
+                put("pin", pin, "pull", PULL[value], w, addr)
+            if mode in (1, 2) and "OSPEEDR" in got_fields:
+                value, w, addr = setting("OSPEEDR")
+                put("pin", pin, "speed", SPEED[value], w, addr)
+            if mode == 2 and "AFR" in got_fields:
+                value, w, addr = setting("AFR")
+                put("pin", pin, "signal", f"AF{value}", w, addr)
+            if mode == 1 and pin in levels:
+                _, level, w, addr = levels[pin]
+                put("pin", pin, "initial-level", level, w, addr)
+
+    def emulated_irqs(self, got: emulate.Run, put: Any) -> None:
+        by_number = {f["v"]["number"]: f["a"] for f in self.L.facts.values() if f["kind"] == "irq" and f["v"].get("chip") == self.chip}
+        bits = self.base.value(PRIO_BITS)
+        for w in got.writes:
+            word = w.addr & ~3
+            if NVIC_ISER <= word < NVIC_ISER + 4 * NVIC_WORDS or NVIC_ICER <= word < NVIC_ICER + 4 * NVIC_WORDS:
+                setting = NVIC_ISER <= word < NVIC_ISER + 4 * NVIC_WORDS
+                base = NVIC_ISER if setting else NVIC_ICER
+                value = w.value << ((w.addr & 3) * BYTE_BITS)
+                for b in range(32):
+                    irq = by_number.get(32 * ((word - base) // 4) + b)
+                    if value >> b & 1 and irq:
+                        put("irq", irq, "enabled", setting, w, None, [irq], f"NVIC.{'ISER' if setting else 'ICER'}{(word - base) // 4}")
+            elif NVIC_IPR <= w.addr < NVIC_IPR + NVIC_LINES and bits:
+                for k in range(w.size):
+                    irq = by_number.get(w.addr - NVIC_IPR + k)
+                    if irq:
+                        prio = ((w.value >> (BYTE_BITS * k)) & 0xFF) >> (BYTE_BITS - bits)
+                        put("irq", irq, "priority", prio, w, None, [irq], f"NVIC.IPR{(w.addr - NVIC_IPR + k) // 4}")
+
+    def emulated_cites(self, slot: Mapping[str, Any]) -> list[dict]:
+        w = slot["write"]
+        out = [{"src": EMULATOR_LOG, "key": slot["key"]}]
+        for path, line in ((w.file, w.line), (w.caller_file, w.caller_line)):
+            rel = self.tree.resolve(path) if path else None
+            if rel in self.file_id and line and {"src": self.file_id[rel], "line": line} not in out:
+                out.append({"src": self.file_id[rel], "line": line})
+        return out
+
+    def merge_emulated(self, slots: Mapping[str, Mapping[str, Any]]) -> None:
+        """A slot the source left open takes the emulated value; one the source inferred cites the run, and states the value it differs in."""
+        certain = not self.guessed and EMULATED not in st.contract()["how"]["inferred_only"]
+        basis, prov = ("read", "deterministic") if certain else ("inferred", "proposed")
+        why = "; ".join(self.guessed) or "every step was modelled; the contract lists this source as inferred only"
+        for address, slot in sorted(slots.items()):
+            held = self.L.facts.get(address + "|*")
+            cites = self.emulated_cites(slot)
+            premises = sorted({x for x in [slot["by"], *slot["extra"]] if x and (x in slots or self.L.get(x))})
+            if held is None or held["status"] == "gap":
+                self.L.facts.pop(address + "|*", None)
+                v = {"aspect": slot["aspect"], "subject": slot["subject"], "setting": slot["setting"], "value": slot["value"], "basis": basis,
+                     "how": EMULATED}
+                self.L.fact(address, v, cites, prov, image=self.img, premises=premises or None,
+                            basis=None if certain else {"by": "emulate", "text": why})
+                continue
+            if held["status"] != "held" or held["v"].get("basis") != "inferred" or held["v"].get("how") == EMULATED:
+                continue
+            held["cites"] += [c for c in cites if c["src"] == EMULATOR_LOG and c not in held["cites"]]
+            if slot["by"] and slot["by"] in slots:
+                held["premises"] = sorted(set(held.get("premises") or []) | {slot["by"]})
+            static = held["v"].get("value", held["v"].get("quantity"))
+            if static != slot["value"] and slot["by"] and slot["by"] in slots:
+                held["v"]["stated"] = [*(held["v"].get("stated") or []), {"by": slot["by"], "value": slot["value"]}]
 
 
 class Settled(dict):
@@ -1828,12 +2117,19 @@ def read(ctx: Any, image: Mapping[str, Any]) -> dict:
     return Reader(ctx, image).run()
 
 
-def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
-    if source.get("kind") != "tool" or source.get("role") != "compiler":
-        return None
+def source_versions(sources: Iterable[Mapping[str, Any]], roots: Mapping[str, Path], request: Mapping[str, Any]) -> dict[str, str | None]:
+    """The compiler as the build folder names it now; with no build folder it stands as built. This reader takes no other slice."""
+    return {s["id"]: tool_version(s, roots) for s in sources if s["kind"] == "tool" and s.get("role") == "compiler"}
+
+
+def tool_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
     build = roots.get(str(source.get("root") or BUILD_ROOT))
     path = Path(build) / str(source.get("path") or MAKEFILE) if build else None
     if path is not None and path.is_file():
         m = TOOLCHAIN.search(read_text(path))
         return st.digest(m.group(1)) if m else None
     return source.get("version")
+
+
+def cmsis_header(path: str) -> bool:
+    return "/CMSIS/" in f"/{path}"

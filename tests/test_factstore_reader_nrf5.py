@@ -405,3 +405,110 @@ def test_an_enable_write_is_a_peripheral_line_and_its_clock_is_not_applicable_on
 def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
     _, store = made
     assert factstore_fixture.watched(store) >= {"const", "sym", "unit", "symb", "link"}
+
+
+def import_record(folder: Path) -> dict:
+    path = folder / st.IMPORT
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def covered(store: st.Store) -> set[str]:
+    return {r["kind"] for r in store.manifest["coverage"] if r["of"] == "img:kelp"}
+
+
+@needs_host
+def test_constants_are_not_covered_and_the_store_says_which_macros_it_left(made, tmp_path):
+    _, store = made
+    assert "const" not in covered(store)
+    left = {r["reason"]: r["records"] for r in import_record(tmp_path / "store")["withheld"] if r["kind"] == "const"}
+    assert left["macros that take arguments"] >= 7 and "macros of the SDK and the toolchain" in left
+
+
+@needs_host
+def test_a_unit_that_does_not_preprocess_is_named_and_withholds_what_it_could_hold(tmp_path):
+    p = project(tmp_path)
+    (p["image"] / "broken.c").write_text('#include "gone.h"\n')
+    makefile = p["image"] / "Makefile"
+    makefile.write_text(makefile.read_text().replace("  $(CURDIR)/main.c \\\n", "  $(CURDIR)/main.c \\\n  $(CURDIR)/broken.c \\\n"))
+    nrf._CACHE.clear()
+    store = readers.build(p["roots"], p["request"], tmp_path / "store")
+    assert st.check(store) == [] and "sym" not in covered(store)
+    said = import_record(tmp_path / "store")
+    assert any("did not preprocess" in r["reason"] for r in said["withheld"] if r["kind"] == "sym")
+    assert "kelp/broken.c" in json.dumps(said["unhomed"])
+    assert held(store, "unit:kelp:kelp%2Fbroken.c" if store.get("unit:kelp:kelp%2Fbroken.c") else "unit:kelp:kelp/broken.c")["v"]["linked"] is False
+
+
+@needs_host
+def test_without_a_link_map_a_unit_is_a_gap_not_a_guess(tmp_path):
+    p = project(tmp_path)
+    (p["image"] / "_out" / "kelp_target.map").unlink()
+    nrf._CACHE.clear()
+    store = readers.build(p["roots"], p["request"], tmp_path / "store")
+    units = store.select(kind="unit")
+    assert st.check(store) == [] and units and {f["status"] for f in units} == {"gap"} and "link" not in covered(store)
+
+
+@needs_host
+def test_a_symbol_names_the_unit_it_is_made_from(made):
+    _, store = made
+    symbol = held(store, "symb:kelp:spi_setup")
+    assert held(store, symbol["v"]["unit"])["v"]["path"] == "kelp/main.c"
+
+
+@needs_host
+def test_one_check_analyses_an_image_once_however_many_slices_it_has(made, monkeypatch):
+    p, store = made
+    ran, whole = [], nrf.analyse
+    monkeypatch.setattr(nrf, "analyse", lambda img: ran.append(img.name if hasattr(img, "name") else 1) or whole(img))
+    made_from = nrf.load_image
+    loads = []
+    monkeypatch.setattr(nrf, "load_image", lambda *a, **kw: loads.append(1) or made_from(*a, **kw))
+    nrf._CACHE.clear()
+    seen = readers.versions(store, p["roots"])
+    assert len(ran) == 1 and len(loads) == 1 and not readers.moved(store, seen)
+
+
+@needs_host
+def test_a_check_reads_the_make_settings_the_store_was_built_with(made):
+    p, store = made
+    nrf._CACHE.clear()
+    slices = [s for s in store.sources.values() if s["kind"] in ("slice", "tool")]
+    roots = {k: v for k, v in p["roots"].items() if k != "toolchain"}
+    got = nrf.source_versions(slices, roots, p["request"])         # the toolchain is named in the stored request alone
+    assert slices and got == {s["id"]: s["version"] for s in slices}
+    without = json.loads(json.dumps(p["request"]))
+    without["images"][0]["make"].pop("GNU_INSTALL_ROOT")
+    nrf._CACHE.clear()
+    assert nrf.source_versions(slices, roots, without) == {}        # no compiler: nothing is said, not another reading
+
+
+@needs_host
+def test_two_targets_of_one_folder_each_keep_their_analysis(made):
+    p, _ = made
+    images = []
+    for target in ("kelp_target", "other_target"):
+        img = nrf.load_image(Path(p["roots"]["fw"]), "kelp", nrf.image_spec(p["request"]["images"][0]), p["roots"])
+        img.target = target
+        images.append(img)
+    nrf._CACHE.clear()
+    first = [nrf.cached_analysis(i) for i in images]
+    assert first[0] is not first[1] and [nrf.cached_analysis(i) is a for i, a in zip(images, first)] == [True, True]
+
+
+@needs_host
+def test_a_toolchain_in_another_folder_gives_the_same_bytes(made, tmp_path):
+    p, _ = made
+    store = readers.build(p["roots"], p["request"], tmp_path / "one")
+    other = toolchain(tmp_path / "elsewhere")
+    request = json.loads(json.dumps(p["request"]))
+    request["images"][0]["make"]["GNU_INSTALL_ROOT"] = f"{other}/"
+    nrf._CACHE.clear()
+    again = readers.build({**p["roots"], "toolchain": other}, request, tmp_path / "two")
+    assert again.manifest["content"] == store.manifest["content"]
+
+
+@needs_host
+def test_a_label_the_linker_defines_is_a_symbol(made):
+    _, store = made
+    assert held(store, "symb:kelp:_edata")["v"]["type"] == "symbol"

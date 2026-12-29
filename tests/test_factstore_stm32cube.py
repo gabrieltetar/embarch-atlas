@@ -176,10 +176,12 @@ def test_an_unchanged_tree_updates_to_the_same_store(made):
 
 def test_the_binding_reads_a_tool_version_from_the_store():
     from embarch_atlas.factstore.readers import stm32cube
-    assert stm32cube.source_version({"kind": "tool", "version": "a" * 64}, {}) == "a" * 64
-    assert stm32cube.slice_version("macro", "X", "#define X 1\n#define Y 2\n") != stm32cube.slice_version("macro", "X", "#define X 2\n")
-    assert stm32cube.slice_version("initializer", "f", "int f(void)\n{\n  return 1;\n}\n// tail\n") == \
-        stm32cube.slice_version("initializer", "f", "int f(void)\n{\n  return 1;\n}\n// another tail\n")
+    tool = {"id": "src:tool:cc", "kind": "tool", "version": "a" * 64}
+    assert stm32cube.source_versions([tool], {}, {}) == {"src:tool:cc": "a" * 64}
+    version = lambda text, role, name: stm32cube.Text(text).version(role, name)
+    assert version("#define X 1\n#define Y 2\n", "macro", "X") != version("#define X 2\n", "macro", "X")
+    assert version("int f(void)\n{\n  return 1;\n}\n// tail\n", "initializer", "f") == \
+        version("int f(void)\n{\n  return 1;\n}\n// another tail\n", "initializer", "f")
 
 
 def test_an_always_inline_core_register_write_is_a_call_and_a_register_write(made):
@@ -252,3 +254,28 @@ def test_a_peripheral_whose_gate_bit_the_project_sets_is_enabled_against_that_ga
 def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
     _, store, _ = made
     assert factstore_fixture.watched(store) >= {"sym", "unit", "symb", "link"}
+
+
+def test_a_define_of_the_compile_commands_is_a_symbol(made):
+    _, store, _ = made
+    assert fact(store, "sym:lampkit:USE_HAL_DRIVER")["v"] == {"name": "USE_HAL_DRIVER", "value": 1, "origin": "define"}
+
+
+def test_without_a_link_map_the_regions_are_not_covered(made):
+    _, _, root = made
+    g = fx.make(root, "g")
+    next(g["folder"].glob("*.map")).unlink()
+    store = readers.build(g["roots"], g["request"], root / "store-g")
+    assert st.check(store) == []
+    assert ("link", IMG) not in {(r["kind"], r["of"]) for r in store.manifest["coverage"]}
+    withheld = json.loads((root / "store-g" / st.IMPORT).read_text())["withheld"]
+    assert any(r["kind"] == "link" and "no link map" in r["reason"] for r in withheld)
+
+
+def test_a_check_parses_each_source_file_once(made, monkeypatch):
+    from embarch_atlas.factstore.readers import stm32cube
+    t, store, _ = made
+    whole, parsed = stm32cube.Text, []
+    monkeypatch.setattr(stm32cube, "Text", lambda text, *a: parsed.append(text) or whole(text, *a))
+    seen = readers.versions(store, t["roots"])
+    assert not readers.moved(store, seen) and parsed and len(parsed) == len(set(parsed))

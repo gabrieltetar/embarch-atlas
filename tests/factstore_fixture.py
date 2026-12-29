@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import struct
 from pathlib import Path
 
 from embarch_atlas.factstore import routing, rules
@@ -727,3 +728,18 @@ def watched(store: st.Store) -> set[str]:
 
 if __name__ == "__main__":
     write_all()
+
+
+def untype(elf: Path, name: str) -> None:
+    """Take the type off a symbol of an ELF32 file, as an assembler leaves a label."""
+    data = bytearray(elf.read_bytes())
+    at, = struct.unpack_from("<I", data, 0x20)
+    size, count = struct.unpack_from("<HH", data, 0x2E)
+    rows = [struct.unpack_from("<IIIIIIIIII", data, at + k * size) for k in range(count)]
+    table = next(r for r in rows if r[1] == 2)
+    names = rows[table[6]][4]
+    for entry in range(table[4], table[4] + table[5], 16):
+        start = names + struct.unpack_from("<I", data, entry)[0]
+        if data[start:data.index(0, start)].decode() == name:
+            data[entry + 12] &= 0xF0
+    elf.write_bytes(data)

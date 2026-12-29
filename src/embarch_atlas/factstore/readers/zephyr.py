@@ -5,6 +5,7 @@ import json
 import os
 import re
 import struct
+from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -34,7 +35,8 @@ CACHE = "CMakeCache.txt"
 MODULES = "zephyr_modules.txt"
 DTS_SUFFIXES = (".dts", ".dtsi", ".overlay")
 C_SUFFIXES = (".c", ".h")
-SKIP_PROPS = ("phandle",)
+SKIP_PROPS = ("phandle",)          # a number the devicetree compiler hands out, no property of the source
+CMAKE = "CMakeLists.txt"
 GPIO_ACTIVE_LOW, GPIO_SINGLE_ENDED, GPIO_LINE_OPEN_DRAIN, GPIO_PULL_UP, GPIO_PULL_DOWN = 0x1, 0x2, 0x4, 0x10, 0x20
 PINMUX_ANALOG, PINMUX_GPIO = 0x10, 0x11
 SUPPLY_PIN = re.compile(r"^(VDD|VSS|VBAT|VREF|VDDA|VSSA|VDDIO|VCAP|VDDUSB)", re.I)
@@ -74,9 +76,12 @@ C_KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else", 
 REGOP = {"=": "write", "|=": "set", "&=": "clear", "^=": "toggle"}
 ISR_TABLE = "_sw_isr_table"
 SPURIOUS = ("z_irq_spurious",)
+DEVICE = "__device_"
 DEVICE_ORD = re.compile(r"^__device_dts_ord_(\d+)$")
 DT_GEN = re.compile(r"^#define (DT_N(?:_S_\w+?)?)_(PATH|ORD) (.+)$")
-STT_FUNC, STT_OBJECT = 2, 1
+STT_OBJECT, STT_FUNC, STT_SECTION, STT_FILE = 1, 2, 3, 4
+SYMBOL_TYPE = {0: "symbol", STT_FUNC: "function"}
+UNPLACED = "a compiled file that lies in no tree or module the build names"
 SHT_SYMTAB = 2
 SHF_ALLOC = 0x2
 BOARD_META = "board.yml"
@@ -222,7 +227,6 @@ class BuildMeta:
         self.zephyr_base = self.cache.get("ZEPHYR_BASE") or str((cmake.get("zephyr") or {}).get("zephyr-base") or "")
         self.app_dir = self.cache.get("APPLICATION_SOURCE_DIR") or str(((cmake.get("application") or {}).get("source-dir")) or "")
         self.binary_dir = self.cache.get("APPLICATION_BINARY_DIR") or self.cache.get("CMAKE_CACHEFILE_DIR") or ""
-        self.fw_dir = self._fw_dir()
         self.board = (cmake.get("board") or {})
         self.zephyr_version = str((cmake.get("zephyr") or {}).get("version") or "")
         self.kconfig_files = [str(x) for x in ((cmake.get("kconfig") or {}).get("files") or [])]
@@ -256,11 +260,21 @@ class BuildMeta:
                     out[parts[0]] = parts[1]
         return out
 
-    def _fw_dir(self) -> str:
+    def fw_dir(self, fw: Path | None) -> str:
+        """The path the build knew the firmware by. The tree given is taken when the application lies in it; else the module that holds the
+        application; else what is left of the application's path once the part the given tree has too is cut off."""
         app = os.path.normpath(self.app_dir) if self.app_dir else ""
+        inside = lambda base: app == base or app.startswith(base + os.sep)
+        for base in {os.path.normpath(fw), os.path.realpath(fw)} if fw is not None and app else ():
+            if inside(base):
+                return base
         hits = [os.path.normpath(p) for p in self.modules.values() if p and app.startswith(os.path.normpath(p) + os.sep)]
         if hits:
             return max(hits, key=len)
+        parts = app.split(os.sep)
+        for k in range(1, len(parts) + 1) if fw is not None and app else ():
+            if (Path(fw).joinpath(*parts[k:]) / CMAKE).is_file():
+                return os.sep.join(parts[:k])
         extra = self.cache.get("EXTRA_ZEPHYR_MODULES") or ""
         return os.path.normpath(extra.split(";")[0]) if extra else ""
 
@@ -270,8 +284,9 @@ class PathMap:
         self.meta = meta
         self.roots = {k: Path(v) for k, v in roots.items()}
         bases: list[tuple[str, str]] = []
-        if meta.fw_dir:
-            bases.append((meta.fw_dir, FW))
+        self.fw_dir = meta.fw_dir(self.roots.get(FW))
+        if self.fw_dir:
+            bases.append((self.fw_dir, FW))
         if meta.zephyr_base:
             bases.append((os.path.normpath(meta.zephyr_base), "zephyr"))
         for name, path in meta.modules.items():
@@ -1106,11 +1121,16 @@ def eval_int(text: str, lookup: Mapping[str, str], depth: int = 0) -> int | None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def macro_closure(name: str, files: Iterable[Path]) -> list[list[str]]:
+def macro_texts(files: Iterable[Path]) -> dict[str, list[str]]:
     texts: dict[str, list[str]] = {}
     for path in files:
         for d in c_file(path).defines:
             texts.setdefault(d.name, []).append(f"{d.args or ''} {d.text}".strip())
+    return texts
+
+
+def macro_closure(name: str, texts: Mapping[str, list[str]]) -> list[list[str]]:
+    """The definitions of a macro and of every macro they use."""
     seen, todo, rows = set(), [name], []
     while todo:
         n = todo.pop()
@@ -1129,7 +1149,7 @@ def _build_meta(key: tuple) -> BuildMeta:
 
 
 def build_meta(folder: Path) -> BuildMeta:
-    return _build_meta(stat_key(Path(folder) / CACHE) + stat_key(Path(folder) / INFO_OUT))
+    return _build_meta(sum((stat_key(Path(folder) / name) for name in (CACHE, INFO_OUT, MODULES)), ()))
 
 
 def module_roots(meta: BuildMeta, roots: Iterable[str]) -> dict[str, str]:
@@ -1256,35 +1276,54 @@ def tool_label(folder: Path) -> str:
     return collapse(f"{comment} ({meta.cache.get('ZEPHYR_TOOLCHAIN_VARIANT') or 'unknown'} toolchain)")
 
 
-def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
-    roots = {k: Path(v) for k, v in roots.items()}
-    folder = roots.get(BUILD_ROOT)
-    kind, role = source.get("kind"), source.get("role")
-    try:
-        if kind == "tool":
-            return st.digest(tool_label(folder)) if folder else None
-        if kind != "slice":
+class Now:
+    """The inputs as they are: each file, the devicetree model and the config model read once for all the slices that rest on them."""
+    def __init__(self, roots: Mapping[str, Path]):
+        self.roots = {k: Path(v) for k, v in roots.items()}
+        self.folder = self.roots.get(BUILD_ROOT)
+        self.macros: dict[tuple[str, ...], dict[str, list[str]]] = {}
+
+    @functools.cached_property
+    def tool(self) -> str:
+        return st.digest(tool_label(self.folder))
+
+    @functools.cached_property
+    def devicetree(self) -> tuple[DtSource, str]:
+        return dt_model(self.folder, self.roots)
+
+    @functools.cached_property
+    def config(self) -> ConfigModel:
+        return config_model(self.folder, self.roots)
+
+    def version(self, source: Mapping[str, Any]) -> str | None:
+        kind, role, key = source.get("kind"), source.get("role"), str(source.get("key"))
+        if self.folder is None and (kind == "tool" or role in ("devicetree-property", "config-symbol")):
             return None
-        key = str(source.get("key"))
+        if kind == "tool":
+            return self.tool
         if role == "devicetree-property":
-            if folder is None:
-                return None
             path, _, prop = key.rpartition(":")
-            model, macro_ctx = dt_model(folder, roots)
-            return model.version(path, prop, macro_ctx)[0]
+            model, macros = self.devicetree
+            return model.version(path, prop, macros)[0]
         if role == "config-symbol":
-            if folder is None:
-                return None
-            return config_model(folder, roots).version(key[len("CONFIG_"):])[0]
-        files = [p for p in (fid_path(f, roots) for f in source.get("in") or []) if p is not None]
-        name = key.partition("#")[0]
+            return self.config.version(key[len("CONFIG_"):])[0]
+        ids, name = tuple(source.get("in") or ()), key.partition("#")[0]
+        files = [p for p in (fid_path(f, self.roots) for f in ids) if p is not None]
         if role == "macro":
-            return digest_of(macro_closure(name, files))
-        if role == "initializer":
-            return digest_of([[str(p.name), initializer_rows(name, p)] for p in files])
-    except (OSError, ValueError, KeyError, IndexError, struct.error):
-        return None
-    return None
+            if ids not in self.macros:
+                self.macros[ids] = macro_texts(files)
+            return digest_of(macro_closure(name, self.macros[ids]))
+        return digest_of([[p.name, initializer_rows(name, p)] for p in files]) if role == "initializer" else None
+
+
+def source_versions(sources: Iterable[Mapping[str, Any]], roots: Mapping[str, Path], request: Mapping[str, Any]) -> dict[str, str | None]:
+    now, out = Now(roots), {}
+    for s in sources:
+        try:
+            out[s["id"]] = now.version(s)
+        except (OSError, ValueError, KeyError, IndexError, struct.error):
+            out[s["id"]] = None
+    return out
 
 
 def read(ctx: Any, image: Mapping[str, Any]) -> dict:
@@ -1637,6 +1676,7 @@ class Reader:
             if s["type"] == STT_FUNC and s["name"]:
                 self.by_addr.setdefault(s["value"] & ~1, s["name"])
         self.instantiated: dict[str, str] = {}
+        self.unnamed_devices: list[str] = []
         ords: dict[int, str] = {}
         header = self.folder / DT_HEADER_OUT
         paths: dict[str, str] = {}
@@ -1652,6 +1692,8 @@ class Reader:
             m = DEVICE_ORD.match(s["name"])
             if m and int(m.group(1)) in ords:
                 self.instantiated[ords[int(m.group(1))]] = s["name"]
+            elif s["type"] == STT_OBJECT and s["name"].startswith(DEVICE):
+                self.unnamed_devices.append(s["name"][len(DEVICE):])
         self.path_layout()
         self.isr: dict[int, str] = {}
         table = next((s for s in self.elf.symbols if s["name"] == ISR_TABLE), None)
@@ -1666,7 +1708,7 @@ class Reader:
         self.unhomed[what] = self.unhomed.get(what, 0) + 1
 
     def path_layout(self) -> None:
-        paths = [p for p in (self.meta.fw_dir, self.meta.binary_dir) if p]
+        paths = [p for p in (self.paths.fw_dir, self.meta.binary_dir) if p]
         top = os.path.normpath(self.meta.topdir) if self.meta.topdir else None
         paths += [os.path.relpath(p, top) for p in paths if top and p.startswith(top + os.sep)]
         markers = sorted({m.encode(st.UTF8) for m in paths})
@@ -1715,9 +1757,13 @@ class Reader:
         for p in self.parts:
             if p["v"].get("type"):
                 by_type.setdefault(p["v"]["type"], []).append(p["a"])
+        for name in sorted(set(self.unnamed_devices)):
+            self.L.gap(f"dev:{self.slug}:{st.esc(name)}", {"name": name}, "a device the image holds and the devicetree does not define: its driver "
+                       "makes it in code, which the reader does not read", [self.elf_out], image=self.img)
         for path in sorted(self.instantiated):
             node = self.nodes.get(path)
             if node is None:
+                self.L.unhome(f"binding.{NAME}", self.slug, "a device of a node the compiled devicetree does not hold", path)
                 continue
             compat = self.strings(path, "compatible")
             parent = node.parent
@@ -1976,21 +2022,39 @@ class Reader:
         return f"unit:{self.slug}:{st.esc(self.unit_path(root, rel))}"
 
     def read_units(self) -> None:
+        """Every compile command, the generated files and the modules' among them; a file built more than once is linked when one of its objects is."""
         text = read_text(self.folder / MAP_OUT) if self.map_out else ""
         self.units: set[str] = set()
+        self.unplaced = 0
+        linked: dict[str, bool] = {}
         for e in self.compile_entries:
-            loc = self.paths.locate(e.get("file", ""))
-            if not loc or loc[0] == BUILD_ROOT or loc[0] not in self.state_roots or not self.file(*loc):
+            upath = self.compiled_path(e.get("file", ""))
+            if upath is None:
+                self.unplaced += 1
+                self.L.unhome(f"binding.{NAME}", self.slug, UNPLACED, e.get("file", "").rsplit("/", 1)[-1])
                 continue
             output = e.get("output") or next(iter(re.findall(r"\s-o\s+(\S+)", e.get("command", ""))), "")
-            linked = self.linked(output, text)
-            address = self.unit_addr(*loc)
-            if address in self.units:
-                continue
+            linked[upath] = linked.get(upath, False) or self.linked(output, text)
+        for upath, is_linked in sorted(linked.items()):
+            address = f"unit:{self.slug}:{st.esc(upath)}"
             self.units.add(address)
-            upath = self.unit_path(*loc)
-            self.L.fact(address, {"path": upath, "linked": linked}, [{"src": self.map_out, "key": upath}, {"src": self.cc_out, "key": upath}],
-                        image=self.img, deps=[self.map_out])
+            if self.map_out:
+                self.L.fact(address, {"path": upath, "linked": is_linked}, [{"src": self.map_out, "key": upath}, {"src": self.cc_out, "key": upath}],
+                            image=self.img, deps=[self.map_out])
+            else:
+                self.L.gap(address, {"path": upath}, "the build left no link map to say whether it is linked", [self.cc_out], image=self.img)
+
+    def compiled_path(self, path: str) -> str | None:
+        """A compiled file by the tree it is in: the firmware's by its own path, another's after the name of the tree or the module."""
+        loc = self.paths.locate(path)
+        if loc:
+            return self.unit_path(*loc)
+        p = os.path.normpath(path if os.path.isabs(path) else os.path.join(self.meta.topdir, path)) if path else ""
+        hits = [(os.path.normpath(base), name) for name, base in self.meta.modules.items() if base and p.startswith(os.path.normpath(base) + os.sep)]
+        if not hits:
+            return None
+        base, name = max(hits, key=lambda x: len(x[0]))
+        return f"{name}/{os.path.relpath(p, base)}".replace(os.sep, "/")
 
     def linked(self, output: str, text: str) -> bool:
         if not output:
@@ -2011,11 +2075,18 @@ class Reader:
                 continue
             path = self.paths.current(FW, row["path"])
             self.cfiles.append((fid, FW, row["path"], path, c_file(path)))
+        self.macros = macro_texts(p for _, _, _, p, _ in self.cfiles)
+        self.defined_in: dict[str, set[str]] = {}
         self.lookup: dict[str, str] = {}
-        for _, _, _, _, cf in self.cfiles:
+        for fid, _, _, _, cf in self.cfiles:
             for d in cf.defines:
+                self.defined_in.setdefault(d.name, set()).add(fid)
                 if d.args is None and d.text:
                     self.lookup.setdefault(d.name, d.text)
+
+    def named_symbols(self) -> list[dict]:
+        """Every symbol the image defines: functions, objects, and the linker's and the assembler's labels; not the marks `$t`, `$d`."""
+        return [s for s in self.elf.symbols if s["type"] not in (STT_SECTION, STT_FILE) and s["shndx"] and s["name"] and not s["name"].startswith("$")]
 
     def read_symbols(self) -> None:
         self.scan_fw()
@@ -2024,12 +2095,13 @@ class Reader:
             for fn in cf.functions:
                 if (fid, fn.name) not in {(d[0], fn.name) for d in defs.get(fn.name, [])}:
                     defs.setdefault(fn.name, []).append((fid, root, rel, fn.line, fn.static))
-        elf_syms = [s for s in self.elf.symbols if s["type"] in (STT_FUNC, STT_OBJECT) and s["name"] and not s["name"].startswith("$")]
+        elf_syms = self.named_symbols()
         exact = {s["name"] for s in elf_syms}
+        bases = Counter(s["name"].split(".")[0] for s in elf_syms)
         groups: dict[str, list[dict]] = {}
         for s in elf_syms:
             base = s["name"].split(".")[0] if re.match(r"^[A-Za-z_]\w*\.", s["name"]) else s["name"]
-            key = base if base not in exact and sum(1 for x in elf_syms if x["name"].split(".")[0] == base) == 1 else s["name"]
+            key = base if base not in exact and bases[base] == 1 else s["name"]
             groups.setdefault(key, []).append(s)
         self.symb: dict[tuple[str, str], str] = {}
         for name in sorted(set(groups) | set(defs)):
@@ -2070,7 +2142,7 @@ class Reader:
         moved = self.path_moved(addr)
         if moved:
             self.note("a symbol address left out: it moves with the build folder's path")
-        self.L.fact(address, {"name": name, "type": "function" if s["type"] == STT_FUNC else "object", "addr": None if moved else f"0x{addr:08x}",
+        self.L.fact(address, {"name": name, "type": SYMBOL_TYPE.get(s["type"], "object"), "addr": None if moved else f"0x{addr:08x}",
                               "size": s["size"], "section": section["name"] if section else None, "unit": unit},
                     cites, image=self.img, deps=[self.elf_out] + ([dep] if dep else []))
 
@@ -2084,10 +2156,8 @@ class Reader:
                                                                         "addr": f"0x{int(m.group(2), 16):08x}", "size": int(m.group(3), 16)},
                             [{"src": self.map_out, "key": f"Memory Configuration {m.group(1)}"}], image=self.img, deps=[self.map_out])
         for s in self.elf.sections:
-            if s["flags"] & SHF_ALLOC and s["size"] and s["name"]:
-                address = f"link:{self.slug}:{st.esc(s['name'])}"
-                if self.L.get(address):
-                    continue
+            if s["flags"] & SHF_ALLOC and s["name"]:
+                address = self.L.unused(f"link:{self.slug}:{st.esc(s['name'])}")
                 moved, grows = self.path_moved(s["addr"]), LEAVE_OUT_PATH_MOVED and s["index"] in self.path_sections
                 if moved or grows:
                     self.note("a section's address or size left out: it moves with the build folder's path")
@@ -2099,9 +2169,9 @@ class Reader:
         sid_ = f"src:slice:{self.slug}:{key}"
         if sid_ in self.L.sources:
             return sid_
-        names = {r[0] for r in macro_closure(name, [p for _, _, _, p, _ in self.cfiles])}
-        files = sorted({fid for fid, _, _, _, cf in self.cfiles if any(d.name in names for d in cf.defines)})
-        version = digest_of(macro_closure(name, [fid_path(f, self.roots) for f in files]))
+        rows = macro_closure(name, self.macros)
+        files = sorted(set().union(*(self.defined_in.get(n, ()) for n, _ in rows)))
+        version = digest_of(rows)
         self.L.source({"id": sid_, "kind": "slice", "role": "macro", "path": key, "key": key, "of": self.set_sources, "in": files or None,
                        "version": version})
         return sid_
@@ -2226,6 +2296,7 @@ class Reader:
                     key = f"{fname}>{st.esc(v['target'])}"
                     body = {"in": symb, "target": v["target"], "value": value if value is not None else self.safe_text(v["value"]),
                             "expr": v["value"] if value is not None and v["value"] != str(value) else None}
+            self.L.read(kind, self.img)
             n = seen.get(f"{kind}:{key}", 0) + 1
             seen[f"{kind}:{key}"] = n
             address = f"{kind}:{self.slug}:{key}" + (f"!{n}" if n > 1 else "")
@@ -2266,6 +2337,7 @@ class Reader:
             try:
                 doc = yaml.safe_load(read_text(self.paths.current(FW, row["path"]))) or {}
             except yaml.YAMLError:
+                self.L.unhome(f"binding.{NAME}", self.slug, "a binding file that is not readable YAML", row["path"])
                 continue
             if not isinstance(doc, dict):
                 continue
@@ -2290,12 +2362,16 @@ class Reader:
                 ("node", [self.dts_out], len(self.nodes)),
                 ("prop", [self.dts_out], sum(name not in SKIP_PROPS for n in self.nodes.values() for name in n.props)),
                 ("sym", [self.config_out], sum(bool(KCONFIG_ASSIGN.match(x) or KCONFIG_UNSET.match(x)) for x in config)),
-                ("dev", [self.dts_out, self.dt_header_out, self.elf_out], len(self.instantiated)),
+                ("dev", [self.dts_out, self.dt_header_out, self.elf_out], len(self.instantiated) + len(set(self.unnamed_devices))),
                 ("unit", [self.cc_out, self.map_out], len(self.compile_entries)),
-                ("symb", [self.elf_out], sum(s["type"] in (STT_FUNC, STT_OBJECT) for s in self.elf.symbols)),
+                ("symb", [self.elf_out], len(self.named_symbols())),
                 ("link", [self.map_out, self.elf_out], sum(bool(s["flags"] & SHF_ALLOC) for s in self.elf.sections))):
             if all(sources):
-                self.L.cover(kind, self.img, sources, records)
+                self.L.cover(kind, self.img, sources, records, {UNPLACED: self.unplaced} if kind == "unit" else None)
+            else:
+                self.L.unhome(f"binding.{NAME}", self.slug, f"no {kind} is covered: an output of the build it is read from is missing")
+        if not self.paths.fw_dir:
+            self.L.unhome(f"binding.{NAME}", self.slug, "no firmware source is read: the build does not say where the firmware tree lay")
         for what, n in sorted(self.unhomed.items()):
             for _ in range(n):
                 self.L.unhome(f"binding.{NAME}", self.slug, what)

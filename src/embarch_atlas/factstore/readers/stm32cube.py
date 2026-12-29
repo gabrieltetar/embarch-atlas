@@ -6,6 +6,7 @@ import posixpath
 import re
 import subprocess
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -22,7 +23,7 @@ READELF = "readelf"
 FW = "fw"
 DRIVES = {"C:/": "/mnt/c/"}
 PROJECT_FILES = (".project", ".cproject")
-STT_OBJECT, STT_FUNC, STT_FILE = 1, 2, 4
+STT_OBJECT, STT_FUNC, STT_SECTION, STT_FILE = 1, 2, 3, 4
 SHN_UNDEF, SHN_ABS = 0, 0xFFF1
 SHF_ALLOC = 2
 IRQ_BASE = 16
@@ -149,61 +150,102 @@ class Site:
     member_deps: dict[str, str] = field(default_factory=dict)
 
 
-def source_version(source: Mapping[str, Any], roots: Mapping[str, Path]) -> str | None:
-    if source.get("kind") == "tool":
-        return source.get("version")
-    if source.get("kind") != "slice":
-        return None
-    files = [f for f in source.get("in") or [] if f.startswith("src:fw:")]
-    if not files:
-        return None
-    root, _, rel = files[0][len("src:fw:"):].partition(":")
-    if root not in roots:
-        return None
-    path = Path(roots[root]) / st.unesc(rel)
-    if not path.is_file():
-        return None
-    return slice_version(source["role"], str(source["key"]).partition("#")[2] if source["role"] == "initializer" else source["key"],
-                         read_source(path))
+def source_versions(sources: Iterable[Mapping[str, Any]], roots: Mapping[str, Path], request: Mapping[str, Any]) -> dict[str, str | None]:
+    """The slices as the files hold them now, each file read and split once. The compiler is known only from a build, so it stands as built."""
+    texts: dict[Path, Text | None] = {}
+    out: dict[str, str | None] = {}
+    for s in sources:
+        if s["kind"] == "tool":
+            out[s["id"]] = s.get("version")
+            continue
+        file = next((f for f in s.get("in") or [] if f.startswith("src:fw:")), None)
+        root, _, rel = file[len("src:fw:"):].partition(":") if file else ("", "", "")
+        if root not in roots:
+            continue
+        path = Path(roots[root]) / st.unesc(rel)
+        if path not in texts:
+            texts[path] = Text(read_source(path)) if path.is_file() else None
+        if texts[path] is not None:
+            key = str(s["key"])
+            out[s["id"]] = texts[path].version(s["role"], key.partition("#")[2] if s["role"] == "initializer" else key)
+    return out
 
 
-def slice_version(role: str, name: str, text: str) -> str | None:
-    if role == "initializer":
+@dataclass
+class Statements:
+    """A function's text, and its statements by what they assign and what they call."""
+    text: str
+    assigns: dict[str, list[str]]
+    calls: dict[str, list[str]]
+    comments: dict[str, list[str]]
+
+
+class Text:
+    """A source file and its parts, each split out once: the slices the facts rest on are versions of these."""
+    def __init__(self, text: str):
+        self.text = text
+
+    @cached_property
+    def masked(self) -> tuple[str, list[tuple[int, int, str]]]:
+        return mask(self.text)
+
+    @cached_property
+    def functions(self) -> dict[str, tuple[int, int, int]]:
+        return scan_functions(self.masked[0])
+
+    @cached_property
+    def defines(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for m in filter(None, map(DEFINE.match, logical_lines(self.text))):
+            out.setdefault(m.group(1), []).append(" ".join(m.group(0).split()))
+        return out
+
+    @cached_property
+    def ioc(self) -> dict[str, tuple[str, int]]:
+        return ioc_pairs(self.text)
+
+    @cached_property
+    def bodies(self) -> dict[str, Statements]:
+        return {}
+
+    def body(self, fn: str) -> Statements | None:
+        if fn not in self.bodies and fn in self.functions:
+            start, _, end = self.functions[fn]
+            self.bodies[fn] = split_function(self.text[start:end + 1])
+        return self.bodies.get(fn)
+
+    def version(self, role: str, name: str) -> str | None:
+        if role == "macro":
+            found = self.defines.get(name)
+            return st.digest("macro\n" + "\n".join(found)) if found else None
+        if role == "config-symbol":
+            return st.digest("ioc\n" + self.ioc[name][0]) if name in self.ioc else st.digest("ioc-absent\n" + name)
         fn, _, target = name.partition("#")
-        body = function_text(text, fn)
+        body = self.body(fn) if role == "initializer" else None
         if body is None:
             return None
         if not target:
-            return st.digest("fn\n" + " ".join(body.split()))
-        return st.digest("stmt\n" + "\n".join(statement_texts(body, target)))
-    if role == "macro":
-        found = [" ".join(m.group(0).split()) for m in (DEFINE.match(x) for x in logical_lines(text)) if m and m.group(1) == name]
-        return st.digest("macro\n" + "\n".join(found)) if found else None
-    if role == "config-symbol":
-        values = ioc_pairs(text)
-        return st.digest("ioc\n" + values[name][0]) if name in values else st.digest("ioc-absent\n" + name)
-    return None
+            return st.digest("fn\n" + " ".join(body.text.split()))
+        what, _, rest = target.partition(":")
+        found = (body.comments.get(rest) if what == "remark" else body.calls.get(rest) if what == "call" else body.assigns.get(target)) or []
+        return st.digest("stmt\n" + "\n".join(found))
 
 
-def statement_texts(body: str, target: str) -> list[str]:
-    masked = mask(body)[0]
+def split_function(text: str) -> Statements:
+    masked, comments = mask(text)
+    out = Statements(text, {}, {}, {})
     open_at = masked.find("{")
     close = match_close(masked, open_at, "{", "}") if open_at >= 0 else -1
     if close < 0:
-        return []
-    out = []
-    if target.startswith("remark:"):
-        want = target[len("remark:"):]
-        return [c for c in (clean_comment(x[2]) for x in mask(body)[1]) if c and st.text_hash(c) == want]
-    callee = target[len("call:"):] if target.startswith("call:") else None
-    for e in statements(body, masked, open_at + 1, close):
-        if callee is not None:
-            if any(c[0] == callee for c in calls_in(e.text, mask(e.text)[0])):
-                out.append(e.text)
-            continue
+        return out
+    for c in filter(None, (clean_comment(x[2]) for x in comments)):
+        out.comments.setdefault(st.text_hash(c), []).append(c)
+    for e in statements(text, masked, open_at + 1, close):
+        for name in {c[0] for c in calls_in(e.text, mask(e.text)[0])}:
+            out.calls.setdefault(name, []).append(e.text)
         found = find_assign(e.text) if e.kind == "stmt" else None
-        if found and " ".join(found[0].split()) == target:
-            out.append(e.text)
+        if found:
+            out.assigns.setdefault(" ".join(found[0].split()), []).append(e.text)
     return out
 
 
@@ -352,12 +394,6 @@ def scan_functions(masked: str) -> dict[str, tuple[int, int, int]]:
             continue
         i += 1
     return out
-
-
-def function_text(text: str, name: str) -> str | None:
-    masked, _ = mask(text)
-    found = scan_functions(masked).get(name)
-    return None if found is None else text[found[0]:found[2] + 1]
 
 
 def ioc_unescape(text: str) -> str:
@@ -816,9 +852,7 @@ class Image:
         self.chip = self.hw.chip if self.hw else image.get("chip")
         self.chip_name = (self.chip or "chip:").split(":", 1)[1]
         self.files: dict[str, str] = {}
-        self.texts: dict[str, str] = {}
-        self.masks: dict[str, tuple[str, list[tuple[int, int, str]]]] = {}
-        self.bodies: dict[str, dict[str, tuple[int, int, int]]] = {}
+        self.texts: dict[str, Text] = {}
         self.slices: dict[str, str] = {}
         self.read_dirs: set[str] = set()
         self.seq: dict[str, int] = {}
@@ -884,20 +918,19 @@ class Image:
         self.read_dirs.add(f"{root}:{posixpath.dirname(path)}")
         return sid
 
-    def text(self, rel: str) -> str:
+    def source(self, rel: str) -> Text:
         if rel not in self.texts:
-            self.texts[rel] = read_source(self.path(rel))
+            self.texts[rel] = Text(read_source(self.path(rel)))
         return self.texts[rel]
 
+    def text(self, rel: str) -> str:
+        return self.source(rel).text
+
     def masked(self, rel: str) -> tuple[str, list[tuple[int, int, str]]]:
-        if rel not in self.masks:
-            self.masks[rel] = mask(self.text(rel))
-        return self.masks[rel]
+        return self.source(rel).masked
 
     def functions(self, rel: str) -> dict[str, tuple[int, int, int]]:
-        if rel not in self.bodies:
-            self.bodies[rel] = scan_functions(self.masked(rel)[0])
-        return self.bodies[rel]
+        return self.source(rel).functions
 
     def run(self) -> dict:
         self.read_outputs()
@@ -922,7 +955,8 @@ class Image:
         self.makefile = self.folder / "makefile"
         self.toolchain = ""
         self.defines: set[str] = set()
-        self.sources: list[str] = []
+        self.given: dict[str, dict[Any, set[str]]] = {}         # a -D of the compile commands: its values, and the files that give each
+        self.sources: list[tuple[str, str]] = []                # an object of the build and the source it is made from
         for p in self.mk + [self.makefile]:
             if not p.is_file():
                 continue
@@ -930,11 +964,17 @@ class Image:
             m = re.search(r"^# Toolchain: (.+)$", text, re.M)
             if m:
                 self.toolchain = m.group(1).strip()
+            sub = "" if p.parent == self.folder else str(p.parent.relative_to(self.folder)).replace("\\", "/") + "/"
             for line in text.split("\n"):
-                if line.startswith("\tarm-none-eabi-gcc") and " -c " in line and "-x assembler" not in line:
-                    self.defines |= set(re.findall(r"(?:^|\s)-D(\S+)", line))
+                if line.startswith("\tarm-none-eabi-gcc") and " -c " in line:
+                    found = set(re.findall(r"(?:^|\s)-D(\S+)", line))
+                    self.defines |= found if "-x assembler" not in line else set()
+                    for d in found:
+                        name, eq, value = d.partition("=")
+                        self.given.setdefault(name, {}).setdefault(value if eq else "1", set()).add(p.relative_to(self.folder).as_posix())
             for block in re.findall(r"^(?:C|S|S_UPPER)_SRCS \+= \\\n((?:.*\\\n)*.*)", text, re.M):
-                self.sources += [x.strip() for x in block.replace("\\\n", "\n").split("\n") if x.strip()]
+                names = [x.strip() for x in block.replace("\\\n", "\n").split("\n") if x.strip()]
+                self.sources += [(sub + posixpath.splitext(posixpath.basename(x.replace("\\", "/")))[0] + ".o", x) for x in names]
         comment = next((s for s in self.elf.sections if s.get("name") == ".comment"), None)
         self.compiler = ""
         if comment:
@@ -1215,7 +1255,7 @@ class Image:
                 rel = self.place(p, comp)
                 if self.exists(rel):
                     members.add(self.file_source(rel, roles.get(Path(rel).suffix, "other")))
-        for p in self.sources:
+        for _, p in self.sources:
             rel = self.place(p, comp)
             if self.exists(rel):
                 members.add(self.file_source(rel, roles.get(Path(rel).suffix, "other")))
@@ -1299,7 +1339,7 @@ class Image:
         sid = f"src:slice:{self.slug}:{'fn' if role == 'initializer' else 'macro'}:{st.esc(rel)}#{st.esc(name)}"
         if sid in self.slices:
             return sid
-        version = slice_version(role, name, self.text(rel))
+        version = self.source(rel).version(role, name)
         if version is None:
             return None
         self.L.source({"id": sid, "kind": "slice", "role": role, "of": self.set_all, "key": key, "in": [file_id], "path": f"{rel}#{name}",
@@ -1316,7 +1356,7 @@ class Image:
     def ioc_slice(self, key: str) -> str:
         sid = f"src:slice:{self.slug}:ioc:{st.esc(key)}"
         if sid not in self.slices:
-            version = slice_version("config-symbol", key, self.text(self.ioc_rel))
+            version = self.source(self.ioc_rel).version("config-symbol", key)
             self.L.source({"id": sid, "kind": "slice", "role": "config-symbol", "of": self.set_config, "key": key, "in": [self.ioc_src],
                            "path": f"{self.ioc_rel}#{key}", "version": version})
             self.slices[sid] = version
@@ -1464,23 +1504,42 @@ class Image:
         self.consts()
         self.functions_scan()
 
-    def compiled(self) -> dict[str, str]:
-        out = {}
-        for p in self.sources:
-            tree = self.place(p, self.comp_dir)
-            if tree:
-                out.setdefault(posixpath.splitext(posixpath.basename(tree))[0], tree)
-        return out
+    @cached_property
+    def compiled(self) -> list[tuple[str, str]]:
+        """The objects of the compile commands, each with the source of the given trees it is made from."""
+        found = ((obj, self.place(p, self.comp_dir)) for obj, p in self.sources)
+        return [(obj, tree) for obj, tree in found if tree]
 
     def unit_facts(self) -> None:
         linked = {u.path for u in self.units if u.path}
-        project = [self.files[t] for t in sorted(self.files) if posixpath.basename(t) in PROJECT_FILES]
-        for path in sorted(linked | set(self.compiled().values())):
-            deps = project or ([self.files[path]] if path in self.files else [])
+        paths = linked | {tree for _, tree in self.compiled}
+        for path in sorted(paths):
+            deps = self.project_files() or ([self.files[path]] if path in self.files else [])
             self.L.fact(f"unit:{self.slug}:{st.esc(path)}", {"path": path, "linked": path in linked},
                         [{"src": self.out_elf if path in linked else (self.out_map or self.out_elf), "key": path}], image=self.img,
                         deps=deps or None)
-        self.L.cover("unit", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []), len(linked | set(self.compiled().values())))
+        self.L.cover("unit", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []), len(paths), {
+            "compiled sources outside the given trees": len(self.sources) - len(self.compiled),
+            "linked units with debug information outside the given trees": sum(not u.path for u in self.units),
+            "the build kept no compile commands to list the units left out of the link": int(not self.sources)})
+
+    def project_files(self) -> list[str]:
+        return [self.files[t] for t in sorted(self.files) if posixpath.basename(t) in PROJECT_FILES]
+
+    def define_facts(self) -> None:
+        """The -D of the compile commands: a symbol of the build as much as a line of the .ioc is."""
+        out = {self.L.sources[o]["path"]: o for o in self.outputs}
+        for name, values in sorted(self.given.items()):
+            address = f"sym:{self.slug}:{st.esc(name)}"
+            files = sorted({f for fs in values.values() for f in fs})
+            cites = [{"src": out[f], "key": f"-D{name}"} for f in files if f in out] or [{"src": self.set_all, "key": f"-D{name}"}]
+            if len(values) > 1:
+                said = "; ".join(f"{v} in {', '.join(sorted(fs))}" for v, fs in sorted(values.items()))
+                self.L.gap(address, {"name": name, "origin": "define"}, f"the compile commands give it more than one value: {said}",
+                           [c["src"] for c in cites], image=self.img)
+                continue
+            self.L.fact(address, {"name": name, "value": scalar(next(iter(values))), "origin": "define"}, cites, image=self.img,
+                        deps=self.project_files() or None)
 
     def symbols(self) -> None:
         sections = self.elf.sections
@@ -1504,7 +1563,7 @@ class Image:
             name = s["name"]
             if not name or name.startswith("$") or s["shndx"] == SHN_UNDEF:
                 continue
-            if typ not in (STT_FUNC, STT_OBJECT) and not (s["bind"] == 1 and typ == 0):
+            if typ == STT_SECTION:
                 continue
             addr = s["value"] & ~1 if typ == STT_FUNC else s["value"]
             sec = sections[s["shndx"]]["name"] if s["shndx"] < len(sections) else ("*ABS*" if s["shndx"] == SHN_ABS else None)
@@ -1527,14 +1586,13 @@ class Image:
             uniq = {(r["addr"] if r["linked"] else r["section"], (r["unit"] or Unit(-1, "", "", "", None)).path, r["linked"]): r for r in group}
             group = list(uniq.values())
             qualify = len(group) > 1
-            seen_addr: set[str] = set()
+            seen_addr: dict[str, int] = {}
             for r in sorted(group, key=lambda r: (not r["linked"], str((r["unit"] and r["unit"].path) or ""), str(r.get("addr")))):
                 upath = r["unit"].path if r["unit"] and r["unit"].path else None
                 suffix = f"#{st.esc(upath)}" if qualify and upath else ""
                 address = f"symb:{self.slug}:{st.esc(name)}{suffix}"
-                if address in seen_addr:
-                    continue
-                seen_addr.add(address)
+                n = seen_addr[address] = seen_addr.get(address, 0) + 1
+                address += f"!{n}" if n > 1 else ""
                 v = {"name": name, "type": r["type"], "addr": r.get("addr") if r["linked"] else None, "size": r["size"] if r["size"] else None,
                      "section": r["section"], "unit": f"unit:{self.slug}:{st.esc(upath)}" if upath else None,
                      "linked": None if r["linked"] else False}
@@ -1547,7 +1605,7 @@ class Image:
                 if r["linked"] and name not in self.symb_of:
                     self.symb_of[name] = address
         self.L.cover("symb", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []),
-                     sum(s["type"] in (STT_FUNC, STT_OBJECT) for s in self.elf.symbols()))
+                     len(rows))
 
     def discarded(self) -> list[tuple[str, str, int | None, Unit | None]]:
         if not self.map_path.is_file():
@@ -1558,10 +1616,7 @@ class Image:
             start = lines.index("Discarded input sections")
         except ValueError:
             return []
-        objects = {stem: Unit(-1, path, "", "", None, path=path) for stem, path in self.compiled().items()}
-        for u in self.units:
-            if u.path:
-                objects[posixpath.splitext(posixpath.basename(u.path))[0]] = u
+        by_path = {u.path: u for u in self.units if u.path}
         i = start + 1
         custom: dict[tuple[str, str], int | None] = {}
         while i < len(lines) and not lines[i].startswith("Memory Configuration"):
@@ -1573,7 +1628,9 @@ class Image:
                     if t:
                         size, obj = t.group(1), t.group(2)
                         i += 1
-                unit = objects.get(posixpath.splitext(posixpath.basename(obj.replace("\\", "/")))[0]) if obj else None
+                made = {tree for o, tree in self.compiled if obj and ("/" + obj.replace("\\", "/")).endswith("/" + o)}
+                path = made.pop() if len(made) == 1 else None
+                unit = by_path.get(path) or Unit(-1, path, "", "", None, path=path) if path else None
                 named = NAMED_SECTION.match(section)
                 if unit is not None and named:
                     out.append((named.group(1), section, int(size, 16) if size else None, unit))
@@ -1605,11 +1662,12 @@ class Image:
                     i += 1
         for s in self.elf.sections:
             if s.get("name") and s["flags"] & SHF_ALLOC:
-                self.L.fact(f"link:{self.slug}:{st.esc(s['name'])}", {"name": s["name"], "what": "section", "state": "kept",
+                self.L.fact(self.L.unused(f"link:{self.slug}:{st.esc(s['name'])}"), {"name": s["name"], "what": "section", "state": "kept",
                                                                       "addr": f"0x{s['addr']:x}", "size": s["size"]},
                             [{"src": self.out_elf, "key": s["name"]}], image=self.img)
         self.L.cover("link", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []),
-                     sum(bool(s["flags"] & SHF_ALLOC) for s in self.elf.sections))
+                     sum(bool(s["flags"] & SHF_ALLOC) for s in self.elf.sections),
+                     {"the memory regions: the build left no link map": int(not self.out_map)})
 
     def consts(self) -> None:
         defs: dict[str, dict[tuple[str, str], tuple[Macro, Unit]]] = {}
@@ -1792,7 +1850,7 @@ class Image:
             return None
         sid = f"src:slice:{self.slug}:fn:{st.esc(rel)}#{st.esc(fn)}#{st.esc(target)}"
         if sid not in self.slices:
-            version = slice_version("initializer", f"{fn}#{target}", self.text(rel))
+            version = self.source(rel).version("initializer", f"{fn}#{target}")
             if version is None:
                 return None
             self.L.source({"id": sid, "kind": "slice", "role": "initializer", "of": self.set_all, "key": f"{rel}#{fn}#{target}", "in": [file_id],
@@ -1819,6 +1877,7 @@ class Image:
         base = f"{kind}:{self.slug}:{fn.split(':', 2)[2]}>{st.esc(name)}"
         n = self.addresses.get(base, 0)
         self.addresses[base] = n + 1
+        self.L.read(kind, self.img)
         address = base if n == 0 else f"{base}!{n}"
         seq = self.seq.get(fn, 0)
         self.seq[fn] = seq + 1
@@ -2062,20 +2121,25 @@ class Image:
         return self._pins.get(name.upper())
 
     def binding_plane(self) -> None:
-        self.ioc = self.read_ioc()
+        self.ioc = self.read_symbols()
         self.pin_lines()
         self.periph_lines()
         self.irq_lines()
 
+    def read_symbols(self) -> dict[str, tuple[str, int]]:
+        """The symbols the build is configured with, the -D of its commands and the lines of the .ioc; the .ioc's are returned."""
+        self.define_facts()
+        pairs = self.read_ioc() if self.ioc_src else {}
+        self.L.cover("sym", self.img, [self.set_config] if self.ioc_src else [self.set_all], len(self.given) + len(pairs),
+                     {"the build kept no compile commands to read its defines from": int(not self.sources)})
+        return pairs
+
     def read_ioc(self) -> dict[str, tuple[str, int]]:
-        if not self.ioc_src:
-            return {}
-        pairs = ioc_pairs(self.text(self.ioc_rel))
+        pairs = self.source(self.ioc_rel).ioc
         for key, (value, line) in sorted(pairs.items()):
             sid = self.ioc_slice(key)
             self.L.fact(f"sym:{self.slug}:{st.esc(key)}", {"name": key, "value": scalar(value) if value else "", "origin": "ioc"},
                         [{"src": self.ioc_src, "key": key}, {"src": sid, "key": key}], image=self.img, deps=[sid])
-        self.L.cover("sym", self.img, [self.ioc_src], len(pairs))
         return pairs
 
     def use(self, aspect: str, subject: str, setting: str, value: Any, cites: list[dict], deps: Iterable[str], basis: str = "read",
