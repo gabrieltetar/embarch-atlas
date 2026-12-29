@@ -9,7 +9,7 @@ from test_states import CONF, SAMPLE, age, ask, edit, kelp  # noqa: F401
 import zephyr_states as z
 from embarch_atlas import states, steer
 from embarch_atlas.factstore import store as st
-from embarch_atlas.serve import cache, server
+from embarch_atlas.serve import answer, cache, server
 from embarch_atlas.serve import stores as stores_mod
 
 
@@ -155,7 +155,4 @@ def test_a_long_reply_over_several_images_names_them_so_that_one_can_be_asked_fo
 
 
 def test_a_footer_counts_the_configurations_when_there_are_more_than_two():
-    class Held:
-        def configs(self, image):
-            return ["hwc:a", "hwc:b", "hwc:c"][:1 if image else 3]
-    assert server.Server.configs_text(Held(), None) == "all 3" and server.Server.configs_text(Held(), "img:a") == "hwc:a"
+    assert answer.configs_text(["hwc:a", "hwc:b", "hwc:c"]) == "all 3" and answer.configs_text(["hwc:a"]) == "hwc:a"

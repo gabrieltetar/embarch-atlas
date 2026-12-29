@@ -1,19 +1,22 @@
-"""An answer and the text it prints: rows, a page of them, the walks, one of three end states, the footer."""
+"""An answer, and the text of a reply: rows, a page of them, the walks, one of three end states, the footer. `data.py` makes the reply."""
 from __future__ import annotations
 
 import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
-from . import crossing, render
+from . import crossing, render, walks
 from .fresh import mark_text
 
 ANSWERED = "answered"
 IN_PART = "in part"
 NOT_COVERED = "not covered"
 SEP = " | "
+CHANGED_SHOWN = 3
+ROOTS_SHOWN = 2
+CONFIGS_SHOWN = 2
 
 
 @dataclass
@@ -30,12 +33,11 @@ class Answer:
     args: dict
     rows: list = field(default_factory=list)
     absent: list[str] = field(default_factory=list)
-    walks: list[Line] = field(default_factory=list)
+    walks: list[walks.Walk | walks.Relations] = field(default_factory=list)
     end: str = ANSWERED
     next: str | None = None
     image: str | None = None
     extra: dict = field(default_factory=dict)       # by row id: text other facts add to a row, and the weakest provenance of those
-    ran: list = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def part(self, why: str) -> "Answer":
@@ -48,17 +50,13 @@ class Answer:
         return self
 
     @property
+    def ran(self) -> list[walks.Walk]:
+        """The walks whose facts are rows of this answer."""
+        return [w for w in self.walks if not w.under]
+
+    @property
     def missed(self) -> bool:
         return self.end.startswith(IN_PART) or self.end.startswith(NOT_COVERED)
-
-
-@dataclass
-class Context:
-    rows: int
-    mark: Callable[[Mapping[str, Any]], dict]
-    config: str | None
-    images: list[str]
-    state_text: str
 
 
 def crossings(a: Answer) -> tuple[list[crossing.Crossing], list[crossing.Stop]]:
@@ -73,47 +71,75 @@ def uncrossed(a: Answer) -> list[dict]:
     return [out[k] for k in sorted(out)]
 
 
-def row(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str = "", noted: str | None = None) -> Line:
-    """A fact's line. Text another fact adds to it takes the line's provenance down to its own."""
-    shown = render.value(f) + (f" [{note}]" if note else "")
-    prov = render.weakest_of([f.get("prov"), noted])
-    cells = [f["a"], shown, render.cites(f), prov or render.prov(f), mark_text(ctx.mark(f))]
-    if show_image and render.image_of(f):
-        cells.append(render.image_of(f))
-    return Line(SEP.join(cells), f, prov)
-
-
-def lines(a: Answer, ctx: Context, offset: int = 0) -> list[Line]:
-    """Everything an answer prints above its footer."""
-    offset = max(0, int(offset or 0))
-    page = a.rows[offset:offset + ctx.rows]
-    images = {render.image_of(r) for r in page if isinstance(r, Mapping) and render.image_of(r)}
-    show_image = len(images) > 1 or (len(ctx.images) > 1 and bool(images) and a.image is None)
-    out = [row(r, ctx, show_image, *a.extra.get(id(r), ())) if isinstance(r, Mapping) else Line(str(r)) for r in page]
-    left = len(a.rows) - offset - len(page)
+def lines(reply: Mapping[str, Any], page: list = ()) -> list[Line]:
+    """Everything a reply prints above its footer. `page`: the facts its rows are of, for the record."""
+    rows, total, offset, foot, end = reply["rows"], reply["total"], reply["offset"], reply["foot"], reply["end"]
+    images = {r["image"] for r in rows if r.get("image")}
+    show_image = len(images) > 1 or bool(images) and len(foot["images"]) > 1 and foot["image"] is None
+    facts = [f if isinstance(f, Mapping) else None for f in page] or [None] * len(rows)
+    out = [Line(row_text(r, show_image), f, r.get("prov")) for r, f in zip(rows, facts, strict=True)]
+    left = total - offset - len(rows)
     if left > 0:
-        out.append(Line(f"more: {left} rows, call again with offset={offset + len(page)}"))
-        held = {render.image_of(r) for r in a.rows if isinstance(r, Mapping)} - {None, ""}
-        if len(held) > 1:
-            out.append(Line(f"images: {', '.join(sorted(held))}; name one with image="))
-    if not a.rows and offset:
+        out.append(Line(f"more: {left} rows, call again with offset={offset + len(rows)}"))
+        if len(reply["images"]) > 1:
+            out.append(Line(f"images: {', '.join(reply['images'])}; name one with image="))
+    if not total and offset:
         out.append(Line(f"more: none past offset={offset}"))
-    walked = render.weakest(f for w in a.ran for f in w.rows)
-    out += [Line(f"absent: {x}") for x in a.absent] + [Line(x) for x in a.notes]
-    out += a.walks + [Line(x, prov=walked) for x in crossing.lines(*crossings(a))]
-    return out + [Line(f"end: {a.end}" + (" (logged)" if a.missed else ""), prov=walked)]
+    ran = [w for w in reply["walks"] if not w["under"]]
+    walked = render.weakest_of(w["weakest"] for w in ran)
+    out += [Line(f"absent: {x}") for x in reply["absent"]] + [Line(x) for x in reply["notes"]]
+    out += [Line(x, prov=w["weakest"]) for w in reply["walks"] if (x := walks.line(w, end["why"] or ""))]
+    out += [Line(x, prov=walked) for x in crossing.lines(ran)]
+    return [*out, Line(f"end: {end['state']}" + (f": {end['why']}" if end["why"] else "") + (" (logged)" if end["state"] != ANSWERED else ""), prov=walked)]
 
 
-def footer(a: Answer, ctx: Context, printed: list[Line], stale: set[str], unchecked: str, record: str) -> str:
-    used = [f for c in crossings(a)[0] for f in c.facts()]
-    image = a.image or (ctx.images[0] if len(ctx.images) == 1 else (f"all {len(ctx.images)}" if ctx.images else "none"))
-    foot = [f"weakest: {render.weakest_of([x.prov for x in printed if x.fact] + [render.weakest(used)]) or '-'}", "stale: " + (",".join(sorted(stale)) or "none"),
-            f"config {ctx.config or '-'}", f"image {image}", f"state {ctx.state_text}"]
-    if unchecked:
-        foot.append(f"unchecked: {unchecked}")
-    if a.next:
-        foot.append(f"next: {a.next}")
-    return "-- " + SEP.join([*foot, record])        # last: the label hook takes the last id of the last line, and `next` repeats the caller's words
+def text(reply: Mapping[str, Any], record: str) -> str:
+    return "\n".join([*(x.text for x in lines(reply)), footer(reply, record)])
+
+
+def row_text(r: Mapping[str, Any], show_image: bool) -> str:
+    if "text" in r:
+        return r["text"]
+    cells = [r["a"], r["value"], render.cited(r), r["prov"] or r["status"] or "-", mark_text(r)]
+    return SEP.join([*cells, r["image"]] if show_image and r["image"] else cells)
+
+
+def footer(reply: Mapping[str, Any], record: str) -> str:
+    foot = reply["foot"]
+    if foot is None:
+        return f"-- {record}"
+    image = foot["image"] or (f"all {len(foot['images'])}" if foot["images"] else "none")
+    cells = [f"weakest: {foot['weakest'] or '-'}", "stale: " + (",".join(foot["stale"]) or "none"), f"config {configs_text(foot['configs'])}",
+             f"image {image}", f"state {state_text(foot['state'])}"]
+    if said := unchecked_text(foot["unchecked"]):
+        cells.append(f"unchecked: {said}")
+    if reply["next"]:
+        cells.append(f"next: {reply['next']}")
+    return "-- " + SEP.join([*cells, record])        # last: the label hook takes the last id of the last line, and `next` repeats the caller's words
+
+
+def configs_text(held: list[str]) -> str:
+    return f"all {len(held)}" if len(held) > CONFIGS_SHOWN else ", ".join(held) or "-"
+
+
+def state_text(state: Mapping[str, Any]) -> str:
+    head, changed = (state["commit"] or "no HEAD")[:7], state["changed"]
+    if not state["matched"]:
+        return f"{head}: no store at this commit; hardware from {state['label']}"
+    shown = f"{len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN]) if changed else "clean"
+    return f"{head}, {shown}{missing(state['not_covered'])}"
+
+
+def missing(targets: list[str]) -> str:
+    """The targets a state does not cover: without them named, a name only they hold reads as one that does not exist."""
+    return f"; not covered: {', '.join(targets)}" if targets else ""
+
+
+def unchecked_text(roots: list[Mapping[str, Any]]) -> str:
+    """The roots whose files could not be compared, when what the reply printed rests on one: how many, and the two most of it rests on."""
+    failed = next((r["root"] for r in roots if r["root"].startswith("all: ")), None)
+    here = [r["root"] for r in roots if r["facts"]][:ROOTS_SHOWN]
+    return failed or (f"{len(roots)} roots, here {', '.join(here)}" if here else "")
 
 
 def log_miss(path: Path | None, a: Answer, extra: Mapping[str, Any]) -> None:

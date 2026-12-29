@@ -5,7 +5,7 @@ import re
 from typing import Any, Callable, Iterable, Mapping
 
 from . import render, walks
-from .answer import Answer, Line
+from .answer import Answer
 from .findings import findings
 from .view import Index, addresses, is_address, tail
 
@@ -147,14 +147,7 @@ def add_walk(ix: Index, a: Answer, w: walks.Walk) -> None:
     a.rows += [f for f in w.rows if id(f) not in seen]
     if w.fail:
         a.part(f"{w.name} walk: {w.fail}")
-    print_walk(a, w)
-    a.ran.append(w)
-
-
-def print_walk(a: Answer, w: walks.Walk) -> None:
-    text = w.line(a.end)
-    if text:
-        a.walks.append(Line(text, prov=render.weakest(w.rows)))
+    a.walks.append(w)
 
 
 def held_in(ix: Index, text: str) -> dict | None:
@@ -164,12 +157,15 @@ def held_in(ix: Index, text: str) -> dict | None:
 
 def walk_under(ix: Index, a: Answer, image: str | None) -> Answer:
     """The walk under an answer that ran none: the default walk of its first fact, as a line that adds no row."""
-    if a.walks or a.ran or not a.rows:
+    if a.walks or not a.rows:
         return a
     f = a.rows[0] if isinstance(a.rows[0], Mapping) else held_in(ix, str(a.rows[0]))
     name = walks.default_walk(ix, f) if f else None
     if name:
-        print_walk(a, walks.WALKS[name](ix, f, image))
+        w = walks.WALKS[name](ix, f, image)
+        w.under = True
+        if walks.line(w.data(), a.end):
+            a.walks.append(w)
     elif f:
         add_relations(ix, a, f, image, alone=True)
     return a
@@ -178,12 +174,12 @@ def walk_under(ix: Index, a: Answer, image: str | None) -> Answer:
 def add_relations(ix: Index, a: Answer, f: Mapping[str, Any], image: str | None, alone: bool = False) -> None:
     got = walks.relations(ix, f, shown(a), image, alone)
     if got:
-        a.walks.append(Line(got[0], prov=got[1]))
+        a.walks.append(got)
 
 
 def shown(a: Answer) -> set[str]:
     """Every address the answer gives, as a row on any of its pages or in a walk."""
-    return {r["a"] for r in a.rows if isinstance(r, Mapping)} | {x for w in a.walks for x in addresses(w.text)}
+    return {r["a"] for r in a.rows if isinstance(r, Mapping)} | {x for w in a.walks for x in addresses(walks.line(w.data(), a.end) or "")}
 
 
 def part_rows(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
@@ -763,7 +759,7 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
                     a.rows.append(ix.state.get(p))
             a.rows += [g for g in related(ix, f, image) if g not in a.rows]
     walk_under(ix, a, image)
-    if not via and not any(w.text.startswith(f"walk {walks.RELATIONS}: ") for w in a.walks):
+    if not via and not any(w.name == walks.RELATIONS for w in a.walks):
         add_relations(ix, a, f, image)
     note = also(cands, f, a.rows)
     if note:

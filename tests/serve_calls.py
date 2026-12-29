@@ -107,7 +107,8 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
 
 
-def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
+def make(root: Path, more: list[dict] | None = None, documents: bool = False) -> tuple[Path, Path]:
+    """`documents`: the hardware documents lie in the repository, as an import leaves them, so that a cite has its file."""
     repo = root / "fw"
     for rel, text in FILES.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -120,18 +121,23 @@ def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
     for src in s:
         if src["kind"] == "file" and src.get("root") == "fw" and src["path"] in FILES:
             src["version"] = file_hash(repo / src["path"])
+        if documents and src["kind"] == "document":
+            path = repo / src["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(src["id"])
+            src.update(root="fw", version=file_hash(path))
     stores = root / "stores"
     fx.written(stores / fx.STORE_NAME, m, rehash(s), facts + list(more or []))
     return repo, stores
 
 
-def t6(repo: Path, stores: Path, held: Path | None = None) -> server.Server:
+def t6(repo: Path, stores: Path, held: Path | None = None, data: bool = False) -> server.Server:
     """The server as its command line starts it, with or without the index cache."""
     p = argparse.ArgumentParser()
     server.add_arguments(p)
     with pytest.MonkeyPatch.context() as env:
         env.setenv(cache.ENV, str(held or ""))
-        return server.from_args(p.parse_args(["--stores", str(stores), "--repo", str(repo)]))
+        return server.from_args(p.parse_args(["--stores", str(stores), "--repo", str(repo), *(["--data"] if data else [])]))
 
 
 def render(s: server.Server, calls: list[tuple[str, dict]] = CALLS) -> list[str]:

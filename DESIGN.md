@@ -4173,6 +4173,19 @@ reply still comes. Nothing removes old records.
 `uncrossed` lists each part the reply stopped at because no record pairs the pad, with the net it stopped on, the nets one two-pad part
 away, and the pads on them.
 
+**The reply as an object.** `data.reply` makes one object of a lookup's `Answer`: `schemas/factstore/reply.schema.json`. The text is printed from
+it (`answer.text`) and from nothing else, so what the Atlas tab draws is what the agent reads. `serve --data` sends the object as
+`structuredContent` beside the text. Without the flag nothing of it is sent, since a client may hand it to the model. A reply sent as data
+writes no printed record, its last line ends `no record`, and its misses go to `tab-misses.jsonl`: the blocking hook lets an agent read by
+hand after its own misses, not the tab's. A refused call has no object. Sample replies are in `tests/fixtures/serve/reply-samples.json`;
+`python tests/serve_samples.py` with `PYTHONPATH=src:tests` writes them again.
+
+**An edge** is `[subject, relation, object]`. A walk keeps one for each step it takes, and sends those that lead to the hops it prints, the
+others between the same addresses, and one at least for each step it names; a net of 300 pads sends no more than one of ten. The relation is
+a predicate and the edge a claim of the store, but for two: `rests-on`, a fact and its premise, and `names`, a fact whose value holds the
+other's name (an interrupt's handler, a peripheral's signal, a pad an import names as the MCU's pin). A walk marked `under` was put under an
+answer that ran none: the text leaves its crossings and stops out, the object has them.
+
 ### Firmware states (`states.py`)
 
 `<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or

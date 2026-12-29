@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from ..factstore import store as st
+from ..factstore import vocab
 from . import crossing, render
 from .pins import record_of, records, type_claim
 from .view import Index, tail
@@ -17,7 +18,9 @@ TABLE = Path(__file__).resolve().parent / "data" / "walks.toml"
 WALK_NAMES = ("signal", "power", "clock", "irq", "bus")
 PATH_HOPS = 10
 RELATIONS = "relations"
+RELATED_ASKS = "What else do the claims say of this, in one step?"
 RELATED_SHOWN = 3
+RESTS_ON, NAMES = "rests-on", "names"      # the two edges no claim states: a fact's premise, and an address whose name a fact's value holds
 SPELLED = ("on-chip", "in-periph", "in-register", "pin-of")       # the address already says it
 SOURCES = ("regulated-by", "switched-by")                         # what makes a rail
 
@@ -27,10 +30,18 @@ def table() -> dict[str, dict]:
     return tomllib.loads(TABLE.read_text(encoding="utf-8"))
 
 
+def as_claim(address: str, step: str, other: str) -> tuple[str, str, str]:
+    """One step as the claim it reads: subject, predicate, object."""
+    return (address, step, other) if step in vocab.predicates() else (other, vocab.inverses()[step], address)
+
+
 @dataclass
 class Walk:
     ix: Index
     name: str
+    start: str | None = None
+    image: str | None = None
+    under: bool = False                                 # printed under an answer that ran none: its facts are no rows of it
     rows: list[dict] = field(default_factory=list)
     path: list[str] = field(default_factory=list)
     past: set[str] = field(default_factory=set)         # hops past the ones the line prints
@@ -38,6 +49,45 @@ class Walk:
     fail: str | None = None
     crossed: list[crossing.Crossing] = field(default_factory=list)
     stops: list[crossing.Stop] = field(default_factory=list)
+    edges: dict[tuple[str, str, str], bool] = field(default_factory=dict)      # each step taken; whether the walk went on along it
+
+    def edge(self, a: str, relation: str, b: str, leads: bool = True) -> None:
+        self.edges[a, relation, b] = self.edges.get((a, relation, b), False) or leads
+
+    def tie(self, a: str, relation: str, b: str, to: str | None = None) -> None:
+        """A hop no step led to: the claims it has with `to`, else the relation that made it one."""
+        claims = {as_claim(a, step, other) for step, _, other in self.ix.claims_at(a) if other == to}
+        for x in sorted(claims) or [(b, relation, a)]:
+            self.edge(*x)
+
+    def drawn(self) -> list[list[str]]:
+        """The edges that lead to each printed hop, the others between the same addresses, and one at least for each printed step."""
+        near: dict[str, dict[str, None]] = {}
+        for a, _, b in (e for e, leads in self.edges.items() if leads):
+            near.setdefault(a, {})[b] = near.setdefault(b, {})[a] = None
+        kept = {x for x in (self.start, *self.path[:1]) if x}
+        for hop in self.path[1:]:
+            back, line = {hop: hop}, [hop]
+            for x in line:
+                if x in kept:
+                    while x != hop:
+                        x = back[x]
+                        kept.add(x)
+                    break
+                line += [y for y in near.get(x, ()) if y not in back]
+                back.update({y: x for y in near.get(x, ()) if y not in back})
+            kept.add(hop)
+        out = [e for e, leads in self.edges.items() if leads and e[0] in kept and e[2] in kept]
+        for step in self.steps:
+            predicate = vocab.inverses().get(step, step)
+            if not any(e[1] == predicate for e in out):
+                out += [e for e in sorted(self.edges, key=self.edges.get, reverse=True) if e[1] == predicate][:1]
+        return [list(e) for e in out]
+
+    def data(self) -> dict:
+        when = "; ".join(dict.fromkeys(c.when for c in self.crossed if c.when))
+        return {"name": self.name, "asks": table()[self.name]["asks"], "path": self.path, "past": len(self.past), "steps": self.steps,
+                "when": when or None, "fail": self.fail, "weakest": render.weakest(self.rows), "under": self.under}
 
     def add(self, *facts: dict | None) -> None:
         seen = {id(x) for x in self.rows}
@@ -58,6 +108,8 @@ class Walk:
         got = self.ix.linked(address, step, kind)
         if got:
             self.took(step)
+        for f, other in got:
+            self.edge(*as_claim(address, step, other), visible(f, self.image) or f["a"] == self.start)
         return got
 
     def pad(self, pad: dict) -> None:
@@ -65,7 +117,21 @@ class Walk:
         tpin = tpin_for(self.ix, pad)
         self.add(pad, tpin)
         if tpin:
-            self.took("is-a", "documented-by")
+            self.documented(pad["v"]["part"], tpin)
+
+    def documented(self, part: str, record: dict) -> None:
+        """The two claims by which a datasheet's record speaks of a part."""
+        self.took("is-a", "documented-by")
+        for step, _, ty in self.ix.claims_at(record["a"]):
+            if step == "documents":
+                self.edge(part, "is-a", ty, leads=False)
+                self.edge(record["a"], step, ty, leads=False)
+
+    def crosses(self, c: crossing.Crossing) -> None:
+        self.edge(c.near["a"], "pin-of", c.part["a"])
+        self.edge(c.far["a"], "pin-of", c.part["a"])
+        self.edge(c.far["a"], "on-net", c.far["v"]["net"])
+        self.documented(c.part["a"], c.rec)
 
     def took(self, *steps: str) -> None:
         for step in steps:
@@ -74,16 +140,45 @@ class Walk:
             if step not in self.steps:
                 self.steps.append(step)
 
-    def line(self, said: str = "") -> str | None:
-        """The walk as one line. A walk whose answer does not end `in part` for it says here where it stops. None when it went nowhere and
-        the answer has its reason."""
-        if (not self.path or len(self.path) == 1 and not self.steps) and (not self.fail or self.fail in said):
-            return None
-        when = "; ".join(dict.fromkeys(c.when for c in self.crossed if c.when))
-        out = f"walk {self.name}: " + (" > ".join(self.path) or "none") + (f" (+{len(self.past)})" if self.past else "")
-        out += f" | when {when}" if when else ""
-        out += f" | by {', '.join(self.steps)}" if self.steps else ""
-        return out + (f" | stops: {self.fail}" if self.fail and self.fail not in said else "")
+
+@dataclass
+class Relations:
+    """What the claims say of a thing in one step: `groups` has each step with the addresses named and how many there are, and none named
+    where the answer has printed them all."""
+    start: str
+    groups: list[tuple[str, list[str], int]]
+    edges: list[tuple[str, str, str]]
+    weakest: str | None
+    name: str = RELATIONS
+    under: bool = True
+    crossed: tuple = ()
+    stops: tuple = ()
+
+    def drawn(self) -> list[list[str]]:
+        return [list(e) for e in dict.fromkeys(self.edges)]
+
+    def data(self) -> dict:
+        return {"name": self.name, "asks": RELATED_ASKS, "path": [self.start], "past": 0, "steps": [step for step, _, _ in self.groups],
+                "when": None, "fail": None, "weakest": self.weakest, "under": True,
+                "groups": [{"step": step, "to": to, "count": n} for step, to, n in self.groups]}
+
+
+def line(w: Mapping[str, Any], said: str = "") -> str | None:
+    """A reply's walk as one line. One whose answer does not end `in part` for it says here where it stops. None when it went nowhere and
+    the answer has its reason."""
+    if "groups" in w:
+        return " | ".join([f"walk {w['name']}: {w['path'][0]}", *(group_text(**g) for g in w["groups"])])
+    stops = w["fail"] if w["fail"] and w["fail"] not in said else None
+    if len(w["path"]) < 2 and not (w["path"] and w["steps"]) and not stops:
+        return None
+    out = f"walk {w['name']}: " + (" > ".join(w["path"]) or "none") + (f" (+{w['past']})" if w["past"] else "")
+    out += f" | when {w['when']}" if w["when"] else ""
+    out += f" | by {', '.join(w['steps'])}" if w["steps"] else ""
+    return out + (f" | stops: {stops}" if stops else "")
+
+
+def group_text(step: str, to: list[str], count: int) -> str:
+    return f"{step} " + (", ".join(to) + (f" (+{count - len(to)})" if count > len(to) else "") if to else f"×{count}")
 
 
 def visible(f: Mapping[str, Any], image: str | None) -> bool:
@@ -127,6 +222,8 @@ def chip_pin_of(w: Walk, pad: Mapping[str, Any]) -> str | None:
     if pin is None and chip and v.get("name"):          # an import that names the pad and not its pin
         named = f"pin:{tail(chip)}:{v['name']}"
         pin = named if w.ix.state.get(named) else None
+        if pin:
+            w.edge(pad["a"], NAMES, pin)
     return pin
 
 
@@ -136,6 +233,8 @@ def pads_of_pin(w: Walk, pin: str) -> list[dict]:
         chip, name = tail(pin).split(":", 1)
         pads = [p for part in w.ix.mcu_parts() if w.ix.chip_of(part) == f"chip:{chip}" for p in pads_of_part(w.ix, part)
                 if (p.get("v") or {}).get("name") == name]
+        for p in pads:
+            w.edge(p["a"], NAMES, pin)
     return sorted(pads, key=lambda f: f["a"])
 
 
@@ -181,7 +280,7 @@ def pins_named(g: Links, f: Mapping[str, Any]) -> list[tuple[dict, str]]:
 
 
 def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk(ix, "signal")
+    w = Walk(ix, "signal", start["a"], image)
     pads, nets, pins = [], [], []
     k = start["kind"]
     if k == "pin":
@@ -253,7 +352,7 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
                 w.add(*c.facts())
                 w.hop(c.far["a"])
                 across.append(c.far["v"]["net"])
-                w.took("is-a", "documented-by")
+                w.crosses(c)
     gap = next((s for s in w.stops if s.gap), None)
     if gap is not None and w.fail is None:
         w.fail = f"stops at {gap.text()}"
@@ -271,6 +370,7 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
             for p in premises(ix, u):
                 w.add(p)
                 w.hop(p["a"])
+                w.tie(p["a"], RESTS_ON, u["a"], pin)
     if pins and not ix.state.matched and w.fail is None:
         w.fail = "no store at HEAD, so the image's use of the pin is not served"
     return w
@@ -301,7 +401,7 @@ def supplies(w: Walk, part: str) -> list[str]:
 
 
 def power(ix: Index, start: Mapping[str, Any], image: str | None, depth: int = 3) -> Walk:
-    w = Walk(ix, "power")
+    w = Walk(ix, "power", start["a"], image)
     nets: list[str] = [start["a"]] if start["kind"] == "net" else []
     if start["kind"] == "pad":
         nets = [x for _, x in w.linked(start["a"], "powered-by", "net") or w.linked(start["a"], "on-net")]
@@ -371,7 +471,7 @@ def periph_of(g: Links, ix: Index, start: Mapping[str, Any]) -> str | None:
 
 
 def clock(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk(ix, "clock")
+    w = Walk(ix, "clock", start["a"], image)
     clks: list[str] = []
     periph = periph_of(w, ix, start)
     if start["kind"] == "clk":
@@ -397,6 +497,8 @@ def clock(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
                         w.took("accessed-by")
                         w.add(op)
                         w.hop(op["a"])
+                        for c in vocab.claims(op):
+                            w.edge(*c)
         if not clks and w.fail is None:
             w.fail = f"the image names no clock for {periph}" if ix.state.matched else "no store at HEAD"
     seen = set()
@@ -417,7 +519,7 @@ def clock(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
 
 
 def irq(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk(ix, "irq")
+    w = Walk(ix, "irq", start["a"], image)
     irqs = []
     if start["kind"] == "irq":
         irqs = [start]
@@ -448,13 +550,14 @@ def irq(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
                 handler = f"symb:{img.split(':', 1)[-1]}:{v['value']}"
                 w.add(ix.state.get(handler))
                 w.hop(handler)
+                w.edge(u["a"], NAMES, handler)
         if not uses and w.fail is None:
             w.fail = f"the image says nothing about {q['a']}" if ix.state.matched else "no store at HEAD"
     return w
 
 
 def bus(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk(ix, "bus")
+    w = Walk(ix, "bus", start["a"], image)
     periph = periph_of(w, ix, start)
     if periph is None:
         w.fail = f"{start['a']} names no bus peripheral"
@@ -473,6 +576,7 @@ def bus(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
             w.hop(part)
     for u in signal_uses(ix, periph, image):
         w.add(u)
+        w.edge(u["a"], NAMES, periph)
         for _, pin in w.linked(u["a"], "configures", "pin"):
             w.hop(pin)
             for p in pads_of_pin(w, pin):
@@ -485,7 +589,7 @@ def bus(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
 def along(name: str) -> Callable[[Index, Mapping[str, Any], str | None], Walk]:
     """A walk that is its path: each step in order, from every address the walk has reached."""
     def run(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-        w = Walk(ix, name)
+        w = Walk(ix, name, start["a"], image)
         w.add(start)
         w.hop(start["a"])
         reached = [start["a"]]
@@ -529,9 +633,9 @@ def default_walk(ix: Index, f: Mapping[str, Any]) -> str | None:
     return "signal" if pins_named(ix, f) else None
 
 
-def relations(ix: Index, f: Mapping[str, Any], shown: set[str], image: str | None, alone: bool) -> tuple[str, str | None] | None:
-    """What the claims say of a thing in one step and the answer has not printed, as one line, with the weakest provenance of the facts
-    that state it. `alone`: no other walk is printed, so the line is there even when it has nothing to add."""
+def relations(ix: Index, f: Mapping[str, Any], shown: set[str], image: str | None, alone: bool) -> Relations | None:
+    """What the claims say of a thing in one step and the answer has not printed. `alone`: no other walk is printed, so the relations are
+    there even when they have nothing to add."""
     groups: dict[str, dict[str, dict]] = {}
     for step, by, other in ix.claims_at(f["a"]):
         if step not in SPELLED and visible(by, image):
@@ -541,7 +645,8 @@ def relations(ix: Index, f: Mapping[str, Any], shown: set[str], image: str | Non
         new = sorted((x for x in others if x not in shown and not any(y.startswith(f"{st.kind_of(y)}:{tail(x)}:") for y in others)), key=natural)
         if new:
             stated += [others[x] for x in new[:RELATED_SHOWN]]
-            out.append(f"{step} " + ", ".join(new[:RELATED_SHOWN]) + (f" (+{len(new) - RELATED_SHOWN})" if len(new) > RELATED_SHOWN else ""))
+            out.append((step, new[:RELATED_SHOWN], len(new)))
     if not out and alone:
-        out = [f"{step} ×{len(others)}" for step, others in groups.items()]
-    return (" | ".join([f"walk {RELATIONS}: {f['a']}", *out]), render.weakest(stated)) if out else None
+        out = [(step, [], len(others)) for step, others in groups.items()]
+    edges = [as_claim(f["a"], step, x) for step, to, _ in out for x in (to or sorted(groups[step], key=natural)[:RELATED_SHOWN])]
+    return Relations(f["a"], out, edges, render.weakest(stated)) if out else None

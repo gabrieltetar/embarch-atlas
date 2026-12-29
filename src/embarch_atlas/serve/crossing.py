@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from . import render
 from .pins import held, name_of, norm, numbers_of, one_package, record_of, records, renumbered, type_claim
@@ -46,10 +46,9 @@ class Crossing:
     def addresses(self) -> list[str]:
         return [self.near["v"]["net"], self.near["a"], self.part["a"], self.far["a"], self.far["v"]["net"], self.rec["a"]]
 
-    def line(self) -> str:
-        return (f"cross signal: {self.near['v']['net']} at {self.near['a']}{named(self.near)} -> through {self.part['a']} -> "
-                f"{self.far['a']}{named(self.far)} at {self.far['v']['net']}, two nets{said(self.when)} | {self.rec['a']} | {render.cites(self.rec)} | "
-                f"{render.weakest(self.facts())}")
+    def data(self, cites: Callable[[dict], list[dict]]) -> dict:
+        return {"part": self.part["a"], "near": end_of(self.near), "far": end_of(self.far), "when": self.when or None, "record": self.rec["a"],
+                "cites": cites(self.rec), "prov": render.weakest(self.facts())}
 
 
 @dataclass
@@ -61,20 +60,40 @@ class Stop:
     gap: bool = False       # the store holds a pair here and the walk could not follow it
     side: list[str] = field(default_factory=list)       # the net it stopped on and what lies on it (`side_of`), where no record pairs the pad
 
+    def data(self, cites: Callable[[dict], list[dict]]) -> dict:
+        end = end_of(self.pad)
+        return {"part": self.part["a"], "pad": end["pad"], "number": end["number"], "name": end["name"], "why": self.why,
+                "record": self.rec["a"] if self.rec else None, "cites": cites(self.rec) if self.rec else [],
+                "prov": render.prov(self.rec) if self.rec else None}
+
     def text(self) -> str:
-        return f"{self.part['a']} pad {self.pad['v'].get('number')}{named(self.pad)}: {self.why}"
-
-    def line(self) -> str:
-        cite = f" | {self.rec['a']} | {render.cites(self.rec)} | {render.prov(self.rec)}" if self.rec else ""
-        return f"stop signal: {self.text()}{cite}"
+        return stop_text(self.data(lambda _: []))
 
 
-def said(when: str) -> str:
-    return f", when {when}" if when else ""
+def end_of(pad: Mapping[str, Any]) -> dict:
+    return {"pad": pad["a"], "number": pad["v"].get("number"), "name": pad["v"]["name"] if name_of(pad) else None, "net": pad["v"].get("net")}
 
 
 def named(pad: Mapping[str, Any]) -> str:
-    return f" ({pad['v']['name']})" if name_of(pad) else ""
+    return bracketed(pad["v"]["name"] if name_of(pad) else None)
+
+
+def bracketed(name: str | None) -> str:
+    return f" ({name})" if name else ""
+
+
+def stop_text(s: Mapping[str, Any]) -> str:
+    return f"{s['part']} pad {s['number']}{bracketed(s['name'])}: {s['why']}"
+
+
+def cross_line(c: Mapping[str, Any]) -> str:
+    near, far = c["near"], c["far"]
+    return (f"cross signal: {near['net']} at {near['pad']}{bracketed(near['name'])} -> through {c['part']} -> {far['pad']}{bracketed(far['name'])} at "
+            f"{far['net']}, two nets{', when ' + c['when'] if c['when'] else ''} | {c['record']} | {render.cited(c)} | {c['prov']}")
+
+
+def stop_line(s: Mapping[str, Any]) -> str:
+    return f"stop signal: {stop_text(s)} | {s['record']} | {render.cited(s)} | {s['prov']}"
 
 
 def resolve_end(token: str, pads: list[dict], tpins: list[dict]) -> End:
@@ -220,13 +239,16 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
     return out, stops
 
 
-def lines(crossed: list[Crossing], stops: list[Stop]) -> list[str]:
-    out = [c.line() for c in crossed]
-    recorded = [s for s in stops if s.rec is not None]
-    out += [s.line() for s in recorded[:STOPS_SHOWN]]
+def lines(walked: list[Mapping[str, Any]]) -> list[str]:
+    """The crossings and stops of a reply's walks, each once."""
+    crossed = {(c["part"], *sorted((c["near"]["pad"], c["far"]["pad"]))): c for w in walked for c in w["crossed"]}
+    stops = {(s["pad"], s["why"], s["record"]): s for w in walked for s in w["stops"]}.values()
+    out = [cross_line(c) for c in crossed.values()]
+    recorded = [s for s in stops if s["record"]]
+    out += [stop_line(s) for s in recorded[:STOPS_SHOWN]]
     if len(recorded) > STOPS_SHOWN:
         out.append(f"stop signal: {len(recorded) - STOPS_SHOWN} more pairs not followed")
-    bare = list(dict.fromkeys(s.part["a"] for s in stops if s.rec is None))
+    bare = list(dict.fromkeys(s["part"] for s in stops if not s["record"]))
     if bare:
         boards = {a.split(":")[1] for a in bare}
         refs = [unesc(a.split(":", 1 if len(boards) > 1 else 2)[-1]) for a in bare]
