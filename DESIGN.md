@@ -3984,6 +3984,81 @@ several revisions, and the sentence that every answer is for the primary), only 
 shrink to stay under its budget. Not built: rows for `rev:`, `rw:`, `var:`, `cfg:`, `unit:` and `issue:` addresses in
 the neighbour table, and a `config` parameter on each MCP hardware tool (the MCP tools answer for the primary).
 
+## Contract 3.0 (the fact store, atlas 1.0)
+
+The spec and the build plan are in `../embarch-doc/embarch-atlas/`. This section is where their formats live in code.
+`ontology.toml` stays, unchanged, for the 0.x atlas until the switch; nothing in the store reads it.
+
+**Files.** `factstore/data/contract.toml` is the contract, as data: the kinds and their fields, `[predicates]`, `[formats]`, the four
+bindings (`zephyr`, `nrf5`, `stm32cube`, `cmsis`). `store.py` reads, writes and checks a store. `vocab.py` says which claims exist and
+refuses the others. `formats.py` checks and writes the files beside the stores. `schemas/factstore/` has one schema a file.
+
+### Predicates
+
+A claim is (subject, predicate, object). A row of `[predicates]` gives its domain, range, inverse and writers. A typed field states
+it: `net = "p:on-net?"` on a pad is the claim (pad, on-net, net), and `p:refers-to:pin|node` takes less than the whole range.
+`a:part|net` is an address that states nothing. The subject is the fact itself, or the fact its kind's `subject` field names (a call
+fact speaks of the function that calls). A predicate no field states, such as `decouples`, is a `rel` fact. `vocab.claims(fact)` lists
+what a fact claims.
+
+`Ledger.fact` drops a claim outside the vocabulary and logs it in the store's `refused.jsonl`; the whole fact goes when it cannot
+stand without that field. `store.check` refuses a store that holds one, or a claim no listed reader of its plane may write.
+
+**To add a predicate**: add its row; give a field the type `p:<name>`, or let its reader write `rel` facts; raise `version`; run
+`tests/test_factstore_vocab.py`, which compares the list with the fields. No code names the list.
+
+### The finding key
+
+`<rule>|<configuration>|<addresses, sorted>`: the fewest addresses that name the fault. What a rule compares goes in its name:
+`bom-vs-schematic:value|hwc:hull-a|part:hull:R7`. A net is named by its first pad, taken in the configuration the reworks start
+from, so neither a rename nor a rework moves a key.
+
+### A covered plane holds its facts
+
+A reader counts the records a source held before it drops any, as `read` rows of `store.json`:
+`{"kind":"pad","of":"board:hull","records":17}`. `of` is an image, a board, a chip or a source. The check fails when `records` is not 0
+and the store holds no such fact, and when a `coverage` row has no count beside it. A source that truly holds none says 0 and
+passes. A partial loss passes: the reader withholds the kind's coverage instead. The check cannot judge a kind its reader does not
+count: today the statements (`assign`, `regop`, `call`, `guard`) of all four readers, `const` and `remark` where a reader claims no
+coverage of them, derived kinds (`clk`, `type`), and `use`, whose slots the frame check holds. `idiom` counts the macros its reader
+recognised, not those it missed.
+
+### Files beside the stores
+
+Under `<fw>/embarch/atlas/`, one JSON row a line, except `printed`, one file a reply. `formats.write(root, name, row)` checks a row and
+writes it; `formats.errors(name, row)` only checks. The rows below are shortened.
+
+| Name | File | Example |
+|---|---|---|
+| `printed` | `session/printed/<id>.json` | `{"id":"pr-0123456789ab","tool":"net","state":"fs-…","printed":[{"a":"pad:top:U1:2","how":"row","prov":"deterministic","mark":"fresh","cites":[{"src":"src:doc:top","page":2}]}]}` |
+| `ledger` | `session/ledger/<session>.jsonl` | `{"session":"s-1","agent":null,"record":{…a printed record…}}` |
+| `worklist` | `worklist.jsonl` | `{"id":"dr-0123456789ab","claim":{"subject":"part:top:C4","predicate":"decouples","object":"net:top:VDD"},"cites":[…],"why":"…"}`, or `bridge` in place of `claim` |
+| `answers` | `engineer/answers.jsonl` | `{"id":"a-1","kind":"draft","draft":"dr-0123456789ab","verdict":"confirmed","by":"Ada","on":"2031-05-06","text":"yes"}`; also `part`, `confirm`, `note`, `rework` |
+| `corrections` | `engineer/corrections.jsonl` | `{"answer":"a-1","predicate":"on-net","fact":"pad:top:U1:2","was":"net:top:A","now":"net:top:B","prov":"llm-verified","on":"2031-05-06"}` |
+| `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
+| `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
+
+### Who owns which file
+
+Paths are under `src/embarch_atlas/`, unless they start with a top folder. A package edits its own files and their tests. A change to a
+P1 file is a contract change and goes in alone.
+
+| Package | Files |
+|---|---|
+| P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
+| P2 hardware import | `factstore/{hwimport,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P3 readers | `factstore/readers/`, `factstore/{reader,ledger}.py` |
+| P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
+| P5 surface | the rest of `serve/` |
+| P6 label | `label.py`, `labelhook.py` |
+| P7 blocking hook | `steer.py`, `plugin/rules/` |
+| P8 mismatch | `factstore/{rules,probe}.py`, `serve/findings.py`, `waivers.py`, `relay.py` |
+| P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
+
+`states.py`, `label.py`, `labelhook.py` and `relay.py` are stubs today: signatures, and the verbs `states`, `relay` and `label-hook`, which say
+"not built yet" and exit 1. The plugin already runs `label-hook` after each atlas call and at the end of a turn. Until P6 that is an
+error line Claude Code shows and does not act on.
+
 ## Not yet built (deliberately)
 
 A native EDA adapter, geometry as a fallback (without anchor
