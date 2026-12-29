@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -16,16 +15,12 @@ from embarch_atlas.factstore import store as st
 from embarch_atlas.serve import cache, server
 from embarch_atlas.serve import stores as stores_mod
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "serve"
-T6 = FIXTURES / "t6-calls.json"
-BYHAND = FIXTURES / "byhand-calls.json"
 CODE = ("code", {"symbol": "beacon_start", "image": "img:app"})
 R7 = ("about", {"thing": "R7"})
 BEACON = "app/src/beacon.c"
 STALE = f"stale({BEACON})"
 EDITED = "void beacon_start(void) { for (;;); }\n"
 SAME_SIZE = "void beacon_stopp(void) {}\n"
-ON = "on"
 
 
 def built(repo: Path, stores: Path, folder: Path) -> dict:
@@ -34,14 +29,14 @@ def built(repo: Path, stores: Path, folder: Path) -> dict:
     return cache.build(p.parse_args(["--stores", str(stores), "--repo", str(repo), "--out", str(folder)]))
 
 
-def held(repo: Path, stores: Path, folder: Path, **switches: str) -> server.Server:
-    return sc.t6(repo, stores, **{cache.ENV: str(folder)}, **switches)
+def held(repo: Path, stores: Path, folder: Path) -> server.Server:
+    return sc.t6(repo, stores, held=folder)
 
 
 def text(s: server.Server, call: tuple[str, dict]) -> str:
     out, err = s.call(*call)
     assert not err
-    return out
+    return sc.RECORD.sub("", out)
 
 
 def forbid_rebuilding(monkeypatch) -> None:
@@ -58,27 +53,13 @@ def lantern(tmp_path):
     return repo, stores, tmp_path / "held"
 
 
-def test_round_one_t6_renders_byte_for_byte_with_the_cache_on_and_off(tmp_path, monkeypatch, capsys):
-    golden = json.loads(T6.read_text())
-    repo, stores = sc.make(tmp_path / "t6")
-    built(repo, stores, tmp_path / "held")
-    assert sc.before_stops(sc.render(sc.t6(repo, stores))) == golden["replies"]
-    forbid_rebuilding(monkeypatch)
-    assert sc.before_stops(sc.render(held(repo, stores, tmp_path / "held"))) == golden["replies"]
-    assert "index cache" not in capsys.readouterr().err
-
-
-def test_round_two_byhand_renders_byte_for_byte_with_the_cache_on_and_off(tmp_path, monkeypatch, capsys):
-    golden = json.loads(BYHAND.read_text())
-    plain = sc.make(tmp_path / "plain")
-    kiln = sc.make(tmp_path / "kiln", sc.kiln_facts())
+def test_replies_are_byte_for_byte_the_same_with_the_cache_on_and_off(tmp_path, monkeypatch, capsys):
+    plain, kiln = sc.make(tmp_path / "plain"), sc.make(tmp_path / "kiln", sc.kiln_facts())
     built(*plain, tmp_path / "held")
     built(*kiln, tmp_path / "held")
-    assert sc.before_stops(sc.render(sc.t6(*plain, ATLAS_BYHAND=ON))) == golden["replies"]
-    assert sc.before_stops(sc.render(sc.t6(*kiln, ATLAS_BYHAND=ON), sc.KILN_CALLS)) == golden["kiln_replies"]
+    off = [sc.render(sc.t6(*plain)), sc.render(sc.t6(*kiln), sc.KILN_CALLS)]
     forbid_rebuilding(monkeypatch)
-    assert sc.before_stops(sc.render(held(*plain, tmp_path / "held", ATLAS_BYHAND=ON))) == golden["replies"]
-    assert sc.before_stops(sc.render(held(*kiln, tmp_path / "held", ATLAS_BYHAND=ON), sc.KILN_CALLS)) == golden["kiln_replies"]
+    assert [sc.render(held(*plain, tmp_path / "held")), sc.render(held(*kiln, tmp_path / "held"), sc.KILN_CALLS)] == off
     assert "index cache" not in capsys.readouterr().err
 
 

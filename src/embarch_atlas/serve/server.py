@@ -1,7 +1,8 @@
+"""The atlas server: six read-only lookups over one firmware state, spoken as MCP over stdio."""
 from __future__ import annotations
 
 import argparse
-import inspect
+import collections
 import json
 import os
 import sys
@@ -11,76 +12,83 @@ from typing import Any, Mapping, TextIO
 
 from . import answer as ans
 from . import cache as cache_mod
-from . import crossing, frozen, index, lookups, tools
+from . import lookups, printed, tools
 from . import stores as stores_mod
-from .fresh import Freshness
+from .fresh import BUILD_KINDS, Freshness
 from .view import Index
 
 SERVER_NAME = "embarch-atlas"
-SERVER_VERSION = "0.1.0-proto"
+SERVER_VERSION = "1.0.0"
 PROTOCOL = "2025-06-18"
 DEFAULT_ROWS = 12
-FOOTERS = ("full", "verdict")
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
-SWITCH_ENV = {"claim": "ATLAS_CLAIM", "ambig": "ATLAS_AMBIG", "absent": "ATLAS_ABSENT", "byhand": "ATLAS_BYHAND", "stamp": "ATLAS_STAMP",
-              "codelast": "ATLAS_CODE_LAST"}
-SWITCH_ON = ("1", "on", "yes", "true")
+ROOTS_SHOWN = 2
+
+
+def root_of(source: Mapping[str, Any]) -> str:
+    """A source's root as the freshness check names it."""
+    return str(source.get("root") or ("build outputs" if source.get("kind") in BUILD_KINDS else source.get("kind")))
 
 
 class Server:
     def __init__(self, stores_dir: Path, repo: Path, roots: Mapping[str, str] | None = None, aliases: Mapping[str, str] | None = None,
-                 build: Path | None = None, miss_log: str | None = MISS_LOG, index_dir: Path | None = None, rows: int = DEFAULT_ROWS,
-                 footer: str = "full", surface: str = "lookups", offered: str | None = None, switches: frozenset = frozenset(),
-                 held: Path | None = None):
+                 build: Path | None = None, miss_log: str | None = MISS_LOG, rows: int = DEFAULT_ROWS, held: Path | None = None):
         self.stores_dir = Path(stores_dir)
         self.repo = Path(repo)
         self.aliases = dict(aliases or {})
         self.rows = max(1, int(rows))
-        self.footer = footer if footer in FOOTERS else "full"
-        self.surface = surface
-        self.offered = [x.strip() for x in (offered or "").split(",") if x.strip()] or None
-        self.switches = frozenset(x for x in switches if x in tools.SWITCHES)
         self.miss_path = (self.stores_dir / miss_log) if miss_log else None
         self.held = Path(held) if held else None
         self.fresh = Freshness(self.repo, roots, build, self.held)
-        self.sql = index.Sql(self.stores_dir, index_dir)
         self.lock = threading.RLock()
-        self._stores: dict | None = None
+        self._stores: stores_mod.Stores | None = None
         self._views: dict[str, tuple[stores_mod.State, Index]] = {}
-        self._head: tuple[str | None, str] | None = None
-        self.printed: dict[str, ans.Printed] = {}
+        self._now: tuple[str, stores_mod.State | None, Index | None] | None = None
 
-    def stores(self) -> dict:
+    def stores(self) -> stores_mod.Stores:
         if self._stores is None:
             self._stores = stores_mod.load_all(self.stores_dir)
         return self._stores
 
     def view(self) -> tuple[stores_mod.State | None, Index | None]:
-        head = stores_mod.head_of(self.repo)
-        if self._head is not None and self._head[0] == head and self._head[1] in self._views:
-            return self._views[self._head[1]]
-        found = self.held_view() if self.held is not None and self._stores is None else None
-        if found is not None:
-            state, ix = found
-            self._views.setdefault(state.content(), found)
-        else:
-            state = stores_mod.select(self.stores(), self.repo, self.aliases)
-            if state is None:
-                return None, None
-        key = state.content()
-        if key not in self._views:
-            self._views[key] = (state, Index(state))
-        self._head = (head, key)
-        return self._views[key]
+        """The state the repository is in now and its index. The pick runs again when the tree was edited or a store was loaded or removed; an
+        index is built once for a store's content."""
+        now = stores_mod.now(self.stores_dir, self.repo)
+        if self._now is None or self._now[0] != now:
+            self._now = (now, *self.picked())
+        return self._now[1:]
 
-    def held_view(self) -> tuple[stores_mod.State, Index] | None:
+    def picked(self) -> tuple[stores_mod.State | None, Index | None]:
         manifests = stores_mod.load_manifests(self.stores_dir)
         p = stores_mod.pick(manifests, self.repo, self.aliases)
         if p is None:
-            return None
-        known = self._views.get(stores_mod.content_key([manifests[n] for n in p.names], p.matched))
-        return known if known is not None else cache_mod.load_view(self.held, p, manifests)
+            return None, None
+        key = stores_mod.content_key([manifests[n] for n in p.names], p.matched)
+        found = self._views.get(key) or (cache_mod.load_view(self.held, p, manifests) if self.held is not None else None)
+        if found is None:
+            p = stores_mod.select(self.stores(), self.repo, self.aliases)       # it checks the store, and passes over one its check refuses
+            if p is None:
+                return None, None
+            key = p.content()
+            found = self._views.get(key) or (p, Index(p))
+        state = found[0]
+        state.names, state.head, state.label, state.held_labels, state.why = list(p.names), p.head, p.label, list(p.held_labels), p.why
+        self._views = {**dict(list(self._views.items())[-1:]), key: found}      # the last two: a build and the edit after it take turns
+        return found
+
+    def unusable(self) -> str:
+        """Why no store answers: the check's reason for the store of this state, or for the last one loaded; else why the last load failed."""
+        held = stores_mod.load_manifests(self.stores_dir)
+        if held:
+            at = stores_mod.at_state(held, self.repo, stores_mod.commit_of(self.repo) or "", self.aliases)
+            [name] = stores_mod.newest({n: held[n] for n in at} or held)
+            return f"the check refuses the store {name}: {cache_mod.refusal(held[name].root, lambda: self.stores()[name])}"
+        why = f"no fact store under {self.stores_dir}"
+        try:
+            return f"{why}: the last load failed: {json.loads(stores_mod.failure_of(self.stores_dir).read_text(encoding='utf-8'))['why']}"
+        except (OSError, ValueError, KeyError, TypeError):
+            return why
 
     def warm(self) -> None:
         with self.lock:
@@ -93,12 +101,6 @@ class Server:
             except Exception:
                 pass
 
-    def definitions(self) -> list[dict]:
-        return frozen.definitions() if self.surface == frozen.SURFACE else tools.definitions(self.switches)
-
-    def instructions(self) -> str:
-        return tools.instructions(self.switches)
-
     def state_text(self, state: stores_mod.State) -> str:
         head = (state.head or "no HEAD")[:7]
         if not state.matched:
@@ -108,75 +110,57 @@ class Server:
             return f"{head}, clean"
         return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN])
 
-    def run(self, lookup: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
-        board = args.get("board") if lookup == "about" else None
-        if lookup == "query":
-            return index.query(ix, self.sql, args.get("sql", ""))
-        fn = lookups.LOOKUPS[lookup]
-        accepted = set(inspect.signature(fn).parameters) - {"ix"}
-        args = {k: v for k, v in args.items() if k in accepted}
-        if lookup == "about" and "ambig" in self.switches:
-            asked, args["thing"] = lookups.ambiguous(ix, args.get("thing", ""), board, args.get("image"))
-            if asked is not None:
-                return asked
-        a = fn(ix, **args)
-        return lookups.mark_absent(ix, a) if "absent" in self.switches else a
+    def run(self, name: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
+        return lookups.walk_under(ix, lookups.LOOKUPS[name](ix, **{k: v for k, v in args.items() if k != "offset"}), args.get("image"))
 
     def call(self, name: str, args: Mapping[str, Any]) -> tuple[str, bool]:
         args = dict(args or {})
+        if name not in lookups.LOOKUPS:
+            return f"unknown tool {name!r}", True
+        takes = next(d["inputSchema"]["properties"] for d in tools.DEFINITIONS if d["name"] == name)
+        wrong = [k for k in args if k not in takes]
+        if wrong:
+            return f"unknown argument {', '.join(wrong)}: {name} takes {', '.join(takes)}", True
         with self.lock:
-            offered = [d["name"] for d in self.definitions()]
-            if name not in offered:
-                return f"unknown tool {name!r}", True
-            if name == ans.LABEL_TOOL and "stamp" in self.switches:
-                return ans.label_reply(self.printed, args.get("cites")), False
             state, ix = self.view()
             if state is None or ix is None:
-                a = ans.Answer(name, args).miss(f"no fact store under {self.stores_dir}")
+                a = ans.Answer(name, args).miss(self.unusable())
                 ans.log_miss(self.miss_path, a, {})
-                return f"end: {a.end} (logged)", False
+                return f"end: {a.end} (logged)\n-- {self.record(name, None, None, None, [])}", False
             self.fresh.refresh()
-            lookup, mapped, instead = name, args, None
-            if self.surface == frozen.SURFACE:
-                lookup, mapped, instead = frozen.translate(name, args)
-            offset = args.get("offset", 0)
-            if instead is not None:
-                a = ans.Answer(name, args).miss(f"not served here, use {instead}")
-            else:
-                try:
-                    a = self.run(str(lookup), mapped, ix)
-                except Exception as e:
-                    a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
-                if name == "connected":
-                    a.rows.insert(0, connected_row(ix, args, a))
+            try:
+                a = self.run(name, args, ix)
+            except Exception as e:
+                a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args
-            primary = state.primary
-            ctx = ans.Context(self.rows, self.footer, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(),
-                              self.state_text(state), self.fresh.checker(primary).unchecked if primary is not None and a.rows else [],
-                              self.offered or offered, frozen.RENAME if self.surface == frozen.SURFACE else {}, self.switches)
-            text = ans.format(a, ctx, offset)
-            if "stamp" in self.switches:
-                ans.record(self.printed, ans.printed(a, ctx, offset, ix.state.get))
+            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(), self.state_text(state))
+            lines = ans.lines(a, ctx, args.get("offset", 0))
+            entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
+            image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
+            record = self.record(name, state, image, ctx.config, entries)
+            stale = {p for e in entries for p in e["files"]}
+            text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, self.unchecked(state, entries), record)])
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
             return text, False
 
+    def unchecked(self, state: stores_mod.State, entries: list[dict]) -> str:
+        """The roots whose files could not be compared, when what this reply printed rests on one: how many there are, and the two most of
+        it rests on."""
+        roots = {r for s in state.stores for r in self.fresh.checker(s).unchecked}
+        failed = sorted(r for r in roots if r.startswith("all: "))
+        if failed:
+            return failed[0]
+        under: collections.Counter[str] = collections.Counter()
+        for f in (state.get(e["a"]) for e in entries):
+            s = state.store_of(f) if f else None
+            if s is not None:
+                under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
+        return f"{len(roots)} roots, here " + ", ".join(sorted(under, key=lambda r: (-under[r], r))[:ROOTS_SHOWN]) if under else ""
 
-def connected_row(ix: Index, args: Mapping[str, Any], a: ans.Answer) -> str:
-    b = str(args.get("pin_b") or "")
-    pads = [f for f in lookups.resolve(ix, frozen.board_of(b, None)[1] if ":" in b else b) if f["kind"] == "pad"]
-    nets = {r["a"] for r in a.rows if isinstance(r, Mapping) and r["kind"] == "net"}
-    hit = [p for p in pads if (p.get("v") or {}).get("net") in nets]
-    if not pads:
-        return f"connected: {b} is not a pad the store holds"
-    if not hit:
-        return f"connected: {b} is on none of these nets"
-    near = {n for w in a.ran for n in w.nets if n not in w.far}
-    direct = next((p for p in hit if p["v"]["net"] in near or not a.ran), None)
-    if direct is not None:
-        return f"connected: {b} is on {direct['v']['net']}"
-    net = hit[0]["v"]["net"]
-    through = next((w.far[net] for w in a.ran if net in w.far), None)
-    return f"connected: {b} is on {net}" + (f", another net, reached through {through.part['a']}{crossing.said(through.when)}" if through else "")
+    def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict]) -> str:
+        """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries."""
+        held = state.primary.manifest["state"]["id"] if state is not None and state.primary is not None else None
+        return printed.write(self.stores_dir.parent, tool, held, image, config, entries)
 
 
 def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:
@@ -187,14 +171,12 @@ def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:
     if method == "initialize":
         threading.Thread(target=server.warm, daemon=True).start()
         result = {"protocolVersion": params.get("protocolVersion") or PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
-                  "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION}, "instructions": server.instructions()}
+                  "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION}, "instructions": tools.INSTRUCTIONS}
     elif method == "tools/list":
-        result = {"tools": server.definitions()}
+        result = {"tools": tools.DEFINITIONS}
     elif method == "tools/call":
         text, error = server.call(str(params.get("name")), params.get("arguments") or {})
         result = {"content": [{"type": "text", "text": text}], "isError": error}
-        if server.surface == frozen.SURFACE and not error:
-            result["structuredContent"] = {"result": text}
     elif method == "ping":
         result = {}
     elif method == "resources/list":
@@ -231,18 +213,11 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--alias", action="append", default=[], help="label=commit, for a store label the repository cannot resolve")
     p.add_argument("--build", type=Path, help="the build folder of a Zephyr image, when it is not found under the repository")
     p.add_argument("--miss-log", default=os.environ.get("ATLAS_MISS_LOG", MISS_LOG), help="file under --stores that misses append to")
-    p.add_argument("--index-dir", type=Path, help="folder for the SQLite index (default <stores>/.index)")
 
 
 def from_args(a: argparse.Namespace) -> Server:
-    return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log, a.index_dir,
-                  int(os.environ.get("ATLAS_ROWS", DEFAULT_ROWS)), os.environ.get("ATLAS_FOOTER", "full"),
-                  os.environ.get("ATLAS_SURFACE", "lookups"), os.environ.get("ATLAS_OFFERED"), switches_from(os.environ),
-                  os.environ.get(cache_mod.ENV) or None)
-
-
-def switches_from(env: Mapping[str, str]) -> frozenset:
-    return frozenset(name for name in tools.SWITCHES if env.get(SWITCH_ENV[name], "").strip().lower() in SWITCH_ON)
+    return Server(a.stores, a.repo, stores_mod.parse_pairs(a.root), stores_mod.parse_pairs(a.alias), a.build, a.miss_log,
+                  held=os.environ.get(cache_mod.ENV) or cache_mod.beside(a.stores))
 
 
 def main(argv: list[str] | None = None) -> int:

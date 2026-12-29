@@ -4092,6 +4092,36 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### The surface (`serve/`)
+
+The server lists six lookups: `about`, `net`, `fw`, `code`, `search`, `findings`. `about` takes any address, so every fact the state holds
+can be reached. `tools.py` holds what the agent reads on every turn, and `tests/test_serve_budget.py` holds its size: it may only shrink.
+`tests/test_serve_golden.py` compares the replies on synthetic stores with those of the variant that won the design search, and gives a
+reason for each line that differs.
+
+**A reply** is its rows, twelve a page; `absent:` lines; its walks and signal crossings; one end (`answered`, `in part: <the hop that
+failed>`, `not covered`); and one footer line. An end that is not `answered` goes in the miss log.
+
+**A walk** is a row of `serve/data/walks.toml`: a question, and the steps its answer may take, each a predicate or the inverse of one.
+`walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
+hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
+`switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
+supply role or voltage for. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
+
+**A pad and its datasheet pin** are joined in one place, `pins.record_of`, for every lookup, walk and crossing. The names must agree, case
+and the usual marks aside (`nCS`, `CS#`, `SDO` of `SDO/SA0`), and so must the number where the record gives one: the store holds no
+package, so another number may be another pin's. A pad without a name goes by number only when the records number one package. The
+datasheet's words are a row of their own, never part of the pad's row. A row that does carry text from other facts takes the weakest
+provenance of all of them.
+
+**An argument the lookup does not take** is refused in one line that names those it takes. **`unchecked:`** in the footer says how many
+roots could not be compared and the two that most of the printed facts rest on; it is left out when none does.
+
+**The printed record.** Nobody asks the agent for a label. The server writes what each reply printed to `session/printed/<id>.json` beside
+the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names
+is a `hop`, with the weaker of its own provenance and the line's. When the record cannot be written, the footer says `no record` and the
+reply still comes. Nothing removes old records.
+
 ### Firmware states (`states.py`)
 
 `<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or

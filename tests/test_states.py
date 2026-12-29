@@ -187,9 +187,8 @@ def test_a_project_with_no_build_is_served_for_its_hardware(kelp):
     assert [p.name for p in stores_mod.store_dirs(kelp["atlas"] / "states").values()] == [loaded.name]
 
 
-def test_a_server_that_runs_takes_up_a_store_loaded_meanwhile(kelp, monkeypatch):
+def test_a_server_that_runs_takes_up_a_store_loaded_meanwhile(kelp):
     folder = kelp["atlas"] / "states"
-    monkeypatch.setattr(stores_mod, "head_of", lambda repo: stores_mod.now(folder, repo))       # the line serve/server.py is to take
     load(kelp)
     s = server.Server(folder, kelp["fw"])
     assert "fresh" in s.call("fw", SAMPLE)[0]
