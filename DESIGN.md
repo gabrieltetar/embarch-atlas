@@ -4066,9 +4066,12 @@ engineer sees it, the agent does not, and it starts no turn.
 
 - **The label** is the weakest provenance among the cited rows when every cite was printed, else `llm-unverified`. It is also
   `llm-unverified`, with the reason, when nothing is cited, a row has no provenance, or a record or a ledger line is missing or damaged.
-- **A cite** is an address or a document's page. The document must stand beside the page ("kelp-gauge p7", "page 7 of kelp-gauge");
-  otherwise the page is a cite of nothing, and named. Case, punctuation, the file extension, the folder and the word "datasheet" may
-  differ, and a revision mark may be left out. Two marks that differ are two documents. A file and line is not a cite.
+- **A cite** is an address, a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
+  line is only mentioned. In an answer that is a JSON object, every entry of `cites` counts, also one that reads as nothing, and so do the
+  addresses in its other strings. Each member of a list or a range (`R11..R14`, `p8-9,16`, `lamp.c:14-20`) must have been printed.
+- **A document's name** may differ in case, punctuation, extension and folder, leave out its revision mark, or be shortened
+  ("schematic p3"); it takes the weakest of the printed documents it fits. Two marks that differ are two documents. A page with words
+  that name no document ("fast mode p7") is that page of any printed document; one with a name that fits none is not printed.
 - **A page** behind several printed rows takes the weakest. A hop counts only where no row states its address.
 - **Stale** follows the last reply that printed the address, so a build and a second lookup clear it.
 - **Whose turn it is** is in `session/ledger/<session>.turns`, one row a call and one a turn's end, because a ledger row names no turn. A

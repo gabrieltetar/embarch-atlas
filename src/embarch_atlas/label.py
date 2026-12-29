@@ -10,21 +10,32 @@ import re
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Mapping, NamedTuple
+from typing import Any, Callable, Container, Iterable, Iterator, Mapping, NamedTuple
 
 UNVERIFIED = "llm-unverified"
 PREFIX = "mcp__embarch-atlas__"
 SHOWN = 4                           # cites or files named on the line before "and n more"
 WIDEST = 30                         # pages a range may span; a wider one counts by its two ends
 NAME_WORDS = 6
+MEMBERS = 500                       # addresses a range such as R1..R9 may span
 
 RECORD_ID = re.compile(r"\bpr-[0-9a-f]{12}\b")
 # "p7", "p. 7", "page 7", "pp. 3-4", "pages 3, 4 and 7". A capital P needs its dot or its word: P3 is a connector.
-PAGE = re.compile(r"(?<![\w.\-])(?:(?:(?i:pages)|[pP]p\.?)\s*(?P<many>\d+(?:\s*(?:,|-|–|—|&|and|to)\s*\d+)*)"
-                  r"|(?:(?i:page)[\s=]*|(?i:pg)\.?\s*|[pP]\.\s*|p ?)(?P<one>\d+(?:\s*[-–—]\s*\d+)?))(?!\.?\w)")
+# A single "p" takes a list too, "p8-9,16", but not the number that starts the next words: "p3, 5 V".
+SPAN = r"\d+(?:\s*[-–—]\s*[pL]?\d+)?"
+LIST = rf"{SPAN}(?:(?:[,/]|(?:,|,?\s+(?:and|&))\s+(?={SPAN}\s*(?:[,;)\]\"'`]|$))){SPAN})*"
+PAGE = re.compile(r"(?<![\w.\-])(?:(?:(?i:pages)|[pP]p\.?)\s*(?P<many>\d+(?:\s*(?:,|/|-|–|—|&|and|to)\s*p?\d+)*)"
+                  rf"|(?:(?i:page)[\s=]*|(?i:pg)\.?\s*|[pP]\.\s*|p ?)(?P<one>{LIST}))(?!\.?\w)")
 PAGE_CITE = re.compile(r"(?:(.+) )?p(\d+)")
-RANGE = re.compile(r"(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?")
-SAME_DOC = re.compile(r"[\s,;&()`*]*(?:and|or)?[\s`*(]*")
+RANGE = re.compile(r"(\d+)(?:\s*(?:-|–|—|to)\s*[pL]?(\d+))?")
+SAME_DOC = re.compile(r"[\s,;&()`*/+]*(?:and|or)?[\s`*(]*")
+# "src/lamp.c:12", "lamp.dts:14-20", "lamp.c#L12", "`lamp.c` line 12", "line 12 of lamp.c". Without a line a file is only mentioned.
+FILE_NAME = r"(?<![\w/.+@~\-])(?!//)(?:[\w.+@~\-]*/)*(?:[\w.+@~\-]*\.(?:[a-z]\w{0,9}|S)|Kconfig|[Mm]akefile|Kbuild|\w+_defconfig)"
+FILE = re.compile(rf"(?P<file>{FILE_NAME})(?::L?|\#L|[`*)\"]*,?\s+\(?(?:at\s+)?(?:lines?|L)\s*)(?P<lines>{LIST})(?!\.?\w)", re.M)
+FILE_AFTER = re.compile(rf"\blines?\s+(?P<lines>{LIST})\s+(?:of|in)\s+(?:the\s+)?`?(?P<file>{FILE_NAME})", re.I)
+FILE_CITE = re.compile(r"(\S+):(\d+)(?:-(\d+))?")
+FENCE = re.compile(r"```[ \t]*[\w-]*[ \t]*\n(.*?)\n[ \t]*```", re.S)
+NEXT_STRING = re.compile(r"\"\s*[,:\]}]")
 AFTER = re.compile(r"[\s`*]+(of|in)\s+(?:(?:the|its)\s+)?")
 
 # What may stand between a document's name and its page.
@@ -34,8 +45,16 @@ KIND = r"data\s?sheet|document|doc|pdf|file"
 REVISION = r"(?:rev(?:ision)?|ver(?:sion)?)\b\.?\s*[\w.]+|[vr]\d[\d.]*"
 TAIL = re.compile(rf"(?<![\w.\-/@])(?:(?i:{KIND}|{REVISION})|[A-Z])\)?$")
 HEAD = re.compile(rf"[\s,(]*((?i:{KIND}|{REVISION}))(?!\w)")
-KIND_WORD = re.compile(rf"(?<!\S)(?:{KIND})(?!\S)", re.I)
 STOP = set("a an and are as at both by for from gives in is its of on or per say says see states that the this to via was with".split())
+# The words that say which document of a set is meant, and those that say nothing.
+NOUNS = {"schematic": "schematic", "schematics": "schematic", "sch": "schematic", "datasheet": "datasheet", "ds": "datasheet", "manual": "manual",
+         "rm": "manual", "um": "manual", "pm": "manual", "note": "note", "notes": "note", "an": "note", "errata": "errata", "erratum": "errata",
+         "spec": "spec", "specification": "spec", "guide": "guide", "bom": "bom", "prd": "prd", "report": "report", "drawing": "drawing",
+         "document": "document", "doc": "document", "pdf": "document", "file": "document"}
+ANY_DOC = {"datasheet", "document"}
+FILLER = {"side", "board", "sheet", "reference"}
+SIGNAL = re.compile(r"\d[\d.]*[a-z]{0,3}\d{0,2}|0x[0-9a-f]+|P[A-K]\d{1,2}|P\d\.\d+"
+                    r"|(?:I2C|I2S|SPI|QSPI|U?S?ART|LPUART|TIM|LPTIM|ADC|DAC|DMA|CAN|FDCAN|GPIO|USB|EXTI)\d*", re.I)
 QUOTES = "`*_\"'“”()[]{},;:|"
 EXTENSION = re.compile(r"\.(?:pdf|md|txt|html?|docx?|xlsx?|csv|svd)\b")
 MARKED = re.compile(r"[\s_.(-]+(?:rev(?:ision)?|ver(?:sion)?)[\s._-]*(\d+(?:\.\d+)*[a-z]?|[a-z])(?![a-z0-9])"
@@ -55,16 +74,21 @@ class Label(NamedTuple):
 def _addresses() -> re.Pattern:
     from .factstore import store as st
     kinds = "|".join(sorted(st.contract()["kinds"], key=len, reverse=True))
-    return re.compile(rf"(?<![\w:/.\-])(?:{kinds}):(?:(?!->|[,/](?:{kinds}):)[\w.+/$,@%#!~>:\-])+", re.A)
+    return re.compile(rf"(?<![\w:/.\-])(?:{kinds}):(?:(?!->|[,/](?:{kinds}):)[\w.+/$,@%#!~>:\-]|[…–](?=\w))+", re.A)
+
+
+def _find_addresses(text: str) -> list[tuple[int, str]]:
+    return [(m.start(), m.group().rstrip(".,:!>#~/")) for m in _addresses().finditer(text)]
 
 
 def _is_name(word: str) -> bool:
     """A word that names a document by itself: `hull-schematic-a`, `notes.pdf`, `RM0394`."""
-    return bool(re.search(r"[^\W\d_]", word) and (re.search(r"\w[-_/@.:]+\w", word) or re.search(r"\d", word)))
+    return bool(re.search(r"[^\W\d_]", word) and not SIGNAL.fullmatch(word) and (re.search(r"\w[-_/@.:]+\w", word) or re.search(r"\d", word)))
 
 
 def _name_before(text: str) -> str:
-    """The document named right before a page, or "": never one named further off, which may be another document."""
+    """The words right before a page that may name its document: never further off than the sentence or the string they are in."""
+    text = NEXT_STRING.split(text)[-1]
     cut = None
     while cut != text:
         cut, text = text, LOCATOR.sub("", JOIN.sub("", text))
@@ -80,8 +104,8 @@ def _name_before(text: str) -> str:
         core.insert(0, bare)
         if _is_name(bare) or word[0] in "([\"'`“":
             break
-    # "3.6 V (p. 7)" and "the datasheet, p. 7" name no document.
-    return " ".join(core + tail) if re.search(r"[^\W\d_]{2}", " ".join(core)) else ""
+    name = " ".join(core + tail)
+    return name if any(_is_name(w) or re.search(r"[^\W\d_]{2}", w) for w in name.split()) else ""
 
 
 def _name_after(text: str) -> str:
@@ -113,10 +137,12 @@ def _pages(text: str) -> list[int]:
     return out
 
 
-def cites(message: str) -> list[str]:
-    """The addresses and the document pages a final message names, in order: `pad:hull:U1:2`, `hull-schematic-a p6`.
-    A page with no document beside it is `p6`, which no reply can have printed."""
-    found = [(m.start(), m.group().rstrip(".,:!>#~/")) for m in _addresses().finditer(message)]
+def _prose(message: str) -> list[str]:
+    addresses = [(m.start(), m.end()) for m in _addresses().finditer(message)]
+    found = _find_addresses(message)
+    for m in (*FILE.finditer(message), *FILE_AFTER.finditer(message)):
+        if not any(a <= m.start("file") < b for a, b in addresses):
+            found += [(m.start(), f"{m.group('file')}:{a}" + (f"-{b}" if b else "")) for a, b in RANGE.findall(m.group("lines"))]
     for line in re.finditer(r"[^\n]+", message):
         text, end, doc = line.group(), 0, ""
         for m in PAGE.finditer(text):
@@ -129,16 +155,54 @@ def cites(message: str) -> list[str]:
                 doc = own
             found += [(line.start() + m.start(), f"{doc} p{n}".strip()) for n in _pages(m.group("many") or m.group("one"))]
             end = m.end()
-    return list(dict.fromkeys(c for _, c in sorted(found, key=lambda x: x[0])))
+    return [c for _, c in sorted(found, key=lambda x: x[0])]
 
 
-# ---- whether a page is the page a row cites
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for x in value.values() if isinstance(value, dict) else value:
+            yield from _strings(x)
+
+
+def _structured(text: str) -> list[str] | None:
+    """The cites of an answer that is a JSON object: each entry of its `cites`, one that reads as nothing included, and the addresses
+    in its other strings. None when the text is no such answer."""
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(answer, dict) or not {"cites", "answer"} & set(answer):
+        return None
+    listed = answer.pop("cites", None)
+    entries = [x if isinstance(x, str) else json.dumps(x) for x in (listed if isinstance(listed, list) else [listed]) if x not in (None, "")]
+    return [c for x in entries for c in _prose(x) or [" ".join(x.split())]] + [a for x in _strings(answer) for _, a in _find_addresses(x)]
+
+
+def cites(message: str) -> list[str]:
+    """What a final message cites, in order: addresses (`pad:hull:U1:2`), document pages (`hull-schematic-a p6`), lines of a file
+    (`src/lamp.c:12`), and whatever else an answer in JSON lists under `cites`."""
+    out, end = _structured(message), 0
+    if out is None:
+        out = []
+        for m in FENCE.finditer(message):
+            answer = _structured(m.group(1))
+            if answer is not None:
+                out += _prose(message[end:m.start()]) + answer
+                end = m.end()
+        out += _prose(message[end:])
+    return list(dict.fromkeys(out))
+
+
+# ---- what a cite is among the printed rows
 
 @lru_cache(maxsize=4096)
 def _spelling(name: str) -> tuple[tuple[str, ...], str | None]:
     """A document's name without case, punctuation and file extension, and its revision mark."""
     name = re.sub(r"^src:\w+:", "", name)
     name = EXTENSION.sub("", re.sub(r"%([0-9A-Fa-f]{2})", lambda m: chr(int(m.group(1), 16)), name).lower())
+    name = re.sub(r"\bdata[\s_-]sheet", "datasheet", name)
     m = MARKED.search(name)
     mark = next((g for g in m.groups() if g), None) if m else None
     words = name[:m.start()] + " " + name[m.end():] if m else name
@@ -158,15 +222,66 @@ def _names(src: str, path: str) -> tuple[str, ...]:
 
 
 def _is_source(name: str, src: str, path: str) -> bool:
-    return any(_same(name, n) for n in _names(src, path)) or bool(path) and name.lower().endswith("/" + path.lower())
+    return any(_same(name, n) for n in _names(src, path)) or "/" in path and name.lower().endswith("/" + path.lower())
+
+
+def _parts(name: str) -> tuple[set[str], set[str], str | None]:
+    words, mark = _spelling(name)
+    return set(words) - set(NOUNS) - FILLER, {NOUNS[w] for w in words if w in NOUNS}, mark
+
+
+def _fits(name: str, nouns: set[str], src: str, path: str, whole: bool) -> bool:
+    """Whether words are a document's name, or a shortened one: no word of theirs is missing from it, and what they call it, it is."""
+    words, _, mark = _parts(name)
+    if "/" in name or not (words or nouns):
+        return False
+    for printed in _names(src, path.rsplit("/", 1)[-1]):
+        has, kinds, its = _parts(printed)
+        if (words == has if whole else words <= has) and (nouns <= kinds or not kinds and nouns <= ANY_DOC) \
+                and (mark is None or its is None or mark == its):
+            return True
+    return False
 
 
 def _page_rows(doc: str, entries: list[tuple[Mapping, Mapping]]) -> list[Mapping]:
-    for name in dict.fromkeys([doc, " ".join(KIND_WORD.sub(" ", doc).split())]):       # "x datasheet" is x when no x-datasheet is
-        hits = [e for e, c in entries if e["a"] == name or _is_source(name, str(c.get("src")), str(c.get("path") or ""))]
-        if name and hits:
-            return hits
-    return []
+    """The rows behind a page. `entries` are those that cite a page of this number; `doc` is what the answer wrote before it."""
+    def which(test: Callable[[str, str], bool]) -> list[Mapping]:
+        return [e for e, c in entries if test(str(c.get("src")), str(c.get("path") or ""))]
+
+    hits = [e for e, _ in entries if e["a"] == doc] or which(lambda src, path: _is_source(doc, src, path))
+    named = [w for w in doc.split() if _is_name(w)]
+    nouns = _parts(doc)[1]
+    for name in dict.fromkeys([doc, *named]):       # "LPS22 fast mode" is a document's name and a subject
+        for whole in (True, False):
+            hits = hits or which(lambda src, path: _fits(name, nouns, src, path, whole))
+    return hits or ([] if named or nouns else [e for e, _ in entries])      # words that name no document: whichever printed the page
+
+
+def _line_rows(name: str, first: int, last: int, entries: list[tuple[Mapping, Mapping]]) -> list[Mapping]:
+    """The rows behind lines of a file: none unless the replies printed each of the lines."""
+    name = name.removeprefix("./")
+    hits, left = [], set(range(first, min(last, first + 5000) + 1))
+    for e, c in entries:
+        a, b = c["line"], c.get("end") or c["line"]
+        paths = {str(c.get("path") or ""), str(c.get("src")).split(":", 2)[-1], str(c.get("src")).rsplit(":", 1)[-1]} - {""}
+        if a <= last and b >= first and any(p == name or p.endswith("/" + name) or "/" in p and name.endswith("/" + p) for p in paths):
+            hits.append(e)
+            left -= set(range(max(a, first), min(b, last) + 1))
+    return hits if not left else []
+
+
+def _members(address: str, known: Container[str]) -> list[str]:
+    """The addresses that "part:b:R11..R14", "part:b:R1/R2" and "pin:c:PA0/1" stand for."""
+    head, _, last = address.rpartition(":")
+    m = re.fullmatch(r"(.*?)(\d+)(?:\.{2,3}|…|–|-)(.*?)(\d+)", last)
+    if m and m.group(3) in ("", m.group(1)) and int(m.group(2)) <= int(m.group(4)) <= int(m.group(2)) + MEMBERS:
+        return [f"{head}:{m.group(1)}{n}" for n in range(int(m.group(2)), int(m.group(4)) + 1)]
+    first, *more = re.split(r"[/,]", last)
+    out = [f"{head}:{first}"]
+    for part in more:
+        ways = [f"{head}:{part}", *(out[0].rpartition(x)[0] + x + part for x in "#>" if x in out[0]), re.sub(r"\d+$", "", out[0]) + part]
+        out.append(next((w for w in ways if w in known), ways[0]))
+    return [x for a in out for x in (_members(a, known) if a != address and a not in known else [a])]
 
 
 # ---- the label
@@ -188,21 +303,31 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
                 last[e["a"]] = (n, [])
             last[e["a"]][1].append(e)       # after a rebuild the row printed last says what is stale
     of = {**hops, **rows}                   # a hop counts only where no row states the address
-    on_page = defaultdict(list)
+    on_page, on_line = defaultdict(list), []
     for e in (e for es in of.values() for e in es):
         for c in e.get("cites") or []:
             if isinstance(c, Mapping) and c.get("page"):
                 on_page[c["page"]].append((e, c))
+            elif isinstance(c, Mapping) and isinstance(c.get("line"), int):
+                on_line.append((e, c))
 
     asked = list(dict.fromkeys(x for c in cited for x in ([c] if c in of else cites(c) or [c])))
     backing: list[Mapping] = []
     unprinted = []
     for c in asked:
-        doc = PAGE_CITE.fullmatch(c)
-        hits = of.get(c) or (_page_rows(doc.group(1) or "", on_page[int(doc.group(2))]) if doc else [])
-        backing += hits
-        if not hits:
-            unprinted.append(c)
+        if c in of:
+            backing += of[c]
+        elif _addresses().fullmatch(c):
+            members = _members(c, of)
+            missing = [x for x in members if x not in of]
+            backing += [e for x in members for e in of.get(x, ())]
+            unprinted += [c] if len(missing) == len(members) else missing
+        else:
+            page, lines = PAGE_CITE.fullmatch(c), FILE_CITE.fullmatch(c)
+            hits = _page_rows(page.group(1) or "", on_page[int(page.group(2))]) if page else \
+                _line_rows(lines.group(1), int(lines.group(2)), int(lines.group(3) or lines.group(2)), on_line) if lines else []
+            backing += hits
+            unprinted += [] if hits else [c]
 
     provs = {e.get("prov") for e in backing}
     sure = backing and not unprinted and not lost and provs <= set(st.contract()["provenance"])
@@ -210,7 +335,7 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
     stale = {f for e in marks if e.get("mark") == "stale" for f in e.get("files") or [e["a"]]}
     unknown = len({e["a"] for e in marks if e.get("mark") not in ("fresh", "stale")})
     notes = [text for text, holds in (
-        ("the answer cites no address or document page", not asked),
+        ("the answer cites nothing", not asked),
         ("no reply is on record for this session", not held and not lost),
         (f"{lost} of the session's records {'is' if lost == 1 else 'are'} missing or damaged", lost),
         ("a cited row has no provenance", bool(backing) and not provs <= set(st.contract()["provenance"])),
@@ -315,13 +440,16 @@ def record_from_text(reply: str) -> dict:
         at = next((i for i in range(len(cells) - 2, 2, -1) if re.match(r"(?:fresh|unknown|stale\(.*\))$", cells[i + 1])), None)
         if at and _addresses().fullmatch(cells[0]):
             mark, _, files = cells[at + 1].partition("(")
-            pages = [re.match(r"(\S+) p(\d+)\b", c) for c in cells[at - 1].split("; ")]
+            cited = cells[at - 1].split("; ")
+            pages, places = [re.match(r"(\S+) p(\d+)\b", c) for c in cited], [FILE_CITE.fullmatch(c) for c in cited]
             printed.append({"a": cells[0], "how": "row", "prov": cells[at] if cells[at] in known else None, "mark": mark,
                             "files": [f for f in files.rstrip(")").split(",") if f],
-                            "cites": [{"src": f"src:doc:{m.group(1)}", "page": int(m.group(2))} for m in pages if m]})
+                            "cites": [{"src": f"src:doc:{m.group(1)}", "page": int(m.group(2))} for m in pages if m]
+                            + [{"src": f"src:fw:{m.group(1)}", "path": m.group(1), "line": int(m.group(2)),
+                                "end": int(m.group(3) or m.group(2))} for m in places if m]})
         elif re.match(r"(?:walk|crosse[sd]|stop)\b", text):
-            printed += [{"a": m.group().rstrip(".,:"), "how": "hop", "prov": weakest if weakest in known else None, "mark": "fresh",
-                         "files": [], "cites": []} for m in _addresses().finditer(text)]
+            printed += [{"a": a, "how": "hop", "prov": weakest if weakest in known else None, "mark": "fresh", "files": [], "cites": []}
+                        for _, a in _find_addresses(text)]
     return {"printed": printed}
 
 
