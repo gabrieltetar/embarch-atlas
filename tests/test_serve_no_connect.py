@@ -18,13 +18,17 @@ def note(name: str, about: str) -> dict:
     return fx.fact(f"note:hull:{name}", {"text": f"{name} is a no-connect", "about": [about]}, [fx.page(SCH, 6)], prov="llm-verified")
 
 
-@pytest.fixture
-def tide(tmp_path):
+def facts() -> list[dict]:
     nets = [fx.fact(f"net:hull:{n}", {"name": n, "named": True, "role": "signal"}, [fx.page(SCH, 6)]) for n in ("TIDE_A", "TIDE_B", "TIDE_C")]
-    return sc.make(tmp_path, nets + [
+    return nets + [
         fx.fact("part:hull:U6", {"ref": "U6", "mpn": "KELPSV-1", "fitted": True}, [fx.page(SCH, 6)]),
         pad("1", "NC", "TIDE_A", no_connect=True), pad("2", "NC", "TIDE_B"), pad("3", "FLOAT", None, no_connect=True), pad("4", "OUT", None),
-        pad("5", "SPARE", "TIDE_C"), note("tide-a", "net:hull:TIDE_A"), note("tide-c", "net:hull:TIDE_C")])
+        pad("5", "SPARE", "TIDE_C"), note("tide-a", "net:hull:TIDE_A"), note("tide-c", "net:hull:TIDE_C")]
+
+
+@pytest.fixture
+def tide(tmp_path):
+    return sc.make(tmp_path, facts())
 
 
 def call(tide, net: str, **switches) -> str:

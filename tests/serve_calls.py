@@ -117,7 +117,7 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
 
 
-def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
+def make(root: Path, more: list[dict] | None = None, whole: bool = False) -> tuple[Path, Path]:
     repo = root / "fw"
     for rel, text in FILES.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -127,7 +127,7 @@ def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
     git(repo, "commit", "-qm", "fixture")
     head = git(repo, "rev-parse", "HEAD")
     m, s, facts = fx.parts(label=head[:12])
-    facts = [f for f in facts if f["kind"] not in AFTER_GOLDEN]
+    facts = [f for f in facts if whole or f["kind"] not in AFTER_GOLDEN]
     for src in s:
         if src["kind"] == "file" and src.get("root") == "fw" and src["path"] in FILES:
             src["version"] = file_hash(repo / src["path"])
