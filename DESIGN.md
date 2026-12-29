@@ -4195,7 +4195,8 @@ the hash of the store's files and of the code that judges them, so a start hashe
 `failed.json` holds why the last load failed.
 
 **Eviction**, after each load: the 8 stores loaded last stay, and any store a checkout of the repository answers from, and any with a
-`signed.json`, which whoever signs a report that cites the store puts there.
+`signed.json`, which whoever signs a report that cites the store puts there. A load also removes the files under `session/` that nothing
+wrote to for 30 days: what a reply printed is read by its own session only.
 
 ### Who owns which file
 

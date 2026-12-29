@@ -25,11 +25,13 @@ from .serve.fresh import KEPT
 
 STATES = "states"
 KEEP = 8                    # stores: the newest, whatever their target
+KEEP_SESSIONS_S = 30 * 24 * 3600         # what replies printed and what sessions did, since each file was last written
 KEEP_CACHED = 3             # index and freshness entries beside them
 HARDWARE = "hardware"
 LOADED = "loaded.json"      # beside a store: the build it was made from
 SIGNED = "signed.json"      # beside a store a signed report cites: whoever signs puts it there, and the store is never evicted
 ANSWERS = "engineer/answers.jsonl"
+SESSION = "session"
 NO_BUILD = "no build of this target was loaded yet"
 FIELDS = {"nrf5": ("dir", "make", "target_name"), "stm32cube": ("configuration", "ioc", "project_paths", "drives"),
           "cmsis": ("configuration",)}      # what a target of atlas.toml, or a build's record, says of an image for its reader
@@ -401,6 +403,19 @@ def evict(atlas_dir: Path, keep: int = KEEP, repo: Path | None = None) -> list[P
     return gone
 
 
+def forget_sessions(atlas_dir: Path, older_than: float = KEEP_SESSIONS_S) -> int:
+    """Remove the session files not written to for a month: every reply leaves one, and only its own session reads it."""
+    gone = 0
+    for path in (Path(atlas_dir) / SESSION).rglob("*"):
+        try:
+            if path.is_file() and path.stat().st_mtime < time.time() - older_than:
+                path.unlink()
+                gone += 1
+        except FileNotFoundError:       # another load removed it
+            continue
+    return gone
+
+
 def not_loaded(ad: Path, fw: Path, why: str) -> None:
     """Leave the reason beside the stores: a session that asks for this state is told it, not to build again."""
     stores_mod.failure_of(root_of(ad)).parent.mkdir(parents=True, exist_ok=True)
@@ -416,6 +431,7 @@ def after_load(ad: Path, store: Path, repo: Path) -> str:
     except RefusedStore as e:
         said = f"refused by its check, so its state is not covered: {e}"
     evict(ad, KEEP, repo)
+    forget_sessions(ad)
     stores_mod.failure_of(root_of(ad)).unlink(missing_ok=True)
     held = root_of(ad) / cache.HELD_DIR
     try:
