@@ -4,18 +4,18 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from . import crosschecks, ordered, probe
+from . import crosschecks, firmwarechecks, ordered, probe
 from . import store as st
 from .circuit import fitted, plain, view
 from .evaluation import absent_side, evaluation, named, not_run, pair_of, side, side_of  # noqa: F401  (part of this module's surface)
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 BRIDGE = "bridge"
 PIN_LABEL = "pin-label-vs-net"
 BOM = "bom-vs-schematic"
 STATED = "use-vs-stated"
 GENERIC = (PIN_LABEL, BOM, STATED, *(r.rule for r in crosschecks.RULES))
-CODE = ("rules.py", "crosschecks.py", "circuit.py", "straps.py", "evaluation.py", "probe.py", "ordered.py")
+CODE = ("rules.py", "crosschecks.py", "circuit.py", "straps.py", "evaluation.py", "probe.py", "ordered.py", "firmwarechecks.py")
 
 
 def reader() -> dict:
@@ -137,17 +137,20 @@ def pin_label_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]
                 net = c.net(pad["v"].get("net"))
                 if pad["v"]["part"] == image["part"] and net and net["v"].get("named") and not c.is_rail(net["a"]):
                     nets.setdefault(plain(net["v"]["name"]), {})[pad["a"]] = (pad, net)
-        for use in uses.values():
-            label = use["v"].get("label")
-            found = [x for _, x in sorted(nets.get(plain(label), {}).items())] if label and use["status"] == "held" and use["v"]["aspect"] == "pin" else []
+        header = firmwarechecks.header_labels(c, image, uses)
+        named_by = {(r.pin, plain(r.label)) for r in header}
+        stated = [(use, [], use["v"]["subject"], use["v"]["label"]) for use in uses.values() if use["v"].get("label") and use["status"] == "held"
+                  and use["v"]["aspect"] == "pin" and (use["v"]["subject"], plain(use["v"]["label"])) not in named_by]
+        for use, also, pin, label in [*stated, *((r.fact, r.also, r.pin, r.label) for r in header)]:
+            found = [x for _, x in sorted(nets.get(plain(label), {}).items())]
             if not found:
                 continue
             reach = [c.reach(net["a"]) for _, net in found]
             near = [p for r in reach for p in r.pads if p["v"]["part"] == image["part"] and p["v"].get("chip_pin")]
             on = sorted({p["v"]["chip_pin"] for p in near})
-            read = [use, c.facts[image["part"]], *(f for pair in found for f in pair), *near, *(x for r in reach for x in r.through)]
-            evaluations.append(evaluation(PIN_LABEL, "pin", [use["a"]], [side(use, use["v"]["subject"]), side(found[0][0], on)],
-                                          use["v"]["subject"] not in on, image["id"], read))
+            read = [use, *also, c.facts[image["part"]], *(f for pair in found for f in pair), *near, *(x for r in reach for x in r.through)]
+            evaluations.append(evaluation(PIN_LABEL, "pin", [use["a"]], [side(use, pin), side(found[0][0], on)],
+                                          pin not in on, image["id"], read))
     return evaluations, []
 
 

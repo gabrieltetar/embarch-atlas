@@ -1,4 +1,4 @@
-version = "3.1.0"
+version = "3.2.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -105,12 +105,13 @@ pull = ["none", "up", "down"]
 
 [frame.clock]
 required = ["source", "frequency"]
-optional = ["divider", "multiplier", "enabled"]
+optional = ["divider", "multiplier", "enabled", "mode"]
 
 [frame.clock.values]
 source = "p:clocked-by"
 frequency = "q"
 enabled = "b"
+mode = ["crystal", "bypass"]
 
 [frame.periph]
 required = ["enabled", "clock"]

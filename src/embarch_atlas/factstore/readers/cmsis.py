@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .. import emulate
+from .. import clockmath
 from .. import store as st
 from ..ledger import code_hash, file_hash
 
@@ -1851,7 +1852,42 @@ class Reader:
                 put("clock", owner, "enabled", value, w, addr, [owner])
         self.emulated_pins(got, model, per_reg, changed, put)
         self.emulated_irqs(got, put)
+        self.emulated_rates(got, model, changed, put)
         return out
+
+    def emulated_rates(self, got: emulate.Run, model: Mapping[int, emulate.Register], changed: Mapping[tuple[int, str], emulate.Write],
+                       put: Any) -> None:
+        """Whether an oscillator runs a crystal, and the clock each SPI and I2C master makes of the clock tree the registers leave."""
+        at = {reg.name: addr for addr, reg in model.items()}
+        value = lambda name: got.values.get(at[name], model[at[name]].reset) if name in at else None
+
+        def field(register: str, name: str) -> int | None:
+            f = next((f for f in model[at["RCC." + register]].fields if f.name == name), None) if "RCC." + register in at else None
+            return emulate.field_of(value("RCC." + register), f) if f else None
+
+        for name, register in (("HSE", "CR"), ("LSE", "BDCR")):
+            w, clk = changed.get((at.get("RCC." + register), name + "ON")), self.clocks.get(name)
+            bypass = field(register, name + "BYP")
+            if w and clk and field(register, name + "ON") and bypass is not None:
+                put("clock", clk["a"], "mode", "bypass" if bypass else "crystal", w, at["RCC." + register], [clk["a"]])
+        if not self.chip_name.startswith(clockmath.H743):
+            return
+        known = {self.L.facts[a + "|*"]["v"]["name"]: next(iter(rows))[0] for a, rows in self.oscillator_values.items() if len({r[0] for r in rows}) == 1}
+        by_register = got.by_register()
+        for name in sorted(self.L.facts[f["a"] + "|*"]["v"]["name"] for f in list(self.L.facts.values()) if f["kind"] == "periph"
+                           and f["v"].get("chip") == self.chip):
+            sets = next((r for r in ("CFG1", "TIMINGR") if by_register.get(at.get(f"{name}.{r}"))), None)
+            if sets is None or not name.startswith(("SPI", "I2C")):
+                continue
+            tree = clockmath.Registers(field, known.get)
+            kernel = tree.kernel(name)
+            registers = {r: value(f"{name}.{r}") for r in ("CFG1", "CFG2", "TIMINGR", "CR1")}
+            rate = clockmath.spi_rate(registers, kernel) if sets == "CFG1" else \
+                clockmath.i2c_rate(registers["TIMINGR"], kernel, not (registers["CR1"] or 0) >> clockmath.ANFOFF & 1) if kernel else None
+            if rate:
+                addr = at[f"{name}.{sets}"]
+                rcc = [self.use_address("periph", f"periph:{self.chip_name}:RCC", "parameter." + r) for r in sorted(tree.used)]
+                put("periph", f"periph:{self.chip_name}:{name}", "speed", st.quantity(clockmath.hertz(rate)), by_register[addr][-1], addr, rcc)
 
     def emulated_pins(self, got: emulate.Run, model: Mapping[int, emulate.Register], per_reg: Mapping[int, list[emulate.Write]],
                       changed: Mapping[tuple[int, str], emulate.Write], put: Any) -> None:
@@ -1958,8 +1994,8 @@ class Reader:
             premises = sorted({x for x in [slot["by"], *slot["extra"]] if x and (x in slots or self.L.get(x))})
             if held is None or held["status"] == "gap":
                 self.L.facts.pop(address + "|*", None)
-                v = {"aspect": slot["aspect"], "subject": slot["subject"], "setting": slot["setting"], "value": slot["value"], "basis": basis,
-                     "how": EMULATED}
+                v = {"aspect": slot["aspect"], "subject": slot["subject"], "setting": slot["setting"],
+                     "quantity" if st.is_quantity(slot["value"]) else "value": slot["value"], "basis": basis, "how": EMULATED}
                 self.L.fact(address, v, cites, prov, image=self.img, premises=premises or None,
                             basis=None if certain else {"by": "emulate", "text": why})
                 continue

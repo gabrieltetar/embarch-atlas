@@ -93,6 +93,8 @@ SHT_SYMTAB = 2
 SHF_ALLOC = 0x2
 BOARD_META = "board.yml"
 ENV_REF = re.compile(r"\$\(\w+\)")
+K32SRC = (("RC", "LFRC", None), ("SYNTH", "LFSYNT", None), ("XTAL", "LFXO", "crystal"), ("EXT_LOW_SWING", "LFXO", "bypass"),
+          ("EXT_FULL_SWING", "LFXO", "bypass"))
 STRUCTURE_PROPS = ("compatible", "status", "reg")
 STRUCTURE_NODES = ("/chosen", "/aliases")
 PINCTRL_SETTING_PROPS = {"pull": ("bias-pull-up", "bias-pull-down", "bias-disable"), "drive": ("drive-open-drain", "drive-push-pull"),
@@ -1383,6 +1385,7 @@ class Reader:
         self.read_devices()
         self.read_pins()
         self.read_irqs()
+        self.read_clocks()
         self.emit_lines()
         self.fill_slots()
         self.read_units()
@@ -2013,6 +2016,39 @@ class Reader:
             if on:
                 self.line("irq", irq, "handler", handler, how="build-output", cites=cites, deps=[self.elf_out])
 
+    def read_clocks(self) -> None:
+        """The oscillators the devicetree or Kconfig starts, crystal or clock input, and whether the chip's DC/DC converter is on."""
+        clks = {str(f["v"]["name"]): f["a"] for f in self.L.facts.values() if f["kind"] == "clk" and f["v"].get("chip") == self.chip}
+        said = lambda path, prop: dict(cites=[{"src": self.dt_slice(path, prop), "key": f"{path}:{prop}"}, self.pkey(path, prop)],
+                                       deps=[self.dt_slice(path, prop)], label=self.nodes[path].name)
+        for path in sorted(p for p in self.nodes if self.okay(p)):
+            kinds = self.strings(path, "compatible")
+            for name in ("HSE", "LSE"):
+                if any(re.match(rf"st,stm32\w*-{name.lower()}-clock$", k) for k in kinds) or (name == "HSE" and path == "/clocks/clk-hse"):
+                    bypass, rate = name.lower() + "-bypass", self.ints(path, "clock-frequency")
+                    where = said(path, "status" if "status" in self.nodes[path].props else "compatible")
+                    self.line("clock", clks.get(name), "enabled", True, **where)
+                    self.line("clock", clks.get(name), "mode", "bypass" if bypass in self.nodes[path].props else "crystal",
+                              **(said(path, bypass) if bypass in self.nodes[path].props else where))
+                    if len(rate) == 1:
+                        self.line("clock", clks.get(name), "frequency", None, prop_quantity("clock-frequency", rate[0]), **said(path, "clock-frequency"))
+            if any(re.match(r"nordic,nrf5x-regulator$", k) for k in kinds):
+                mode = "regulator-initial-mode"
+                self.line("periph", self.periph_names.get("POWER"), "mode", "dc-dc" if self.ints(path, mode) == [1] else "ldo",
+                          **said(path, mode if mode in self.nodes[path].props else "compatible"))
+            supply = (self.strings(path, "power-supply") or [""])[0] if any(k.endswith("-pwr") and k.startswith("st,") for k in kinds) else ""
+            if supply:
+                self.line("periph", self.periph_names.get("PWR"), "mode", "dc-dc" if "smps" in supply else "ldo" if supply == "ldo" else supply,
+                          **said(path, "power-supply"))
+        for sym, osc, mode in K32SRC:
+            name = f"CONFIG_CLOCK_CONTROL_NRF_K32SRC_{sym}"
+            f = self.L.get(f"sym:{self.slug}:{st.esc(name)}")
+            if f and f["v"].get("value") is True and clks.get(osc):
+                where = dict(how="config", cites=f["cites"], deps=f.get("deps") or [])
+                self.line("clock", clks.get("LFCLK"), "source", clks[osc], **where)
+                if mode:
+                    self.line("clock", clks.get("LFCLK"), "mode", mode, **where)
+
     def irq_subject(self, number: int, periph: str | None) -> str | None:
         found = self.irqs.get(number) or []
         if periph:
@@ -2075,6 +2111,8 @@ class Reader:
                     self.L.na(address, v, "a supply pin has no pin configuration", [subject], image=self.img)
                 elif aspect == "pin" and not said:
                     self.L.absent(address, dict(v, how="build-output"), [self.dts_out], image=self.img)
+                elif aspect == "clock" and setting == "source" and "enabled" in said:
+                    self.L.na(address, v, "an oscillator is a root of the clock tree: no clock feeds it", [subject], image=self.img)
                 elif aspect == "periph" and setting == "clock":
                     self.L.gap(address, v, "the silicon plane holds no clock facts to name the bus clock the devicetree's clocks property gates",
                                [self.dts_out], image=self.img)

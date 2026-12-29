@@ -18,7 +18,8 @@ FLOOR = "bridge:temperature-floor|{}|limit:lps22hb:operating-temperature,req:REQ
 RATE = "bridge:lamp-rate-remark|{}|" + fx.REMARK + ",use:app:periph:TIM3#frequency"
 R7 = "bom-vs-schematic:value|{}|part:hull:R7"
 
-NOTHING = ("clock-vs-limit", "mate-vs-rail", "pull-vs-pull", "rail-vs-limit", "register-vs-datasheet")
+NOTHING = ("clock-vs-crystal", "clock-vs-limit", "input-undriven", "mate-vs-rail", "pull-vs-pull", "rail-vs-limit", "register-vs-datasheet",
+           "supply-vs-inductor")
 
 
 @pytest.fixture(scope="module")

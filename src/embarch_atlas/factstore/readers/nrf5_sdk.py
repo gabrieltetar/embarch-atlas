@@ -60,6 +60,7 @@ SCOPE_OPENERS = re.compile(r"(?:\bextern\s+\"C\"|\bnamespace(?:\s+\w+)?)\s*$")
 FUNC_HEAD = re.compile(r"([A-Za-z_~][\w:~]*)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?:const\s*)?(?:noexcept\s*)?(?:__attribute__\s*\(\(.*\)\)\s*)?$", re.S)
 
 GPIO_TYPE = "NRF_GPIO_Type"
+POWER_TYPE = "NRF_POWER_Type"
 PIN_CNF = re.compile(r"^PIN_CNF\[(\d+)\]$")
 PSEL_MEMBER = re.compile(r"^(?:PSEL\.(\w+)|PSEL(\w+)|PSEL\[(\d+)\])$")
 DIR = {0: "in", 1: "out"}
@@ -892,6 +893,16 @@ def value_in(ex: Extract, expr: str, structs: Mapping[str, dict]) -> int | None:
     return v
 
 
+def driver_instance(ex: Extract, fn: Fn, arg: str) -> str | None:
+    """The bus peripheral a driver's instance variable holds: `NRF_DRV_SPI_INSTANCE(0)` expands to its register pointer."""
+    name = norm(arg).lstrip("&").strip()
+    text = str((ex.inits.get(name) or {}).get("init") or "") + " ".join(map(str, (fn.inits.get(name) or {}).values()))
+    found = {ex.instances.get((t, int(base, 0))) for t, base in BUS_INSTANCE.findall(text)} - {None}
+    if len(found) > 1:                      # the driver that serves both kinds names each: the one with EasyDMA is the one it starts
+        found = {x for x in found if x[:4] in ("SPIM", "TWIM")}
+    return found.pop() if len(found) == 1 else None
+
+
 def struct_field(m: re.Match, scope: Mapping[str, Any]) -> str:
     s = scope.get(m.group(1))
     if isinstance(s, dict) and m.group(2) in s:
@@ -909,6 +920,11 @@ DRIVER_IDIOMS = {
     "nrf_drv_twi_init": {"config": 1, "periph": "TWIM", "fields": ("scl", "sda")},
     "nrfx_twim_init": {"config": 1, "periph": "TWIM", "fields": ("scl", "sda")},
 }
+BUSES = ("SPIM", "TWIM")
+BUS_TYPE = re.compile(r"^NRF_(SPIM?|TWIM?)_Type$")
+BUS_INSTANCE = re.compile(r"\(\s*(NRF_(?:SPIM?|TWIM?)_Type)\s*\*\s*\)\s*\(?\s*(0x[0-9A-Fa-f]+|\d+)")
+RATE_NAME = re.compile(r"^([KM])(\d+)$")        # how the SVD names a FREQUENCY value: K125, M4
+SUPPLY_CALLS = ("sd_power_dcdc_mode_set", "nrf_power_dcdcen_set")
 HAL_TEXT = {
     "nrf_gpio_cfg": "pin, direction, input buffer, pull, drive, sense: writes all five into the pin's PIN_CNF",
     "nrf_gpio_cfg_output": "pin: an output, input buffer disconnected, no pull, S0S1",
@@ -980,6 +996,9 @@ def local_events(ex: Extract, img: Image, idioms: Mapping[str, dict]) -> list[Ev
                     arg = norm(ev.args[spec["config"]]) if len(ev.args) > spec["config"] else ""
                     var = arg[1:].strip() if arg.startswith("&") else None
                     config = structs.get(var or "")
+                    bus = driver_instance(ex, fn, ev.args[0]) if spec["periph"] in BUSES and ev.args else None
+                    if bus and config is not None and "frequency" in config:
+                        out.append(Event("speed", [ev.origin], {"inst": bus, "value": value_in(ex, config["frequency"], {}), "basis": "inferred"}, fn.key))
                     if config is None:
                         out.append(Event("driver", [ev.origin], {"idiom": name, "pin": None, "basis": "inferred"}, fn.key))
                         continue
@@ -988,9 +1007,11 @@ def local_events(ex: Extract, img: Image, idioms: Mapping[str, dict]) -> list[Ev
                             continue
                         v = value_in(ex, config[field_name], {})
                         where = [a.origin for _, k, a in fn.events if k == "assign" and a.target == var and a.field == field_name]
-                        signal = f"{spec['periph']}.{field_name.replace('_pin', '').replace('psel', '').upper()}"
+                        signal = f"{bus or spec['periph']}.{field_name.replace('_pin', '').replace('psel', '').upper()}"
                         out.append(Event("driver", where + [ev.origin], {"idiom": name, "pin": v, "signal": signal, "basis": "inferred",
                                                                          "field": field_name}, fn.key))
+                elif name in SUPPLY_CALLS and ev.args:
+                    out.append(Event("supply", [ev.origin], {"value": value_in(ex, ev.args[-1], structs), "basis": "read"}, fn.key))
                 elif name in idioms and project_file(img, fn.origin[0]):
                     idiom = idioms[name]
                     v = value_in(ex, ev.args[idiom["arg"]], structs) if len(ev.args) > idiom["arg"] else None
@@ -1316,7 +1337,7 @@ GPIO_NAME = re.compile(r"^P(\d)\.(\d{2})$")
 RELEASE_NOTES = "documentation/release_notes.txt"
 SDK_VERSION = re.compile(r"nRF5 SDK v?(\d+\.\d+\.\d+)")
 HOW = "init-code"
-GROUP_ROLE = {"macro": "macro", "const": "macro", "data": "initializer", "clock": "initializer", "periph": "initializer", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
+GROUP_ROLE = {"macro": "macro", "const": "macro", "data": "initializer", "clock": "initializer", "periph": "initializer", "speed": "initializer", "supply": "initializer", "pin": "initializer", "fn": "initializer", "symbol": "initializer",
               "unit": "initializer", "link": "initializer"}
 
 
@@ -2048,6 +2069,7 @@ def read(ctx: Any, image: Mapping[str, Any]) -> dict:
     if e.chip:
         counts.update(emit_pins(e))
         counts.update(emit_clocks(e))
+        counts.update(emit_buses(e))
     counts.update(emit_macros(e))
     counts.update(emit_code(e))
     cover(e, counts)
@@ -2217,9 +2239,20 @@ def config_writes(ex: Extract, events: list[Event]) -> dict[str, list]:
     out: dict[str, list] = {}
     for ev in events:
         d = ev.data
-        if ev.kind != "write" or d["value"] is None or d["op"] != "=":
+        if ev.kind in ("speed", "supply"):
+            key = f"speed:{d['inst']}" if ev.kind == "speed" else "supply:POWER"
+            out.setdefault(key, []).append({"fn": ev.fn, "member": "FREQUENCY" if ev.kind == "speed" else "DCDCEN", "value": d["value"],
+                                            "basis": d["basis"], "origin": list(ev.origins[-1])})
+            continue
+        if ev.kind != "write":
             continue
         inst = instance_of(ex, d["type"], d["base"])
+        if d["member"] == "FREQUENCY" and BUS_TYPE.match(d["type"]) or d["type"] == POWER_TYPE and d["member"] == "DCDCEN":
+            out.setdefault(f"{'speed' if d['member'] == 'FREQUENCY' else 'supply'}:{inst}", []).append(
+                {"fn": ev.fn, "member": d["member"], "value": d["value"] if d["op"] == "=" else None, "basis": "read", "origin": list(ev.origins[-1])})
+            continue
+        if d["value"] is None or d["op"] != "=":
+            continue
         if d["type"] == CLOCK_TYPE:
             key = f"clock:{inst}"
         elif d["member"] == ENABLE:
@@ -2328,6 +2361,13 @@ def emit_clocks(e: Emitter) -> dict[str, int]:
                         v["quantity"] = quantity
                     L.fact(a, v, e.cites(origins, fns), "deterministic", image=e.image_id, deps=[dep], premises=premises)
                     counts["clock"] = counts.get("clock", 0) + 1
+                fed = [r for (_, member), r in rows.items() if state == "held" and str(value).endswith("XO")
+                       and any(c[0] == parent for c in clock_choices(e, inst, member, r["value"]))]
+                modes = {"bypass" if any(f["v"]["name"] == "EXTERNAL" and r["value"] >> f["v"]["lsb"] & 1
+                                         for f in fields_of(e, f"reg:{e.chip_name}:{st.esc(inst)}:{r['member']}")) else "crystal" for r in fed}
+                if len(modes) == 1:
+                    L.fact(f"use:{e.slug}:clock:{name}#mode", {"aspect": "clock", "subject": parent, "setting": "mode", "basis": "read", "how": HOW,
+                           "value": modes.pop()}, e.cites(origins, fns), "deterministic", image=e.image_id, deps=[dep], premises=premises)
             continue
         periph = f"periph:{e.chip_name}:{st.esc(inst)}"
         reg_a = f"reg:{e.chip_name}:{st.esc(inst)}:{ENABLE}"
@@ -2358,6 +2398,45 @@ def emit_clocks(e: Emitter) -> dict[str, int]:
             L.na(a, v, NO_GATE_REASON, [trait], image=e.image_id, deps=[dep])
         else:
             L.gap(a, v, "no write the reader read selects this peripheral's clock", [dep], image=e.image_id)
+    return counts
+
+
+def emit_buses(e: Emitter) -> dict[str, int]:
+    """The clock each SPI and I2C master is set to, and whether the DC/DC converter is on: absent when every unit was read and none writes it."""
+    L, an = e.L, e.an
+    counts = {"speed": 0, "supply": 0}
+    for key in sorted(k for k in an.groups if k.startswith(("speed:", "supply:"))):
+        what, inst = key.split(":", 1)
+        subject = f"periph:{e.chip_name}:{st.esc(inst)}"
+        setting = "speed" if what == "speed" else "mode"
+        if L.get(subject) is None:
+            continue
+        member = "FREQUENCY" if what == "speed" else "DCDCEN"
+        named = {v: name for f in fields_of(e, f"reg:{e.chip_name}:{st.esc(inst)}:{member}") for name, v in (f["v"].get("values") or {}).items()}
+        cands, unread = [], []
+        for r in last_per_function(an.groups[key]).values():
+            m = RATE_NAME.match(named.get(r["value"], "")) if what == "speed" else None
+            value = f"{int(m[2]) * (1000 if m[1] == 'K' else 1000000)} Hz" if m else (
+                "dc-dc" if r["value"] else "ldo") if what == "supply" and r["value"] is not None else None
+            cands.append((value, [r["origin"]], r["fn"])) if value else unread.append(r["fn"].split("#")[-1])
+        basis = "read" if all(r["basis"] == "read" for r in an.groups[key]) else "inferred"
+        a, dep = f"use:{e.slug}:periph:{st.esc(inst)}#{setting}", e.slice(key)
+        v = {"aspect": "periph", "subject": subject, "setting": setting, "basis": basis, "how": HOW}
+        state, value, origins = decided(cands) if cands else ("gap", "", [])
+        if unread or state == "gap":
+            L.gap(a, v, f"{', '.join(sorted(set(unread)))} writes a {member} the reader does not resolve" if unread else value, [dep], image=e.image_id)
+            continue
+        v.update({"quantity": st.quantity(value)} if what == "speed" else {"value": value})
+        L.fact(a, v, e.cites(origins, sorted({c[2] for c in cands})), "deterministic" if basis == "read" else "proposed", image=e.image_id, deps=[dep])
+        counts[what] += 1
+    power = f"periph:{e.chip_name}:POWER"
+    if L.get(f"reg:{e.chip_name}:POWER:DCDCEN") and L.get(power) and L.get(f"use:{e.slug}:periph:POWER#mode") is None:
+        v = {"aspect": "periph", "subject": power, "setting": "mode", "basis": "read", "how": HOW}
+        if an.ex.failed:
+            L.gap(f"use:{e.slug}:periph:POWER#mode", v, f"{len(an.ex.failed)} units were not read, {an.ex.failed[0]} first, and one of them may write it",
+                  [e.sources_set], image=e.image_id)
+        else:
+            L.absent(f"use:{e.slug}:periph:POWER#mode", v, [e.sources_set], image=e.image_id)
     return counts
 
 

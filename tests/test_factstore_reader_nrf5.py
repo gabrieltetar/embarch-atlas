@@ -541,3 +541,38 @@ def test_a_toolchain_in_another_folder_gives_the_same_bytes(made, tmp_path):
 def test_a_label_the_linker_defines_is_a_symbol(made):
     _, store = made
     assert held(store, "symb:kelp:_edata")["v"]["type"] == "symbol"
+
+
+@needs_host
+def test_a_bus_rate_and_the_converter_are_read_from_their_registers(tmp_path, monkeypatch):
+    sdk = FAKE_SDK.replace("volatile uint32_t MOSI; } PSEL; volatile uint32_t ENABLE; } NRF_SPIM_Type;",
+                           "volatile uint32_t MOSI; } PSEL; volatile uint32_t ENABLE; volatile uint32_t FREQUENCY; } NRF_SPIM_Type;\n"
+                           "typedef struct { volatile uint32_t DCDCEN; } NRF_POWER_Type;\n#define NRF_POWER ((NRF_POWER_Type*) 0x40000000UL)")
+    monkeypatch.setitem(globals(), "FAKE_SDK", sdk)
+    monkeypatch.setitem(globals(), "MAIN", MAIN.replace("    NRF_SPIM0->ENABLE = 7;", "    NRF_SPIM0->ENABLE = 7;\n    NRF_SPIM0->FREQUENCY = 0x40000000;\n"
+                                                        "    NRF_POWER->DCDCEN = 1;"))
+    silicon = clock_silicon
+
+    def powered(t: dict) -> None:
+        silicon(t)
+        svd = t["atlas"] / "docs" / "stm32l432-svd"
+        peripherals = json.loads((svd / "peripherals.json").read_text())
+        for name, base in (("SPIM0", "0x40003000"), ("POWER", "0x40000000")):
+            peripherals["peripherals"][name] = {"base": base, "derived_from": None, "desc": name, "group": name, "irqs": [], "registers": 1, "size": "0x1000",
+                                                "slice": f"s/{name}.md"}
+        tl.put(svd / "peripherals.json", peripherals)
+        for what, extra in (("register", [("SPIM0.FREQUENCY", "0x40003524"), ("POWER.DCDCEN", "0x40000578")]), ("field", [("SPIM0.FREQUENCY.FREQUENCY", None)])):
+            path = svd / "records" / f"{what}.jsonl"
+            found = [json.loads(x) for x in path.read_text().splitlines()]
+            for name, at in extra:
+                v = dict(addr=at, name=name.split(".")[1], reset="0x00000000", width=32, desc=name) if at else dict(
+                    reg="stm32l432.reg.SPIM0.FREQUENCY", name="FREQUENCY", bits=[31, 0], enum={"1073741824": "M4: 4 Mbps", "536870912": "M2: 2 Mbps"}, desc="rate")
+                found.append(tl.record("stm32l432-svd", what, f"stm32l432.reg.{name}", "deterministic", None, src="svd", note=None, q=None, **v))
+            tl.lines(path, found)
+    monkeypatch.setitem(globals(), "clock_silicon", powered)
+    p = project(tmp_path, clocks=True)
+    nrf._CACHE.clear()
+    store = readers.build(p["roots"], p["request"], tmp_path / "store")
+    assert st.check(store) == []
+    speed, mode = held(store, "use:kelp:periph:SPIM0#speed"), held(store, "use:kelp:periph:POWER#mode")
+    assert speed["v"]["quantity"] == st.quantity("4 MHz") and speed["prov"] == "deterministic" and mode["v"]["value"] == "dc-dc"

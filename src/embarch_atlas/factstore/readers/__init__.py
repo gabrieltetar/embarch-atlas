@@ -14,7 +14,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
 
-from .. import bridges, devparts, rules, settled
+from .. import bridges, clockmath, devparts, rules, settled
 from .. import store as st
 from ..hwimport import Hardware, hardware_configs, import_hardware
 from ..ledger import Ledger, code_hash, file_hash
@@ -125,7 +125,7 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
         entry.update(got)
         entry.setdefault("identity", identity_of(image, binding))
         settled.confirm_image(L, entry, hw.confirms if hw else ())
-        L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__), *devparts.CODE), mod.PLANES)
+        L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__), Path(clockmath.__file__), *devparts.CODE), mod.PLANES)
         if entry.get("built") and entry["pairing"].get("default"):
             read = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())
             devparts.write(L, read, entry, [s for s in hw.settled if "claim" in s.draft] if hw else ())
