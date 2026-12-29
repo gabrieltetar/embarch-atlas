@@ -46,6 +46,12 @@
               "null"
             ]
           },
+          "usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "images": {
             "type": "object",
             "description": "A binding reader's measurement per image it read, keyed by the image's id; the row's seconds are their sum.",
@@ -68,6 +74,12 @@
                 "llm_calls": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "usd": {
+                  "type": [
+                    "number",
                     "null"
                   ]
                 }
@@ -111,6 +123,12 @@
               "null"
             ]
           },
+          "usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "images": {
             "type": "object",
             "description": "A binding reader's measurement per image it read, keyed by the image's id; the row's seconds are their sum.",
@@ -133,6 +151,12 @@
                 "llm_calls": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "usd": {
+                  "type": [
+                    "number",
                     "null"
                   ]
                 }

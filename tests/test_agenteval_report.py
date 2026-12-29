@@ -78,7 +78,7 @@ def rec(qid, arm, verdict_block, rep=1, cost=0.1, secs=10, lookups=0, by_hand=0,
             "metrics": {"cost_usd": cost, "duration_ms": secs * 1000, "lookups": lookups, "by_hand": by_hand,
                         "tool_calls": {"Read": by_hand, "mcp__embarch-atlas__pin_trace": lookups},
                         "tokens": {"input": 10, "output": 20, "cache_write": 30, "cache_read": 40},
-                        "labels_seen": ["deterministic"] if lookups else [], "model": f"claude-{model}-5-5"}}
+                        "model": f"claude-{model}-5-5"}}
 
 
 def test_cost_tokens_and_agreement_on_canned_records():

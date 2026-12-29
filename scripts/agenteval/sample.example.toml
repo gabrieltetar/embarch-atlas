@@ -3,12 +3,17 @@ golden = "/home/eng/work/.passes/2026-01-10-tests/golden/pl1-cube.jsonl"
 results = "/home/eng/work/.passes/2026-01-10-tests/floor/pl1-cube"
 claude = "/home/eng/.local/share/claude/versions/9.9.9"
 models = ["opus", "sonnet"]
-arms = ["A", "lean"]
+arms = ["A", "one"]
 repeats = 2
 parallel = 3
 wall_s = 600
 budget_usd = 2
 quota_stop = 0.80
+config_dir = "/home/eng/.claude-eval"
+usage_check = "/home/eng/embarch/embarch-fleet/scripts/fleet-usage-cache.py"
+stop_usd = 60
+week_stop = 0.85
+cost_from = ["/home/eng/work/.passes/2026-01-10-tests/floor/pl1-cube-old"]
 answer_mode = "fence"
 judge_model = "sonnet"
 second_model = "opus"
@@ -40,10 +45,19 @@ src = "Projects/*/STM32CubeIDE/Debug/*.map"
 src = "/home/eng/work/pl1-cube/host-build/build_info.yml"
 as = "build-pinned/build_info.yml"
 
+[candidates.one]
+surface = "1.0"
+code = "origin/atlas-1.0"
+python = "/home/eng/embarch/embarch-atlas/.venv/bin/python"
+store = "/home/eng/work/pl1-cube/firmware/embarch/atlas"
+prompt = ["/home/eng/work/maps/pl1-cube-small.md"]
+blocking_hook = false
+
 [candidates.lean]
 label = "variant: four lookups, short descriptions"
 command = ["/home/eng/work/proto/.venv/bin/python", "-m", "proto.server", "--store", "{store}", "--repo", "{fw}"]
-env = {PYTHONPATH = "/home/eng/work/proto/src"}
+code = "search/index-cache"
+env = {PYTHONPATH = "{code}/src"}
 store = "/home/eng/work/stores/pl1-cube-v3"
 tools = ["about", "trace", "pin", "part"]
 descriptions = "short"

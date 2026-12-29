@@ -423,6 +423,8 @@ def after_load(ad: Path, store: Path, repo: Path) -> str:
     except (OSError, ValueError, SystemExit) as e:
         log(f"no index was left for the next server: {e}")
     cache.prune(held, KEEP_CACHED, KEEP * 2)
+    from . import steer
+    steer.write_boundary(store, repo)
     return said
 
 

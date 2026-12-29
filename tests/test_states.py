@@ -187,9 +187,8 @@ def test_a_project_with_no_build_is_served_for_its_hardware(kelp):
     assert [p.name for p in stores_mod.store_dirs(kelp["atlas"] / "states").values()] == [loaded.name]
 
 
-def test_a_server_that_runs_takes_up_a_store_loaded_meanwhile(kelp, monkeypatch):
+def test_a_server_that_runs_takes_up_a_store_loaded_meanwhile(kelp):
     folder = kelp["atlas"] / "states"
-    monkeypatch.setattr(stores_mod, "head_of", lambda repo: stores_mod.now(folder, repo))       # the line serve/server.py is to take
     load(kelp)
     s = server.Server(folder, kelp["fw"])
     assert "fresh" in s.call("fw", SAMPLE)[0]
@@ -197,7 +196,7 @@ def test_a_server_that_runs_takes_up_a_store_loaded_meanwhile(kelp, monkeypatch)
     assert f"stale({CONF})" in s.call("fw", SAMPLE)[0]
     load(kelp)
     text = s.call("fw", SAMPLE)[0]
-    assert "750" in text and "fresh" in text and "stale(" not in text
+    assert "=750" in text and "fresh" in text and "stale(" not in text
 
 
 def test_a_load_that_fails_says_why_to_the_next_question(kelp, capsys):
@@ -223,10 +222,10 @@ def session(p: dict) -> str:
 
 def test_gate_d10_edit_ask_build_ask(kelp):
     run(kelp, "load", "--build-dir", str(z.bench(kelp)))
-    assert "500" in session(kelp) and "stale(" not in session(kelp)
+    assert "=500" in session(kelp) and "stale(" not in session(kelp)
     edit(kelp, 750)
     before = session(kelp)
-    assert "500" in before and f"stale({CONF})" in before
+    assert "=500" in before and f"stale({CONF})" in before
     run(kelp, "load", "--build-dir", str(z.bench(kelp)))
     after = session(kelp)
-    assert "750" in after and "500" not in after and "stale(" not in after
+    assert "=750" in after and "=500" not in after and "stale(" not in after

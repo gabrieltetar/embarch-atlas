@@ -47,9 +47,9 @@ workspace for the builds.
 
 The skills and the two hooks ship as a Claude Code plugin, `plugin/`, listed in the EmbArch marketplace
 (`claude plugin install embarch-atlas@embarch`, which `embarch setup` runs in each Claude login it is told
-about). Its hand-read hook calls `embarch-atlas hand-read-hook` from `PATH`; its hand-build rule,
-`plugin/rules/block-hand-firmware-build.md` with its cases beside it, runs on every Bash call through the
-suite's rule engine, `embarch-api hook`, also from `PATH`. A skill copy an earlier
+about). Its hook calls `embarch-atlas hand-read-hook` from `PATH` before each tool call: a read the atlas answers
+is denied once, with the lookup to make, and a firmware build or flash by hand is denied every time, by the rules
+in `plugin/rules/` with their cases beside them (`embarch-atlas bypass` says what it did). A skill copy an earlier
 `install.py` left in the login's `skills/` folder shows in `--check`; `./install.py --remove-skill-copies`
 deletes it.
 

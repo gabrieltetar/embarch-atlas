@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Iterator, Mapping
+from typing import Any, Iterator, Mapping
 
 from ..factstore import store as st
+from ..factstore import vocab
 from .stores import State
 
 KINDS = tuple(st.contract()["kinds"])
 ADDRESS = re.compile(r"^(" + "|".join(KINDS) + r"):\S+$")
+NAMED = re.compile(r"(?<![\w:/%.-])(?:" + "|".join(KINDS) + r"):(?:(?!,(?:" + "|".join(KINDS) + r"):)[A-Za-z0-9_.+/$,@%:#!>~-])+")
 NAME_FIELDS = ("name", "ref", "path", "callee", "target", "param", "pin", "signal", "on")
 LIST_NAME_FIELDS = ("labels", "mpn", "compatible")
-TEXT_FIELDS = ("text", "function", "conditions", "why", "purpose", "reason", "standard", "cond", "value", "expr", "driver")
-SKIP_REF_FIELDS = ("a", "kind", "plane", "status", "prov", "scope", "cites", "deps", "imported", "basis")
 
 
 def unesc(text: str) -> str:
@@ -90,6 +90,7 @@ class Index:
     def __init__(self, state: State):
         self.state = state
         self._mcu: list[str] | None = None
+        self._claims: dict[str, list[tuple[str, dict, str]]] = {}
         self.names: dict[str, set[str]] = {}
         self.refs: dict[str, list[tuple[str, dict]]] = {}
         self.text: list[tuple[dict, str]] = []
@@ -130,6 +131,27 @@ class Index:
                 out.append(f)
         return out
 
+    def claims_at(self, address: str) -> list[tuple[str, dict, str]]:
+        """Every claim that holds an address: the relation read from it (a predicate or its inverse), the fact that states it, the other end."""
+        if address in self._claims:
+            return self._claims[address]
+        stating = {id(f): f for f in [*self.state.all(address), *(f for _, f in self.refs.get(address, []))]}
+        out = []
+        for f in stating.values():
+            for c in vocab.claims(f):
+                if c.subject == address:
+                    out.append((c.predicate, f, c.object))
+                elif c.object == address:
+                    out.append((vocab.predicates()[c.predicate]["inverse"], f, c.subject))
+        order = {p: n for n, p in enumerate(vocab.predicates())}
+        backward = {p["inverse"]: order[name] for name, p in vocab.predicates().items()}
+        self._claims[address] = sorted(out, key=lambda r: order.get(r[0], backward.get(r[0], 0)))
+        return self._claims[address]
+
+    def linked(self, address: str, step: str, kind: str | None = None) -> list[tuple[dict, str]]:
+        """One step along a predicate or an inverse: the fact that states each claim, and the address it leads to."""
+        return [(f, other) for name, f, other in self.claims_at(address) if name == step and (kind is None or st.kind_of(other) == kind)]
+
     def by_kind(self, kind: str) -> list[dict]:
         return self.state.by_kind.get(kind, [])
 
@@ -139,10 +161,11 @@ class Index:
             return self.type_names[t]
         if t.startswith("type:") and t in {x.lower() for x in self.types}:
             return next(x for x in self.types if x.lower() == t)
-        for n, a in sorted(self.type_names.items(), key=lambda kv: -len(kv[0])):
-            if len(n) >= 4 and (t.startswith(n) or n.startswith(t) and len(t) >= 5):
-                return a
-        return None
+        longest = max((n for n in self.type_names if len(n) >= 4 and t.startswith(n)), key=len, default=None)
+        if longest:
+            return self.type_names[longest]
+        begun = {a for n, a in self.type_names.items() if len(t) >= 5 and n.startswith(t)}
+        return begun.pop() if len(begun) == 1 else None         # a beginning that two types share names neither
 
     def mcu_parts(self) -> list[str]:
         if self._mcu is None:
@@ -150,23 +173,22 @@ class Index:
             self._mcu = sorted({i["part"] for i in imgs if i.get("part")})
         return self._mcu
 
+    def chip_of(self, part: str) -> str | None:
+        """The chip of an MCU part: what the part states, else what its image was built for."""
+        if part not in self.mcu_parts():
+            return None
+        stated = ((self.state.get(part) or {}).get("v") or {}).get("chip")
+        built = {i["chip"] for i in self.state.primary.manifest["images"] if i.get("part") == part and i.get("chip")}
+        return stated or (built.pop() if len(built) == 1 else None)
+
     def chips(self) -> list[str]:
         return sorted(f["a"] for f in self.by_kind("chip"))
 
 
-def addresses_in(text: str) -> list[str]:
-    return [t for t in re.split(r"[\s,]+", text) if ADDRESS.match(t)]
+def addresses(text: str) -> list[str]:
+    """The addresses a printed line names, each once. A comma parts two of them, though a name may hold one."""
+    return list(dict.fromkeys(m.group(0).rstrip(".,:") for m in NAMED.finditer(text) if not m.group(0).endswith("...")))
 
 
 def is_address(text: str) -> bool:
     return bool(ADDRESS.match(text.strip()))
-
-
-def flatten(rows: Iterable[Iterable[dict]]) -> list[dict]:
-    out, seen = [], set()
-    for group in rows:
-        for f in group:
-            if id(f) not in seen:
-                seen.add(id(f))
-                out.append(f)
-    return out

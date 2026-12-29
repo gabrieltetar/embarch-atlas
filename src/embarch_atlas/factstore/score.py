@@ -13,7 +13,7 @@ SCHEMA = 2
 NEED_RESULTS = ("held", "held-proposed", "gap", "missing", "outside", "no-probe", "unrouted")
 CASE_RESULTS = ("raised-rule", "raised-bridge", "comparable", "one-side", "no-side", "outside", "no-probe", "unrouted")
 USE_COUNTS = ("slots", "read", "inferred", "confirmed", "gap", "absent", "na")
-COST_FIELDS = ("seconds", "tokens", "llm_calls")
+COST_FIELDS = ("seconds", "tokens", "llm_calls", "usd")
 SHORT_UNDER = "0.8"
 SHORT_PERCENT = 80
 Loader = Callable[[str], st.Store]
@@ -273,6 +273,7 @@ def short_cell(s: Mapping[str, Any]) -> str:
 
 def cost_cell(c: Mapping[str, Any]) -> str:
     said = "not measured" if c["seconds"] is None else f"{c['seconds']} s, {c['tokens']} tokens"
+    said += f", ${c['usd']:.2f}" if c["usd"] is not None else ""
     return said + (f"; imported, not measured: {', '.join(c['imported'])}" if c["imported"] else "")
 
 

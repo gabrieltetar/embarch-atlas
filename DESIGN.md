@@ -63,8 +63,8 @@ All four call the `embarch-atlas` CLI for every deterministic step, and a sessio
 atlas" said in a session starts `atlas-update` rather than the session following its steps by hand. The flag is
 all-or-nothing, so a session may also start one on its own judgement, a trade-off the owner accepted. Most bumps
 need no skill at all once `hook install` is on ("Bumping when HEAD moves"). `atlas-use` is the one skill an agent
-loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the hand-read
-hook and the hand-build rule; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
+loads for every hardware question. They ship in the repo's Claude Code plugin, `plugin/skills/`, with the
+blocking hook and its hand-build rules; `embarch setup` installs the plugin per login, and `install.py` no longer copies them.
 
 `atlas-build` step 6c and `atlas-update` step 6c carry the product story: the LLM drafts it from `story worklist`, every
 claim cited, and the session puts the question round to the engineer four at a time; **an LLM agent relays a question
@@ -1785,11 +1785,11 @@ Pure functions from a question and the agent's answer block to `correct`, `wrong
 
 Every arm gets the same shared system prompt (`prompts/system.md`): the role, where the documents and `build-pinned/` are, the rules (answer from the sources, cite, `unknown` when they do not say, `none` when the thing does not exist, never from memory) and the answer block. Arms B and C append `prompts/atlas.md` filled with the pinned atlas's `MAP.md` and the `atlas-use` skill text, verbatim: what a real session in that repo gets, injected rather than discovered so the run does not depend on which memory files a stripped session loads. The question sent is the row's `q`, and for a `map` question one more sentence naming the keys `items` must carry (`Give items as an object with exactly these keys: …`): the answer contract asks for the keys a question names, and twenty of the first client set's twenty-eight map questions name the quantities without the keys. Every record carries the sha256 of the text sent, and a final run whose text differs from today's is stale and runs again. The agent ends with one fenced JSON block, fields `answer`, `items`, `value`, `unit`, `confidence` (`high` defined as "I would change the code on this without checking further"), `cites`, `label` (the provenance of the atlas fact the answer rests on, or null) and `basis`. The extractor takes the **last** fenced block tagged `json` or untagged; none, a last block that is not JSON, or one without `answer` is `invalid: no-answer`. A `structured_output` object in the result event, when the run asked for one, is read first.
 
-Per-run classes: the verdict (`correct`, `wrong`, `abstained`, `invalid`); **wrong and confident** (wrong with `confidence: high`); **wrong under a trusted label** (wrong, with a label of `deterministic`, `llm-verified`, `engineer-confirmed` or `engineer-declared` that a lookup result in the transcript really printed; a label no lookup printed is flagged `label_unseen`, and counts here only for a candidate whose labels come from files, `labels_from = "files"` in `scripts/agenteval/README.md`); **unknown when unknown** (correct on an `unknown` or `none` question).
+Per-run classes: the verdict (`correct`, `wrong`, `abstained`, `invalid`); **wrong and confident** (wrong with `confidence: high`); **wrong under a trusted label** (wrong, with a label of `deterministic`, `llm-verified`, `engineer-confirmed` or `engineer-declared` computed from the run's stream by `label.py`; the label the agent wrote is not read); **unknown when unknown** (correct on an `unknown` or `none` question).
 
 ### The stream and its metrics (`agenteval/metrics.py`, `agenteval/byhand.py`)
 
-A run's `stream-json` output is parsed into the `init` event (tools, MCP servers and their status, CLI version), every tool call paired with its result, the assistant text, the `rate_limit_event`s and the `result` event. Per run: tool calls by tool; **atlas lookups** (an `mcp__embarch-atlas__*` call, or a shell call to `embarch-atlas … q`); **by-hand reads**, one per kind a call touches: `pdf` (a `Read` of a PDF, or `pdftotext`, `pdftoppm`, `pdfimages`, `mutool`), `netlist` (`netlist.json`, `bom.json`), `config` (`.config`), `dts` (`zephyr.dts`), from a `Read`, a `Grep` path, or a shell reader (`grep`, `cat`, `sed`, `jq` …) naming the file; tokens (input, output, cache write, cache read) and `total_cost_usd` from the result event, cost per model from its `modelUsage`; duration, API duration, turns; the main model (the costliest in `modelUsage`, recorded per run because an alias can move); the provenance labels the lookup results printed, for the trusted-label cross-check; and the quota, the highest `utilization` among the `rate_limit_event` windows, with `rejected` or an API status 429 read as a rate limit. The **bypass rate** is by-hand reads over by-hand reads plus lookups.
+A run's `stream-json` output is parsed into the `init` event (tools, MCP servers and their status, CLI version), every tool call paired with its result, the assistant text, the `rate_limit_event`s and the `result` event. Per run: tool calls by tool; **atlas lookups** (an `mcp__embarch-atlas__*` call, or a shell call to `embarch-atlas … q`); **by-hand reads**, one per kind a call touches: `pdf` (a `Read` of a PDF, or `pdftotext`, `pdftoppm`, `pdfimages`, `mutool`), `netlist` (`netlist.json`, `bom.json`), `config` (`.config`), `dts` (`zephyr.dts`), from a `Read`, a `Grep` path, or a shell reader (`grep`, `cat`, `sed`, `jq` …) naming the file; tokens (input, output, cache write, cache read) and `total_cost_usd` from the result event, cost per model from its `modelUsage`; duration, API duration, turns; the main model (the costliest in `modelUsage`, recorded per run because an alias can move); and the quota, the `utilization` of the week and the highest among the shorter windows of the `rate_limit_event`s, with `rejected` or an API status 429 read as a rate limit. The **bypass rate** is by-hand reads over by-hand reads plus lookups.
 
 ### The per-run sandbox (`agenteval/sandbox.py`)
 
@@ -1805,9 +1805,9 @@ A local TOML names the golden set, the results folder (outside every repository)
 
 One run is one question, one arm, one model, one repeat, one fresh session: `claude -p --model <alias> --output-format stream-json --verbose --setting-sources "" --strict-mcp-config --mcp-config <JSON> --tools Read,Grep,Glob,Bash --allowedTools <the four, plus mcp__embarch-atlas for B and C> --permission-mode dontAsk --disable-slash-commands --system-prompt <text> --max-budget-usd <cap> --no-session-persistence`, the question on stdin, the stream to the run's folder. The MCP configuration and the prompt are passed inline, since the results folder is hidden inside the sandbox; the server entry is `<python> -m embarch_atlas.cli --atlas-dir <the view's atlas> mcp --no-live --atlas <id>` with `alwaysLoad`. `--json-schema` with the answer schema is added under `answer_mode = "schema"`; the default is the fenced block, because structured output is a tool the model must call and whether the CLI offers it beside `--tools` has not been measured. Before anything runs, `claude --help` must list every flag the command uses (`--system-prompt-file` exists but is not listed, so the prompt is passed as text). The environment drops the parent session's `CLAUDECODE` and `CLAUDE_CODE_*` variables and sets `CLAUDE_CONFIG_DIR` when the TOML names a login.
 
-`run --dry-run` writes the per-arm system prompts under `results/prompts/` and prints, per arm and model, the exact command (the prompt as `"$(cat <file>)"`), the sandbox plan (repository and commit, template, atlas, read-only folders, every hidden path, `/tmp`), the plan's size, the estimated cost per model and for the judge (the design's $0.35 a run on Opus and $0.18 on Sonnet, range half to double), the wall time, and every refusal; it starts no session. `probe` starts each arm's sandbox with a probe in place of the agent and checks, with no model call: the real uid, the repository as working folder, HEAD at the pinned commit, `CLAUDE.local.md` and `.mcp.json` absent, the atlas present only where the arm has it, `build-pinned/` complete, the documents visible and read-only, every hidden folder and file empty, a write landing in the run's layer, the real folders' modification times unchanged, the atlas MCP server listing its lookups and no live tool, and a PID namespace of its own.
+`run --dry-run` writes the per-arm system prompts under `results/prompts/` and prints, per arm and model, the exact command (the prompt as `"$(cat <file>)"`), the sandbox plan (repository and commit, template, atlas, read-only folders, every hidden path, `/tmp`), the plan's size, the estimated cost of the runs left, per arm and model from the stored averages (without a stored run, $0.35 on Opus and $0.18 on Sonnet) and for the judge, the wall time, and every refusal; it starts no session. `probe` starts each arm's sandbox with a probe in place of the agent and checks, with no model call: the real uid, the repository as working folder, HEAD at the pinned commit, `CLAUDE.local.md` and `.mcp.json` absent, the atlas present only where the arm has it, `build-pinned/` complete, the documents visible and read-only, every hidden folder and file empty, a write landing in the run's layer, the real folders' modification times unchanged, the atlas MCP server listing its lookups and no live tool, and a PID namespace of its own.
 
-The runs are interleaved in a seeded random order and run three at a time. **Limits**: the wall time (SIGKILL to the process group, which takes the namespace with it) and the spend cap per run. **Validity**, in order: a rate limit in the stream (`rejected`, or status 429) is `rate-limited`, is not an attempt, and stops the runner; an escape; a timeout; no result event (`harness`); the result's subtype (`budget`, `turns`, `api-error`); an atlas arm whose MCP server is not `connected`, or arm A offered an MCP tool (`mcp-missing`, `harness`); no answer block. An invalid run is rerun once; the second failure is final, `wrong` for a timeout, spend cap, turn limit or missing answer (the agent failed), `invalid` for an escape, an API error or a harness failure. **Quota**: every run's own `rate_limit_event` gives the login's use; at the TOML's `quota_stop` (80 %) no new run starts and the runner exits 3. **Resume**: `runs.jsonl` is append-only, one record per attempt, and a restart skips every run id with a final record. A record holds the run id, attempt, status and cause, verdict and reason, the answer block, the final text, the metrics, the escapes, the files in the run's layer, the golden set's and the system prompt's sha256 and the sandbox mode.
+The runs are interleaved in a seeded random order and run three at a time. **Limits**: the wall time (SIGKILL to the process group, which takes the namespace with it) and the spend cap per run. **Validity**, in order: a rate limit in the stream (`rejected`, or status 429) is `rate-limited`, is not an attempt, and stops the runner; an escape; a timeout; no result event (`harness`); the result's subtype (`budget`, `turns`, `api-error`); an atlas arm whose MCP server is not `connected`, or arm A offered an MCP tool (`mcp-missing`, `harness`); no answer block. An invalid run is rerun once; the second failure is final, `wrong` for a timeout, spend cap, turn limit or missing answer (the agent failed), `invalid` for an escape, an API error or a harness failure. **Quota**: every run's own `rate_limit_event` gives the login's use; at the TOML's `quota_stop` (80 % of a window shorter than a week), at `week_stop` or at the dollar stop (`agenteval/guard.py`) no new run starts and the runner exits 3. **Resume**: `runs.jsonl` is append-only, one record per attempt, and a restart skips every run id with a final record. A record holds the run id, attempt, status and cause, verdict and reason, the answer block, the final text, the metrics, the escapes, the files in the run's layer, the golden set's and the system prompt's sha256 and the sandbox mode.
 
 ### Grading after the run and the report (`agenteval/report.py`)
 
@@ -4119,6 +4119,36 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### The surface (`serve/`)
+
+The server lists six lookups: `about`, `net`, `fw`, `code`, `search`, `findings`. `about` takes any address, so every fact the state holds
+can be reached. `tools.py` holds what the agent reads on every turn, and `tests/test_serve_budget.py` holds its size: it may only shrink.
+`tests/test_serve_golden.py` compares the replies on synthetic stores with those of the variant that won the design search, and gives a
+reason for each line that differs.
+
+**A reply** is its rows, twelve a page; `absent:` lines; its walks and signal crossings; one end (`answered`, `in part: <the hop that
+failed>`, `not covered`); and one footer line. An end that is not `answered` goes in the miss log.
+
+**A walk** is a row of `serve/data/walks.toml`: a question, and the steps its answer may take, each a predicate or the inverse of one.
+`walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
+hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
+`switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
+supply role or voltage for. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
+
+**A pad and its datasheet pin** are joined in one place, `pins.record_of`, for every lookup, walk and crossing. The names must agree, case
+and the usual marks aside (`nCS`, `CS#`, `SDO` of `SDO/SA0`), and so must the number where the record gives one: the store holds no
+package, so another number may be another pin's. A pad without a name goes by number only when the records number one package. The
+datasheet's words are a row of their own, never part of the pad's row. A row that does carry text from other facts takes the weakest
+provenance of all of them.
+
+**An argument the lookup does not take** is refused in one line that names those it takes. **`unchecked:`** in the footer says how many
+roots could not be compared and the two that most of the printed facts rest on; it is left out when none does.
+
+**The printed record.** Nobody asks the agent for a label. The server writes what each reply printed to `session/printed/<id>.json` beside
+the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names
+is a `hop`, with the weaker of its own provenance and the line's. When the record cannot be written, the footer says `no record` and the
+reply still comes. Nothing removes old records.
+
 ### Firmware states (`states.py`)
 
 `<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or
@@ -4206,6 +4236,52 @@ engineer sees it, the agent does not, and it starts no turn.
 A stored run has its label from `label.transcript(lines, atlas_dir)`, or None when its last turn made no atlas call. A reply without a
 record is read back from its text, so runs stored before the records can be graded. The session file Claude Code keeps leaves out what
 subagents did; the output of `--output-format stream-json` has it.
+
+### The blocking hook (`steer.py`)
+
+The plugin runs `embarch-atlas hand-read-hook` before every read, search, shell command, web fetch, edit and lookup. A call the atlas
+answers is denied once, with the one lookup that answers it: `embarch-atlas: denied once; fw("CONFIG_X") answers this. A repeat passes.` The
+same call again passes and is logged as an override. Same means the same command, URL or arguments, by the same agent.
+
+| Denied | When |
+|---|---|
+| a schematic or datasheet PDF, read by hand or by script | a held fact cites it, and the file has the version the store read |
+| any document fetched from the web | a held fact cites it, and the URL ends in its file's or its part's name |
+| devicetree, `.conf` files, `.ioc` and init code, read or searched | the commit has a store, every file that states the fact is as built, and every name searched is held |
+| the compiled devicetree, `.config` and the ELF | the file is the build the store was made from; disassembly passes |
+| a firmware build or flash by hand | always, unless `EMBARCH_HAND_BUILD=1` is in the command, which is logged |
+
+- **Init code** is C where at least one line in ten of what is read states a binding fact: `pins.h` is, a driver is not. A search of a
+  folder counts only when its filter, or the folder, holds binding sources alone.
+- **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
+- **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
+- **After a miss**, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
+  the subject, or when the miss was the last lookup made and the file is of the kind it asked about. An older miss opens nothing else.
+- **Builds by hand**: the two rule files in `plugin/rules/` hold the pattern and the words. The hook reads them itself; the plugin calls no other program's
+  hook, because one that is missing would block every shell command. The suite's engine can read the same files. nRF5 SDK, STM32Cube and CMSIS builds are known by the `build`
+  command of the target in `atlas.toml`. It needs an atlas folder, not a store. The flash rule does not name the override, because the
+  suite's own bench rule refuses it.
+
+**What it costs.** It loads no store. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
+their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
+boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
+70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
+
+**The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a miss`, `not held`
+(a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
+
+### The harness (`scripts/agenteval/`)
+
+The gates are the spec's §5, kept as data in `gates.py`: `SPREAD` holds what counts as level per model for D1 and D3, `D2_CUT` the cut asked
+of each model, `PAIRED_MIN` the 50 paired runs under which a gate only reports. How to run it is in `scripts/agenteval/README.md`.
+
+- **D6 and D7** read `label.transcript` on the run's own stream and records (`runlabel.py`), so they measure the label the engineer sees.
+- **The 1.0 arm** (`surface = "1.0"` in a config) runs one commit's server and plugin hooks as they are, from a checkout of its own. An arm of
+  an older design runs its tagged commit the same way, so this tree keeps no switch for it.
+- **Before a paid run** each store served must pass its check, be at the sample's commit and answer one lookup. `guard.py` then asks before
+  every paid call: a stop in dollars that holds across restarts, and a stop on the login's weekly usage, which also stops when it cannot be read.
+- **Stored runs** are graded again for free (`regrade.py`), each changed verdict and trusted label with its reason. `suspects.py` groups the
+  wrong answers under a trusted label by question, to tell an atlas that misleads from an answer key to check.
 
 ## Not yet built (deliberately)
 
