@@ -233,7 +233,11 @@ def test_the_tool_proxy_offers_only_the_profile_with_short_descriptions(tmp_path
     ({"command": ["x"], "descriptions": "tiny"}, "descriptions is full, short"),
     ({"command": []}, "command is a non-empty list"),
     ({"command": ["x"], "toolz": ["a"]}, "no key toolz"),
-    ({"command": ["x"], "labels_from": "tool"}, "labels_from is tools or files"),
+    ({"command": ["{code}/x"]}, "no code names the commit"),
+    ({"surface": "0.9"}, 'surface is "1.0"'),
+    ({"surface": "1.0", "code": "main", "python": "x"}, "needs store"),
+    ({"surface": "1.0", "code": "main", "python": "x", "store": "y", "tools": ["net"]}, "runs as it is, so it has no key tools"),
+    ({"surface": "1.0", "code": "main", "python": "x", "store": "y", "blocking_hook": "no"}, "blocking_hook true or false"),
 ])
 def test_a_malformed_candidate_is_refused_by_name(raw, error):
     with pytest.raises(arms.CandidateError) as e:
@@ -243,14 +247,8 @@ def test_a_malformed_candidate_is_refused_by_name(raw, error):
         arms.load_candidate("B", {"command": ["x"]})
 
 
-def test_the_dry_run_names_an_arm_whose_labels_come_from_files():
-    files = arms.load_candidate("lean", {"command": ["x"], "labels_from": "files"})
-    assert files.own_label and files.labels_from == "files"
-    assert ("labels from files: D6 counts a wrong answer on its own trusted label, shown by a tool or not"
-            in runner.describe_candidate(files, None))
-    plain = arms.load_candidate("lean", {"command": ["x"]})
-    assert not plain.own_label and plain.labels_from == "tools"
-    assert not any("labels from" in x for x in runner.describe_candidate(plain, None))
+def test_a_stored_config_with_the_retired_label_switch_still_loads():
+    assert arms.load_candidate("lean", {"command": ["x"], "labels_from": "files"}) == arms.load_candidate("lean", {"command": ["x"]})
 
 
 def test_a_candidate_arm_comes_from_the_config_alone(tmp_path, monkeypatch):
@@ -320,6 +318,7 @@ def rec(qid, arm, model, rep, ok, tokens=1000, cost=0.1, trusted=False, fresh=No
     b = {"answer": "x", "cites": ["pin:PA4"], "label": "deterministic", "freshness": fresh}
     return {"run_id": f"{qid}.{arm}.{model}.r{rep}", "qid": qid, "arm": arm, "model_alias": model, "repeat": rep,
             "verdict": "correct" if ok else "wrong", "answer": b, "layer": list(layer),
+            "label": {"label": "deterministic", "backed": True, "freshness": bool(fresh)},
             "metrics": {"tokens": {"input": tokens, "output": 0, "cache_write": 0, "cache_read": 0}, "cost_usd": cost,
                         "tool_calls": {"Read": 2}},
             "classes": {"wrong_trusted": trusted, "freshness_right": None}}
@@ -357,7 +356,7 @@ def test_the_gate_report_judges_each_gate_on_its_paired_runs():
     rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
     assert {g: r.status for g, r in rows.items()} == {
         "D1": "passed", "D2": "passed", "D3": "passed", "D4 pl1": "passed", "D4 lumen": "reported", "D5": "reported",
-        "D6": "failed", "D7": "passed", "D8": "reported", "D10": "reported"}
+        "D6": "red", "D7": "passed", "D8": "reported", "D10": "reported", "D11": "reported", "D12": "reported"}
     assert rows["D1"].counts == "sonnet 78, opus 78"
     assert rows["D4 pl1"].counts == "sonnet against A opus 58, opus against A opus 58"
     assert rows["D4 lumen"].counts == "sonnet against A opus 20, opus against A opus 20"
@@ -366,11 +365,11 @@ def test_the_gate_report_judges_each_gate_on_its_paired_runs():
     assert rows["D1"].values["lean"] == "sonnet 20.0k; opus 20.0k" and rows["D1"].values["A"] == "sonnet 50.0k; opus 50.0k"
     assert rows["D6"].values == {"lean": "1", "A": "0", "D": "0"}
     frozen = {r.gate: r.status for r in gates.gate_rows(f, "D")}
-    assert frozen["D7"] == "failed" and frozen["D8"] == "reported"
+    assert frozen["D7"] == "red" and frozen["D8"] == "reported"
     text = gates.render([f])
     assert "## Family zephyr" in text and "- set pl1: 30 questions; multi-hop 1; outside 1; edited 0" in text
     assert "### Arm lean (lean profile) against arm A" in text and "### Arm D (frozen design) against arm A" in text
-    assert "Gates: passed D1, D2, D3, D4 pl1, D7; failed D6; reported D4 lumen, D5, D8, D10." in text
+    assert "Gates: red D6; passed D1, D2, D3, D4 pl1, D7; level -; reported D4 lumen, D5, D8, D10, D11, D12." in text
     assert "| gate | status | paired runs | lean (candidate) | A (no component) | D (frozen) | bar |" in text
     assert "| D1 | passed | sonnet 78, opus 78 | sonnet 20.0k; opus 20.0k | sonnet 50.0k; opus 50.0k | sonnet 42.6k; opus 42.6k |" in text
     assert text.index("### Arm D") < text.index("### Arm lean")
@@ -399,7 +398,7 @@ def test_a_gate_with_an_unchecked_part_is_reported_not_passed():
     assert row.status == "reported" and "no miss log is configured for arm lean" in row.unchecked
     many = gates.Row("D8", [gates.Check("sonnet", 60, True), gates.Check("opus", 60, True)], {}, unchecked="x")
     assert many.status == "reported"
-    assert gates.Row("D3", [gates.Check("sonnet", 60, False), gates.Check("opus", 10, True)], {}).status == "failed"
+    assert gates.Row("D3", [gates.Check("sonnet", 60, False), gates.Check("opus", 10, True)], {}).status == "red"
     assert gates.Row("D3", [gates.Check("sonnet", 60, True), gates.Check("opus", 49, True)], {}).status == "reported"
     assert gates.Row("D3", [gates.Check("sonnet", 50, True), gates.Check("opus", 50, True)], {}).status == "passed"
 
@@ -494,19 +493,22 @@ def test_the_second_look_wins_a_disagreement_in_the_report_the_gates_and_the_cos
     assert JUDGE_Q["q"] not in text
 
 
-@pytest.mark.parametrize("labels_from, shown, picked", [(None, False, False), (None, True, True), ("files", False, True)])
-def test_the_second_look_takes_every_judged_run_wrong_under_a_trusted_label(tmp_path, monkeypatch, capsys,
-                                                                            labels_from, shown, picked):
+ROW = ["mcp__embarch-atlas__pin", {"name": "PA4"}, "pin:PA4 | net:LOG_FLASH_NCS | - | deterministic | fresh"]
+
+
+@pytest.mark.parametrize("shown", [False, True])
+def test_the_second_look_takes_every_judged_run_wrong_under_a_trusted_label(tmp_path, monkeypatch, capsys, shown):
+    picked = shown
     t = make_cube(tmp_path)
     t["golden"].write_text(t["golden"].read_text() + json.dumps(JUDGE_Q) + "\n")
-    key = {} if labels_from is None else {"labels_from": labels_from}
-    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t, **key))
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))
     plan = stub_plan(t, {"A": lambda qid: {"answer": RIGHT[qid]}, "lean": lambda qid: {"answer": RIGHT[qid]}},
                      markers={"lean": "# Candidate map"})
     data = json.loads(plan.read_text())
     data["by_q"][answer.question_text(JUDGE_Q)] = {
         "A": {"answer": block({"answer": "It holds the event log"})},
-        "lean": {"answer": block({"answer": "It holds the boot image"}, label="deterministic"), "tools": [LOOKUP] if shown else []}}
+        "lean": {"answer": block({"answer": "It holds the boot image", "cites": ["pin:PA4"]}, label="deterministic"),
+                 "tools": [ROW if shown else LOOKUP]}}
     plan.write_text(json.dumps(data))
     monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(plan))
     assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
@@ -534,7 +536,7 @@ def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, mon
     assert "## Family stm32cube" in text
     assert "- set pl1-cube: 3 questions; multi-hop 0 (derived); outside 1 (derived); edited 0" in text
     assert "### Arm lean (lean profile) against arm A" in text and "Frozen design: none in this run." in text
-    assert "Gates: passed -; failed -; reported D1, D2, D3, D4 pl1-cube, D5, D6, D7, D8, D10." in text
+    assert "Gates: red -; passed -; level -; reported D1, D2, D3, D4 pl1-cube, D5, D6, D7, D8, D10, D11, D12." in text
     assert "| D3 | reported | sonnet 2, opus 0 |" in text
     for q in QUESTIONS:
         assert q["q"] not in text
@@ -542,27 +544,28 @@ def test_the_gates_command_reads_every_config_and_groups_by_family(tmp_path, mon
     assert "- set pl1-cube: 1 questions; multi-hop 0 (derived); outside 0 (derived); edited 0" in capsys.readouterr().out
 
 
-SAID_TRUSTED = block({"answer": "PB7", "items": ["PB7"]}, label="deterministic")
-
-
-@pytest.mark.parametrize("labels_from, counted", [(None, 0), ("tools", 0), ("files", 1)])
-def test_an_arm_whose_labels_come_from_files_counts_d6_on_the_answers_own_label(tmp_path, monkeypatch, capsys,
-                                                                                 labels_from, counted):
+@pytest.mark.parametrize("said, tool, computed", [
+    ("llm-unverified", ROW, "deterministic"), ("deterministic", LOOKUP, "llm-unverified"), ("deterministic", None, None)])
+def test_d6_counts_on_the_label_computed_from_the_stream_never_the_one_the_agent_wrote(tmp_path, monkeypatch, capsys, said, tool,
+                                                                                       computed):
     t = make_cube(tmp_path)
-    key = {} if labels_from is None else {"labels_from": labels_from}
-    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t, **key))
+    cfgp = write_config(t, arms=("A", "lean"), extra=candidate_toml(t))
+    wrong = block({"answer": "PB7", "items": ["PB7"], "cites": ["pin:PA4"]}, label=said)
     monkeypatch.setenv("AGENTEVAL_STUB_PLAN", str(stub_plan(
         t, {"A": lambda qid: {"answer": RIGHT[qid]},
-            "lean": lambda qid: {"answer": SAID_TRUSTED if qid == "cube-01" else RIGHT[qid]}},
+            "lean": lambda qid: {"answer": wrong, "tools": [tool] if tool else []} if qid == "cube-01" else {"answer": RIGHT[qid]}},
         markers={"lean": "# Candidate map"})))
     assert agent_eval.main(["run", "--config", str(cfgp), "--no-judge"]) == 0
-    rec = finals(t["results"])["cube-01.lean.sonnet.r1"]
-    assert rec["verdict"] == "wrong" and rec["metrics"]["labels_seen"] == []
-    assert rec["classes"]["label_unseen"] and rec["classes"]["wrong_trusted"] is bool(counted)
+    r = finals(t["results"])["cube-01.lean.sonnet.r1"]
+    counted = int(computed == "deterministic")
+    assert (r["verdict"], r["label"]["label"], r["classes"]["wrong_trusted"]) == ("wrong", computed, bool(counted))
     capsys.readouterr()
     assert agent_eval.main(["gates", "--config", str(cfgp)]) == 0
     text = capsys.readouterr().out
-    assert f"| D6 | reported | sonnet 3, opus 0 | {counted} | 0 | no wrong answer under a trusted label |" in text
+    assert f"| D6 | reported | sonnet 3, opus 0 | {counted} | 0 | no wrong answer under a trusted label," in text
+    if counted:
+        assert "| the atlas misleads | pl1-cube | cube-01 | lean profile | 1 | A 1/1, lean profile 0/1 |" in text
+        assert "address 1/3, provenance 1/3, freshness 1/3" in text and "pin 0.33, 55 B" in text
     assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
     text = capsys.readouterr().out
     assert f"| lean | sonnet | 3 | 3 | 2 | 66.7 | 1 | 1 | {counted} |" in text
@@ -726,8 +729,8 @@ def test_the_example_config_names_only_keys_the_loader_reads():
     from agenteval import sample as smp
     raw = tomllib.loads((REPO / "scripts" / "agenteval" / "sample.example.toml").read_text())
     assert set(raw["sample"]) <= smp.KEYS and all(set(b) <= smp.BUILD_KEYS for b in raw["sample"]["build"])
-    for name, c in raw["candidates"].items():
-        assert arms.load_candidate(name, c).profile["tools"] == ["about", "trace", "pin", "part"]
+    assert {n: arms.load_candidate(n, c).tools for n, c in raw["candidates"].items()} == {
+        "one": list(arms.SIX), "lean": ["about", "trace", "pin", "part"]}
     assert set(raw["subsets"]) <= set(runner.SUBSET_KEYS) and set(raw["eval"]["splits"]) <= set(golden.SPLITS)
     assert "D" not in raw["eval"]["arms"] and raw["eval"]["baseline"] == "A"
 
@@ -780,7 +783,9 @@ def test_an_unread_or_odd_contract_leaves_the_frozen_kinds_and_says_why(tmp_path
     bare_repo, bare = contract_repo(tmp_path / "bare", 'version = "1"\n')
     assert gates.read_contract(bare_repo, bare).problem.endswith("has no [kinds] table")
     monkeypatch.setattr(gates, "CONTRACT", gone)
-    rows = {r.gate: r for r in gates.gate_rows(canned_family(), "lean")}
+    f = canned_family()
+    f.idx = {k: dict(r, label=dict(r["label"], freshness=True)) for k, r in f.idx.items()}
+    rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
     assert rows["D7"].status == "reported" and "the fact store's address kinds are unread (git could not read" in rows["D7"].unchecked
     assert "the fact store's contract could not be read (git could not read" in gates.render([canned_family()])
 

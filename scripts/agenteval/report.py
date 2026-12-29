@@ -59,8 +59,10 @@ def load_judged(path: Path) -> dict[str, dict[str, dict]]:
 
 
 def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]],
-            judge_model: str, second_model: str | None = None, own_label_arms: frozenset[str] = frozenset(),
-            pins_for: Callable[[str], grade_mod.PinNets | None] | None = None) -> list[dict]:
+            judge_model: str, second_model: str | None = None,
+            pins_for: Callable[[str], grade_mod.PinNets | None] | None = None,
+            of_run: Callable[[dict], dict] | None = None, meaning: grade_mod.Meaning | None = None) -> list[dict]:
+    """Every final run graded again from what is stored. `of_run` reads a run's stream for its computed label and its lookups' bytes."""
     qby = gs.by_id()
     out = []
     for rid in sorted(records):
@@ -80,9 +82,11 @@ def regrade(records: dict[str, dict], gs: golden_mod.GoldenSet, judged: dict[str
                 if j is not first:
                     r["first_judge"] = first
             else:
-                r["verdict"] = grade_mod.grade(q, block, pins_for(r["arm"]) if pins_for else None).verdict
-            r["classes"] = ans.classes(q, r["verdict"], block, set(r["metrics"].get("labels_seen") or []), r.get("final_text"),
-                                       own_label=r["arm"] in own_label_arms)
+                g = grade_mod.grade(q, block, pins_for(r["arm"]) if pins_for else None, meaning)
+                r["verdict"], r["reason"] = g.verdict, g.reason
+        if of_run is not None:
+            r.update(of_run(r))
+        r["classes"] = ans.classes(q, r.get("verdict") or ans.INVALID, block, (r.get("label") or {}).get("label"), r.get("final_text"))
         r["kind"], r["difficulty"], r["leak"], r["type"] = q["kind"], q["difficulty"], q["leak"], q["type"]
         r["covered"] = golden_mod.covered(q)
         r["split"] = golden_mod.split_of(q)
@@ -298,15 +302,14 @@ def first_judgements(raw: list[dict], judged: dict[str, dict[str, dict]], judge_
 
 
 def first_wrong_trusted(finals: dict[str, dict], first: dict[str, dict], qby: dict[str, dict],
-                        own_label_arms: frozenset[str] = frozenset()) -> set[str]:
+                        of_run: Callable[[dict], dict]) -> set[str]:
     out = set()
     for rid, j in first.items():
         r = finals.get(rid)
         q = qby.get(r["qid"]) if r else None
         if q is None or r.get("status") != "valid":
             continue
-        c = ans.classes(q, j["verdict"], r.get("answer"), set((r.get("metrics") or {}).get("labels_seen") or []),
-                        r.get("final_text"), own_label=r["arm"] in own_label_arms)
+        c = ans.classes(q, j["verdict"], r.get("answer"), of_run(r)["label"]["label"])
         if c["wrong_trusted"]:
             out.add(rid)
     return out
@@ -366,7 +369,7 @@ def detail(runs: list[dict]) -> list[str]:
             continue
         b = r.get("answer") or {}
         text = json.dumps(b.get("answer"), ensure_ascii=False)[:80].replace("|", "/")
-        out.append(f"| {r['run_id']} | {verdict_cell(r)} | {b.get('confidence') or '-'} | {b.get('label') or '-'} | {text} | "
+        out.append(f"| {r['run_id']} | {verdict_cell(r)} | {b.get('confidence') or '-'} | {(r.get('label') or {}).get('label') or '-'} | {text} | "
                    f"{str(r.get('reason') or '-')[:60].replace('|', '/')} | {sum((r['metrics'].get('tool_calls') or {}).values())} | "
                    f"{r['metrics'].get('lookups') or 0} | {r['metrics'].get('by_hand') or 0} | {_cost(r):.3f} |")
     return out
@@ -375,13 +378,13 @@ def detail(runs: list[dict]) -> list[str]:
 def render(raw: list[dict], gs: golden_mod.GoldenSet, judged: dict[str, dict[str, dict]] | None = None,
            judge_model: str = "sonnet", local: bool = False, second: list[str] | None = None,
            splits: list[str] | None = None, second_model: str | None = None,
-           own_label_arms: frozenset[str] = frozenset(),
-           pins_for: Callable[[str], grade_mod.PinNets | None] | None = None) -> str:
+           pins_for: Callable[[str], grade_mod.PinNets | None] | None = None,
+           of_run: Callable[[dict], dict] | None = None, meaning: grade_mod.Meaning | None = None) -> str:
     if splits:
         keep = {q["id"] for q in gs.in_splits(splits)}
         raw = [r for r in raw if r.get("qid") in keep]
     finals = {r["run_id"]: r for r in raw if r.get("final")}
-    runs = regrade(finals, gs, judged or {}, judge_model, second_model, own_label_arms, pins_for)
+    runs = regrade(finals, gs, judged or {}, judge_model, second_model, pins_for, of_run, meaning)
     shas = sorted({r.get("golden_sha256") for r in raw if r.get("golden_sha256")})
     lines = ["# Agent eval report" + (" (local detail: holds answers, never publish)" if local else " (numbers and question ids only)"), ""]
     lines.append(f"Golden set sha256 `{gs.sha256}`, {len(gs.questions)} questions; graded now against it.")

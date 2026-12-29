@@ -7,11 +7,12 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from . import byhand
-from .answer import LABELS
 
-LABEL_WORD = {lab: re.compile(rf"(?<![\w-]){re.escape(lab)}(?![\w-])") for lab in LABELS}
 RATE_LIMIT_STATUS = 429
 CAPPED = "capped"
+JUDGED = ("correct", "wrong", "abstained")
+PAIRED_MIN = 50
+RED, PASSED, LEVEL, REPORTED = "red", "passed", "level", "reported"
 CAPS = ("timeout", "budget", "turns")
 FAMILIES = ("opus", "sonnet", "haiku", "fable")
 MODEL_TOKEN_FIELDS = {"input": "inputTokens", "output": "outputTokens", "cache_write": "cacheCreationInputTokens",
@@ -98,27 +99,21 @@ def parse(lines: Iterable[str]) -> Stream:
     return s
 
 
-def labels_seen(s: Stream, server: str = byhand.ATLAS_SERVER) -> set[str]:
-    out = set()
-    for tu in s.tool_uses:
-        if byhand.is_lookup(tu.name, tu.input, server):
-            out |= {lab for lab, rx in LABEL_WORD.items() if rx.search(tu.result)}
-    return out
+WEEK = re.compile(r"^seven_day")
 
 
-def quota(s: Stream) -> tuple[float | None, bool]:
-    used, rejected = None, False
+def quota(s: Stream) -> tuple[float | None, float | None, bool]:
+    """The highest share used of a window shorter than a week, of the week, and whether a call was rejected."""
+    short, week, rejected = [], [], False
     for info in s.rate_limits:
         windows = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
-        values = [w.get("utilization") for w in windows.values() if isinstance(w, dict)]
-        if isinstance(info.get("utilization"), (int, float)):
-            values.append(info["utilization"])
-        values = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
-        if values:
-            used = max(values + ([used] if used is not None else []))
-        if info.get("status") == "rejected":
-            rejected = True
-    return used, rejected
+        shares = [(n, w.get("utilization")) for n, w in windows.items() if isinstance(w, dict)]
+        shares.append((str(info.get("rateLimitType") or ""), info.get("utilization")))
+        for name, v in shares:
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                (week if WEEK.match(name) else short).append(float(v))
+        rejected = rejected or info.get("status") == "rejected"
+    return max(short, default=None), max(week, default=None), rejected
 
 
 def main_model(s: Stream) -> str | None:
@@ -134,15 +129,14 @@ def rate_limited(s: Stream) -> bool:
     r = s.result or {}
     if r.get("api_error_status") == RATE_LIMIT_STATUS:
         return True
-    _, rejected = quota(s)
-    return rejected
+    return quota(s)[2]
 
 
 def metrics(s: Stream, server: str = byhand.ATLAS_SERVER) -> dict:
     r = s.result or {}
     usage = r.get("usage") or {}
     t = byhand.tally(s.calls(), server)
-    used, rejected = quota(s)
+    used, week, rejected = quota(s)
     model_usage = r.get("modelUsage") or {}
     return {
         "tool_calls": dict(Counter(tu.name for tu in s.tool_uses)),
@@ -174,8 +168,8 @@ def metrics(s: Stream, server: str = byhand.ATLAS_SERVER) -> dict:
         "terminal_reason": r.get("terminal_reason"),
         "api_error_status": r.get("api_error_status"),
         "denials": len(r.get("permission_denials") or []),
-        "labels_seen": sorted(labels_seen(s, server)),
         "quota_used": used,
+        "quota_week": week,
         "quota_rejected": rejected,
         "bad_lines": s.bad_lines,
     }

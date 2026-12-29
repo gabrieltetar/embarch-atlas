@@ -12,7 +12,7 @@ from pathlib import Path
 from . import answer as ans
 from . import golden as golden_mod
 from .judge import Caller, _norm
-from .metrics import capped, family_of
+from .metrics import PAIRED_MIN, PASSED, RED, REPORTED, capped, family_of
 
 SIDES = ("design", "schematic", "firmware")
 KINDS = ("history", "document")
@@ -24,8 +24,6 @@ JOINER = "and"
 CASE_ID = re.compile(r"^(?P<sample>.+)-C\d+$")
 RAISED, MISSED, UNJUDGED, INVALID = "correct", "wrong", "unjudged", "invalid"
 GRADED = (RAISED, MISSED)
-CASE_MIN = 10
-REPORTED, PASSED, FAILED = "reported", "passed", "failed"
 JUDGE_VERSION = 1
 REQUEST = "Review this area of the board and its firmware for disagreements between its sources:\n\n{area}\n"
 FINDING_FIELDS = ("what", "sources", "confidence")
@@ -458,7 +456,7 @@ class Comparison:
 
     @property
     def counted(self) -> bool:
-        return self.cases >= CASE_MIN
+        return self.paired >= PAIRED_MIN
 
     @property
     def beats(self) -> bool:
@@ -470,7 +468,7 @@ class Comparison:
         if not gated:
             return "reported, " + ("beats" if self.beats else "does not beat")
         if not self.counted:
-            return f"reported (under {CASE_MIN} paired cases)"
+            return f"reported (under {PAIRED_MIN} paired runs)"
         return "beats" if self.beats else "does not beat"
 
 
@@ -531,19 +529,26 @@ class Family:
     def per_pair(self, arm: str) -> list[Comparison]:
         return [compare(self.runs, arm, a, {p}, m, p) for p in self.cross_pairs() for a in self.against(arm) for m in self.models]
 
+    def gap(self, arm: str) -> str:
+        """The part of the bar these runs cannot check, if any."""
+        if not self.cross_pairs():
+            return "no cross-side scored case"
+        if arm != self.frozen and (self.frozen is None or self.frozen not in self.arms):
+            return "no frozen design in this run, so the bar's second baseline cannot be checked"
+        return ""
+
     def status(self, arm: str) -> tuple[str, str]:
         if not self.cross_pairs():
-            return REPORTED, "no cross-side scored case"
+            return REPORTED, self.gap(arm)
         cs = self.comparisons(arm)
         lost = [c for c in cs if c.counted and not c.beats]
         if lost:
-            return FAILED, "; ".join(f"{c.model}: {c.raised} against {c.against}'s {c.raised_against} on {c.cases} paired "
-                                     f"cases" for c in lost)
+            return RED, "; ".join(f"{c.model}: {c.raised} against {c.against}'s {c.raised_against} on {c.paired} paired runs" for c in lost)
         thin = [c for c in cs if not c.counted]
-        if self.frozen is None or self.frozen not in self.arms:
-            return REPORTED, "no frozen design in this run, so the bar's second baseline cannot be checked"
+        if self.gap(arm):
+            return REPORTED, self.gap(arm)
         if thin:
-            return REPORTED, "; ".join(f"{c.model} against {c.against}: {c.cases} paired cases" for c in thin)
+            return REPORTED, "; ".join(f"{c.model} against {c.against}: {c.paired} paired runs" for c in thin)
         return PASSED, "beats " + " and ".join(self.against(arm)) + " on the cross-side cases pooled, each model"
 
 
@@ -645,8 +650,8 @@ def render(sets: list[CaseSet], local: bool = True, head: list[str] | None = Non
                f"The bar, per family and model: a component raises more cases than both baselines (no component and the "
                f"frozen design, in the same run) on the family's cross-side scored cases pooled (every pair but the "
                f"same-side ones), on the paired runs (one case, model and repeat graded in both arms), so the frozen design "
-               f"is compared on the cases where it ran. A pooled comparison holding fewer than {CASE_MIN} paired cases is "
-               f"reported, not passed or failed. The rows per pair, and every same-side pair, are reported only.")
+               f"is compared on the cases where it ran. A pooled comparison holding fewer than {PAIRED_MIN} paired runs is "
+               f"reported, not passed or red. The rows per pair, and every same-side pair, are reported only.")
     for s in sets:
         out.append("")
         out.append(f"- {s.name}: tasks {s.tasks_path or '-'} sha256 {s.tasks_sha256[:16] or '-'}, splits "

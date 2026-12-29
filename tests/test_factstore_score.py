@@ -181,3 +181,8 @@ def test_the_routing_command_writes_what_the_fixture_holds(tmp_path, capsys):
                          "--out", str(out)]) == 0
     assert out.read_bytes() == (INPUTS / "routing.jsonl").read_bytes()
     assert "12 routed, 1 unrouted" in capsys.readouterr().err
+
+
+def test_dollars_print_only_where_a_reader_recorded_them():
+    row = {"seconds": 1.0, "tokens": 5, "usd": None, "imported": []}
+    assert sc.cost_cell(row) == "1.0 s, 5 tokens" and sc.cost_cell({**row, "usd": 1.5}) == "1.0 s, 5 tokens, $1.50"

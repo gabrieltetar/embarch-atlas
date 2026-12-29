@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import sandbox as sbx
@@ -161,13 +164,16 @@ def allowed_tools(arm: Arm) -> list[str]:
 
 CANDIDATE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CANDIDATE_KEYS = {"label", "command", "env", "store", "tools", "descriptions", "instructions", "prompt", "hook",
-                  "preload", "server", "python", "miss_log", "labels_from"}
+                  "preload", "server", "python", "miss_log", "code"}
+RETIRED_KEYS = {"labels_from"}      # stored configs hold it; D6 reads the computed label whatever it says
+SURFACE = "1.0"
+SURFACE_KEYS = {"surface", "label", "code", "python", "store", "args", "prompt", "blocking_hook"}
+SIX = ("about", "net", "fw", "code", "search", "findings")
+STATES = "states"
 PROXY = Path(toolproxy.__file__).resolve()
-PLACEHOLDERS = ("{store}", "{fw}")
+PLACEHOLDERS = ("{store}", "{fw}", "{code}")
 LIST_TIMEOUT_S = 60
 PROTOCOL = "2025-06-18"
-LABELS_FROM_TOOLS, LABELS_FROM_FILES = "tools", "files"
-LABELS_FROM = (LABELS_FROM_TOOLS, LABELS_FROM_FILES)
 
 
 class CandidateError(ValueError):
@@ -190,11 +196,11 @@ class Candidate:
     server: str = SERVER
     python: Path = Path(sys.executable)
     miss_log: str | None = None
-    labels_from: str = LABELS_FROM_TOOLS
-
-    @property
-    def own_label(self) -> bool:
-        return self.labels_from == LABELS_FROM_FILES
+    code: str | None = None             # a git ref of this repository; `{code}` is its checkout
+    commit: str | None = None           # what `code` was when its checkout was made
+    surface: bool = False               # the 1.0 surface, as it is
+    blocking_hook: bool = True
+    hooks: dict | None = None           # the plugin's hooks, from the checkout
 
     @property
     def profile(self) -> dict:
@@ -208,7 +214,9 @@ def _expand(v: str) -> str:
 def load_candidate(name: str, raw: dict) -> Candidate:
     if name in ARMS or not CANDIDATE_NAME.match(name):
         raise CandidateError(f"candidate {name!r}: a name of letters, digits, - and _, and not a built-in arm")
-    extra = sorted(set(raw) - CANDIDATE_KEYS)
+    if "surface" in raw:
+        return load_surface(name, raw)
+    extra = sorted(set(raw) - CANDIDATE_KEYS - RETIRED_KEYS)
     if extra:
         raise CandidateError(f"candidate {name}: no key {', '.join(extra)}")
     cmd = raw.get("command")
@@ -232,9 +240,12 @@ def load_candidate(name: str, raw: dict) -> Candidate:
     server = str(raw.get("server") or SERVER)
     if not CANDIDATE_NAME.match(server):
         raise CandidateError(f"candidate {name}: server is a name of letters, digits, - and _")
-    labels_from = raw.get("labels_from", LABELS_FROM_TOOLS)
-    if labels_from not in LABELS_FROM:
-        raise CandidateError(f"candidate {name}: labels_from is {' or '.join(LABELS_FROM)}")
+    code = raw.get("code")
+    if code is not None and not (isinstance(code, str) and code):
+        raise CandidateError(f"candidate {name}: code is a git ref of the atlas repository")
+    named = [*cmd, *env.values(), *(preload or []), str(raw.get("hook") or "")]
+    if code is None and any("{code}" in x for x in named):
+        raise CandidateError(f"candidate {name}: {{code}} is used, and no code names the commit it is the checkout of")
     return Candidate(
         name=name, label=str(raw.get("label") or f"candidate {name}"), command=[_expand(x) for x in cmd],
         env={k: _expand(v) for k, v in env.items()}, store=Path(_expand(raw["store"])) if raw.get("store") else None,
@@ -242,11 +253,93 @@ def load_candidate(name: str, raw: dict) -> Candidate:
         prompt=[Path(_expand(p)) for p in raw.get("prompt", [])], hook=raw.get("hook"),
         preload=[_expand(x) for x in preload] if preload else None, server=server,
         python=Path(_expand(raw["python"])) if raw.get("python") else Path(sys.executable),
-        miss_log=raw.get("miss_log"), labels_from=labels_from)
+        miss_log=raw.get("miss_log"), code=code)
+
+
+def load_surface(name: str, raw: dict) -> Candidate:
+    """The 1.0 surface: its server, lookups, miss log and hooks come from the code at one commit, so the table has no switch for them."""
+    if str(raw["surface"]) != SURFACE:
+        raise CandidateError(f"candidate {name}: surface is \"{SURFACE}\"")
+    extra = sorted(set(raw) - SURFACE_KEYS)
+    if extra:
+        raise CandidateError(f"candidate {name}: the {SURFACE} surface runs as it is, so it has no key {', '.join(extra)}")
+    missing = [k for k in ("code", "python", "store") if not raw.get(k)]
+    if missing:
+        raise CandidateError(f"candidate {name}: the {SURFACE} surface needs {', '.join(missing)}")
+    args, blocking = raw.get("args", []), raw.get("blocking_hook", True)
+    if not (isinstance(args, list) and all(isinstance(x, str) for x in args)) or not isinstance(blocking, bool):
+        raise CandidateError(f"candidate {name}: args is a list of strings, blocking_hook true or false")
+    python = _expand(raw["python"])
+    return Candidate(
+        name=name, label=str(raw.get("label") or f"the {SURFACE} surface"), env={"PYTHONPATH": "{code}/src"},
+        command=[python, "-m", "embarch_atlas.serve", "--stores", f"{{store}}/{STATES}", "--repo", "{fw}", *map(_expand, args)],
+        preload=[python, "-m", "embarch_atlas.cli", "--atlas-dir", "{store}", "boundary"] if blocking else None,
+        store=Path(_expand(raw["store"])), tools=list(SIX), prompt=[Path(_expand(p)) for p in raw.get("prompt", [])],
+        python=Path(python), miss_log=f"{STATES}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking)
+
+
+# ---- the code a candidate runs: one commit of the atlas repository, from a checkout of its own
+
+def _git(repo: Path, *args: str) -> bytes:
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=120, env=sbx.git_env())
+    if r.returncode:
+        raise CandidateError(r.stderr.decode(errors="replace").strip()[:200] or f"git {args[0]} failed")
+    return r.stdout
+
+
+def checkout(ref: str, code_dir: Path, repo: Path) -> tuple[Path, str]:
+    """The files of a commit, unpacked once under `code_dir`: no branch moves under a run, and no worktree is made or touched."""
+    commit = _git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
+    dest = Path(code_dir) / commit
+    if not dest.is_dir():
+        Path(code_dir).mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix=f".{commit[:12]}-", dir=code_dir))
+        with tarfile.open(fileobj=io.BytesIO(_git(repo, "archive", "--format=tar", commit))) as tar:
+            tar.extractall(tmp, filter="data")
+        try:
+            tmp.rename(dest)
+        except OSError:                 # another runner made it meanwhile
+            sbx.remove(tmp)
+    return dest, commit
+
+
+def with_code(c: Candidate, code_dir: Path, repo: Path) -> Candidate:
+    """The candidate with `{code}` filled in, and for the 1.0 surface the plugin's hooks of that commit."""
+    if c.code is None:
+        return c
+    try:
+        root, commit = checkout(c.code, code_dir, repo)
+    except (CandidateError, OSError, tarfile.TarError, subprocess.SubprocessError) as e:
+        raise CandidateError(f"no checkout of {c.code}: {e}") from None
+    put = lambda x: x.replace("{code}", str(root))
+    c = replace(c, commit=commit, command=[put(x) for x in c.command], env={k: put(v) for k, v in c.env.items()},
+                hook=put(c.hook) if c.hook else None, preload=[put(x) for x in c.preload] if c.preload else None,
+                prompt=[Path(put(str(p))) for p in c.prompt])
+    return replace(c, hooks=plugin_hooks(root, c.python, c.blocking_hook)) if c.surface else c
+
+
+def plugin_hooks(root: Path, python: Path, blocking: bool) -> dict:
+    """The plugin's hooks as an engineer's session has them, run by this commit's code. `blocking` false leaves out those that can deny a
+    call, the PreToolUse ones."""
+    try:
+        events = json.loads((root / "plugin" / "hooks" / "hooks.json").read_text())["hooks"]
+    except (OSError, ValueError, KeyError) as e:
+        raise CandidateError(f"no plugin hooks at that commit ({type(e).__name__})") from None
+    own = f"env PYTHONPATH={shlex.quote(str(root / 'src'))} {shlex.quote(str(python))} -m embarch_atlas.cli "
+
+    def command(text: str) -> str:
+        text = text.replace("${CLAUDE_PLUGIN_ROOT}", str(root / "plugin"))
+        return own + text.partition(" ")[2] if text.split(" ")[0] == "embarch-atlas" else text
+    return {event: [{**g, "hooks": [{**h, "command": command(h["command"])} for h in g["hooks"]]} for g in groups]
+            for event, groups in events.items() if blocking or event != "PreToolUse"}
+
+
+def hook_commands(c: Candidate) -> list[str]:
+    return [h["command"] for groups in (c.hooks or {}).values() for g in groups for h in g["hooks"]]
 
 
 def candidate_arm(c: Candidate) -> Arm:
-    return Arm(c.name, c.label, False, requires_tools=tuple(c.tools or ()), preload=bool(c.preload), hook=bool(c.hook),
+    return Arm(c.name, c.label, False, requires_tools=tuple(c.tools or ()), preload=bool(c.preload), hook=bool(c.hook or c.hooks),
                server=c.server, candidate=c)
 
 
@@ -262,6 +355,8 @@ def view_root(atlas_path: Path, atlas_rel: str) -> Path:
 
 
 def candidate_argv(c: Candidate, store: Path | None, fw: Path) -> list[str]:
+    if c.surface:
+        return [fill(x, store, fw) for x in c.command]
     return [str(c.python), "-I", str(PROXY), json.dumps(c.profile), "--", *[fill(x, store, fw) for x in c.command]]
 
 
@@ -306,6 +401,12 @@ def _reply(lines: queue.Queue, want_id: int, deadline: float) -> dict:
 
 
 def list_server(argv: list[str], env: dict[str, str] | None = None, timeout: float = LIST_TIMEOUT_S) -> tuple[list[dict], str | None]:
+    return ask_server(argv, env, None, timeout)[:2]
+
+
+def ask_server(argv: list[str], env: dict[str, str] | None = None, about: str | None = None,
+               timeout: float = LIST_TIMEOUT_S) -> tuple[list[dict], str | None, dict | None]:
+    """The server's tools, its instructions and, when `about` names a thing, the result of that one lookup."""
     err = tempfile.TemporaryFile(mode="w+")
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True,
                             env={**os.environ, **(env or {})})
@@ -318,8 +419,14 @@ def list_server(argv: list[str], env: dict[str, str] | None = None, timeout: flo
         init = _reply(lines, 1, deadline)
         _rpc(proc, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         _rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        listed = _reply(lines, 2, deadline)
-        return list(listed.get("tools") or []), init.get("instructions")
+        tools = list(_reply(lines, 2, deadline).get("tools") or [])
+        result = None
+        lookup = next((t for t in tools if t.get("name") == ABOUT), None)
+        if about is not None and lookup is not None:
+            key = ((lookup.get("inputSchema") or {}).get("required") or ["thing"])[0]
+            _rpc(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": ABOUT, "arguments": {key: about}}})
+            result = _reply(lines, 3, deadline)
+        return tools, init.get("instructions"), result
     except (CandidateError, OSError) as e:
         err.seek(0)
         tail = " | ".join(err.read().strip().splitlines()[-2:])[:300]
@@ -346,10 +453,44 @@ class Surface:
     full_bytes: int
 
 
-LIST_IN_VIEW = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom agenteval.arms import CandidateError, list_server\n"
-                "c = json.loads(sys.argv[2])\ntry:\n    tools, instructions = list_server(c['argv'], c['env'])\n"
+ABOUT = "about"
+LIST_IN_VIEW = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom agenteval.arms import CandidateError, ask_server\n"
+                "c = json.loads(sys.argv[2])\ntry:\n    tools, instructions, reply = ask_server(c['argv'], c['env'], c.get('about'))\n"
                 "except (CandidateError, OSError) as e:\n    sys.stderr.write(str(e) + '\\n')\n    sys.exit(1)\n"
-                "print(json.dumps({'tools': tools, 'instructions': instructions}))\n")
+                "print(json.dumps({'tools': tools, 'instructions': instructions, 'reply': reply}))\n")
+# Run by the candidate's own code: each store of the served folder at the sample's commit, what its check says, and one address it holds.
+CHECK_STORES = r"""
+import json, sys
+from pathlib import Path
+from embarch_atlas.factstore import store as st
+root, commit, out = Path(sys.argv[1]), sys.argv[2], []
+for p in sorted([*root.glob(st.MANIFEST), *root.glob("*/" + st.MANIFEST)]):
+    if p.parent != root and p.parent.name.startswith("."):
+        continue
+    state = (json.loads(p.read_text()).get("state") or {})
+    fw = next((r for r in state.get("roots") or [] if r.get("role") == "firmware"), {})
+    row = {"name": p.parent.name, "id": state.get("id"), "commit": fw.get("commit"), "edited": bool(fw.get("dirty"))}
+    if row["commit"] == commit:
+        s = st.Store.load(p.parent)
+        row.update(errors=[str(e) for e in st.check(s)], about=next((f["a"] for k in ("part", "pin") for f in s.select(kind=k)), None))
+    out.append(row)
+print(json.dumps(out))
+"""
+# Run by the candidate's own code after `boundary`: why its blocking hook would block nothing. The file beside the store is void for other
+# code than the one that made it, so the one a load left does not serve a checkout: each run makes its own, in its own layer.
+CHECK_BOUNDARY = r"""
+import json, sys
+from pathlib import Path
+from embarch_atlas import steer
+picked = steer.pick(Path(sys.argv[1]), Path(sys.argv[2]))
+file = picked[0] / steer.BOUNDARY if picked else None
+if file is None or not file.is_file():
+    print("no boundary.json beside the store")
+else:
+    with open(file, encoding="utf-8") as f:
+        head = json.loads(f.readline())
+    print(head["refused"] or ("" if head["signature"] == steer.signature(picked[0]) else "boundary.json is of another store or other code"))
+"""
 PATH_SPLIT = re.compile(r"[=" + re.escape(os.pathsep) + r"]")
 WRITABLE_SYSTEM_ROOTS = ("/tmp", "/var/tmp", "/run")
 READ_ONLY_SYSTEM_ROOTS = tuple(r for r in sbx.SYSTEM_ROOTS if r not in WRITABLE_SYSTEM_ROOTS)
@@ -358,11 +499,23 @@ READ_ONLY_SYSTEM_ROOTS = tuple(r for r in sbx.SYSTEM_ROOTS if r not in WRITABLE_
 def surface_of(c: Candidate, tools: list[dict], instructions: str | None) -> tuple[Surface, list[str]]:
     names = [t.get("name") for t in tools if isinstance(t, dict)]
     problems = [f"the toolset profile names {t}, which the server does not list" for t in c.tools or [] if t not in names]
+    if c.surface and set(names) - set(SIX):
+        problems.append(f"the server at {c.code} also lists {', '.join(sorted(set(names) - set(SIX)))}: it is not the {SURFACE} surface")
     kept = toolproxy.rewrite_tools({"tools": tools}, c.profile)["tools"]
     init = toolproxy.rewrite_init({"instructions": instructions} if instructions else {}, c.profile)
     surface = Surface([t["name"] for t in kept], len(json.dumps(kept).encode()),
                       len(str(init.get("instructions") or "").encode()), len(tools), len(json.dumps(tools).encode()))
     return surface, problems
+
+
+def served_folder(c: Candidate, store_in_view: Path, fw_in_view: Path) -> str:
+    """The folder of stores the command names, else the store itself."""
+    at = c.command.index("--stores") + 1 if "--stores" in c.command else len(c.command)
+    return fill(c.command[at], store_in_view, fw_in_view) if at < len(c.command) else str(store_in_view)
+
+
+def reply_text(result: dict) -> str:
+    return "\n".join(str(b.get("text") or "") for b in result.get("content") or [] if isinstance(b, dict))
 
 
 def listing_spec(c: Candidate, store_in_view: Path | None, fw_in_view: Path) -> dict:
@@ -395,6 +548,15 @@ def candidate_readiness(c: Candidate, fw: Path) -> list[str]:
     for p in c.prompt:
         if not p.is_file():
             missing.append(f"no prompt file {p}")
+    if c.surface:
+        if c.store.is_dir() and not (c.store / "atlas.toml").is_file():
+            missing.append(f"the store {c.store} holds no atlas.toml, so the plugin's hooks would not find it")
+        commands = hook_commands(c)
+        if not any(" label-hook" in x for x in commands):
+            missing.append("the plugin at that commit has no label hook")
+        for prog in sorted({x.split(" ")[0] for x in commands}):
+            if shutil.which(prog) is None:
+                missing.append(f"a plugin hook runs {prog}, which is not on the PATH")
     return missing
 
 
@@ -406,6 +568,8 @@ def candidate_mcp_config(c: Candidate, store_in_view: Path | None, fw_in_view: P
 
 
 def candidate_hook(c: Candidate, store_in_view: Path | None, fw_in_view: Path) -> str | None:
+    if c.hooks:
+        return json.dumps({"hooks": c.hooks})
     if not c.hook:
         return None
     matcher = f"Read|Grep|Glob|Bash|mcp__{c.server}__.*"

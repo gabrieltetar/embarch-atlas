@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from agenteval_project import DTS_A, git, make_project
+from agenteval_plan import USAGE, login
 from agenteval_sample import STUB
 
 REPO = Path(__file__).resolve().parents[1]
@@ -85,6 +86,9 @@ repeats = 1
 parallel = 1
 wall_s = 20
 sandbox = "{sandbox}"
+stop_usd = 100
+usage_check = "{USAGE}"
+config_dir = "{login(t["base"])}"
 
 [project]
 atlas_dir = "{t["atlas"]}"
