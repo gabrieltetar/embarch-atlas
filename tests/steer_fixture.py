@@ -7,9 +7,11 @@ from typing import NamedTuple
 
 import factstore_fixture as fx
 from embarch_atlas import steer
+from embarch_atlas.factstore import rules
 from embarch_atlas.factstore import store as st
 from embarch_atlas.factstore.ledger import file_hash
 from serve_calls import git
+from states_fixture import rehash
 
 DTS = "app/boards/brinewatch_hull.dts"
 CONF, PINS, IOC, CLOCK, BEACON = "app/prj.conf", "radio/config/pins.h", "probe/probe.ioc", "loader/src/clock.c", "app/src/beacon.c"
@@ -100,20 +102,13 @@ def make(root: Path, more: list[dict] | None = None) -> Site:
     (atlas / "atlas.toml").write_text(TOML)
     manifest, sources, facts = fx.parts(label=head[:12])
     facts += more or []
-    by_id = {s["id"]: s for s in sources}
     for s in sources:
         if s["kind"] in ("file", "document") and s.get("root") in (None, "fw"):
             s["version"] = file_hash(fw / s["path"]) or s["version"]
-    for s in sources:
-        if s["kind"] == "set":
-            s["version"] = st.set_version(by_id, s)
-    for s in sources:
-        if s["kind"] == "output":
-            s["version"] = st.output_version(s["role"], s["path"], by_id[s["from"]]["version"])
+    rehash(sources)
     store = atlas / "states" / f"product@{head[:12]}"
     outputs = {s["id"]: {"raw": file_hash(fw / "build" / s["path"]) or "0" * 64, "folder": str(fw / "build")}
                for s in sources if s["kind"] == "output"}
-    from embarch_atlas.factstore import rules
     st.write(store, manifest, sources, facts, rules.run(st.Store(manifest, sources, facts)), fx.COST, {"outputs": outputs})
     site = Site(fw, atlas, atlas / "states", store)
     assert site.prepare()["refused"] is None

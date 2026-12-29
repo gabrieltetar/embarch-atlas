@@ -4207,7 +4207,7 @@ same call again passes and is logged as an override. Same means the same command
 **What it costs.** It loads no store. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
 their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
 boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
-70,000 facts it is about 1 MB, takes 2 s to make, and a decision takes 25 to 35 ms with Python's start.
+70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
 
 **The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a miss`, `not held`
 (a PDF no fact cites), `denied build`, `hand build`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
