@@ -88,6 +88,17 @@ def test_a_pin_only_the_ioc_names_is_inferred_and_proposed(made):
     assert use(store, "pin", PB0, "drive")["status"] == "gap"
 
 
+def test_no_pin_is_absent_when_the_builds_sources_are_somewhere_else(tmp_path, monkeypatch):
+    """The compile commands name a folder this computer does not have: nothing was read, so nothing is known to be unset."""
+    from embarch_atlas.factstore.readers import stm32cube
+    monkeypatch.setattr(stm32cube.Image, "place", lambda self, text, base=None: None)
+    t = fx.make(tmp_path)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    pins = [f for f in store.select(kind="use") if f["v"].get("aspect") == "pin"]
+    assert pins and not [f for f in pins if f["status"] == "absent"]
+    assert any("outside the given trees" in f["gap"]["reason"] for f in pins if f["status"] == "gap")
+
+
 def test_a_pin_no_code_touches_is_absent_with_its_search(made):
     _, store, _ = made
     for setting in ("function", "direction", "drive", "pull"):
