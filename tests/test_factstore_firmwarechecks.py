@@ -171,11 +171,19 @@ def converter(b: Bench, mode: str | None, coil: bool | None = True, to: str = "D
 
 @pytest.mark.parametrize("mode,coil,to,want", [
     ("dc-dc", True, "DEC", "ok"), ("dc-dc", False, "DEC", "raised"), ("dc-dc", None, "DEC", "raised"), ("dc-dc", True, "GND", "raised"),
-    ("ldo", True, "DEC", "raised"), (None, True, "DEC", "raised"), (None, None, "DEC", "ok"), (None, True, "GND", "ok"), ("ldo", True, "ELSEWHERE", "not-run"),
+    ("ldo", True, "DEC", "raised"), (None, True, "DEC", "raised"), (None, None, "DEC", "ok"), ("ldo", True, "ELSEWHERE", "not-run"),
 ])
 def test_the_converter_against_its_inductor(b, mode, coil, to, want):
     converter(b, mode, coil, to)
     assert state(b, "supply-vs-inductor") == want
+
+
+@pytest.mark.parametrize("mode", [None, "ldo", "dc-dc"])
+def test_an_inductor_drawn_to_ground_is_a_fault_whatever_the_firmware_does(b, mode):
+    converter(b, mode, True, "GND")
+    found = {g.get("field"): g for g in b.run() if g["rule"] == "supply-vs-inductor"}
+    assert found["wiring"]["state"] == "raised" and found["wiring"].get("image") is None
+    assert (found["mode"]["state"] if "mode" in found else "ok") == ("raised" if mode == "dc-dc" else "ok")
 
 
 # ---------------------------------------------------------------- inputs

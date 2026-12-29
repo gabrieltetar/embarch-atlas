@@ -1,5 +1,5 @@
 {
- "content": "5b70582f639192fdf8430de2e30418286e54256b4d3772de6131d00cdaa79acc",
+ "content": "98e2762a16453cc43d0808f5fdbf94a6a270049a440eb5f56c311f4b718b4fa3",
  "contract": "3.2.0",
  "coverage": [
   {
@@ -563,7 +563,7 @@
    "version": "0.1.0"
   },
   {
-   "code": "f8a046b15a7ff6fbc7411e98092148500a42b6952273d9b652d7a90b6b9c8d38",
+   "code": "4af0909a691992efd5fadf5ec67e1641b8fca85c01685102df267fed080778f3",
    "name": "rules",
    "planes": [],
    "version": "0.8.0"
@@ -605,5 +605,5 @@
   ]
  },
  "target": "product",
- "version": "fm-3.2.0-410bba49"
+ "version": "fm-3.2.0-b4c33782"
 }

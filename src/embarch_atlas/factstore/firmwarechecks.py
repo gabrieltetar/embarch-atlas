@@ -197,7 +197,11 @@ def started(name: str, c: View, image: Mapping[str, Any], use: dict, osc: str, a
 
 def supply_vs_inductor(name: str, c: View, images: Any) -> Iterator[dict]:
     """The chip's own DC/DC converter against the inductor it needs: on without one that leads back to the chip, or one fitted and never on."""
+    judged = set()
     for image, uses in images(c):
+        if image["part"] not in judged:
+            judged.add(image["part"])
+            yield from grounded_coil(name, c, image["part"])
         pads = [p for p in c.pads_of.get(image["part"], []) if any(COIL_PAD.match(n) for n in c.names(p)) and p["v"].get("net")]
         for (subject, setting), use in sorted(uses.items()):
             if setting != "mode" or subject.rpartition(":")[2] not in ("POWER", "PWR") or not pads:
@@ -228,6 +232,19 @@ def supply_vs_inductor(name: str, c: View, images: Any) -> Iterator[dict]:
                 yield evaluation(name, "mode", [use["a"]], [mine, absent_side("part", lack)], True, image["id"], read)
             else:
                 yield not_run(name, [use["a"]], "nothing says every pad of the board was read", image["id"], "mode")
+
+
+def grounded_coil(name: str, c: View, chip_part: str) -> Iterator[dict]:
+    """The converter's inductor drawn to ground: a fault of the board whatever the firmware does, since the converter can then never be used."""
+    pad = next((p for p in c.pads_of.get(chip_part, []) if any(COIL_PAD.match(n) for n in c.names(p)) and p["v"].get("net")), None)
+    if pad is None:
+        return
+    ends, crossed = coil_ends(c, chip_part, pad)
+    coil = next((f for f in crossed if f["kind"] == "part" and unit_of(f) == "H"), None)
+    if coil and ends == {"ground"}:
+        last = [f for f in crossed if f["kind"] == "part"][-1]
+        yield evaluation(name, "wiring", [pad["a"]], [side(pad, "the converter's output, whose inductor returns to the chip"),
+                                                      side(last, "ends the inductor's path on ground")], True, None, [pad, *crossed])
 
 
 def coil_ends(c: View, chip_part: str, pad: Mapping[str, Any]) -> tuple[set[str], list[dict]]:

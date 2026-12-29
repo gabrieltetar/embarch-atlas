@@ -4342,7 +4342,8 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
   `FREQUENCY` value. Each formula is a reference manual's; a family with none, or a term the code does not state, is a gap. The rate of an I2C timing register leaves out the
   line's own edges, so it counts as over a limit only by half. A device needs no link to a part: the part whose clock pad the bus's clock pin reaches is on the bus.
 - **`clock-vs-crystal`**: a started oscillator with no crystal fitted, one of another frequency, one bypassed with a crystal on it, or a slow clock run from an RC
-  with its crystal fitted. **`supply-vs-inductor`**: the chip's converter on without an inductor back to the chip, or that inductor fitted and the converter never on.
+  with its crystal fitted. **`supply-vs-inductor`**: the chip's converter on without an inductor back to the chip, or that inductor fitted and the converter never on; and an
+  inductor drawn from the converter to ground, whatever the firmware does.
 - **`input-undriven`**: an input whose datasheet record asks for a level in every mode, on a pad with no tie and no pull, that no application drives.
 - **Names in a header**: a constant that holds one port and pin, or a `<NAME>_PORT` and `<NAME>_PIN` pair, names a pin as a label does, once the firmware sets that pin
   up. It is read before a label that is only `proposed`. A pin number that may as well be a mask names nothing.
