@@ -4178,10 +4178,44 @@ P1 file is a contract change and goes in alone.
 | P5 surface | the rest of `serve/` |
 | P6 label | `label.py`, `labelhook.py` |
 | P7 blocking hook | `steer.py`, `plugin/rules/` |
-| P8 mismatch | `factstore/{rules,probe}.py`, `serve/findings.py`, `waivers.py`, `relay.py` |
+| P8 mismatch | `factstore/{rules,crosschecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/findings.py`, `waivers.py` (0.x), `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 
-`relay.py` is a stub today: signatures, and the verb `relay`, which says "not built yet" and exits 1.
+### Mismatch (`factstore/rules.py`, `crosschecks.py`)
+
+A rule compares two cited facts, or one and an absence with its search, in one hardware configuration. `crosschecks.py` holds one function
+a rule, each with its pair and what it needs; `circuit.py` holds what they share: a net's reach through series parts of up to 1 kΩ and
+mated contacts, never through a rail; a pad's datasheet record; what is a supply (a claim, a role, a voltage, or a name that is one: `3V3`).
+
+| Pair | Rules |
+|---|---|
+| design, schematic | `requirement-vs-part` (operating temperature), `feature-vs-fitted` |
+| schematic, firmware | `pin-label-vs-net`, `pin-not-connected`, `signal-vs-pad`, `device-pin-vs-net`, `pull-vs-pull`, `bus-no-pull`, `address-vs-strap`, `active-level-vs-datasheet`, `output-vs-output`, `device-vs-fitted` |
+| design, firmware | `feature-no-code`; a configured value against a standard is a bridge, since the store holds a standard as text |
+| a side, its reference | `bus-speed-vs-limit`, `clock-vs-limit`, `register-vs-datasheet`, `rail-vs-limit` |
+| two of one side | `bom-vs-schematic`, `mate-vs-rail`, `use-vs-stated` |
+
+- **Silent when in doubt.** A value is outside a limit only when it is outside every row of it, since a row's mode or supply is not told
+  apart. A variant that leaves a part out is a design, not a fault. A pin that reaches its part through something the store cannot cross
+  is not run.
+- **Not run, never passed**: a rule that judged nothing says what it needs; one whose fact is `proposed` or has no cite names the fact.
+- **One fault, one row.** Evaluations of one rule and subject join, and a generic rule is silent where a bridge raises on two facts it read.
+- **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
+
+**Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's key with `by`, `on` and `text`, and is refused without them. It
+covers the hash of each fact under the finding, holds in one configuration, and reads `lapsed` with what changed. With `"wrong": true` the
+engineer says the finding is false; the id then begins `wrong-`.
+
+**Severity** is the share of a rule's findings that were right: cases caught in the scored run (`data/severity.toml`) and findings
+accepted, against those judged wrong. From 0.9 `error`, from 0.5 `warning`, else `info`; under three judged, `unscored`. None is scored yet.
+
+**The lookup** prints a finding as a row: `finding:<8 hex>`, its two sides, a cite for each, the weakest provenance, the freshness of all
+it rests on. Its row is in the printed record, and the addresses it names are hops. Configurations it stands alike in share a row.
+
+**Relay** (`relay.py`): `relay draft|answer|waive '<row as JSON>'`, `relay open`, `relay rates`. A draft with no cite, a source or address the
+store lacks, or a claim the store states already is refused; a refused claim is logged in `refused.jsonl`. An answer that changes a
+part's field or a predicate's one value, or refuses a claim the store proposed, adds a correction. The rate of a predicate is its corrected
+claims of those the newest store states. A confirmed draft is not read back by the import yet.
 
 ### The label (`label.py`, `labelhook.py`)
 
