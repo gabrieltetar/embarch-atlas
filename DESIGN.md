@@ -4321,7 +4321,7 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 - **`fixed`** also when a confirmed rework left nothing to judge, as when it takes the part off.
 
 - **An ordered list** (`ordered.py`, `bom-vs-schematic:ordered-*`): value, part number, fitted, drawn and not ordered, ordered and not drawn. Parts that
-  differ alike are one finding. Over 12 differences on a board are one, `bom-vs-schematic:ordered`, with the counts and the likely cause; asking
+  differ alike are one finding. Over 12 differences on a board are one, `bom-vs-schematic:ordered`, with the counts, the parts that are no resistor, capacitor or inductor by name, and the likely cause; asking
   for it lists them. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number
   on, are one finding a board (`-mpn-form`): not taken as the same part, nor listed one by one. The sheet as drawn is compared, so a rework or a variant raises
   nothing, and a rework can fix one. A part that is `proposed` for its datasheet is stated by the drawing's own part data.

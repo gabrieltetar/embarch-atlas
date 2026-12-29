@@ -52,6 +52,7 @@ FITTED = re.compile(r"fit(?:ted)?|populated?|pop|mount(?:ed)?|placed?|installed|
 YES, NO = {"yes", "y", "true", "x", "oui", "ja", "ok"}, {"no", "n", "false", "non", "nein"}
 SAID_NOT_FITTED = re.compile(r"\b(?:dn[pfm]|do not (?:fit|populate|place|mount)|not (?:fitted|populated|mounted))\b")
 REVISION = re.compile(r"(?<![A-Za-z])(?:rev(?:ision)?|indice)[\s._:-]*([A-Za-z]\d{0,2}|\d+(?:\.\d+)*[A-Za-z]?)(?![A-Za-z0-9])", re.I)
+VERSION = re.compile(r"(?<![A-Za-z0-9])v(?:er(?:sion)?)?[\s._]*\d+(?:\.\d+)*[._-]?([A-Z])(?![A-Za-z0-9])", re.I)     # "Board v1.4.C Release"
 ROUNDED = re.compile(r"\d(?:[.,]\d+)?E\+\d+", re.I)
 
 
@@ -99,6 +100,12 @@ class Sheet:
 
     def miscounted(self) -> list[Line]:
         return [x for x in self.lines if x.qty is not None and x.qty != len(x.refs) * self.boards and not (x.qty == 0 and not x.fitted)]
+
+
+def revision_in(name: str) -> str | None:
+    """The revision a file's name gives: `Rev B`, or the letter that ends a version."""
+    m = REVISION.search(name) or VERSION.search(name)
+    return m.group(1).upper() if m else None
 
 
 def files(folder: Path) -> list[Path]:

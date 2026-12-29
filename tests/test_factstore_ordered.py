@@ -116,7 +116,7 @@ def test_a_list_of_another_revision_is_one_finding_with_its_rows_behind_it(tmp_p
     bs.workbook(t["hardware"] / "b.xlsx", {"Rev C": lines(change)})
     [(key, f)] = found(built(t, tmp_path / "stores" / "s")).items()
     assert key == f"{RULE}|board:top" and said(f)[0].startswith("20 differences over ") and said(f)[1] == "20 value"
-    assert "the file says Rev C, the drawing is held as revision A" in f["reason"] and "bom:top:R20@ordered" in f["premises"]
+    assert "the file says Rev C, the drawing's file says Rev 2" in f["reason"] and "bom:top:R20@ordered" in f["premises"]
     s = serve(tmp_path / "stores" / "s", t["fw"])
     text, _ = s.call("findings", {"scope": RULE})
     assert "R10: value | part:top:R10 = 10000 Ohm (RES-10K-0402) | bom:top:R10@ordered = 11000 Ohm (RES-10K)" in text and "more: " in text
@@ -151,6 +151,26 @@ def test_the_sheet_of_the_drawings_declared_revision_is_taken(tmp_path):
     config(t, 'rev = "B"\n')
     bs.workbook(t["hardware"] / "b.xlsx", {"Rev A": lines(), "Rev B": lines({"U6": ("QX6600-18", "")})})
     assert list(found(built(t, tmp_path / "s"))) == [f"{RULE}-mpn|part:top:U6"]
+
+
+def test_the_revision_in_the_drawings_file_name_settles_it_where_none_is_declared(tmp_path):
+    t = atlas(tmp_path)
+    path = t["atlas"] / "atlas.toml"
+    path.write_text(path.read_text().replace("Kelp Top Rev2.pdf", "Kelp Top v1.4.B Release.pdf"))
+    (t["hardware"] / "Kelp Top Rev2.pdf").rename(t["hardware"] / "Kelp Top v1.4.B Release.pdf")
+    bs.workbook(t["hardware"] / "b.xlsx", {"Rev A": lines(), "Rev B": lines({"U6": ("QX6600-18", "")})})
+    assert list(found(built(t, tmp_path / "s"))) == [f"{RULE}-mpn|part:top:U6"]
+
+
+def test_a_long_list_names_its_chips_first(tmp_path):
+    t = atlas(tmp_path)
+    change = {f"R{n}": (f"RES-{n}K", f"RES {n + 1} kOhm") for n in range(10, 30)}
+    bs.workbook(t["hardware"] / "b.xlsx", {"Rev C": lines({**change, "U6": ("QX6600-18", "")})})
+    store = built(t, tmp_path / "stores" / "s")
+    [f] = found(store).values()
+    assert said(f)[1] == "1 part number, 20 value; besides resistors, capacitors and inductors: U6"
+    listed = [d.refs[0] for b in ordered.boards(store, f["config"]) if b.board == "top" for d in b.differences()]
+    assert listed[:2] == ["U6", "R10"]
 
 
 def test_a_file_that_is_named_and_missing_or_of_another_board_is_said(tmp_path):

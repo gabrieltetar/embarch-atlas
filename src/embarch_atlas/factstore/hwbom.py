@@ -89,7 +89,8 @@ def find(imp: "Importer", label: str, rev: str, components: Mapping[str, Any]) -
     row = next((b for b in rows if b.get("bom")), None)
     if row:
         return named(imp, folder, label, str(row["bom"]), row.get("bom_sheet"), components)
-    return Bill() if rev != latest else fitting(imp, folder, label, rev, bool(rows and rows[-1].get("rev")), components)
+    said = rev if rows and rows[-1].get("rev") else bomfile.revision_in(Path(str(rows[-1].get("pdf") or "")).stem) if rows else None
+    return Bill() if rev != latest else fitting(imp, folder, label, said, components)
 
 
 def named(imp: "Importer", folder: Path, label: str, name: str, wanted: Any, components: Mapping[str, Any]) -> Bill:
@@ -112,7 +113,7 @@ def named(imp: "Importer", folder: Path, label: str, name: str, wanted: Any, com
     return chosen(label, [(path, s, fit(s, components)) for s in lists], [f"{s.title} ({s.why})" for s in held if s.why], None, "it is the sheet that fits")
 
 
-def fitting(imp: "Importer", folder: Path, label: str, rev: str, said: bool, components: Mapping[str, Any]) -> Bill:
+def fitting(imp: "Importer", folder: Path, label: str, rev: str | None, components: Mapping[str, Any]) -> Bill:
     found, left, asked = [], [], []
     for path in bomfile.files(folder):
         if path.is_relative_to(imp.atlas):
@@ -134,7 +135,7 @@ def fitting(imp: "Importer", folder: Path, label: str, rev: str, said: bool, com
                 left.append(f"{s.title} ({s.why})")
             else:
                 imp.once("board", rel, "spreadsheet (no part list on it)", s.name or rel)
-    bill = chosen(label, found, left, rev if said else None, "it is the one list that clearly fits the drawing")
+    bill = chosen(label, found, left, rev, "it is the one list that clearly fits the drawing")
     bill.asked = bill.asked or asked
     return bill
 

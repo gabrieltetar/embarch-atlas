@@ -71,3 +71,9 @@ def test_a_placement_file_and_a_broken_one_are_no_part_list(tmp_path):
     (tmp_path / "x.xlsx").write_bytes(b"not a zip")
     with pytest.raises(bomfile.Unreadable):
         bomfile.read(tmp_path / "x.xlsx")
+
+
+@pytest.mark.parametrize("name,rev", [("Kelp Top Rev2", "2"), ("kelp v1.4.C Release", "C"), ("kelp_V2.0b", "B"), ("kelp v1.4", None), ("rev-b kelp", "B"), ("kelp", None),
+                                      ("LV1T34 notes", None)])
+def test_the_revision_a_file_name_gives(name, rev):
+    assert bomfile.revision_in(name) == rev

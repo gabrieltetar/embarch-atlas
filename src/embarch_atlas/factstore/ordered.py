@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from ..bomfile import revision_in
 from . import probe
 from . import store as st
 from .circuit import fitted, plain
@@ -21,6 +23,8 @@ FORM = "mpn-form"
 MANY = 12                   # differences a board lists one by one: a page of the lookup
 SUFFIX = 4                  # letters and digits an order suffix has at most: TR, T1E3, NOPB
 STEM = 6
+PASSIVE = re.compile(r"(?:R|RN|RV|C|L|FB)\d")     # listed after the chips, connectors and the rest, whose faults matter most
+NAMED = 12
 KINDS = {"mpn": "part number", "value": "value", "fitted": "fitted or not", "not-ordered": "drawn and not ordered", "not-drawn": "ordered and not drawn",
          FORM: "part number, in punctuation or an order suffix only"}
 
@@ -126,7 +130,7 @@ class Board:
                 add("not-ordered", part["v"].get("mpn") or part["v"].get("text") or worded(part["v"]["value"]), None, ref, part, self.drawn(ref), None)
             elif line and fitted(line) and ref not in self.now:
                 add("not-drawn", None, line["v"].get("mpn") or line["v"].get("text") or tail(ref), ref, None, None, line, line["cites"])
-        return sorted(out.values(), key=lambda d: (list(KINDS).index(d.kind), natural(d.refs[0])))
+        return sorted(out.values(), key=lambda d: (bool(PASSIVE.match(d.refs[0])), list(KINDS).index(d.kind), natural(d.refs[0])))
 
 
 def boards(store: st.Store, config: str) -> list[Board]:
@@ -183,13 +187,20 @@ def listed_forms(forms: list[Difference]) -> str:
 def counted(b: Board, real: list[Difference]) -> tuple[str, str]:
     n = {k: sum(len(d.refs) for d in real if d.kind == k) for k in KINDS}
     drawn = sum(is_bought(f) for f in b.parts.values())
-    return f"{sum(n.values())} differences over {drawn} drawn parts", ", ".join(f"{x} {KINDS[k]}" for k, x in n.items() if x)
+    return f"{sum(n.values())} differences over {drawn} drawn parts", ", ".join(f"{x} {KINDS[k]}" for k, x in n.items() if x) + others(real)
+
+
+def others(real: list[Difference]) -> str:
+    refs = [r for d in real for r in d.refs if not PASSIVE.match(r)]
+    return f"; besides resistors, capacitors and inductors: {', '.join(refs[:NAMED])}" + (f" (+{len(refs) - NAMED})" if len(refs) > NAMED else "") if refs else ""
 
 
 def cause(b: Board, whole: Mapping[str, Any], real: list[Difference]) -> str:
     said = next((x for c in whole["cites"] if (x := (b.store.sources.get(c["src"]) or {}).get("label"))), None)
-    if said and said.upper() != f"REV {b.revision}".upper():
-        return f"likely a list of another revision: the file says {said}, the drawing is held as revision {b.revision}"
+    drawing = next((s for f in b.parts.values() for c in f["cites"] if (s := b.store.sources.get(c["src"]) or {}).get("role") == "schematic"), {})
+    named = revision_in(Path(str(drawing.get("path") or "")).stem)
+    if said and said.upper() != f"REV {named or b.revision}".upper():
+        return f"likely a list of another revision: the file says {said}, " + (f"the drawing's file says Rev {named}" if named else f"the drawing is held as revision {b.revision}")
     return "likely a list of another revision or variant than the drawing" + (f", though the file says {said}" if said else "")
 
 
