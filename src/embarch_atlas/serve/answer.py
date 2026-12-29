@@ -34,7 +34,7 @@ class Answer:
     end: str = ANSWERED
     next: str | None = None
     image: str | None = None
-    extra: dict = field(default_factory=dict)
+    extra: dict = field(default_factory=dict)       # by row id: text other facts add to a row, and the weakest provenance of those
     ran: list = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -59,7 +59,6 @@ class Context:
     config: str | None
     images: list[str]
     state_text: str
-    unchecked: list[str]
 
 
 def crossings(a: Answer) -> tuple[list[crossing.Crossing], list[crossing.Stop]]:
@@ -68,12 +67,14 @@ def crossings(a: Answer) -> tuple[list[crossing.Crossing], list[crossing.Stop]]:
     return list(crossed.values()), list(stops.values())
 
 
-def row_text(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str | None = None) -> str:
+def row(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str = "", noted: str | None = None) -> Line:
+    """A fact's line. Text another fact adds to it takes the line's provenance down to its own."""
     shown = render.value(f) + (f" [{note}]" if note else "")
-    cells = [f["a"], shown, render.cites(f), render.prov(f), mark_text(ctx.mark(f))]
+    prov = render.weakest_of([f.get("prov"), noted])
+    cells = [f["a"], shown, render.cites(f), prov or render.prov(f), mark_text(ctx.mark(f))]
     if show_image and render.image_of(f):
         cells.append(render.image_of(f))
-    return SEP.join(cells)
+    return Line(SEP.join(cells), f, prov)
 
 
 def lines(a: Answer, ctx: Context, offset: int = 0) -> list[Line]:
@@ -82,7 +83,7 @@ def lines(a: Answer, ctx: Context, offset: int = 0) -> list[Line]:
     page = a.rows[offset:offset + ctx.rows]
     images = {render.image_of(r) for r in page if isinstance(r, Mapping) and render.image_of(r)}
     show_image = len(images) > 1 or (len(ctx.images) > 1 and bool(images) and a.image is None)
-    out = [Line(row_text(r, ctx, show_image, a.extra.get(id(r))), r, r.get("prov")) if isinstance(r, Mapping) else Line(str(r)) for r in page]
+    out = [row(r, ctx, show_image, *a.extra.get(id(r), ())) if isinstance(r, Mapping) else Line(str(r)) for r in page]
     left = len(a.rows) - offset - len(page)
     if left > 0:
         out.append(Line(f"more: {left} rows, call again with offset={offset + len(page)}"))
@@ -94,13 +95,13 @@ def lines(a: Answer, ctx: Context, offset: int = 0) -> list[Line]:
     return out + [Line(f"end: {a.end}" + (" (logged)" if a.missed else ""), prov=walked)]
 
 
-def footer(a: Answer, ctx: Context, printed: list[Line], stale: set[str], record: str) -> str:
+def footer(a: Answer, ctx: Context, printed: list[Line], stale: set[str], unchecked: str, record: str) -> str:
     used = [f for c in crossings(a)[0] for f in c.facts()]
     image = a.image or (ctx.images[0] if len(ctx.images) == 1 else (f"all {len(ctx.images)}" if ctx.images else "none"))
-    foot = [f"weakest: {render.weakest([x.fact for x in printed if x.fact] + used) or '-'}", "stale: " + (",".join(sorted(stale)) or "none"),
+    foot = [f"weakest: {render.weakest_of([x.prov for x in printed if x.fact] + [render.weakest(used)]) or '-'}", "stale: " + (",".join(sorted(stale)) or "none"),
             f"config {ctx.config or '-'}", f"image {image}", f"state {ctx.state_text}"]
-    if ctx.unchecked:
-        foot.append("unchecked: " + ",".join(ctx.unchecked))
+    if unchecked:
+        foot.append(f"unchecked: {unchecked}")
     if a.next:
         foot.append(f"next: {a.next}")
     return "-- " + SEP.join([*foot, record])        # last: the label hook takes the last id of the last line, and `next` repeats the caller's words

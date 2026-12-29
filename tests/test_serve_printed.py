@@ -39,7 +39,9 @@ def test_every_address_of_every_reply_is_in_its_record_and_no_other_is(tmp_path,
     s = sc.t6(repo, stores)
     ix = s.view()[1]
     for tool, args in calls:
-        out, _ = s.call(tool, args)
+        out, refused = s.call(tool, args)
+        if refused:
+            continue
         [row] = formats.rows(stores.parent, "printed", id=sc.RECORD.findall(out)[-1])
         assert formats.errors("printed", row) == [] and row["tool"] == tool
         body = "\n".join(out.splitlines()[:-1])
@@ -117,7 +119,6 @@ def test_the_records_id_ends_the_last_line_whatever_was_asked(hull, thing):
     assert out.endswith(f" | {rid}") and formats.rows(hull[1].parent, "printed", id=rid)
 
 
-@pytest.mark.skipif(not hasattr(lb, "transcript"), reason="the label package is not on this branch")
 @pytest.mark.parametrize("message, label, unprinted", [
     ("R7 is fitted (part:hull:R7).", "deterministic", ()),
     ("R7 is on hull-schematic-a p3.", "deterministic", ()),

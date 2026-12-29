@@ -161,16 +161,25 @@ class Index:
             return self.type_names[t]
         if t.startswith("type:") and t in {x.lower() for x in self.types}:
             return next(x for x in self.types if x.lower() == t)
-        for n, a in sorted(self.type_names.items(), key=lambda kv: -len(kv[0])):
-            if len(n) >= 4 and (t.startswith(n) or n.startswith(t) and len(t) >= 5):
-                return a
-        return None
+        longest = max((n for n in self.type_names if len(n) >= 4 and t.startswith(n)), key=len, default=None)
+        if longest:
+            return self.type_names[longest]
+        begun = {a for n, a in self.type_names.items() if len(t) >= 5 and n.startswith(t)}
+        return begun.pop() if len(begun) == 1 else None         # a beginning that two types share names neither
 
     def mcu_parts(self) -> list[str]:
         if self._mcu is None:
             imgs = self.state.primary.manifest.get("images") or [] if self.state.primary else []
             self._mcu = sorted({i["part"] for i in imgs if i.get("part")})
         return self._mcu
+
+    def chip_of(self, part: str) -> str | None:
+        """The chip of an MCU part: what the part states, else what its image was built for."""
+        if part not in self.mcu_parts():
+            return None
+        stated = ((self.state.get(part) or {}).get("v") or {}).get("chip")
+        built = {i["chip"] for i in self.state.primary.manifest["images"] if i.get("part") == part and i.get("chip")}
+        return stated or (built.pop() if len(built) == 1 else None)
 
     def chips(self) -> list[str]:
         return sorted(f["a"] for f in self.by_kind("chip"))

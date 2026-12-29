@@ -40,7 +40,7 @@ def entries(lines: list[Line], get: Callable[[str], Mapping[str, Any] | None], m
 
     for x in lines:
         if x.fact:
-            out[x.fact["a"]] = entry(x.fact["a"], ROW, x.fact, x.fact.get("prov"), render.cites_shown(x.fact))
+            out[x.fact["a"]] = entry(x.fact["a"], ROW, x.fact, x.prov, render.cites_shown(x.fact))
     for x in lines:
         for a in addresses(x.text):
             f = get(a)

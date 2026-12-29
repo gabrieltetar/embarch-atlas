@@ -243,7 +243,12 @@ def test_every_walk_runs_and_prints_its_line(tmp_path, via):
     start = {"signal": "LAMP_EN", "power": "U4", "clock": f"periph:{fx.G0}:I2C1", "irq": f"periph:{fx.G0}:I2C1",
              "bus": f"periph:{fx.G0}:I2C1"}[via]
     text, err = srv(repo, stores, rows=40).call("about", {"thing": start, "via": via, "image": "img:app"})
-    assert not err and f"walk {via}: " in text and "end: " in text
+    assert not err and "end: " in text
+    said = [x for x in text.splitlines() if x.startswith("walk ")]
+    if via == "irq":        # the store names no interrupt of I2C1: the end says so, and no other walk stands in
+        assert said == [] and "end: in part: irq walk: no interrupt line of the MCU names this peripheral (logged)" in text
+    else:
+        assert len(said) == 1 and said[0].startswith(f"walk {via}: ")
 
 
 @pytest.mark.parametrize("gone", ["part", "pin", "register", "doc", "query", "label"])

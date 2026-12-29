@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-import inspect
+import collections
 import json
 import os
 import sys
@@ -14,7 +14,7 @@ from . import answer as ans
 from . import cache as cache_mod
 from . import lookups, printed, tools
 from . import stores as stores_mod
-from .fresh import Freshness
+from .fresh import BUILD_KINDS, Freshness
 from .view import Index
 
 SERVER_NAME = "embarch-atlas"
@@ -23,6 +23,12 @@ PROTOCOL = "2025-06-18"
 DEFAULT_ROWS = 12
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
+ROOTS_SHOWN = 2
+
+
+def root_of(source: Mapping[str, Any]) -> str:
+    """A source's root as the freshness check names it."""
+    return str(source.get("root") or ("build outputs" if source.get("kind") in BUILD_KINDS else source.get("kind")))
 
 
 class Server:
@@ -92,14 +98,16 @@ class Server:
         return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN])
 
     def run(self, name: str, args: Mapping[str, Any], ix: Index) -> ans.Answer:
-        fn = lookups.LOOKUPS[name]
-        accepted = set(inspect.signature(fn).parameters) - {"ix"}
-        return lookups.walk_under(ix, fn(ix, **{k: v for k, v in args.items() if k in accepted}), args.get("image"))
+        return lookups.walk_under(ix, lookups.LOOKUPS[name](ix, **{k: v for k, v in args.items() if k != "offset"}), args.get("image"))
 
     def call(self, name: str, args: Mapping[str, Any]) -> tuple[str, bool]:
         args = dict(args or {})
         if name not in lookups.LOOKUPS:
             return f"unknown tool {name!r}", True
+        takes = next(d["inputSchema"]["properties"] for d in tools.DEFINITIONS if d["name"] == name)
+        wrong = [k for k in args if k not in takes]
+        if wrong:
+            return f"unknown argument {', '.join(wrong)}: {name} takes {', '.join(takes)}", True
         with self.lock:
             state, ix = self.view()
             if state is None or ix is None:
@@ -112,16 +120,29 @@ class Server:
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args
-            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(), self.state_text(state),
-                              self.fresh.checker(state.primary).unchecked if state.primary is not None and a.rows else [])
+            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), state.config(), state.image_ids(), self.state_text(state))
             lines = ans.lines(a, ctx, args.get("offset", 0))
             entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
             image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
             record = self.record(name, state, image, ctx.config, entries)
             stale = {p for e in entries for p in e["files"]}
-            text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, record)])
+            text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, self.unchecked(state, entries), record)])
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
             return text, False
+
+    def unchecked(self, state: stores_mod.State, entries: list[dict]) -> str:
+        """The roots whose files could not be compared, when what this reply printed rests on one: how many there are, and the two most of
+        it rests on."""
+        roots = {r for s in state.stores for r in self.fresh.checker(s).unchecked}
+        failed = sorted(r for r in roots if r.startswith("all: "))
+        if failed:
+            return failed[0]
+        under: collections.Counter[str] = collections.Counter()
+        for f in (state.get(e["a"]) for e in entries):
+            s = state.store_of(f) if f else None
+            if s is not None:
+                under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
+        return f"{len(roots)} roots, here " + ", ".join(sorted(under, key=lambda r: (-under[r], r))[:ROOTS_SHOWN]) if under else ""
 
     def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict]) -> str:
         """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries."""

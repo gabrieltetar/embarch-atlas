@@ -14,17 +14,22 @@ BEFORE, AFTER = (json.loads((FIXTURES / f"six-{x}.json").read_text()) for x in (
 # A line only the old reply has, or only the new one, and why. The footers are compared cell by cell.
 GONE = {
     r"walk \w+: ": "the same walk, printed again with its steps",
+    r"pad:hull:U4:6 \| .* \[CS#: chip select, tie high for I2C\]": "the text was another pin's: the pad is RES, and only the number agreed",
+    r"pad:hull:U4:7 \| .* \[INT_DRDY: interrupt or data ready\]": "the pin's record has its own row, with its page and provenance",
     r"end: in part: power walk: no part on these nets has its pin functions": "the power walk rests on claims, and says which is missing",
 }
 NEW = {
     r"walk \w+: .+ \| by [a-z, -]+": "every walk names its steps",
     r"walk relations: ": "about prints a thing's relations; the other lookups do when their first fact starts no walk",
-    r"walk signal: pad:hull:U\d:\d$": "a pad on no net is where its walk ends",
+    r"pad:hull:U4:[67] \| [^\[]*$": "the pad says what the schematic says, and no more",
+    r"tpin:lps22hb:INT_DRDY \| ": "the pin's record has its own row, with its page and provenance",
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
 }
-FOOT_GONE = {r"next: about\(\"reg:": "the next call repeated this one", r"next: about\(\"lps22hb\"\)": "the next call repeated this one",
+REFUSED = {("about", "board")}        # an argument the lookup does not take: the old reply left it out and answered for every board
+FOOT_GONE = {r"unchecked: ": "every root by name, on every reply", r"next: about\(\"reg:": "the next call repeated this one", r"next: about\(\"lps22hb\"\)": "the next call repeated this one",
              r"next: findings\(\"node:app:/leds/lamp_en\"\)": "a node on a pin now starts the signal walk"}
-FOOT_NEW = {r"pr-0$": "the id of the printed record", r"next: findings\(\"reg:": "in place of a call that repeated this one",
+FOOT_NEW = {r"unchecked: \d+ roots, here [a-z ]+(, [a-z ]+)?$": "how many, and the two the answer rests on most",
+            r"pr-0$": "the id of the printed record", r"next: findings\(\"reg:": "in place of a call that repeated this one",
             r"next: search\(\"lps22hb <words>\"\)": "in place of a call that repeated this one",
             r"next: about\(\"node:app:/leds/lamp_en\", via=\"signal\"\)": "a node on a pin now starts the signal walk"}
 PAIRS = [pytest.param(b, a, id=f"{name}-{n}-{b['tool']}") for name in BEFORE for n, (b, a) in enumerate(zip(BEFORE[name], AFTER[name], strict=True))]
@@ -43,6 +48,9 @@ def unexplained(before: list[str], after: list[str], gone: dict, new: dict) -> l
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_each_difference_from_the_settled_replies_has_a_reason(before, after):
     assert (before["tool"], before["args"]) == (after["tool"], after["args"])
+    if any((before["tool"], k) in REFUSED for k in before["args"]):
+        assert after["reply"] == "unknown argument board: about takes thing, via, image, offset"
+        return
     *old, foot = before["reply"].splitlines()
     *now, new_foot = after["reply"].splitlines()
     assert unexplained(old, now, GONE, NEW) == []
@@ -50,10 +58,12 @@ def test_each_difference_from_the_settled_replies_has_a_reason(before, after):
 
 
 def rows(reply: str) -> list[str]:
-    """The fact rows, each once: before, a register write was listed under its register and again under its field."""
-    return list(dict.fromkeys(x for x in reply.splitlines() if re.match(r"[a-z]+:\S+ \| ", x)))
+    """The fact rows, each once and without the pin text a pad's row carried: before, a register write was listed under its register and
+    again under its field."""
+    return list(dict.fromkeys(re.sub(r" \[(CS#|INT_DRDY): .*?\]", "", x) for x in reply.splitlines() if re.match(r"[a-z]+:\S+ \| ", x)))
 
 
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_no_row_moved_or_changed(before, after):
-    assert rows(before["reply"]) == rows(after["reply"])
+    if not any((before["tool"], k) in REFUSED for k in before["args"]):
+        assert rows(before["reply"]) == [x for x in rows(after["reply"]) if x in rows(before["reply"]) or not x.startswith("tpin:")]

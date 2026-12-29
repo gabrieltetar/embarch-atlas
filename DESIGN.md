@@ -4052,7 +4052,16 @@ failed>`, `not covered`); and one footer line. An end that is not `answered` goe
 `walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
 hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
 `switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
-supply role or voltage for. To add a walk that is a plain path, add a row with `path`.
+supply role or voltage for. A walk that went nowhere prints no line: the end gives its reason. To add a walk that is a plain path, add a row with `path`.
+
+**A pad and its datasheet pin** are joined in one place, `pins.record_of`, for every lookup, walk and crossing. The names must agree, case
+and the usual marks aside (`nCS`, `CS#`, `SDO` of `SDO/SA0`), and so must the number where the record gives one: the store holds no
+package, so another number may be another pin's. A pad without a name goes by number only when the records number one package. The
+datasheet's words are a row of their own, never part of the pad's row. A row that does carry text from other facts takes the weakest
+provenance of all of them.
+
+**An argument the lookup does not take** is refused in one line that names those it takes. **`unchecked:`** in the footer says how many
+roots could not be compared and the two that most of the printed facts rest on; it is left out when none does.
 
 **The printed record.** Nobody asks the agent for a label. The server writes what each reply printed to `session/printed/<id>.json` beside
 the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names

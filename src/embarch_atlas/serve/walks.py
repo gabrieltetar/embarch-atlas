@@ -10,12 +10,12 @@ from typing import Any, Callable, Iterable, Mapping
 
 from ..factstore import store as st
 from . import crossing, render
+from .pins import record_of, records, type_claim
 from .view import Index, tail
 
 TABLE = Path(__file__).resolve().parent / "data" / "walks.toml"
 WALK_NAMES = ("signal", "power", "clock", "irq", "bus")
 PATH_HOPS = 10
-HARDWARE_PLANES = ("silicon", "board", "knowledge")
 RELATIONS = "relations"
 RELATED_SHOWN = 3
 SPELLED = ("on-chip", "in-periph", "in-register", "pin-of")       # the address already says it
@@ -74,8 +74,11 @@ class Walk:
             if step not in self.steps:
                 self.steps.append(step)
 
-    def line(self, said: str = "") -> str:
-        """The walk as one line. A walk whose answer does not end `in part` for it says here where it stops."""
+    def line(self, said: str = "") -> str | None:
+        """The walk as one line. A walk whose answer does not end `in part` for it says here where it stops. None when it went nowhere and
+        the answer has its reason."""
+        if (not self.path or len(self.path) == 1 and not self.steps) and (not self.fail or self.fail in said):
+            return None
         when = "; ".join(dict.fromkeys(c.when for c in self.crossed if c.when))
         out = f"walk {self.name}: " + (" > ".join(self.path) or "none") + (f" (+{len(self.past)})" if self.past else "")
         out += f" | when {when}" if when else ""
@@ -120,16 +123,19 @@ def marked_no_connect(pad: Mapping[str, Any]) -> bool:
 def chip_pin_of(w: Walk, pad: Mapping[str, Any]) -> str | None:
     pin = first(w.linked(pad["a"], "is-chip-pin"))
     v = pad.get("v") or {}
-    if pin is None and v.get("part") in w.ix.mcu_parts() and v.get("name"):      # an import that names the pad and not its pin
-        pin = next((c for c in (f"pin:{chip.split(':', 1)[1]}:{v['name']}" for chip in w.ix.chips()) if w.ix.state.get(c)), None)
+    chip = w.ix.chip_of(str(v.get("part")))
+    if pin is None and chip and v.get("name"):          # an import that names the pad and not its pin
+        named = f"pin:{tail(chip)}:{v['name']}"
+        pin = named if w.ix.state.get(named) else None
     return pin
 
 
 def pads_of_pin(w: Walk, pin: str) -> list[dict]:
     pads = facts(w.linked(pin, "chip-pad", "pad"))
     if not pads:
-        name = tail(pin).split(":")[-1]
-        pads = [p for part in w.ix.mcu_parts() for p in pads_of_part(w.ix, part) if (p.get("v") or {}).get("name") == name]
+        chip, name = tail(pin).split(":", 1)
+        pads = [p for part in w.ix.mcu_parts() if w.ix.chip_of(part) == f"chip:{chip}" for p in pads_of_part(w.ix, part)
+                if (p.get("v") or {}).get("name") == name]
     return sorted(pads, key=lambda f: f["a"])
 
 
@@ -140,9 +146,9 @@ def uses_of(g: Links, subject: str, image: str | None) -> list[dict]:
 
 def signal_uses(ix: Index, periph: str, image: str | None) -> list[dict]:
     """The pins the image gives a peripheral's signals: a use's value names the signal, and no predicate states that."""
-    name = tail(periph).split(":")[-1].upper()
+    chip, name = tail(periph).upper().split(":", 1)
     return [u for u in ix.by_kind("use") if u["v"].get("setting") == "signal" and visible(u, image)
-            and str(u["v"].get("value", "")).upper().startswith(name + "_")]
+            and str(u["v"].get("value", "")).upper().startswith(name + "_") and tail(str(u["v"].get("subject"))).upper().startswith(chip + ":")]
 
 
 def premises(ix: Index, f: Mapping[str, Any]) -> list[dict]:
@@ -155,15 +161,15 @@ def premises(ix: Index, f: Mapping[str, Any]) -> list[dict]:
 
 
 def type_of_part(ix: Index, part: Mapping[str, Any] | None) -> str | None:
-    return first(ix.linked(part["a"], "is-a", "type")) if part is not None else None
+    claim = type_claim(ix, part["a"]) if part is not None else None
+    return claim[1] if claim else None
 
 
 def tpin_for(ix: Index, pad: Mapping[str, Any]) -> dict | None:
-    """The datasheet's record of a pad's pin: its part's type, and the number the board gives the pad."""
-    v = pad.get("v") or {}
-    t, number = type_of_part(ix, ix.state.get(str(v.get("part")))), str(v.get("number"))
-    return next((tp for tp in facts(ix.linked(t, "documented-by", "tpin")) if number in [str(n) for n in tp["v"].get("numbers") or []]),
-                None) if t else None
+    """The datasheet's record of a pad's pin."""
+    part = str((pad.get("v") or {}).get("part"))
+    t = type_of_part(ix, ix.state.get(part))
+    return record_of(pad, pads_of_part(ix, part), records(ix, t)) if t else None
 
 
 def pins_named(g: Links, f: Mapping[str, Any]) -> list[tuple[dict, str]]:
@@ -523,6 +529,6 @@ def relations(ix: Index, f: Mapping[str, Any], shown: set[str], image: str | Non
         if new:
             stated += [others[x] for x in new[:RELATED_SHOWN]]
             out.append(f"{step} " + ", ".join(new[:RELATED_SHOWN]) + (f" (+{len(new) - RELATED_SHOWN})" if len(new) > RELATED_SHOWN else ""))
-    if not out and alone and (groups or f["plane"] in HARDWARE_PLANES):
-        out = [f"{step} ×{len(others)}" for step, others in groups.items()] or ["none"]
+    if not out and alone:
+        out = [f"{step} ×{len(others)}" for step, others in groups.items()]
     return (" | ".join([f"walk {RELATIONS}: {f['a']}", *out]), render.weakest(stated)) if out else None

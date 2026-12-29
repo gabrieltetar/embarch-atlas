@@ -74,11 +74,8 @@ def resolve(ix: Index, thing: str, image: str | None = None) -> list[dict]:
         b, ref, num = m.group(1), m.group(2), m.group(3)
         for bid in board_id(ix, b):
             pad = st.get(f"pad:{bid}:{ref}:{num}")
-            if pad is None:
-                part = f"part:{bid}:{ref}"
-                pad = next((p for p in walks.pads_of_part(ix, part) if str((p.get("v") or {}).get("name", "")).lower() == num.lower()), None)
-            if pad is not None:
-                out.append(pad)
+            out += [pad] if pad is not None else [p for p in walks.pads_of_part(ix, f"part:{bid}:{ref}")
+                                                  if str((p.get("v") or {}).get("name", "")).lower() == num.lower()]
         if out:
             return out
     b, rest = split_board(t, ix)
@@ -151,8 +148,14 @@ def add_walk(ix: Index, a: Answer, w: walks.Walk) -> None:
     a.rows += [f for f in w.rows if id(f) not in seen]
     if w.fail:
         a.part(f"{w.name} walk: {w.fail}")
-    a.walks.append(Line(w.line(a.end), prov=render.weakest(w.rows)))
+    print_walk(a, w)
     a.ran.append(w)
+
+
+def print_walk(a: Answer, w: walks.Walk) -> None:
+    text = w.line(a.end)
+    if text:
+        a.walks.append(Line(text, prov=render.weakest(w.rows)))
 
 
 def held_in(ix: Index, text: str) -> dict | None:
@@ -162,13 +165,12 @@ def held_in(ix: Index, text: str) -> dict | None:
 
 def walk_under(ix: Index, a: Answer, image: str | None) -> Answer:
     """The walk under an answer that ran none: the default walk of its first fact, as a line that adds no row."""
-    if a.walks or not a.rows:
+    if a.walks or a.ran or not a.rows:
         return a
     f = a.rows[0] if isinstance(a.rows[0], Mapping) else held_in(ix, str(a.rows[0]))
     name = walks.default_walk(ix, f) if f else None
     if name:
-        w = walks.WALKS[name](ix, f, image)
-        a.walks.append(Line(w.line(a.end), prov=render.weakest(w.rows)))
+        print_walk(a, walks.WALKS[name](ix, f, image))
     elif f:
         add_relations(ix, a, f, image, alone=True)
     return a
@@ -185,21 +187,14 @@ def shown(a: Answer) -> set[str]:
     return {r["a"] for r in a.rows if isinstance(r, Mapping)} | {x for w in a.walks for x in addresses(w.text)}
 
 
-def tpin_note(ix: Index, pad: Mapping[str, Any]) -> str | None:
-    tp = walks.tpin_for(ix, pad)
-    if tp is None:
-        return None
-    v = tp.get("v") or {}
-    return f"{v.get('name')}: {render.short(v.get('function'), 80)}"
-
-
 def part_rows(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
     a.rows.append(part)
     t = walks.type_of_part(ix, part)
     if t and ix.state.get(t):
         a.rows.append(ix.state.get(t))
-    for p in walks.pads_of_part(ix, part["a"]):
-        a.rows.append(p)
+    pads = walks.pads_of_part(ix, part["a"])
+    a.rows += pads
+    a.rows += list({tp["a"]: tp for p in pads if (tp := walks.tpin_for(ix, p))}.values())       # each with its own page and provenance
 
 
 def expand_refs(refs: Any) -> list[str]:
@@ -249,7 +244,6 @@ def part(ix: Index, refs: Any = None, board: str | None = None, image: str | Non
             a.part(f"{ref} is not a part the store holds, and no board's parts are marked complete")
     if missing and not a.rows and not a.absent:
         a.miss(f"no part {', '.join(missing)} on " + ", ".join(board_id(ix, board)))
-    a.extra = {id(p): tpin_note(ix, p) for p in a.rows if isinstance(p, Mapping) and p["kind"] == "pad"}
     nets = [p["v"]["net"] for p in a.rows if isinstance(p, Mapping) and p["kind"] == "pad" and (p.get("v") or {}).get("net")]
     a.next = f'net("{nets[0]}")' if nets else None
     return a
@@ -288,9 +282,10 @@ def net(ix: Index, net: str = "", board: str | None = None, image: str | None = 
             return a.miss(f"no net on {', '.join(bids)} matches {name!r}")
         for f in sorted(hits, key=lambda f: f["a"]):
             a.rows.append(f)
-        a.extra = {id(f): f"{len(walks.pads_on_net(ix, f['a']))} pads: " +
-                   " ".join(tail(p["a"]).split(":", 1)[-1].replace(":", "-") for p in walks.pads_on_net(ix, f["a"])[:8])
-                   for f in hits}
+        for f in hits:
+            pads = walks.pads_on_net(ix, f["a"])
+            text = f"{len(pads)} pads: " + " ".join(tail(p["a"]).split(":", 1)[-1].replace(":", "-") for p in pads[:8])
+            a.extra[id(f)] = (text, render.weakest(pads))
         a.next = f'net("{hits[0]["a"]}")'
         return a
     nets = [f for f in (ix.state.get(f"net:{bid}:{name}") for bid in bids) if f]

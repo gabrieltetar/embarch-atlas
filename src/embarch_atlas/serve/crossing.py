@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from . import render
+from .pins import held, name_of, norm, numbers_of, one_package, record_of, records, renumbered, type_claim
 from .view import Index, unesc
 
 TWO_PINS = 2
@@ -71,35 +72,8 @@ def said(when: str) -> str:
     return f", when {when}" if when else ""
 
 
-def norm(x: Any) -> str:
-    return str(x if x is not None else "").strip().casefold()
-
-
-def name_of(pad: Mapping[str, Any]) -> str:
-    v = pad.get("v") or {}
-    return "" if norm(v.get("name")) == norm(v.get("number")) else norm(v.get("name"))
-
-
 def named(pad: Mapping[str, Any]) -> str:
     return f" ({pad['v']['name']})" if name_of(pad) else ""
-
-
-def numbers_of(tpin: Mapping[str, Any]) -> set[str]:
-    return {norm(n) for n in (tpin.get("v") or {}).get("numbers") or []}
-
-
-def held(rows: list[dict]) -> list[dict]:
-    one = {f["a"]: f for f in reversed(rows) if f.get("status") == "held"}
-    return [one[a] for a in sorted(one)]
-
-
-def renumbered(pads: list[dict], tpins: list[dict]) -> dict | None:
-    """A pad whose name is not the one the pin records give its number: the board fits another package."""
-    for p in pads:
-        names = {norm(t["v"].get("name")) for t in tpins if norm(p["v"].get("number")) in numbers_of(t)}
-        if names and name_of(p) and name_of(p) not in names:
-            return p
-    return None
 
 
 def resolve_end(token: str, pads: list[dict], tpins: list[dict]) -> End:
@@ -108,46 +82,45 @@ def resolve_end(token: str, pads: list[dict], tpins: list[dict]) -> End:
     by_number = [x for x in tpins if t in numbers_of(x)]
     names = {norm(x["v"].get("name")) for x in by_number}
     pin_rows = by_name or by_number
-    number_token = not by_name and (bool(by_number) or not any(name_of(p) == t for p in pads) and any(norm(p["v"].get("number")) == t for p in pads))
+    number_token = not by_name and (bool(by_number) or not any(norm(name_of(p)) == t for p in pads) and any(norm(p["v"].get("number")) == t for p in pads))
     numbers = set().union(*(numbers_of(x) for x in pin_rows)) or ({t} if number_token else set())
     name = t if not number_token else (next(iter(names)) if len(names) == 1 else "")
     if name in numbers:
         name = ""
-    end.near = [p["a"] for p in pads if norm(p["v"].get("number")) in numbers | {t} or name_of(p) and name_of(p) in (name, t)]
-    named_so = by_name or any(name_of(p) == t for p in pads)
-    if named_so and (names - {t} or any(norm(p["v"].get("number")) == t and name_of(p) not in ("", t) for p in pads)):
+    end.near = [p["a"] for p in pads if norm(p["v"].get("number")) in numbers | {t} or name_of(p) and norm(name_of(p)) in (name, t)]
+    named_so = by_name or any(norm(name_of(p)) == t for p in pads)
+    if named_so and (names - {t} or any(norm(p["v"].get("number")) == t and norm(name_of(p)) not in ("", t) for p in pads)):
         end.why = f"pin {token} is ambiguous: it is one pin's name and another pin's number"
         return end
     if number_token and len({norm(x['v'].get('name')) for x in by_number}) > 1:
         end.why = f"pin {token} has more than one name in the datasheet's pin records, one a package"
         return end
-    hits, weak = [], False
-    for p in pads:
-        same_number = norm(p["v"].get("number")) in numbers
-        if name and name_of(p):
-            hit = name_of(p) == name and (same_number or not numbers)
-        else:
-            hit = same_number and not name_of(p)
-            weak = weak or hit
-        if hit:
-            hits.append(p)
+    rows = {norm(x["v"].get("name")) for x in pin_rows}
+    unnamed = [p for p in pads if not name_of(p) and norm(p["v"].get("number")) in numbers]
+    blind = unnamed and (renumbered(pads, tpins) or not one_package(pads, tpins))      # matched by number alone, by numbers that may be another's
+    if rows:
+        hits = [p for p in pads if (r := record_of(p, pads, tpins)) and norm(r["v"].get("name")) in rows]
+    else:
+        hits = [p for p in pads if name and norm(name_of(p)) == name] or ([] if blind else unnamed)
+    end.near += [p["a"] for p in hits if p["a"] not in end.near]
     if len(hits) > 1:
         end.why = f"pin {token} is ambiguous: pads " + ", ".join(str(p["v"].get("number")) for p in hits) + " all match it"
+    elif not hits and blind:
+        other = renumbered(pads, tpins)
+        end.why = f"pin {token} is matched by number alone, and " + (
+            f"pad {other['v'].get('number')} is named {other['v'].get('name')}, not as the datasheet numbers it: another package" if other else
+            "the datasheet's pin records number more than one package")
     elif not hits:
         end.why = missed(f"{token} ({by_number[0]['v'].get('name')})" if number_token and name else token, name, numbers, pads)
-    elif weak and renumbered(pads, tpins):
-        other = renumbered(pads, tpins)
-        end.why = (f"pin {token} is matched by number alone, and pad {other['v'].get('number')} is named {other['v'].get('name')}, not as the "
-                   "datasheet numbers it: another package")
     else:
         end.pad = hits[0]
-        if number_token or weak or sum(name_of(p) == name for p in pads) > 1:
+        if number_token or hits[0] in unnamed or sum(norm(name_of(p)) == name for p in pads) > 1:
             end.used = pin_rows
     return end
 
 
 def missed(token: str, name: str, numbers: set[str], pads: list[dict]) -> str:
-    same_name = [p for p in pads if name and name_of(p) == name]
+    same_name = [p for p in pads if name and norm(name_of(p)) == name]
     if same_name:
         return (f"pin {token} is number {', '.join(sorted(numbers))} in the datasheet and pad {same_name[0]['v'].get('number')} on the board: "
                 "another package")
@@ -192,9 +165,10 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
     pads = held(ix.referrers(part["a"], "part", "pad"))
     if len(pads) <= TWO_PINS:
         return [], []
-    ty = part["v"].get("type")
-    recs = held(ix.referrers(ty, "of", "tpass")) if ty else []
-    tpins = held(ix.referrers(ty, "of", "tpin")) if recs else []
+    claim, ty = type_claim(ix, part["a"]) or (None, None)
+    recs = records(ix, ty, "tpass") if ty else []
+    tpins = records(ix, ty) if recs else []
+    joined_by = [claim] if claim is not None and claim["a"] != part["a"] else []
     near_why = not_followed(ix, pad["v"]["net"])
     pairs: dict[str, list[Crossing]] = {}
     stops: list[Stop] = []
@@ -216,7 +190,7 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
             if why:
                 stops.append(Stop(part, pad, why, rec, gap=not near_why and part["v"].get("fitted") is not False))
             elif other.pad["a"] != pad["a"]:
-                pairs.setdefault(other.pad["a"], []).append(Crossing(part, rec, pad, other.pad, mine.used + other.used,
+                pairs.setdefault(other.pad["a"], []).append(Crossing(part, rec, pad, other.pad, joined_by + mine.used + other.used,
                                                                        render.short(rec["v"].get("when") or "", WHEN_CHARS)))
     out = []
     for far, found in pairs.items():
