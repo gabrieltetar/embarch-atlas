@@ -73,9 +73,9 @@ def test_a_bridge_file_becomes_a_source_and_its_bridges_facts_that_the_contract_
 def test_a_verified_bridge_raises_and_a_proposed_one_stays_not_run(applied):
     _, made, _ = applied
     by = {f["key"]: f for f in made.findings if f["config"] == fx.BASE}
-    raised = by[f"bridge:bus-speed-vs-baro|{fx.BASE}|img:app|v.quantity|limit:lps22hb:scl-frequency,use:app:periph:I2C1#speed"]
+    raised = by[f"bridge:bus-speed-vs-baro|{fx.BASE}|limit:lps22hb:scl-frequency,use:app:periph:I2C1#speed"]
     assert raised["state"] == "raised" and raised["prov"] == "llm-verified"
-    weak = by[f"bridge:beacon-period-vs-requirement|{fx.BASE}|*|v.quantity|bridge:beacon-period-vs-requirement"]
+    weak = by[f"bridge:beacon-period-vs-requirement|{fx.BASE}|bridge:beacon-period-vs-requirement"]
     assert weak["state"] == "not-run" and "proposed" in weak["reason"]
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+import factstore_fixture
 import factstore_zephyr_fixture as zf
 from embarch_atlas.factstore import readers, reader
 from embarch_atlas.factstore import store as st
@@ -319,3 +320,8 @@ def test_a_symbol_whose_default_reads_the_devicetree_goes_stale_when_a_node_is_s
     marked = stale(store, {**t["roots"], "fw": fw})
     assert "sym:kelp:CONFIG_KELP_HAS_GAUGE" in marked and f"node:kelp:{GAUGE}" in marked
     assert "sym:kelp:CONFIG_KELP_NAME" not in marked and "sym:kelp:CONFIG_KELP_SAMPLE_MS" not in marked
+
+
+def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
+    _, store = made
+    assert factstore_fixture.watched(store) >= {"node", "prop", "sym", "dev", "unit", "symb", "link"}

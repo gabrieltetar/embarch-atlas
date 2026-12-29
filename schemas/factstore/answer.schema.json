@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One engineer answer (a line of engineer/answers.jsonl)",
+  "description": "What an engineer said, relayed with who, when and in which words. The hardware import reads the first four kinds; draft settles a row of the worklist.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "by",
+    "on",
+    "text"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "kind": {
+      "enum": [
+        "part",
+        "confirm",
+        "note",
+        "rework",
+        "draft"
+      ]
+    },
+    "by": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Who said it."
+    },
+    "on": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "In their words."
+    },
+    "cites": {
+      "type": "array"
+    },
+    "part": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "field": {
+      "enum": [
+        "mpn",
+        "text",
+        "value",
+        "fitted"
+      ]
+    },
+    "value": {
+      "type": [
+        "string",
+        "boolean"
+      ]
+    },
+    "fact": {
+      "type": "string",
+      "pattern": "^[a-z]+:\\S+$"
+    },
+    "board": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "about": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z]+:\\S+$"
+      }
+    },
+    "revision": {
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "ops": {
+      "type": "array"
+    },
+    "confirmed": {
+      "type": "boolean"
+    },
+    "draft": {
+      "type": "string",
+      "pattern": "^dr-[0-9a-f]{12}$"
+    },
+    "verdict": {
+      "enum": [
+        "confirmed",
+        "refused"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "part"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "part",
+          "field",
+          "value"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "confirm"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fact"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "note"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "board"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "rework"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "board",
+          "revision",
+          "ops",
+          "confirmed"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "draft"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "draft",
+          "verdict"
+        ]
+      }
+    }
+  ]
+}

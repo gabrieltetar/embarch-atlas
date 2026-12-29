@@ -1480,7 +1480,7 @@ class Image:
             self.L.fact(f"unit:{self.slug}:{st.esc(path)}", {"path": path, "linked": path in linked},
                         [{"src": self.out_elf if path in linked else (self.out_map or self.out_elf), "key": path}], image=self.img,
                         deps=deps or None)
-        self.L.cover("unit", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []))
+        self.L.cover("unit", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []), len(linked | set(self.compiled().values())))
 
     def symbols(self) -> None:
         sections = self.elf.sections
@@ -1546,7 +1546,8 @@ class Image:
                     self.symb_of[f"{name}|{r['unit'].offset}"] = address
                 if r["linked"] and name not in self.symb_of:
                     self.symb_of[name] = address
-        self.L.cover("symb", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []))
+        self.L.cover("symb", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []),
+                     sum(s["type"] in (STT_FUNC, STT_OBJECT) for s in self.elf.symbols()))
 
     def discarded(self) -> list[tuple[str, str, int | None, Unit | None]]:
         if not self.map_path.is_file():
@@ -1607,7 +1608,8 @@ class Image:
                 self.L.fact(f"link:{self.slug}:{st.esc(s['name'])}", {"name": s["name"], "what": "section", "state": "kept",
                                                                       "addr": f"0x{s['addr']:x}", "size": s["size"]},
                             [{"src": self.out_elf, "key": s["name"]}], image=self.img)
-        self.L.cover("link", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []))
+        self.L.cover("link", self.img, [self.out_elf] + ([self.out_map] if self.out_map else []),
+                     sum(bool(s["flags"] & SHF_ALLOC) for s in self.elf.sections))
 
     def consts(self) -> None:
         defs: dict[str, dict[tuple[str, str], tuple[Macro, Unit]]] = {}
@@ -2073,7 +2075,7 @@ class Image:
             sid = self.ioc_slice(key)
             self.L.fact(f"sym:{self.slug}:{st.esc(key)}", {"name": key, "value": scalar(value) if value else "", "origin": "ioc"},
                         [{"src": self.ioc_src, "key": key}, {"src": sid, "key": key}], image=self.img, deps=[sid])
-        self.L.cover("sym", self.img, [self.ioc_src])
+        self.L.cover("sym", self.img, [self.ioc_src], len(pairs))
         return pairs
 
     def use(self, aspect: str, subject: str, setting: str, value: Any, cites: list[dict], deps: Iterable[str], basis: str = "read",

@@ -222,6 +222,7 @@ def board() -> list[dict]:
         fact("rw:hull:lamp-swap", {"revision": "A", "ops": [{"op": "swap", "pads": ["pad:hull:U1:55", "pad:hull:U1:56"]}], "confirmed": True},
              [key("src:decl:rework-lamp-swap", "lamp-swap")], prov="engineer-declared"),
         fact("mate:hull:J3:4", {"pad": "pad:hull:J3:4", "to": "pad:mast:J1:4"}, [page(sch, 4), page(mast, 2)]),
+        fact("rel:hull:j3-drives-mast-wake", {"subject": "part:hull:J3", "predicate": "drives", "object": "net:hull:MAST_WAKE"}, [page(sch, 4)]),
     ]
     for name, named, role in (("LAMP_EN", True, "signal"), ("SENSE_INT", True, "signal"), ("I2C1_SCL", True, "signal"),
                               ("MAST_WAKE", True, "signal"), ("3V3", True, "rail"), ("GND", True, "ground"), ("N$4", False, "signal")):
@@ -537,7 +538,7 @@ def images() -> list[dict]:
                        project="probe/probe.ioc", configuration="Debug", defines=["USE_HAL_DRIVER"]),
               ["src:out:probe:probe.elf", "src:out:probe:main.i"]),
         image("radio", "application", "radio/Makefile", NRF, "part:mast:U1",
-              identity("radio", "nrf5-sdk", {"name": "nRF5 SDK", "version": "17.1.0", "root": "nrf5-sdk"},
+              identity("radio", "nrf5", {"name": "nRF5 SDK", "version": "17.1.0", "root": "nrf5-sdk"},
                        {"by": "project", "steps": ["make -C radio nrf52832_xxaa"]},
                        makefile="radio/Makefile", target="nrf52832_xxaa", defines=["BOARD_MAST"]),
               ["src:out:radio:radio.out", "src:out:radio:pins.i"]),
@@ -551,6 +552,7 @@ def readers() -> list[dict]:
             for b in st.contract()["bindings"]]
     rows += [{"name": n, "version": "0.1.0", "code": version("reader " + n), "planes": [n],
               "imported": {**OLD_ATLAS, "from": f"embarch/atlas/{n}"}} for n in ("board", "silicon", "knowledge")]
+    rows.append({"name": "bridges", "version": "0.1.0", "code": version("reader bridges"), "planes": ["knowledge"]})
     rows.append({"name": "product", "version": "0.1.0", "code": version("reader product"), "planes": ["product"]})
     return rows + [rules.reader()]
 
@@ -577,17 +579,20 @@ def manifest(edited: bool, label: str = "head") -> dict:
             "readers": readers(),
             "coverage": [{"kind": "part", "of": "board:hull", "sources": hull}, {"kind": "pad", "of": "board:hull", "sources": hull},
                          {"kind": "bom", "of": "board:hull", "sources": ["src:doc:hull-bom-a"]},
-                         {"kind": "call", "of": "img:app", "sources": elf}]}
+                         {"kind": "call", "of": "img:app", "sources": elf}],
+            "read": [{"kind": "part", "of": "board:hull", "records": 6}, {"kind": "pad", "of": "board:hull", "records": 17},
+                     {"kind": "bom", "of": "board:hull", "records": 6}, {"kind": "call", "of": "img:app", "records": 1},
+                     {"kind": "limit", "of": "src:doc:lps22hb-datasheet", "records": 2}, {"kind": "limit", "of": "src:doc:iec-60529", "records": 0}]}
 
 
 COST = {"by": "the fixture's harness",
         "build": {"binding.zephyr": {"how": "measured", "seconds": 0.21, "tokens": 0, "llm_calls": 0},
                   "binding.cmsis": {"how": "measured", "seconds": 0.08, "tokens": 0, "llm_calls": 0},
                   "binding.stm32cube": {"how": "measured", "seconds": 0.07, "tokens": 0, "llm_calls": 0},
-                  "binding.nrf5-sdk": {"how": "measured", "seconds": 0.05, "tokens": 0, "llm_calls": 0},
+                  "binding.nrf5": {"how": "measured", "seconds": 0.05, "tokens": 0, "llm_calls": 0},
                   "rules": {"how": "measured", "seconds": 0.02, "tokens": 0, "llm_calls": 0},
                   "board": {"how": "imported"}, "silicon": {"how": "imported"}, "knowledge": {"how": "imported"},
-                  "product": {"how": "not-measured"}},
+                  "product": {"how": "not-measured"}, "bridges": {"how": "not-measured"}},
         "update": {"binding.zephyr": {"how": "measured", "seconds": 0.09, "tokens": 0, "llm_calls": 0}}}
 
 
@@ -705,6 +710,19 @@ def write_all(root: Path = ROOT) -> None:
     (root / "score-inputs").mkdir(parents=True, exist_ok=True)
     for name, rows in score_inputs({STORE_NAME: store}).items():
         st.write_text(root / "score-inputs" / name, st.lines(rows))
+
+
+def watched(store: st.Store) -> set[str]:
+    """Lose, in turn, every fact of each kind a source held records of: the check must name it. Returns the kinds tried."""
+    tried = set()
+    for row in store.manifest["read"]:
+        if not row["records"]:
+            continue
+        left = [f for f in store.facts if not (f["kind"] == row["kind"] and st.comes_from(store, f, row["of"]))]
+        errors = st.check(st.Store(store.manifest, list(store.sources.values()), left, store.findings))
+        assert f"read {row['kind']} of {row['of']}: the source held {row['records']} and the store holds none" in errors, row
+        tried.add(row["kind"])
+    return tried
 
 
 if __name__ == "__main__":

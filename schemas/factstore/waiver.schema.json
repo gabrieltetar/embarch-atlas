@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One waiver (a line of engineer/waivers.jsonl)",
+  "description": "The engineer's reason to accept one finding. It lapses when a fact it covered changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "finding",
+    "by",
+    "on",
+    "text",
+    "covers"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "finding": {
+      "type": "string",
+      "pattern": "^[^|]+\\|hwc:[^|]+\\|[^|]+$",
+      "description": "The finding's key."
+    },
+    "by": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Who said it."
+    },
+    "on": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "In their words."
+    },
+    "covers": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "Each fact the finding rested on, by its key, with a hash of its value."
+    }
+  }
+}

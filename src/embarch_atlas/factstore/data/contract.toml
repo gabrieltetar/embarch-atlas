@@ -1,19 +1,20 @@
-version = "2.7.0"
+version = "3.0.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
 statuses = ["held", "gap", "absent", "na"]
 units = ["V", "A", "Ohm", "Hz", "s", "F", "H", "W", "degC", "B", "bit", "Ah", "Wh", "A/V", "1/degC", "cycle", "1"]
-bindings = ["zephyr", "nrf5-sdk", "stm32cube", "cmsis"]
+bindings = ["zephyr", "nrf5", "stm32cube", "cmsis"]
 side_order = ["design", "schematic", "firmware", "reference"]
 comparators = ["equals", "at-most", "at-least", "within", "multiple-of", "same-text", "exists"]
 fact_files = ["facts/silicon.jsonl", "facts/board.jsonl", "facts/binding.jsonl", "facts/code.jsonl", "facts/product.jsonl",
               "facts/knowledge.jsonl"]
 content_files = ["sources.jsonl", "findings.jsonl"]
-unhashed_files = ["cost.json", "build.json"]
+unhashed_files = ["cost.json", "build.json", "refused.jsonl"]
 outside = ["behaviour", "general-knowledge", "no-supplied-document", "bench-measurement"]
 cost_how = ["measured", "imported", "not-measured"]
 root_roles = ["firmware", "platform", "module", "sdk"]
+writers = ["silicon", "board", "binding", "product", "knowledge", "bridges"]
 recipe_by = ["project", "atlas", "engineer"]
 guard_then = ["return", "break", "continue", "goto", "call"]
 ordered = ["assign", "regop", "call", "guard"]
@@ -77,13 +78,13 @@ roles = ["schematic", "bom"]
 [identity]
 common = ["image", "binding", "platform", "toolchain", "recipe"]
 zephyr = ["board", "revision", "sysbuild", "conf", "overlays", "snippets", "defines"]
-"nrf5-sdk" = ["makefile", "target", "defines"]
+nrf5 = ["makefile", "target", "defines"]
 stm32cube = ["project", "configuration", "defines"]
 cmsis = ["project", "configuration", "defines"]
 
 [how]
 zephyr = ["devicetree-property", "config", "build-output", "init-code", "macro"]
-"nrf5-sdk" = ["macro", "config", "init-code", "build-output"]
+nrf5 = ["macro", "config", "init-code", "build-output"]
 stm32cube = ["ioc", "init-code", "macro", "config", "build-output"]
 cmsis = ["init-code", "macro", "build-output"]
 any = ["idiom", "emulated-init"]
@@ -107,7 +108,7 @@ required = ["source", "frequency"]
 optional = ["divider", "multiplier", "enabled"]
 
 [frame.clock.values]
-source = "a:clk"
+source = "p:clocked-by"
 frequency = "q"
 enabled = "b"
 
@@ -118,7 +119,7 @@ optional = ["role", "speed", "address", "mode", "prescaler", "period", "frequenc
 
 [frame.periph.values]
 enabled = "b"
-clock = "a:clk"
+clock = "p:clocked-by"
 
 [frame.irq]
 required = ["enabled", "priority"]
@@ -127,6 +128,64 @@ optional = ["handler"]
 [frame.irq.values]
 enabled = "b"
 priority = "i"
+
+# One row a relation. A claim is (subject, predicate, object): a field typed "p:<predicate>" states it, from the fact that holds
+# the field, or from the fact its kind's `subject` field names. "p:<predicate>:<kinds>" narrows the range for that field. A predicate
+# no field states is a claim of its own, a `rel` fact. `writer` is the readers that may state it; DESIGN.md says how to add one.
+[predicates]
+on-chip = { domain = ["periph", "pin", "irq", "clk"], range = ["chip"], inverse = "chip-holds", writer = ["silicon"] }
+in-periph = { domain = ["reg"], range = ["periph"], inverse = "has-register", writer = ["silicon"] }
+in-register = { domain = ["field"], range = ["reg"], inverse = "has-field", writer = ["silicon"] }
+function-of = { domain = ["pinfn"], range = ["pin"], inverse = "has-function", writer = ["silicon"] }
+signal-of = { domain = ["pinfn"], range = ["periph"], inverse = "has-signal", writer = ["silicon"] }
+gates = { domain = ["gate"], range = ["periph"], inverse = "gated-by", writer = ["silicon"] }
+enable-bit = { domain = ["gate", "clk"], range = ["field"], inverse = "enable-bit-of", writer = ["silicon"] }
+raised-by = { domain = ["irq"], range = ["periph"], inverse = "raises", writer = ["silicon"] }
+fed-by = { domain = ["clk"], range = ["clk"], inverse = "feeds", writer = ["silicon"] }
+pin-of = { domain = ["pad"], range = ["part"], inverse = "has-pin", writer = ["board"] }
+on-net = { domain = ["pad"], range = ["net"], inverse = "net-of", writer = ["board"] }
+is-chip-pin = { domain = ["pad"], range = ["pin"], inverse = "chip-pad", writer = ["board"] }
+is-chip = { domain = ["part"], range = ["chip"], inverse = "chip-part", writer = ["board"] }
+is-a = { domain = ["part", "bom"], range = ["type"], inverse = "kind-of", writer = ["board"] }
+mates = { domain = ["pad"], range = ["pad"], inverse = "mates", writer = ["board"] }
+contains = { domain = ["grp"], range = ["part"], inverse = "contained-in", writer = ["board"] }
+pulls = { domain = ["part"], range = ["net"], inverse = "pulled-by", writer = ["board"] }
+switches = { domain = ["part"], range = ["net"], inverse = "switched-by", writer = ["board"] }
+level-shifts = { domain = ["part"], range = ["net"], inverse = "level-shifted-by", writer = ["board"] }
+decouples = { domain = ["part"], range = ["net"], inverse = "decoupled-by", writer = ["board"] }
+regulates = { domain = ["part"], range = ["net"], inverse = "regulated-by", writer = ["board"] }
+powers = { domain = ["net", "part"], range = ["part", "pad"], inverse = "powered-by", writer = ["board"] }
+enables = { domain = ["net", "pin"], range = ["part"], inverse = "enabled-by", writer = ["board"] }
+drives = { domain = ["pin", "part"], range = ["net", "part"], inverse = "driven-by", writer = ["board"] }
+interrupts = { domain = ["part", "net"], range = ["pin"], inverse = "interrupted-by", writer = ["board"] }
+child-of = { domain = ["node"], range = ["node"], inverse = "parent-of", writer = ["binding"] }
+configures = { domain = ["prop", "use"], range = ["node", "pin", "clk", "periph", "irq"], inverse = "configured-by", writer = ["binding"] }
+clocked-by = { domain = ["clk", "periph"], range = ["clk"], inverse = "clocks", writer = ["binding"] }
+uses-pin = { domain = ["dev"], range = ["pin"], inverse = "pin-used-by", writer = ["binding"] }
+on-bus = { domain = ["dev"], range = ["periph"], inverse = "bus-of", writer = ["binding"] }
+represents = { domain = ["dev"], range = ["part"], inverse = "represented-by", writer = ["binding"] }
+refers-to = { domain = ["prop", "sym", "const", "symb"], range = ["pin", "node", "periph", "reg", "field", "clk", "irq", "idiom", "sym", "symb", "const", "unit"], inverse = "referred-by", writer = ["binding"] }
+defined-in = { domain = ["symb"], range = ["unit"], inverse = "defines", writer = ["binding"] }
+stated-in = { domain = ["assign", "regop", "call", "guard", "remark"], range = ["symb"], inverse = "states", writer = ["binding"] }
+calls = { domain = ["symb"], range = ["symb"], inverse = "called-by", writer = ["binding"] }
+accesses = { domain = ["symb"], range = ["periph", "reg", "field"], inverse = "accessed-by", writer = ["binding"] }
+meets = { domain = ["feat", "mode"], range = ["req"], inverse = "met-by", writer = ["product"] }
+implemented-by = { domain = ["feat"], range = ["grp", "unit", "symb"], inverse = "implements", writer = ["product"] }
+documents = { domain = ["trait", "limit", "timing", "tpin", "treg", "strap", "tpass", "quirk", "formula"], range = ["type", "chip"], inverse = "documented-by", writer = ["silicon", "knowledge"] }
+limits = { domain = ["limit", "timing"], range = ["clk"], inverse = "limited-by", writer = ["knowledge"] }
+about = { domain = ["note", "remark", "req", "ifc", "says"], range = ["*"], inverse = "noted-by", writer = ["board", "binding", "product", "knowledge"] }
+needs-fitted = { domain = ["bridge"], range = ["type"], inverse = "needed-by", writer = ["bridges"] }
+
+# The files beside the stores, under the project's atlas folder. Each has schemas/factstore/<schema>.schema.json; formats.py checks a
+# row against it and writes it. `one` is a whole file, the others are one JSON row a line.
+[formats]
+printed = { file = "session/printed/{id}.json", schema = "printed", one = true }
+ledger = { file = "session/ledger/{session}.jsonl", schema = "ledger" }
+worklist = { file = "worklist.jsonl", schema = "draft" }
+answers = { file = "engineer/answers.jsonl", schema = "answer" }
+corrections = { file = "engineer/corrections.jsonl", schema = "correction" }
+waivers = { file = "engineer/waivers.jsonl", schema = "waiver" }
+refused = { file = "refused.jsonl", schema = "refused" }
 
 [kinds.chip]
 plane = "silicon"
@@ -137,56 +196,56 @@ required = ["part", "family"]
 [kinds.periph]
 plane = "silicon"
 address = "periph:{n}:{n}"
-fields = { chip = "a:chip", name = "s", type = "s?", base = "s?" }
+fields = { chip = "p:on-chip", name = "s", type = "s?", base = "s?" }
 required = ["chip", "name"]
 
 [kinds.reg]
 plane = "silicon"
 address = "reg:{n}:{n}:{n}"
-fields = { periph = "a:periph", name = "s", offset = "s", reset = "s?", width = "i?" }
+fields = { periph = "p:in-periph", name = "s", offset = "s", reset = "s?", width = "i?" }
 required = ["periph", "name", "offset"]
 
 [kinds.field]
 plane = "silicon"
 address = "field:{n}:{n}:{n}:{n}"
-fields = { reg = "a:reg", name = "s", lsb = "i", width = "i", values = "x?" }
+fields = { reg = "p:in-register", name = "s", lsb = "i", width = "i", values = "x?" }
 required = ["reg", "name", "lsb", "width"]
 
 [kinds.pin]
 plane = "silicon"
 address = "pin:{n}:{n}"
-fields = { chip = "a:chip", name = "s", position = "x?" }
+fields = { chip = "p:on-chip", name = "s", position = "x?" }
 required = ["chip", "name"]
 
 [kinds.pinfn]
 plane = "silicon"
 address = "pinfn:{n}:{n}:{n}"
-fields = { pin = "a:pin", signal = "s", periph = "a:periph?", select = "x" }
+fields = { pin = "p:function-of", signal = "s", periph = "p:signal-of?", select = "x" }
 required = ["pin", "signal", "select"]
 
 [kinds.gate]
 plane = "silicon"
 address = "gate:{n}:{n}"
-fields = { periph = "a:periph", field = "a:field" }
+fields = { periph = "p:gates", field = "p:enable-bit" }
 required = ["periph", "field"]
 
 [kinds.irq]
 plane = "silicon"
 address = "irq:{n}:{n}"
-fields = { chip = "a:chip", name = "s", number = "i", periphs = "a:periph[]" }
+fields = { chip = "p:on-chip", name = "s", number = "i", periphs = "p:raised-by[]" }
 required = ["chip", "name", "number"]
 
 [kinds.clk]
 plane = "silicon"
 address = "clk:{n}:{n}"
-fields = { chip = "a:chip", name = "s", role = "s", frequency = "q?", sources = "a:clk[]", enable = "a:field?" }
+fields = { chip = "p:on-chip", name = "s", role = "s", frequency = "q?", sources = "p:fed-by[]", enable = "p:enable-bit?" }
 required = ["chip", "name", "role"]
 
 [kinds.trait]
 plane = "silicon"
 address = "trait:{n}:{n}"
 minted = true
-fields = { chip = "a:chip", text = "s", table = "x?", quantities = "q[]" }
+fields = { chip = "p:documents:chip", text = "s", table = "x?", quantities = "q[]" }
 required = ["chip", "text"]
 
 [kinds.board]
@@ -198,19 +257,19 @@ required = ["name", "revision"]
 [kinds.part]
 plane = "board"
 address = "part:{b}:{n}"
-fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "a:type?", type_by = "s?", chip = "a:chip?", replaced = "x?" }
+fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b?", type = "p:is-a?", type_by = "s?", chip = "p:is-chip?", replaced = "x?" }
 required = ["ref"]
 
 [kinds.bom]
 plane = "board"
 address = "bom:{b}:{n}"
-fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b", type = "a:type?" }
+fields = { ref = "s", value = "q?", text = "s?", mpn = "s?", fitted = "b", type = "p:is-a?" }
 required = ["ref", "fitted"]
 
 [kinds.pad]
 plane = "board"
 address = "pad:{b}:{n}:{n}"
-fields = { part = "a:part", number = "s", name = "s?", net = "a:net?", chip_pin = "a:pin?", no_connect = "b?" }
+fields = { part = "p:pin-of", number = "s", name = "s?", net = "p:on-net?", chip_pin = "p:is-chip-pin?", no_connect = "b?" }
 required = ["part", "number", "net"]
 
 [kinds.net]
@@ -222,22 +281,30 @@ required = ["name", "named"]
 [kinds.mate]
 plane = "board"
 address = "mate:{b}:{n}:{n}"
-fields = { pad = "a:pad", to = "a:pad" }
+subject = "pad"
+fields = { pad = "a:pad", to = "p:mates" }
 required = ["pad", "to"]
+
+[kinds.rel]
+plane = "board"
+address = "rel:{b}:{n}"
+subject = "subject"
+fields = { subject = "a:part|net|pin", predicate = "s", object = "a:part|net|pad|pin" }
+required = ["subject", "predicate", "object"]
 
 [kinds.grp]
 plane = "board"
 address = "grp:{b}:{n}"
 minted = true
 step3 = false
-fields = { name = "s", members = "a:part[]", purpose = "s?" }
+fields = { name = "s", members = "p:contains[]", purpose = "s?" }
 required = ["name", "members"]
 
 [kinds.note]
 plane = "board"
 address = "note:{b}:{n}"
 minted = true
-fields = { text = "s", quantities = "q[]", about = "a[]" }
+fields = { text = "s", quantities = "q[]", about = "p:about[]" }
 required = ["text"]
 
 [kinds.rw]
@@ -250,25 +317,25 @@ required = ["revision", "ops", "confirmed"]
 [kinds.node]
 plane = "binding"
 address = "node:{i}:{n}"
-fields = { path = "s", labels = "s[]", compatible = "s[]", status = "s", parent = "a:node?" }
+fields = { path = "s", labels = "s[]", compatible = "s[]", status = "s", parent = "p:child-of?" }
 required = ["path", "status"]
 
 [kinds.prop]
 plane = "binding"
 address = "prop:{i}:{n}#{n}"
-fields = { node = "a:node", name = "s", value = "x", quantity = "q?", refs = "a[]" }
+fields = { node = "p:configures:node", name = "s", value = "x", quantity = "q?", refs = "p:refers-to:pin|node[]" }
 required = ["node", "name", "value"]
 
 [kinds.sym]
 plane = "binding"
 address = "sym:{i}:{n}(?:#{n})?"
-fields = { name = "s", value = "x", origin = "s", unit = "s?", quantity = "q?", default = "b?", refs = "a[]" }
+fields = { name = "s", value = "x", origin = "s", unit = "s?", quantity = "q?", default = "b?", refs = "p:refers-to[]" }
 required = ["name", "value", "origin"]
 
 [kinds.dev]
 plane = "binding"
 address = "dev:{i}:{n}"
-fields = { name = "s", driver = "s?", bus = "a:periph?", address = "s?", select = "a:pin?", interrupts = "a:pin[]", represents = "a:part?" }
+fields = { name = "s", driver = "s?", bus = "p:on-bus?", address = "s?", select = "p:uses-pin?", interrupts = "p:uses-pin[]", represents = "p:represents?" }
 required = ["name"]
 
 [kinds.idiom]
@@ -280,7 +347,8 @@ required = ["name", "form", "args"]
 [kinds.use]
 plane = "binding"
 address = "use:{i}:(?:pin|clock|periph|irq):{n}#{n}"
-fields = { aspect = "s", subject = "a:pin|clk|periph|irq", setting = "s", value = "x?", quantity = "q?", basis = "s", how = "s", label = "s?", stated = "x?" }
+subject = "subject"
+fields = { aspect = "s", subject = "p:configures:pin|clk|periph|irq", setting = "s", value = "x?", quantity = "q?", basis = "s", how = "s", label = "s?", stated = "x?" }
 required = ["aspect", "subject", "setting", "basis", "how"]
 
 [kinds.unit]
@@ -292,47 +360,50 @@ required = ["path", "linked"]
 [kinds.symb]
 plane = "code"
 address = "symb:{i}:{s}"
-fields = { name = "s", type = "s", demangled = "s?", addr = "s?", size = "i?", section = "s?", unit = "a:unit?", linked = "b?" }
+fields = { name = "s", type = "s", demangled = "s?", addr = "s?", size = "i?", section = "s?", unit = "p:defined-in?", linked = "b?" }
 required = ["name", "type"]
 
 [kinds.const]
 plane = "code"
 address = "const:{i}:{s}"
-fields = { name = "s", value = "x", from = "s", quantity = "q?", expr = "s?", refs = "a[]" }
+fields = { name = "s", value = "x", from = "s", quantity = "q?", expr = "s?", refs = "p:refers-to[]" }
 required = ["name", "value", "from"]
 
 [kinds.assign]
 plane = "code"
 address = "assign:{i}:{s}>{n}(?:![0-9]+)?"
+subject = "in"
 ordinal = true
-fields = { in = "a:symb", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "a[]", seq = "i?" }
+fields = { in = "p:stated-in", target = "s", value = "x", quantity = "q?", expr = "s?", refs = "p:refers-to[]", seq = "i?" }
 required = ["in", "target", "value"]
 
 [kinds.regop]
 plane = "code"
 address = "regop:{i}:{s}>{n}(?:![0-9]+)?"
+subject = "in"
 ordinal = true
-fields = { in = "a:symb", on = "s", type = "s?", via = "s?", periph = "a:periph?", reg = "a:reg?", field = "a:field?", op = "s", value = "x?", expr = "s?", refs = "a[]", seq = "i?" }
+fields = { in = "p:stated-in", on = "s", type = "s?", via = "s?", periph = "p:accesses:periph?", reg = "p:accesses:reg?", field = "p:accesses:field?", op = "s", value = "x?", expr = "s?", refs = "p:refers-to[]", seq = "i?" }
 required = ["in", "on", "op"]
 
 [kinds.call]
 plane = "code"
 address = "call:{i}:{s}>{n}(?:![0-9]+)?"
+subject = "caller"
 ordinal = true
-fields = { caller = "a:symb", callee = "s", args = "s[]?", seq = "i?" }
+fields = { caller = "p:stated-in", callee = "s", to = "p:calls?", args = "s[]?", seq = "i?" }
 required = ["caller", "callee"]
 
 [kinds.remark]
 plane = "code"
 address = "remark:{i}:{n}#{n}~[0-9a-f]{8}(?:![0-9]+)?"
-fields = { text = "s", in = "a:symb?", on = "s?", quantities = "q[]", about = "a[]" }
+fields = { text = "s", in = "p:stated-in?", on = "s?", quantities = "q[]", about = "p:about[]" }
 required = ["text"]
 
 [kinds.guard]
 plane = "code"
 address = "guard:{i}:{s}>{n}(?:![0-9]+)?"
 ordinal = true
-fields = { in = "a:symb", cond = "s", then = "s", value = "x?", seq = "i?" }
+fields = { in = "p:stated-in", cond = "s", then = "s", value = "x?", seq = "i?" }
 required = ["in", "cond", "then"]
 
 [kinds.link]
@@ -345,7 +416,7 @@ required = ["name", "what", "state"]
 plane = "product"
 address = "req:{n}"
 minted = true
-fields = { text = "s", param = "s?", op = "s?", quantity = "q?", about = "a[]" }
+fields = { text = "s", param = "s?", op = "s?", quantity = "q?", about = "p:about[]" }
 required = ["text"]
 
 [kinds.feat]
@@ -353,7 +424,7 @@ plane = "product"
 address = "feat:{n}"
 minted = true
 step3 = false
-fields = { name = "s", requirements = "a:req[]", groups = "a:grp[]", code = "a:unit|symb[]" }
+fields = { name = "s", requirements = "p:meets[]", groups = "p:implemented-by:grp[]", code = "p:implemented-by:unit|symb[]" }
 required = ["name"]
 
 [kinds.ifc]
@@ -361,7 +432,7 @@ plane = "product"
 address = "ifc:{n}"
 minted = true
 step3 = false
-fields = { name = "s", text = "s", about = "a[]" }
+fields = { name = "s", text = "s", about = "p:about[]" }
 required = ["name"]
 
 [kinds.mode]
@@ -369,7 +440,7 @@ plane = "product"
 address = "mode:{n}"
 minted = true
 step3 = false
-fields = { name = "s", text = "s", requirements = "a:req[]" }
+fields = { name = "s", text = "s", requirements = "p:meets[]" }
 required = ["name"]
 
 [kinds.type]
@@ -383,28 +454,28 @@ required = ["name", "mpn"]
 plane = "knowledge"
 address = "limit:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "a:clk?" }
+fields = { of = "p:documents", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "p:limits?" }
 required = ["of", "param"]
 
 [kinds.timing]
 plane = "knowledge"
 address = "timing:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "a:clk?" }
+fields = { of = "p:documents", param = "s", min = "q?", typ = "q?", max = "q?", conditions = "s?", clock = "p:limits?" }
 required = ["of", "param"]
 
 [kinds.tpin]
 plane = "knowledge"
 address = "tpin:{n}:{n}"
 minted = true
-fields = { of = "a:type", name = "s", numbers = "s[]", function = "s", direction = "s?", active = "s?" }
+fields = { of = "p:documents:type", name = "s", numbers = "s[]", function = "s", direction = "s?", active = "s?" }
 required = ["of", "name", "function"]
 
 [kinds.treg]
 plane = "knowledge"
 address = "treg:{n}:{n}"
 minted = true
-fields = { of = "a:type", name = "s", address = "s", reset = "s?", fields = "x?" }
+fields = { of = "p:documents:type", name = "s", address = "s", reset = "s?", fields = "x?" }
 required = ["of", "name", "address"]
 
 [kinds.strap]
@@ -412,7 +483,7 @@ plane = "knowledge"
 address = "strap:{n}:{n}"
 minted = true
 step3 = false
-fields = { of = "a:type", pin = "s", condition = "s", selects = "x" }
+fields = { of = "p:documents:type", pin = "s", condition = "s", selects = "x" }
 required = ["of", "pin", "condition", "selects"]
 
 [kinds.tpass]
@@ -420,21 +491,21 @@ plane = "knowledge"
 address = "tpass:{n}:{n}"
 minted = true
 step3 = false
-fields = { of = "a:type", from = "s", to = "s", when = "s?" }
+fields = { of = "p:documents:type", from = "s", to = "s", when = "s?" }
 required = ["of", "from", "to"]
 
 [kinds.quirk]
 plane = "knowledge"
 address = "quirk:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", text = "s" }
+fields = { of = "p:documents", text = "s" }
 required = ["of", "text"]
 
 [kinds.formula]
 plane = "knowledge"
 address = "formula:{n}:{n}"
 minted = true
-fields = { of = "a:type|chip", expr = "s", result = "x", vars = "x" }
+fields = { of = "p:documents", expr = "s", result = "x", vars = "x" }
 required = ["of", "expr", "result", "vars"]
 
 [kinds.std]
@@ -448,12 +519,12 @@ required = ["standard", "text"]
 plane = "knowledge"
 address = "says:{n}:{n}"
 minted = true
-fields = { text = "s", quantities = "q[]", about = "a[]" }
+fields = { text = "s", quantities = "q[]", about = "p:about[]" }
 required = ["text"]
 
 [kinds.bridge]
 plane = "knowledge"
 address = "bridge:{n}"
 minted = true
-fields = { a = "x", b = "x", via = "x?", cmp = "s", tol = "s?", needs_fitted = "a:type?", by = "s?", verified_by = "s?", why = "s?" }
+fields = { a = "x", b = "x", via = "x?", cmp = "s", tol = "s?", needs_fitted = "p:needs-fitted?", by = "s?", verified_by = "s?", why = "s?" }
 required = ["a", "b", "cmp"]

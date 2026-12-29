@@ -20,7 +20,7 @@ from ..hwimport import Hardware, import_hardware
 from ..ledger import Ledger, code_hash, file_hash
 from ..reader import Versions
 
-BINDINGS = {"zephyr": "zephyr", "nrf5-sdk": "nrf5_sdk", "stm32cube": "stm32cube", "cmsis": "cmsis"}
+BINDINGS = {"zephyr": "zephyr", "nrf5": "nrf5_sdk", "stm32cube": "stm32cube", "cmsis": "cmsis"}
 MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_version")
 REQUEST = "request.json"
 IMPORT = st.IMPORT
@@ -157,7 +157,8 @@ def assemble(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any]) -
                    for name, role in sorted((request.get("roots") or {}).items())]
     manifest = {"project": request.get("project"), "target": request.get("target"),
                 "state": {"id": st.state_id(state_roots, [i["ic"] for i in images]), "label": request.get("label"), "roots": state_roots},
-                "images": images, "hardware": configs, "readers": L.reader_rows() + [rules.reader()], "coverage": L.coverage_rows()}
+                "images": images, "hardware": configs, "readers": L.reader_rows() + [rules.reader()], "coverage": L.coverage_rows(),
+                "read": L.read_rows()}
     return manifest, list(L.sources.values()), L.fact_rows()
 
 
@@ -176,6 +177,10 @@ def build(roots: Mapping[str, Path], request: Mapping[str, Any], out: Path, ledg
     if L.unhomed or L.hashes:
         st.write_text(out / IMPORT, json.dumps({"unhomed": L.unhomed_rows(), "documents": L.hashes}, sort_keys=True, indent=1,
                                                ensure_ascii=False) + "\n")
+    if L.refused:
+        st.write_text(out / st.REFUSED, st.lines(L.refused_rows()))
+    else:
+        (out / st.REFUSED).unlink(missing_ok=True)
     return st.Store.load(out)
 
 

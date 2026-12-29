@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One correction (a line of engineer/corrections.jsonl)",
+  "description": "An answer that changed what the atlas said, logged against the claim it changed. The correction rate of a predicate counts these.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "answer",
+    "on",
+    "predicate",
+    "fact",
+    "was",
+    "now",
+    "prov"
+  ],
+  "properties": {
+    "answer": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "The id of the engineer's answer."
+    },
+    "on": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "predicate": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "A predicate, or <kind>.<field> for a value that is no relation."
+    },
+    "fact": {
+      "type": "string",
+      "pattern": "^[a-z]+:\\S+$"
+    },
+    "was": {},
+    "now": {},
+    "prov": {
+      "enum": [
+        "proposed",
+        "llm-verified",
+        "deterministic",
+        "engineer-confirmed",
+        "engineer-declared"
+      ],
+      "description": "The provenance the wrong claim carried."
+    }
+  }
+}

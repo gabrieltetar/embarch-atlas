@@ -955,7 +955,7 @@ class Reader:
         for u in self.build.units:
             self.fact(self.a("unit", st.esc(u.src)), {"path": u.src, "linked": True}, [{"src": "src:out:makefile", "key": u.obj}],
                       [self.unit_set[u.src]])
-        self.L.cover("unit", self.img, ["src:out:makefile"])
+        self.L.cover("unit", self.img, ["src:out:makefile"], len(self.build.units))
 
     def unit_at(self, addr: int) -> str | None:
         placed = self.map.at(addr)
@@ -1000,7 +1000,7 @@ class Reader:
             if v["demangled"]:
                 self.symb_name.setdefault((v["demangled"], unit), address)
             self.fact(address, v, cites, deps)
-        self.L.cover("symb", self.img, ["src:out:elf", "src:out:map"])
+        self.L.cover("symb", self.img, ["src:out:elf", "src:out:map"], sum(s.kind in ("function", "object") for s in self.elf.symbols))
 
     def links(self) -> None:
         for r in self.map.regions:
@@ -1013,7 +1013,7 @@ class Reader:
                                                               "state": "loaded" if s["type"] == 1 else "allocated",
                                                               "addr": hex_text(s["addr"]), "size": s["size"]},
                           [{"src": "src:out:elf", "key": s["name"]}], [self.all])
-        self.L.cover("link", self.img, ["src:out:elf", "src:out:map"])
+        self.L.cover("link", self.img, ["src:out:elf", "src:out:map"], len(self.map.regions) + len(list(self.elf.loaded())))
 
     def defines(self) -> None:
         project = [self.file_id[p] for p in PROJECT_FILES if p in self.file_id] or [self.all]
@@ -1025,7 +1025,7 @@ class Reader:
             v = 1 if value is None else (int(value, 0) if NUMBER.match(value) and not value.lower().startswith("0b") else value)
             self.fact(self.a("sym", st.esc(name)), {"name": name, "value": v, "origin": "define"},
                       [{"src": "src:out:makefile", "key": f"-D{name}"}], project)
-        self.L.cover("sym", self.img, ["src:out:makefile"])
+        self.L.cover("sym", self.img, ["src:out:makefile"], sum(len(u.defines) for u in self.build.units))
 
     def call_order(self) -> None:
         by_name: dict[str, list[int]] = {}
@@ -1100,7 +1100,7 @@ class Reader:
                 self.remarks_in(u, f, fn)
         for f in headers + [self.parsed[u.src] for u in self.build.units if u.src in self.parsed]:
             self.macro_remarks(f)
-        self.L.cover("remark", self.img, [self.all])
+        self.L.cover("remark", self.img, [self.all], self.remarks_seen)
 
     def consts(self, headers: list[SourceFile]) -> None:
         bodies: dict[str, dict[str, Macro]] = {}
@@ -1125,7 +1125,7 @@ class Reader:
                     continue
                 self.fact(address, v, [{"src": self.file_id[m.file], "line": m.line}], [self.file_id[m.file]])
         self.local_consts(self.base, None)
-        self.L.cover("const", self.img, [self.all])
+        self.L.cover("const", self.img, [self.all], len(bodies))
 
     def local_consts(self, scope: Scope, f: SourceFile | None) -> None:
         for name, (path, line) in sorted(scope.enum_at.items()):
@@ -1158,10 +1158,13 @@ class Reader:
                 return
         self.fact(address, v, [{"src": self.file_id[path], "line": line}], [self.file_id[path]])
 
+    remarks_seen = 0
+
     def remark(self, path: str, owner: str, text: str, line: int, v: dict, seen: dict[str, int]) -> None:
         text = collapse(text.strip("/*! <").strip())
         if len(re.findall(r"[A-Za-z]", text)) < 3:
             return
+        self.remarks_seen += 1
         key = f"{st.esc(path)}#{st.esc(owner)}~{st.text_hash(text)}"
         seen[key] = seen.get(key, 0) + 1
         address = self.a("remark", key + (f"!{seen[key]}" if seen[key] > 1 else ""))
@@ -1170,6 +1173,7 @@ class Reader:
     def remarks_in(self, u: Unit, f: SourceFile, fn: SourceFunction) -> None:
         symb = self.symb_name.get((fn.name, u.src)) or self.symb_name.get((fn.name.split("::")[-1], u.src))
         if symb is None:
+            self.remarks_seen += sum(fn.start < offset < fn.end for offset, _ in f.comments)
             return
         name = self.L.facts[symb + "|*"]["v"]["name"]
         seen: dict[str, int] = {}
@@ -1201,7 +1205,7 @@ class Reader:
                 self.fact(address, {"name": m.name, "form": "macro", "args": args[0], "sets": args[1]},
                           [{"src": self.file_id[f.path], "line": m.line}], [self.file_id[f.path]], prov="proposed")
                 self.idioms[m.name] = address
-        self.L.cover("idiom", self.img, [self.all])
+        self.L.cover("idiom", self.img, [self.all], len(self.idioms))
 
     def idiom_args(self, scope: Scope, m: Macro) -> tuple[list[dict], list[str]] | None:
         params = [p for p in m.params or [] if p != "..."]

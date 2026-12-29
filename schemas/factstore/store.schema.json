@@ -14,6 +14,7 @@
     "hardware",
     "readers",
     "coverage",
+    "read",
     "files",
     "content"
   ],
@@ -172,7 +173,7 @@
           "binding": {
             "enum": [
               "zephyr",
-              "nrf5-sdk",
+              "nrf5",
               "stm32cube",
               "cmsis"
             ]
@@ -492,6 +493,33 @@
         }
       },
       "description": "A reader's statement that every fact of a kind its sources hold, for one image, board or chip, is in the store. An absence counts only under such a row or an absent record."
+    },
+    "read": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "of",
+          "records"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "of": {
+            "type": "string",
+            "description": "img:<image>, board:<board>, chip:<chip>, * or a source.",
+            "pattern": "^(img:|board:|chip:|src:|\\*$)"
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "description": "How many records of a kind a source held, counted before any was dropped. A count above zero with no fact of that kind from there fails the check; a coverage row needs its count here."
     },
     "files": {
       "type": "object",

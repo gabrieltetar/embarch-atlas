@@ -26,7 +26,7 @@ T6_ENV = {"ATLAS_ROWS": "12", "ATLAS_FOOTER": "full", "ATLAS_OFFERED": "about,ne
 SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST", "ATLAS_SURFACE")
 G0 = fx.G0
 STOP_LINE = re.compile(r"not crossed, no pairing record: [^\\]*\\n")
-AFTER_GOLDEN = ("tpass",)       # a kind the contract took on after the golden replies were stored
+AFTER_GOLDEN = ("tpass", "rel")       # a kind the contract took on after the golden replies were stored
 CALLS: list[tuple[str, dict]] = [
     ("about", {"thing": "R7"}),
     ("about", {"thing": "U1"}),

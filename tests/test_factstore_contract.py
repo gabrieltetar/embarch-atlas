@@ -295,7 +295,7 @@ REFUSED = [
     ("a derived fact above its premise", set_field(f"dev:app:{fx.BARO_NODE}", "premises", ["grp:hull:lamp-drive"]), "above its weakest premise"),
     ("a read line below deterministic", set_field("use:app:pin:PB8#pull", "prov", "proposed"), "below deterministic"),
     ("an inferred line called deterministic", set_field("use:app:pin:PB3#drive", "prov", "deterministic"), "proposed until an engineer confirms"),
-    ("a source the binding does not have", set_field("use:radio:pin:P0.14#pull", "v.how", "devicetree-property"), "not a source of the nrf5-sdk binding"),
+    ("a source the binding does not have", set_field("use:radio:pin:P0.14#pull", "v.how", "devicetree-property"), "not a source of the nrf5 binding"),
     ("a setting outside the frame", set_field("use:app:pin:PB8#pull", "v.setting", "colour"), "not in the pin frame"),
     ("a frame slot left unsaid", drop("use:loader:pin:PA5#pull"), "the frame's pull is neither a line, a gap, an absence nor not applicable"),
     ("a held line with no value", set_field("use:app:pin:PB8#pull", "v.value", KeyError), "has no value"),
@@ -313,7 +313,7 @@ REFUSED = [
     ("a set whose version ignores a member", source_field("src:fw:app/prj.conf", "version", fx.version("moved")), "does not hash its members"),
     ("a role outside the contract", source_field("src:fw:app/prj.conf", "role", "poem"), "is not a file role"),
     ("a finding raised from a proposed fact", finding_field(0, "prov", "proposed"), "raised from a proposed fact"),
-    ("a finding whose key moved", finding_field(0, "subject", ["part:hull:D2"]), "the key is not rule|configuration|image|field|sorted subject"),
+    ("a finding whose key moved", finding_field(0, "subject", ["part:hull:D2"]), "the key is not rule|configuration|sorted subject"),
     ("a rule not run with no reason", finding_field(8, "reason", ""), "not run, with no reason"),
 ]
 

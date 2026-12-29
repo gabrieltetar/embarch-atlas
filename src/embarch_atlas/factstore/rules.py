@@ -8,7 +8,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import probe
 from . import store as st
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 BRIDGE = "bridge"
 PIN_LABEL = "pin-label-vs-net"
 BOM = "bom-vs-schematic"
@@ -49,15 +49,14 @@ def pair_of(sides: Iterable[Mapping[str, Any]]) -> str:
 
 
 def evaluation(rule: str, field: str | None, subject: Iterable[str], sides: list[dict], raised: bool, image: str | None,
-               read: Iterable[Mapping[str, Any]], setting: str | None = None) -> dict:
+               read: Iterable[Mapping[str, Any]]) -> dict:
     read = {st.fact_key(f): f for f in read}
     return {"rule": rule, "field": field, "pair": pair_of(sides), "subject": sorted(set(subject)), "sides": sides, "raised": raised,
-            "image": image, "read": list(read.values()), "setting": setting}
+            "image": image, "read": list(read.values())}
 
 
-def not_run(rule: str, subject: Iterable[str], reason: str, image: str | None = None, field: str | None = None,
-            setting: str | None = None) -> dict:
-    return {"rule": rule, "field": field, "subject": sorted(set(subject)), "reason": reason, "image": image, "setting": setting}
+def not_run(rule: str, subject: Iterable[str], reason: str, image: str | None = None, field: str | None = None) -> dict:
+    return {"rule": rule, "field": field, "subject": sorted(set(subject)), "reason": reason, "image": image}
 
 
 def compare(cmp: str, a: Any, b: Any, tol: str | None = None) -> bool | None:
@@ -173,10 +172,9 @@ def pin_label_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]
             if not found:
                 continue
             on = sorted({pad["v"]["chip_pin"] for pad, _ in found})
-            subject = [use["v"]["subject"], found[0][1]["a"]]
             read = [use, *part] + [f for pair in found for f in pair]
-            evaluations.append(evaluation(PIN_LABEL, "pin", subject, [side(use, use["v"]["subject"]), side(found[0][0], on)],
-                                          use["v"]["subject"] not in on, image["id"], read, use["v"]["setting"]))
+            evaluations.append(evaluation(PIN_LABEL, "pin", [use["a"]], [side(use, use["v"]["subject"]), side(found[0][0], on)],
+                                          use["v"]["subject"] not in on, image["id"], read))
     return evaluations, []
 
 
@@ -192,7 +190,7 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             a, b = part["v"].get(field), bom["v"].get(field)
             if a is None or b is None:
                 continue
-            evaluations.append(evaluation(BOM, field, [part["a"]], [side(part, a), side(bom, b)], a != b, None, [part, bom]))
+            evaluations.append(evaluation(f"{BOM}:{field}", field, [part["a"]], [side(part, a), side(bom, b)], a != b, None, [part, bom]))
     boards = {b["board"] for b in store.config(config)["boards"]}
     for kind, have, lack in (("part", boms, parts), ("bom", parts, boms)):
         for ref in sorted(set(have) - set(lack)):
@@ -202,11 +200,11 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             address = f"{kind}:{ref}"
             found = probe.absence(store, {"kind": kind, "a": address}, {}, None, config)
             if found["state"] != "absent":
-                skipped.append(not_run(BOM, [fact["a"]], f"nothing says every {kind} of the board was read", field="present"))
+                skipped.append(not_run(f"{BOM}:present", [fact["a"]], f"nothing says every {kind} of the board was read", field="present"))
                 continue
             read = [fact] + ([found["fact"]] if found["fact"] else [])
-            evaluations.append(evaluation(BOM, "present", [fact["a"]], [side(fact, fact["v"].get("mpn") or fact["v"].get("text") or ref),
-                                                                       absent_side(kind, found)], True, None, read))
+            sides = [side(fact, fact["v"].get("mpn") or fact["v"].get("text") or ref), absent_side(kind, found)]
+            evaluations.append(evaluation(f"{BOM}:present", "present", [fact["a"]], sides, True, None, read))
     return evaluations, skipped
 
 
@@ -230,7 +228,23 @@ RULES: tuple[Callable[[st.Store, str], tuple[list[dict], list[dict]]], ...] = (b
 
 
 def identity(e: Mapping[str, Any]) -> tuple:
-    return (e["rule"], e["image"], e["field"], tuple(e["subject"]), e.get("setting"))
+    return (e["rule"], tuple(e["subject"]))
+
+
+def net_pads(store: st.Store, config: str) -> dict[str, str]:
+    """The pad that names each net in a finding's key: its first one, in the configuration the reworks start from, so neither a
+    rename of the net nor a rework moves the key. A net the base lacks takes its first pad in the configuration itself."""
+    chain = [config]
+    while (store.config(chain[-1]) or {}).get("base") not in (None, *chain):
+        chain.append(store.config(chain[-1])["base"])
+    out: dict[str, str] = {}
+    for one in reversed(chain):
+        first: dict[str, str] = {}
+        for pad in store.select(kind="pad", config=one, held=True):
+            if pad["v"].get("net"):
+                first[pad["v"]["net"]] = min(pad["a"], first.get(pad["v"]["net"], pad["a"]))
+        out = {**first, **out}
+    return out
 
 
 def merged(evaluations: Iterable[dict]) -> list[dict]:
@@ -260,13 +274,15 @@ def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
     judged: dict[str, tuple[list[dict], list[dict]]] = {}
     for config in store.manifest["hardware"]:
         evaluations, skipped = [], []
+        named = net_pads(store, config["id"])
         for rule in rules:
             e, s = rule(store, config["id"])
+            for row in [*e, *s]:
+                row["subject"] = sorted({named.get(a, a) for a in row["subject"]})
             for row in e:
                 weak = sorted(f["a"] for f in row["read"] if f.get("prov") == "proposed")
                 if weak:
-                    s.append(not_run(row["rule"], row["subject"], "rests on a proposed fact: " + ", ".join(weak), row["image"], row["field"],
-                                     row.get("setting")))
+                    s.append(not_run(row["rule"], row["subject"], "rests on a proposed fact: " + ", ".join(weak), row["image"], row["field"]))
                 else:
                     evaluations.append(row)
             skipped += s
@@ -283,8 +299,8 @@ def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
             row = {"rule": e["rule"], "pair": e["pair"], "subject": e["subject"], "sides": e["sides"], "config": config["id"],
                    "state": "raised" if e["raised"] else "fixed", "prov": st.weakest(f["prov"] for f in e["read"] if f.get("prov")),
                    "premises": sorted({f["a"] for f in e["read"]} - sides),
-                   "key": st.finding_key(e["rule"], config["id"], e["image"], e["field"], e["subject"], e.get("setting"))}
-            for name in ("image", "field", "setting"):
+                   "key": st.finding_key(e["rule"], config["id"], e["subject"])}
+            for name in ("image", "field"):
                 if e[name]:
                     row[name] = e[name]
             if fixed_by:
@@ -294,9 +310,8 @@ def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
             out[row["key"]] = row
         for s in skipped:
             row = {"rule": s["rule"], "subject": s["subject"], "config": config["id"], "state": "not-run",
-                   "reason": s["reason"], "key": st.finding_key(s["rule"], config["id"], s["image"], s["field"], s["subject"],
-                                                                 s.get("setting"))}
-            for name in ("image", "field", "setting"):
+                   "reason": s["reason"], "key": st.finding_key(s["rule"], config["id"], s["subject"])}
+            for name in ("image", "field"):
                 if s[name]:
                     row[name] = s[name]
             out.setdefault(row["key"], row)

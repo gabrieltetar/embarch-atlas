@@ -7,6 +7,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+import factstore_fixture
 import factstore_cmsis_fixture as fx
 from embarch_atlas.factstore import readers
 from embarch_atlas.factstore import store as st
@@ -232,3 +233,8 @@ def test_a_peripheral_enable_line_rests_on_its_gate(made):
     _, store = made
     line = fact(store, "use:probe:periph:GPIOA#enabled")
     assert line["v"]["value"] is True and "gate:stm32l432:GPIOA" in line["premises"]
+
+
+def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
+    _, store = made
+    assert factstore_fixture.watched(store) >= {"const", "sym", "unit", "symb", "link", "remark", "idiom"}

@@ -77,7 +77,7 @@ def test_chip_use_is_counted_per_image_against_its_slots(scored):
     assert by["img:app"] == {"binding": "zephyr", "built": True, "slots": 28, "read": 22, "inferred": 2, "confirmed": 0, "gap": 0, "absent": 4, "na": 0}
     assert by["img:loader"] == {"binding": "cmsis", "built": True, "slots": 18, "read": 1, "inferred": 2, "confirmed": 2, "gap": 5, "absent": 8, "na": 0}
     assert by["img:probe"] == {"binding": "stm32cube", "built": True, "slots": 19, "read": 4, "inferred": 1, "confirmed": 0, "gap": 0, "absent": 14, "na": 0}
-    assert by["img:radio"] == {"binding": "nrf5-sdk", "built": True, "slots": 10, "read": 5, "inferred": 0, "confirmed": 0, "gap": 0, "absent": 4, "na": 1}
+    assert by["img:radio"] == {"binding": "nrf5", "built": True, "slots": 10, "read": 5, "inferred": 0, "confirmed": 0, "gap": 0, "absent": 4, "na": 1}
     assert by["img:demo"] == {"binding": "zephyr", "built": False, **{k: 0 for k in sc.USE_COUNTS}}
     assert (use["images"], use["slots"]) == (4, 75)
     assert all(sum(r[k] for k in sc.USE_COUNTS[1:]) == r["slots"] for r in use["rows"])
@@ -88,9 +88,9 @@ def test_cases_are_raised_by_a_rule_or_a_bridge_comparable_or_short_of_a_side(sc
     assert c["counts"] == {"raised-rule": 3, "raised-bridge": 1, "comparable": 1, "one-side": 1, "no-side": 0, "outside": 0, "no-probe": 1, "unrouted": 1}
     assert (c["cases"], c["routed"], c["unscored"], c["raised_share"]) == (8, 7, 1, "0.571")
     by = {r["case"]: r for r in c["rows"]}
-    assert by["bw-C01"]["finding"] == f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:stm32g071:PB3|function"
-    assert by["bw-C02"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|value|part:hull:R7"
-    assert by["bw-C07"]["finding"] == f"bom-vs-schematic|{fx.BASE}|*|present|bom:hull:U9"
+    assert by["bw-C01"]["finding"] == f"pin-label-vs-net|{fx.BASE}|use:app:pin:PB3#function"
+    assert by["bw-C02"]["finding"] == f"bom-vs-schematic:value|{fx.BASE}|part:hull:R7"
+    assert by["bw-C07"]["finding"] == f"bom-vs-schematic:present|{fx.BASE}|bom:hull:U9"
     assert by["bw-C03"]["result"] == "comparable" and by["bw-C04"]["result"] == "one-side" and by["bw-C05"]["result"] == "no-probe"
     assert c["bridges"] == [{"case": "bw-C06", "bridge": "bridge:bus-speed-vs-device-limit", "prov": "engineer-declared", "by": "engineer",
                              "verified_by": None}]
@@ -107,7 +107,7 @@ def test_a_case_is_not_raised_by_a_finding_of_another_configuration():
 
 def test_staleness_and_the_refresh_are_scored_from_two_stores_and_the_readers_versions(scored, stores):
     t = scored["staleness"]
-    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 197, 168, 40)
+    assert (t["edits"], t["changed"], t["stale_named"], t["unchanged"], t["kept_fresh"], t["marked_stale"]) == (1, 11, 11, 198, 169, 40)
     assert (t["refreshed"], t["refresh_ok"]) == (1, 1)
     row = t["rows"][0]
     assert row["state_moved"] is True and row["missed"] == [] and row["new_facts"] == 2 and row["refresh_differing"] == []
@@ -123,7 +123,7 @@ def test_a_refresh_that_kept_the_old_value_scores_nothing(stores):
 def test_cost_is_measured_imported_or_not_measured(scored, tmp_path):
     build = scored["cost"]["build"]
     assert (build["seconds"], build["tokens"], build["llm_calls"]) == (0.43, 0, 0)
-    assert build["imported"] == ["board", "knowledge", "silicon"] and build["not_measured"] == ["product"]
+    assert build["imported"] == ["board", "knowledge", "silicon"] and build["not_measured"] == ["bridges", "product"]
     assert scored["cost"]["update"]["seconds"] == 0.09 and scored["cost"]["update"]["measured"] == ["binding.zephyr"]
     shutil.copytree(fx.STORES / NAME, tmp_path / NAME)
     (tmp_path / NAME / "cost.json").unlink()
@@ -145,7 +145,7 @@ def test_the_table_has_one_row_a_family(scored):
     cells = [c.strip() for c in lines[2].strip("|").split("|")]
     assert cells[0] == "invented" and cells[2] == "1, 1 (1 images unbuilt)" and cells[3] == "6 of 10 (1)"
     assert cells[4] == "2 of 4 (1 with a need outside)" and cells[5] == "75; 32, 5, 2, 5, 30, 1 over 4 images" and cells[6] == "1 of 1"
-    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 168 of 197, 40; 1 of 1"
+    assert cells[7] == "3, 1 (1) of 7; 1 unscored" and cells[8] == "11 of 11, 169 of 198, 40; 1 of 1"
     assert cells[11] == "yes: needs held under 80 %" and scored["short"] == {"needs": True, "bytes": False, "short": True}
 
 

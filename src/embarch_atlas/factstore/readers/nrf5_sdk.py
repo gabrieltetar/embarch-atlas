@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping
 
 from .. import store as st
 
-NAME = "nrf5-sdk"
+NAME = "nrf5"
 VERSION = "0.1.0"
 PLANES = ("binding", "code")
 
@@ -1988,10 +1988,12 @@ def read(ctx: Any, image: Mapping[str, Any]) -> dict:
         counts.update(emit_clocks(e))
     counts.update(emit_macros(e))
     counts.update(emit_code(e))
-    for kind, sources in (("sym", [e.config_set]), ("const", [e.sources_set]), ("unit", [e.sources_set]), ("symb", [e.elf]),
-                          ("link", [e.map, e.elf])):
+    held = lambda *groups: sum(1 for k in an.groups if k.startswith(groups))
+    for kind, sources, records in (("sym", [e.config_set], held("macro:")), ("const", [e.sources_set], held("const:", "data:")),
+                                   ("unit", [e.sources_set], len(an.ex.units)), ("symb", [e.elf], len(an.symbols)),
+                                   ("link", [e.map, e.elf], held("link:"))):
         if all(sources):
-            e.L.cover(kind, e.image_id, sources)
+            e.L.cover(kind, e.image_id, sources, records)
     READ_COUNTS[(str(root), image["name"])] = counts
     return {"identity": identity(e, image), "built": bool(e.elf), "outputs": [x for x in (e.elf, e.map) if x]}
 

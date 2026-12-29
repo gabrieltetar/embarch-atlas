@@ -175,7 +175,7 @@ def test_redteam_6_an_overlay_that_reassigns_a_property_stales_its_sliced_facts(
     marks = st.marks(store, edit)
     for address in (LAMP_PROP, "use:app:pin:PB3#function", "use:app:pin:PB8#function"):
         assert marks[address + "|*"] == {"mark": "stale", "files": ["app/boards/brinewatch_hull.overlay"]}, address
-    assert st.finding_marks(store, edit)[f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:{G0}:PB3|function"]["mark"] == "stale"
+    assert st.finding_marks(store, edit)[f"pin-label-vs-net|{fx.BASE}|use:app:pin:PB3#function"]["mark"] == "stale"
     told = st.marks(store, {**edit, fx.LAMP_SLICE: fx.version(fx.LAMP_SLICE + " reassigned"), fx.I2C_SLICE: store.sources[fx.I2C_SLICE]["version"]})
     assert told[LAMP_PROP + "|*"]["mark"] == "stale" and told[f"prop:app:{fx.I2C_NODE}#clock-frequency|*"]["mark"] == "fresh"
     assert refused(lambda m, s, f: s[fx.LAMP_SLICE].update(of=fx.DTS), "a slice names its key and the set of inputs it is cut from")
@@ -283,7 +283,7 @@ def test_redteam_12_a_cluster_register_does_not_read_as_a_field():
 def test_redteam_14_the_store_version_covers_the_rules_the_code_and_the_contract_data(tmp_path):
     m, s, facts = fx.parts()
     assert st.store_version(m["readers"]) != st.store_version([dict(r, code=fx.version("other code")) if r["name"] == "rules" else r for r in m["readers"]])
-    assert st.contract_digest() == st.digest(st.DATA.read_bytes() + Path(st.__file__).read_bytes())
+    assert st.contract_digest() == st.digest(st.DATA.read_bytes() + b"".join((Path(st.__file__).parent / n).read_bytes() for n in ("store.py", "vocab.py")))
     fewer = rules.run(st.Store(m, s, facts), rules=(rules.bom_rule,))
     assert st.check(st.Store(m, s, facts, fewer)) == ["the findings are not what the listed rules give from this store"]
     assert refused(lambda m, s, f: m.update(readers=[]), "the rules are a listed reader")
@@ -413,7 +413,7 @@ def test_redteam_21_one_finding_a_rule_a_configuration_an_image_and_a_compared_f
         f[:] = [x for x in f if x["plane"] != "binding"] + kept + added
     rows = [x["image"] for x in findings_after(two_images) if x["rule"] == "pin-label-vs-net" and x["config"] == fx.BASE and x["state"] == "raised"]
     assert rows == ["img:app", "img:probe"]
-    assert st.finding_key("r", "hwc:x", None, None, ["b", "a", "a"]) == "r|hwc:x|*|*|a,b"
+    assert st.finding_key("r", "hwc:x", ["b", "a", "a"]) == "r|hwc:x|a,b"
 
 
 def test_redteam_22_fixed_needs_a_confirmed_rework_under_the_passing_side():
@@ -424,7 +424,7 @@ def test_redteam_22_fixed_needs_a_confirmed_rework_under_the_passing_side():
     store = st.Store.load(fx.STORES / NAME)
     fixed = [x for x in store.findings if x["state"] == "fixed"]
     assert [(x["rule"], x["fixed_by"]) for x in fixed] == [("pin-label-vs-net", ["rw:hull:lamp-swap"])]
-    assert all(x["state"] != "fixed" for x in store.findings if x["rule"] == "bom-vs-schematic")
+    assert all(x["state"] != "fixed" for x in store.findings if rules.family(x["rule"]) == "bom-vs-schematic")
 
 
 def test_redteam_23_a_pin_label_is_judged_on_the_part_the_image_runs_on():
@@ -613,7 +613,7 @@ def test_critic_6_an_output_a_reader_made_names_its_tool_among_its_inputs():
     def other_keys(m, s, f):
         m["images"][3]["identity"]["board"] = "x"
         m["images"][3]["ic"] = st.image_config_id(m["images"][3]["identity"])
-    assert refused(other_keys, "img:radio: the identity is not the nrf5-sdk binding's keys")
+    assert refused(other_keys, "img:radio: the identity is not the nrf5 binding's keys")
 
 
 def test_critic_8_a_probe_joins_its_patterns_by_variables_and_never_names_a_minted_id():
@@ -652,4 +652,4 @@ def test_critic_15_the_kinds_no_tune_need_uses_are_marked_and_kept():
     c = st.contract()
     unused = sorted(k for k, v in c["kinds"].items() if v.get("step3") is False)
     assert unused == ["feat", "grp", "ifc", "mode", "strap", "tpass"]
-    assert c["how"]["unused_at_step3"] == ["emulated-init"] and len(c["kinds"]) == 50
+    assert c["how"]["unused_at_step3"] == ["emulated-init"] and len(c["kinds"]) == 51

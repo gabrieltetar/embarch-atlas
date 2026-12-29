@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import factstore_fixture
 import factstore_translation as tl
 import test_factstore_hwimport as hw
 from embarch_atlas.factstore import readers
@@ -153,7 +154,7 @@ def project(root: Path, clocks: bool = False) -> dict:
     build_outputs(t["fw"], bin_dir)
     request = json.loads(json.dumps(t["request"]))
     request["state"] = {"exclude": ["embarch/", "kelp/_out/"]}
-    request["images"] = [{"name": "kelp", "binding": "nrf5-sdk", "role": "application", "target": "probe", "dir": "kelp",
+    request["images"] = [{"name": "kelp", "binding": "nrf5", "role": "application", "target": "probe", "dir": "kelp",
                           "outputs": "kelp/_out", "make": {"OUTPUT_DIRECTORY": "_out", "GNU_INSTALL_ROOT": f"{bin_dir}/"},
                           "platform": {"name": "nRF5 SDK", "root": "fw"}, "recipe": {"by": "project", "steps": ["make kelp_target"]}}]
     roots = dict(t["roots"])
@@ -236,7 +237,7 @@ def test_the_slot_frame_holds_absences_and_not_applicable_pins(made):
 def test_a_label_on_another_pins_net_is_raised_by_the_rule(made):
     _, store = made
     raised = [f for f in store.findings if f["rule"] == "pin-label-vs-net" and f["state"] == "raised"]
-    assert [f["subject"] for f in raised] == [["net:top:SWO", "pin:stm32l432:P1.02"]]
+    assert [f["subject"] for f in raised] == [["use:kelp:pin:P1.02#function"]]
 
 
 @needs_host
@@ -398,3 +399,9 @@ def test_an_enable_write_is_a_peripheral_line_and_its_clock_is_not_applicable_on
     assert held(store, "use:kelp:periph:UARTX#enabled")["v"]["value"] is True
     clock = held(store, "use:kelp:periph:UARTX#clock")
     assert clock["status"] == "na" and clock["premises"] == ["trait:stm32l432:no-peripheral-clock-gate"]
+
+
+@needs_host
+def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
+    _, store = made
+    assert factstore_fixture.watched(store) >= {"const", "sym", "unit", "symb", "link"}

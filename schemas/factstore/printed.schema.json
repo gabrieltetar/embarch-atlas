@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What one reply printed (session/printed/<id>.json)",
+  "description": "The server writes one as it answers and puts the id in the reply's footer. The label rests on it: an address or page not listed here was not printed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "at",
+    "tool",
+    "state",
+    "image",
+    "config",
+    "printed"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^pr-[0-9a-f]{12}$"
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC, to the second."
+    },
+    "tool": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^fs-[0-9a-f]{12}$",
+      "description": "The firmware state, or null when no store answered."
+    },
+    "image": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "printed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "how",
+          "prov",
+          "mark",
+          "files",
+          "cites"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          },
+          "how": {
+            "enum": [
+              "row",
+              "hop"
+            ],
+            "description": "hop: printed in a walk line only."
+          },
+          "prov": {
+            "enum": [
+              "proposed",
+              "llm-verified",
+              "deterministic",
+              "engineer-confirmed",
+              "engineer-declared",
+              null
+            ],
+            "description": "The row's provenance; a hop with no row of its own has its walk's weakest. null: a gap, or a fact with none."
+          },
+          "mark": {
+            "enum": [
+              "fresh",
+              "stale",
+              "unknown"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What moved, on a stale row."
+          },
+          "cites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "src"
+              ],
+              "properties": {
+                "src": {
+                  "type": "string",
+                  "pattern": "^src:"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The source's file, which is what an answer names beside a page."
+                },
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "page"
+                  ]
+                },
+                {
+                  "required": [
+                    "line"
+                  ]
+                },
+                {
+                  "required": [
+                    "key"
+                  ]
+                }
+              ]
+            },
+            "description": "The cites the reply printed for this row, no others."
+          }
+        }
+      }
+    }
+  }
+}

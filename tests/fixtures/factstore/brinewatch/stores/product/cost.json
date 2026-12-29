@@ -6,7 +6,7 @@
    "seconds": 0.08,
    "tokens": 0
   },
-  "binding.nrf5-sdk": {
+  "binding.nrf5": {
    "how": "measured",
    "llm_calls": 0,
    "seconds": 0.05,
@@ -26,6 +26,9 @@
   },
   "board": {
    "how": "imported"
+  },
+  "bridges": {
+   "how": "not-measured"
   },
   "knowledge": {
    "how": "imported"

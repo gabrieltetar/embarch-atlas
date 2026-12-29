@@ -12,11 +12,11 @@ Q = st.quantity
 STORE = fx.STORES / fx.STORE_NAME
 REFRESHED = fx.REFRESHED / fx.STORE_NAME
 G0 = fx.G0
-LAMP = "pin-label-vs-net|{}|img:app|pin|net:hull:LAMP_EN,pin:stm32g071:{}|function"
-SPEED = "bridge:bus-speed-vs-device-limit|{}|img:app|v.quantity|limit:lps22hb:scl-frequency,use:app:periph:I2C1#speed"
-FLOOR = "bridge:temperature-floor|{}|*|v.min|limit:lps22hb:operating-temperature,req:REQ-12"
-RATE = "bridge:lamp-rate-remark|{}|img:app|v.quantities.0|" + fx.REMARK + ",use:app:periph:TIM3#frequency"
-R7 = "bom-vs-schematic|{}|*|value|part:hull:R7"
+LAMP = "pin-label-vs-net|{}|use:app:pin:{}#function"
+SPEED = "bridge:bus-speed-vs-device-limit|{}|limit:lps22hb:scl-frequency,use:app:periph:I2C1#speed"
+FLOOR = "bridge:temperature-floor|{}|limit:lps22hb:operating-temperature,req:REQ-12"
+RATE = "bridge:lamp-rate-remark|{}|" + fx.REMARK + ",use:app:periph:TIM3#frequency"
+R7 = "bom-vs-schematic:value|{}|part:hull:R7"
 
 
 @pytest.fixture(scope="module")
@@ -40,14 +40,14 @@ def test_each_pair_shape_is_raised_from_the_store(store):
     states = {k: f["state"] for k, f in by.items() if f["config"] == fx.BASE}
     assert states == {
         R7.format(fx.BASE): "raised",
-        f"bom-vs-schematic|{fx.BASE}|*|present|bom:hull:U9": "raised",
-        f"bom-vs-schematic|{fx.BASE}|*|present|part:hull:C12.1": "raised",
+        f"bom-vs-schematic:present|{fx.BASE}|bom:hull:U9": "raised",
+        f"bom-vs-schematic:present|{fx.BASE}|part:hull:C12.1": "raised",
         SPEED.format(fx.BASE): "raised",
-        f"bridge:lamp-period-vs-requirement|{fx.BASE}|*|v.quantity|bridge:lamp-period-vs-requirement": "not-run",
+        f"bridge:lamp-period-vs-requirement|{fx.BASE}|bridge:lamp-period-vs-requirement": "not-run",
         RATE.format(fx.BASE): "raised",
         FLOOR.format(fx.BASE): "raised",
         LAMP.format(fx.BASE, "PB3"): "raised",
-        f"use-vs-stated|{fx.BASE}|img:probe|pull|sym:probe:PA5.GPIO_PuPd,use:probe:pin:PA5#pull": "raised",
+        f"use-vs-stated|{fx.BASE}|sym:probe:PA5.GPIO_PuPd,use:probe:pin:PA5#pull": "raised",
     }
     pairs = {f["pair"] for f in store.findings if f["state"] == "raised"}
     assert pairs == {"schematic-schematic", "firmware-reference", "firmware-firmware", "design-reference", "schematic-firmware"}
@@ -102,20 +102,20 @@ def test_no_rule_asserts_from_a_proposed_side(store):
 
 def test_a_limit_is_judged_only_where_its_part_is_fitted(store):
     by = rerun(store, lambda f: f["part:hull:U4"]["v"].update(fitted=False))
-    row = by[f"bridge:temperature-floor|{fx.BASE}|*|v.min|bridge:temperature-floor"]
+    row = by[f"bridge:temperature-floor|{fx.BASE}|bridge:temperature-floor"]
     assert row["state"] == "not-run" and row["reason"] == f"no fitted part of type:lps22hb in {fx.BASE}"
     assert not any(k.startswith("bridge:bus-speed-vs-device-limit|" + fx.BASE) and r["state"] == "raised" for k, r in by.items())
 
 
 def test_a_side_with_no_fact_is_not_a_pass(store):
     by = rerun(store, lambda f: f["req:REQ-12"].update(status="gap", gap={"reason": "the PRD page is missing"}))
-    row = by[f"bridge:temperature-floor|{fx.BASE}|*|v.min|bridge:temperature-floor"]
+    row = by[f"bridge:temperature-floor|{fx.BASE}|bridge:temperature-floor"]
     assert row["state"] == "not-run" and row["reason"] == "a side holds no fact: b"
 
 
 def test_a_disagreement_that_goes_away_leaves_no_row(store):
     by = rerun(store, lambda f: f["bom:hull:R7"]["v"].update(value=Q("330 Ohm")))
-    assert not any(k.startswith("bom-vs-schematic") and "|value|" in k for k in by)
+    assert not any(k.startswith("bom-vs-schematic:value") for k in by)
 
 
 def test_the_comparators():

@@ -9,6 +9,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+import factstore_fixture
 import factstore_translation as tl
 from embarch_atlas.factstore import hwimport, readers
 from embarch_atlas.factstore import store as st
@@ -617,20 +618,21 @@ def test_a_dropped_svd_record_withholds_its_kinds_coverage_and_the_no_gate_concl
     clocked(t, enables=False)
     svd_records(t, name, change)
     store = readers.build(t["roots"], t["request"], tmp_path / "store")
-    assert st.check(store) == [] and covered_kinds(store) == covered
+    gone = [k for k in ("field", "reg") if not store.by_kind.get(k)]
+    assert [e.split(": ")[0] for e in st.check(store)] == [f"read {k} of {CHIP}" for k in gone] and covered_kinds(store) == covered
     assert store.get("trait:stm32l432:no-peripheral-clock-gate") is None
 
 
-def test_check_refuses_coverage_of_a_kind_whose_records_were_all_dropped(tmp_path):
+def test_a_document_whose_records_of_one_kind_were_all_dropped_is_refused_and_one_of_two_is_not(tmp_path):
     t = tl.make(tmp_path)
-    svd_records(t, "register", lambda rows: [{**r, "addr": None} for r in rows])
-    store = readers.build(t["roots"], t["request"], tmp_path / "store")
-    assert st.check(store) == []
-    source = "src:tr:atlas:docs/stm32l432-svd/records/register.jsonl"
-    store.manifest["coverage"] += [{"kind": k, "of": CHIP, "sources": [source]} for k in ("reg", "field")]
-    errors = st.check(store)
-    for kind in ("reg", "field"):
-        assert f"coverage {kind} of {CHIP}: the store holds none and the import dropped 2" in errors
+    ends = lambda rid, **x: tl.record("qx7781@B", "passthrough", f"qx7781.path.{rid}", "deterministic", 3, **{"from_pin": "1", "to_pin": "3", **x})
+    path = t["atlas"] / "docs" / "qx7781@B" / "records" / "passthrough.jsonl"
+    tl.lines(path, [ends("a", from_pin=None), ends("b", to_pin=None)])
+    lost = readers.build(t["roots"], t["request"], tmp_path / "lost")
+    [source] = [s["id"] for s in lost.sources.values() if s["kind"] == "document" and "qx7781" in s["path"]]
+    assert st.check(lost) == [f"read tpass of {source}: the source held 2 and the store holds none"]
+    tl.lines(path, [ends("a", from_pin=None), ends("b")])
+    assert st.check(readers.build(t["roots"], t["request"], tmp_path / "kept")) == []
 
 
 def test_check_accepts_coverage_of_a_kind_the_svd_has_no_record_of(tmp_path):
@@ -856,3 +858,9 @@ def test_a_passthrough_record_is_a_tpass_fact_with_the_records_provenance(tmp_pa
     assert unhomed(imported, "passthrough (no kind of the contract holds it)") == []
     assert unhomed(imported, "passthrough (an end that names no pin)")[0]["count"] == 1
     assert unhomed(imported, "passthrough.note")[0]["example"] == "from the drawing"
+
+
+def test_the_check_names_every_kind_a_translation_held_and_the_store_lost(made):
+    _, store, _ = made
+    assert factstore_fixture.watched(store) >= {"part", "pad", "net", "mate", "periph", "reg", "field", "irq", "limit", "timing", "tpin", "treg",
+                                                "strap", "quirk", "says", "trait", "req"}

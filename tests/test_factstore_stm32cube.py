@@ -6,6 +6,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+import factstore_fixture
 import stm32cube_fixture as fx
 from embarch_atlas.factstore import readers
 from embarch_atlas.factstore import store as st
@@ -246,3 +247,8 @@ def test_a_peripheral_whose_gate_bit_the_project_sets_is_enabled_against_that_ga
     assert enabled["status"] == "held" and enabled["v"]["value"] is True and enabled["v"]["basis"] == "read"
     assert enabled["premises"] == ["gate:kx100:GPIOC"]
     assert any(c["src"] == "src:out:lampkit:lampkit.elf" for c in enabled["cites"])
+
+
+def test_the_check_names_every_kind_a_source_held_and_the_store_lost(made):
+    _, store, _ = made
+    assert factstore_fixture.watched(store) >= {"sym", "unit", "symb", "link"}

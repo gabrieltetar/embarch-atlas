@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One draft (a line of worklist.jsonl)",
+  "description": "What a session proposes: one claim or one bridge, with its cites. It is no fact until an answer names it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "at",
+    "by",
+    "state",
+    "image",
+    "config",
+    "cites",
+    "why"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^dr-[0-9a-f]{12}$"
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC, to the second."
+    },
+    "by": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "The model that drafted it."
+    },
+    "state": {
+      "type": "string",
+      "pattern": "^fs-[0-9a-f]{12}$"
+    },
+    "image": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "predicate",
+        "object"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        },
+        "predicate": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "object": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        }
+      }
+    },
+    "bridge": {
+      "type": "object",
+      "description": "A row of the bridge file, as bridges.py checks it."
+    },
+    "cites": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "src"
+        ],
+        "properties": {
+          "src": {
+            "type": "string",
+            "pattern": "^src:"
+          },
+          "path": {
+            "type": "string",
+            "description": "The source's file, which is what an answer names beside a page."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "page"
+            ]
+          },
+          {
+            "required": [
+              "line"
+            ]
+          },
+          {
+            "required": [
+              "key"
+            ]
+          }
+        ]
+      }
+    },
+    "why": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "claim"
+      ]
+    },
+    {
+      "required": [
+        "bridge"
+      ]
+    }
+  ]
+}

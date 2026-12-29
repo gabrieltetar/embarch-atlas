@@ -24,15 +24,14 @@ def test_the_ledger_writes_a_not_applicable_chip_use_row_the_contract_accepts():
     assert pinned["deps"] == ["src:fw:radio/Makefile"] and pinned["status"] == "na" and "prov" not in pinned
 
 
-def test_two_chip_use_lines_of_one_pin_with_the_same_label_give_two_findings_keyed_by_setting():
+def test_two_chip_use_lines_of_one_pin_with_the_same_label_give_two_findings_keyed_by_their_addresses():
     store = st.Store.load(STORE)
     facts = copy.deepcopy(store.facts)
     direction = next(f for f in facts if f["a"] == "use:app:pin:PB3#direction")
     direction["v"]["label"] = "lamp_en"
     found = rules.run(st.Store(store.manifest, list(store.sources.values()), facts))
     keys = sorted(f["key"] for f in found if f["rule"] == rules.PIN_LABEL and f["config"] == fx.BASE)
-    assert keys == [f"pin-label-vs-net|{fx.BASE}|img:app|pin|net:hull:LAMP_EN,pin:{fx.G0}:PB3|{s}" for s in ("direction", "function")]
-    assert {f["setting"] for f in found if f["rule"] == rules.PIN_LABEL} == {"direction", "function"}
+    assert keys == [f"pin-label-vs-net|{fx.BASE}|use:app:pin:PB3#{s}" for s in ("direction", "function")]
 
 
 def test_a_bridge_whose_pattern_binds_one_pair_twice_gives_one_finding_with_both_paths_as_premises():

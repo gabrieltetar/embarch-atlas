@@ -2285,11 +2285,17 @@ class Reader:
                             image=self.img, deps=[fid])
 
     def cover(self) -> None:
-        for kind, sources in (("node", [self.dts_out]), ("prop", [self.dts_out]), ("sym", [self.config_out]),
-                              ("dev", [self.dts_out, self.dt_header_out, self.elf_out]), ("unit", [self.cc_out, self.map_out]),
-                              ("symb", [self.elf_out]), ("link", [self.map_out, self.elf_out])):
+        config = read_text(self.folder / CONFIG_OUT).splitlines()
+        for kind, sources, records in (
+                ("node", [self.dts_out], len(self.nodes)),
+                ("prop", [self.dts_out], sum(name not in SKIP_PROPS for n in self.nodes.values() for name in n.props)),
+                ("sym", [self.config_out], sum(bool(KCONFIG_ASSIGN.match(x) or KCONFIG_UNSET.match(x)) for x in config)),
+                ("dev", [self.dts_out, self.dt_header_out, self.elf_out], len(self.instantiated)),
+                ("unit", [self.cc_out, self.map_out], len(self.compile_entries)),
+                ("symb", [self.elf_out], sum(s["type"] in (STT_FUNC, STT_OBJECT) for s in self.elf.symbols)),
+                ("link", [self.map_out, self.elf_out], sum(bool(s["flags"] & SHF_ALLOC) for s in self.elf.sections))):
             if all(sources):
-                self.L.cover(kind, self.img, sources)
+                self.L.cover(kind, self.img, sources, records)
         for what, n in sorted(self.unhomed.items()):
             for _ in range(n):
                 self.L.unhome(f"binding.{NAME}", self.slug, what)

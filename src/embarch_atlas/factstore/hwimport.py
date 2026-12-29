@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from . import formats
 from . import store as st
 from .ledger import Ledger, code_hash, file_hash
 
@@ -72,7 +73,6 @@ SECTION_PROV = "llm-verified"
 MIN_HELD_TEXT = 20
 NOTES = "notes.jsonl"
 DECLARATION_KINDS = ("part", "confirm", "note", "rework")
-DECLARED_FIELDS = ("mpn", "text", "value", "fitted")
 DECLARATION_ROOT = "declarations"
 
 
@@ -396,20 +396,7 @@ class Importer:
             return "no id, or an id an earlier row uses"
         if row.get("kind") not in DECLARATION_KINDS:
             return f"kind is one of {', '.join(DECLARATION_KINDS)}"
-        if not all(isinstance(row.get(k), str) and row[k] for k in ("by", "on", "text")):
-            return "by, on and text are non-empty strings"
-        need = {"part": ("part", "field", "value"), "confirm": ("fact",), "note": ("board",), "rework": ("board", "revision", "ops", "confirmed")}
-        missing = [k for k in need[row["kind"]] if k not in row]
-        if missing:
-            return f"a {row['kind']} row needs {', '.join(missing)}"
-        if row["kind"] == "part" and (row["field"] not in DECLARED_FIELDS or (row["field"] == "fitted") != isinstance(row["value"], bool)
-                                     or (row["field"] != "fitted" and not isinstance(row["value"], str))):
-            return f"field is one of {', '.join(DECLARED_FIELDS)}, with a boolean for fitted and a string otherwise"
-        if row["kind"] == "rework" and (not isinstance(row["ops"], list) or not isinstance(row["confirmed"], bool)):
-            return "ops is a list and confirmed a boolean"
-        if not isinstance(row.get("cites", []), list):
-            return "cites is a list"
-        return None
+        return formats.answer_error(row)
 
     def declaration_cites(self, row: Mapping[str, Any], b: str) -> list[dict]:
         out = [{"src": self.declaration_source, "key": row["id"]}]
@@ -549,8 +536,8 @@ class Importer:
                             imported={"src": tr, "key": f"interrupts.{name}"}, merge=True)
                 if irq.get("desc"):
                     self.L.unhome("silicon", PERIPHERALS, "interrupts.*.desc", irq["desc"][0])
-        self.L.cover("periph", self.chip, [svd.source, tr])
-        self.L.cover("irq", self.chip, [svd.source, tr])
+        self.L.cover("periph", self.chip, [svd.source, tr], len(peripherals.get("peripherals") or {}))
+        self.L.cover("irq", self.chip, [svd.source, tr], sum(len(i.get("names") or []) for i in peripherals.get("interrupts") or []))
 
     def import_types(self, docs: list[Doc]) -> None:
         matches = self.atlas / MATCHES
@@ -636,8 +623,9 @@ class Importer:
         for ref, comp in sorted(components.items()):
             self.import_part(b, label, ref, comp, schematic, tr, ref == mcu, names, bom)
         self.import_board_notes(b, label, schematic)
-        for kind in ("part", "pad", "net"):
-            self.L.cover(kind, f"board:{b}", deps)
+        for kind, records in (("part", len(components)), ("pad", sum(len(c.get("pins") or {}) for c in components.values())),
+                              ("net", len(netlist.get("nets") or {}))):
+            self.L.cover(kind, f"board:{b}", deps, records)
 
     def import_board_notes(self, b: str, label: str, schematic: str) -> None:
         path = self.atlas / "boards" / label / NOTES
@@ -645,6 +633,8 @@ class Importer:
             return
         tr = self.translation("atlas", self.atlas, f"boards/{label}/{NOTES}", "records", [schematic])
         for rec in read_records(path):
+            if rec.get("text") and rec.get("kind", "note") == "note":
+                self.L.read("note", tr)
             prov = PROV.get(rec.get("prov"))
             if prov is None or not rec.get("text") or rec.get("kind", "note") != "note":
                 self.L.unhome("board", f"boards/*/{NOTES}", "note (no text, another kind, or an unknown provenance)", rec.get("id"))
@@ -800,6 +790,7 @@ class Importer:
             if la not in schematics or lb not in schematics or i.get("rule") != MIRROR:
                 self.L.unhome("board", f"boards/{SYSTEM}", f"interfaces (rule {i.get('rule')})", i.get("id"))
                 continue
+            self.L.read("mate", tr)
             pa = self.numbered(la, ra)
             pb = self.numbered(lb, rb)
             if not pa or len(pa) != len(pb):
@@ -851,13 +842,17 @@ class Importer:
             if rec.get("kind") == "field":
                 fields.setdefault(str(rec.get("reg")), []).append((name, rec))
         for name, rec in records:
+            home = self.home_of(d, rec)
+            if home:
+                self.L.read(home, d.source)
             self.import_record(d, name, rec, trs[name], fields)
         for reg, rows in sorted(fields.items()):
             if self.L.get(f"treg:{stem(d.doc_id)}:{st.esc(reg)}") is None:
                 for fname, f in rows:
                     self.L.unhome("knowledge", f"docs/*/records/{fname}", "field (its register is not a held register record)", f.get("id"))
         if d.about == "chip" and any(r.get("kind") == "pin" for _, r in records):
-            self.L.cover("pin", self.chip, [d.source] + [trs[n] for n, r in records if r.get("kind") == "pin"])
+            pins = [n for n, r in records if r.get("kind") == "pin"]
+            self.L.cover("pin", self.chip, [d.source] + [trs[n] for n in pins], len(pins))
         self.import_sections(d, records)
 
     def import_sections(self, d: Doc, records: list[tuple[str, dict]]) -> None:
@@ -890,6 +885,26 @@ class Importer:
 
     def of(self, d: Doc) -> str | None:
         return self.chip if d.about == "chip" else self.types.get(d.doc_id)
+
+    def note_board(self, d: Doc, rec: Mapping[str, Any]) -> str | None:
+        return (board_id(str(rec["board"])) if rec.get("board") else d.about.partition(":")[2] if d.about.startswith("board:")
+                else next(iter(self.board_labels)) if len(self.board_labels) == 1 else None)
+
+    def home_of(self, d: Doc, rec: Mapping[str, Any]) -> str | None:
+        """The kind of fact a document record becomes, or None where the contract has no home for it or it says nothing."""
+        kind = rec.get("kind")
+        if kind == "figure":
+            return "says" if rec.get("what") or rec.get("caption") else None
+        if kind == "note":
+            return "note" if self.note_board(d, rec) in self.board_labels else "says"
+        if kind == "requirement":
+            return "req" if d.about == "product" else "std"
+        if d.about == "chip":
+            return {"limit": "limit", "timing": "timing", "pin": "pin", "quirk": "quirk", "conflict": "quirk", "rule": "trait"}.get(kind)
+        if self.of(d):
+            return {"limit": "limit", "timing": "timing", "pin": "tpin", "register": "treg", "strap": "strap", "passthrough": "tpass",
+                    "quirk": "quirk", "conflict": "quirk", "rule": "says"}.get(kind)
+        return "says" if kind in ("rule", "quirk", "conflict") else None
 
     def import_record(self, d: Doc, name: str, rec: dict, tr: str, fields: Mapping[str, list[tuple[str, dict]]]) -> None:
         kind = rec.get("kind")
@@ -968,8 +983,7 @@ class Importer:
             put(f"says:{base}:{sub}", {"text": rec.get("what") or rec.get("caption"), "about": about}, label=rec.get("fig"),
                 keys=("what", "fig"))
         elif kind == "note":
-            b = (board_id(str(rec["board"])) if rec.get("board") else d.about.partition(":")[2] if d.about.startswith("board:")
-                 else next(iter(self.board_labels)) if len(self.board_labels) == 1 else None)
+            b = self.note_board(d, rec)
             put(f"note:{b}:{sub}" if b in self.board_labels else f"says:{base}:{sub}", {"text": rec.get("text"), "about": about},
                 keys=NOTE_KEYS)
         elif kind == "requirement" and d.about == "product":
@@ -995,6 +1009,7 @@ class Importer:
         for key, signals in sorted(af.items()):
             number = AF_KEY.match(str(key))
             for signal in signals if isinstance(signals, list) else [signals]:
+                self.L.read("pinfn", d.source)
                 if number is None or not isinstance(signal, str) or not signal.strip():
                     self.L.unhome("silicon", "docs/*/records/pin.jsonl", "af (a key that is no function number or an empty signal)",
                                   f"{rec.get('id')} {key}")
@@ -1044,6 +1059,7 @@ class Importer:
         periphs = {p["v"]["name"]: p for p in self.L.facts.values() if p["kind"] == "periph"}
         regs: dict[str, str] = {}
         dropped: set[str] = set()
+        held = {kind: sum(rec.get("kind") == word for _, rec in records) for kind, word in (("reg", "register"), ("field", "field"))}
         for name, rec in records:
             if rec.get("kind") != "register":
                 continue
@@ -1053,7 +1069,7 @@ class Importer:
             periph = periphs.get(pname)
             addr, base = int_of(rec.get("addr")), int_of((periph or {"v": {}})["v"].get("base"))
             if periph is None or addr is None or base is None:
-                self.L.unhome("silicon", f"docs/*/records/{name}", st.DROPPED["reg"], rid)
+                self.L.unhome("silicon", f"docs/*/records/{name}", "register (no peripheral or address)", rid)
                 dropped.add("reg")
                 continue
             address = f"reg:{chip}:{st.esc(pname)}:{st.esc(str(rec['name']))}"
@@ -1073,7 +1089,7 @@ class Importer:
             reg = regs.get(str(rec.get("reg")))
             bits = [b for b in rec.get("bits") or [] if isinstance(b, int)]
             if reg is None or len(bits) != 2:
-                self.L.unhome("silicon", f"docs/*/records/{name}", st.DROPPED["field"], rec.get("id"))
+                self.L.unhome("silicon", f"docs/*/records/{name}", "field (no register or bits)", rec.get("id"))
                 dropped.add("field")
                 continue
             address = f"field:{reg.split(':', 1)[1]}:{st.esc(str(rec['name']))}"
@@ -1089,11 +1105,13 @@ class Importer:
         # Coverage lets a reader answer "it does not exist", so one dropped record of a kind withholds that kind's row.
         for kind in ("reg", "field"):
             if kind not in dropped:
-                self.L.cover(kind, self.chip, [d.source] + list(trs.values()))
+                self.L.cover(kind, self.chip, [d.source] + list(trs.values()), held[kind])
+            else:
+                self.L.read(kind, self.chip, held[kind])
         if not dropped and not self.enable_registers:
             self.L.fact(f"trait:{chip}:{NO_GATE}", {"chip": self.chip, "text": NO_GATE_TEXT}, [{"src": d.source, "key": "RCC"}],
                         "deterministic", deps=[d.source] + list(trs.values()))
-            self.L.cover("gate", self.chip, [d.source] + list(trs.values()))
+            self.L.cover("gate", self.chip, [d.source] + list(trs.values()), 0)
 
     def clock_field(self, d: Doc, address: str, rec: Mapping[str, Any], tr: str) -> None:
         chip = self.chip.split(":", 1)[1]
@@ -1106,6 +1124,7 @@ class Importer:
         desc = str(rec.get("desc") or "")
         if periph_name == "RCC" and ENABLE_REGISTER.match(reg_name) and not SLEEP_REGISTER.search(reg_name) and name.endswith("EN"):
             self.enable_registers.add(reg_name)
+            self.L.read("gate", self.chip)
             periph = f"periph:{chip}:{st.esc(name[:-2])}"
             gate = f"gate:{chip}:{st.esc(name[:-2])}"
             if self.L.get(periph) is None:

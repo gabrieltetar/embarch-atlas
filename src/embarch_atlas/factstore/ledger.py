@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
 from . import store as st
+from . import vocab
 
 
 def file_hash(path: Path) -> str | None:
@@ -29,6 +30,8 @@ class Ledger:
         self.outputs: dict[str, dict] = {}
         self.unhomed: dict[tuple[str, str, str], dict] = {}
         self.hashes: list[dict] = []
+        self.records: dict[tuple[str, str], int] = {}
+        self.refused: list[dict] = []
 
     def source(self, row: Mapping[str, Any]) -> str:
         row = {k: v for k, v in row.items() if v is not None}
@@ -56,6 +59,9 @@ class Ledger:
              merge: bool = False) -> dict:
         kind = st.kind_of(address)
         spec = st.contract()["kinds"][kind]
+        stated, refused = vocab.admit(address, v, "binding" if spec["plane"] == "code" else spec["plane"])
+        self.refused += refused
+        v = dict(v) if stated is None else stated
         row: dict[str, Any] = {"a": address, "kind": kind, "plane": spec["plane"],
                                "v": {k: x for k, x in v.items() if x is not None or k in spec["required"]},
                                "scope": {"image": image, "configs": sorted(configs) if configs else None}, "status": "held",
@@ -68,6 +74,8 @@ class Ledger:
             row["imported"] = dict(imported)
         if basis:
             row["basis"] = dict(basis)
+        if stated is None:
+            return row      # refused whole: the reader goes on, and a fact that points here fails the check
         key = st.fact_key(row)
         held = self.facts.get(key)
         if held is not None:
@@ -109,7 +117,13 @@ class Ledger:
     def get(self, address: str) -> dict | None:
         return self.facts.get(address + "|*")
 
-    def cover(self, kind: str, of: str, sources: Iterable[str]) -> None:
+    def read(self, kind: str, of: str, records: int = 1) -> None:
+        """Count records of a kind a source held, before any of them is dropped: `of` is an image, a board, a chip or a source."""
+        self.records[(kind, of)] = self.records.get((kind, of), 0) + records
+
+    def cover(self, kind: str, of: str, sources: Iterable[str], records: int) -> None:
+        """Every record of a kind is in the store: an absence may be concluded. `records` is how many the sources held."""
+        self.read(kind, of, records)
         row = self.coverage.setdefault((kind, of), {"kind": kind, "of": of, "sources": []})
         row["sources"] = sorted(set(row["sources"]) | set(sources))
 
@@ -149,6 +163,12 @@ class Ledger:
 
     def coverage_rows(self) -> list[dict]:
         return [self.coverage[k] for k in sorted(self.coverage)]
+
+    def read_rows(self) -> list[dict]:
+        return [{"kind": kind, "of": of, "records": n} for (kind, of), n in sorted(self.records.items())]
+
+    def refused_rows(self) -> list[dict]:
+        return sorted(self.refused, key=st.canon)
 
     def reader_rows(self) -> list[dict]:
         return [self.readers[k] for k in sorted(self.readers)]

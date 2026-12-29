@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One refused claim (a line of refused.jsonl)",
+  "description": "A claim outside the vocabulary: who stated it and why it was not taken. A store keeps its own beside its facts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "writer",
+    "claim",
+    "reasons"
+  ],
+  "properties": {
+    "writer": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "predicate",
+        "object"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "predicate": {
+          "type": "string"
+        },
+        "object": {
+          "type": "string"
+        }
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    }
+  }
+}

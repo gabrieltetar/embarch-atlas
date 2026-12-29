@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One reply a session saw (a line of session/ledger/<session>.jsonl)",
+  "description": "The after-call hook adds it: the server is never told the session. The record is copied whole, so the ledger outlives the server's file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "session",
+    "agent",
+    "record"
+  ],
+  "properties": {
+    "session": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "agent": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The subagent that made the call, null for the session itself."
+    },
+    "record": {
+      "$ref": "printed.schema.json"
+    }
+  }
+}

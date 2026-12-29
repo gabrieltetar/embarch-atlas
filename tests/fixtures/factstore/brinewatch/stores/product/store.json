@@ -1,6 +1,6 @@
 {
- "content": "316a20e392faeda19177a5f9a5d5244209001b3a9bd428242095e8bbdc257193",
- "contract": "2.7.0",
+ "content": "3c57e5ef615d10f3d38d12933e14473de55ec9c7369302560edc53046e55dce6",
+ "contract": "3.0.0",
  "coverage": [
   {
    "kind": "part",
@@ -33,12 +33,12 @@
  ],
  "files": {
   "facts/binding.jsonl": "7fa19d82185c05c2ad6ecd963351af2f5e2b2d0cc8c8e2578c61b7ff110d2c28",
-  "facts/board.jsonl": "0315b977a88c8bc8d191b72e92160e243ead5ef2e1745922966330c37731f0d7",
+  "facts/board.jsonl": "3abc2b49d63a6ca13dc3b34e4747fc78bd32c106fff1a40cc105fb6efa25948e",
   "facts/code.jsonl": "a4be6b8ea2307b1c16b8172e851a383bd26649f557243d8c9b214747f8589010",
   "facts/knowledge.jsonl": "cf0e533a58ec12ccdd501a1f82d3bdc14ef8c3ff74833e6e31f680c9876a34ec",
   "facts/product.jsonl": "aa63221208d67d11d8e9dee3a9d150586e4ed6f14aa25f7d87ca7170c8b48afe",
   "facts/silicon.jsonl": "17232096b5b2a1cb158e1e3cf1e0a13be86080bbbf418bd6ff6fa7c586ec9228",
-  "findings.jsonl": "ed0a3e615fb0000d2f435e183d2c59eb6dbb9652a0bfdf938aee5d128966d7a4",
+  "findings.jsonl": "1982cdb3464ba5c2f8fe9af12e2dce17fac30cef4edb631b3300ac07b152380d",
   "sources.jsonl": "b4854cba6b241e6893f70019e541455844c74579eb0b26fb3d88e03478c915cb"
  },
  "hardware": [
@@ -295,13 +295,13 @@
    "target": "probe/probe.ioc"
   },
   {
-   "binding": "nrf5-sdk",
+   "binding": "nrf5",
    "built": true,
    "chip": "chip:nrf52832",
-   "ic": "ic-9eb76985470c",
+   "ic": "ic-13b2041a263c",
    "id": "img:radio",
    "identity": {
-    "binding": "nrf5-sdk",
+    "binding": "nrf5",
     "defines": [
      "BOARD_MAST"
     ],
@@ -438,6 +438,38 @@
   }
  ],
  "project": "brinewatch",
+ "read": [
+  {
+   "kind": "part",
+   "of": "board:hull",
+   "records": 6
+  },
+  {
+   "kind": "pad",
+   "of": "board:hull",
+   "records": 17
+  },
+  {
+   "kind": "bom",
+   "of": "board:hull",
+   "records": 6
+  },
+  {
+   "kind": "call",
+   "of": "img:app",
+   "records": 1
+  },
+  {
+   "kind": "limit",
+   "of": "src:doc:lps22hb-datasheet",
+   "records": 2
+  },
+  {
+   "kind": "limit",
+   "of": "src:doc:iec-60529",
+   "records": 0
+  }
+ ],
  "readers": [
   {
    "code": "3be5b7399129618805b92fed7c65baf877207ecc6b2ef4071ff259828dfdf9a6",
@@ -449,8 +481,8 @@
    "version": "0.1.0"
   },
   {
-   "code": "372923210d1de6e17062b04af5003509cf0cb5289ceec1acff45e666fccb5e67",
-   "name": "binding.nrf5-sdk",
+   "code": "a761a066b2dfbc5103f587cb9e4030b04cb2f5a1d222a2ddac5669d22af5bd7a",
+   "name": "binding.nrf5",
    "planes": [
     "binding",
     "code"
@@ -515,6 +547,14 @@
    "version": "0.1.0"
   },
   {
+   "code": "47b6e0c212e2d1f5ef5c6019dcc7aef9ef5e5ea7d93d2b54e2a3b60d1caaf223",
+   "name": "bridges",
+   "planes": [
+    "knowledge"
+   ],
+   "version": "0.1.0"
+  },
+  {
    "code": "1b39b2f7edb05583c1b468a1f7507c4b9ba731aafda440c8e21815b702c2df0f",
    "name": "product",
    "planes": [
@@ -523,14 +563,14 @@
    "version": "0.1.0"
   },
   {
-   "code": "763840e6e701fcc6d4bf1a91556715f39b66ac6d24a49d6fd593e820ebda7d66",
+   "code": "d89d8a5bf8df24bea4a7c9f58f7ecc8e94e94ea2d0e717cd11e332c37a56bd72",
    "name": "rules",
    "planes": [],
-   "version": "0.3.0"
+   "version": "0.4.0"
   }
  ],
  "state": {
-  "id": "fs-0e0787642c2b",
+  "id": "fs-d625ccfc3536",
   "label": "head",
   "roots": [
    {
@@ -565,5 +605,5 @@
   ]
  },
  "target": "product",
- "version": "fm-2.7.0-cb04dc62"
+ "version": "fm-3.0.0-69e741a2"
 }

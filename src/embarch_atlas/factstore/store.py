@@ -8,7 +8,7 @@ import re
 import tomllib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, NamedTuple
 
 DATA = Path(__file__).resolve().parent / "data" / "contract.toml"
 MANIFEST = "store.json"
@@ -17,15 +17,14 @@ FINDINGS = "findings.jsonl"
 COST = "cost.json"
 BUILD = "build.json"
 IMPORT = "import.json"
-# How the import lists an SVD record it could not store, by the fact kind the record would have been.
-DROPPED = {"reg": "register (no peripheral or address)", "field": "field (no register or bits)"}
+REFUSED = "refused.jsonl"
 HEX = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 QUANTITY = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)\s*([pnuµμmkMG]?)(Ohm|Hz|degC|bit|Ah|Wh|A/V|cycles?|ppm/degC|%/degC|ppm|[VAsFHWB%]?)\s*$")
 PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "µ": -6, "μ": -6, "m": -3, "k": 3, "M": 6, "G": 9}
 RATIO = {"%": (-2, "1"), "ppm": (-6, "1"), "": (0, "1"), "%/degC": (-2, "1/degC"), "ppm/degC": (-6, "1/degC")}
 NUMBER_TEXT = re.compile(r"^[-+]?(0[xX][0-9a-fA-F]+|\d+)$")
 HEX_TEXT = re.compile(r"^0x[0-9a-f]+$")
-FIELD_TYPE = re.compile(r"^(s|i|b|q|x|a)(?::([a-z|]+))?(\[\])?(\?)?$")
+FIELD_TYPE = re.compile(r"^(?:(s|i|b|q|x)|a:([a-z|]+)|p:([a-z-]+)(?::([a-z|]+))?)(\[\])?(\?)?$")
 UNRESERVED = re.compile(r"[A-Za-z0-9_.+/$,@-]")
 ESCAPED = re.compile(r"%([0-9A-F]{2})")
 ORDINAL = re.compile(r"![0-9]+$")
@@ -48,6 +47,23 @@ def contract() -> dict[str, Any]:
 VERSION = contract()["version"]
 
 
+class FieldType(NamedTuple):
+    base: str                   # s, i, b, q, x, or a for an address
+    kinds: tuple[str, ...]      # the kinds an address may be of
+    predicate: str | None       # the relation the field states
+    narrowed: bool              # the field takes less than its predicate's range
+    is_list: bool
+    nullable: bool
+
+
+@functools.lru_cache(maxsize=None)
+def field_type(spec: str) -> FieldType:
+    base, kinds, predicate, only, is_list, nullable = FIELD_TYPE.match(spec).groups()
+    named = kinds or only
+    allowed = named.split("|") if named else contract()["predicates"].get(predicate, {}).get("range", []) if predicate else []
+    return FieldType(base or "a", tuple(allowed), predicate, bool(only), bool(is_list), bool(nullable))
+
+
 def canon(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -58,7 +74,7 @@ def digest(text: str | bytes) -> str:
 
 @functools.lru_cache(maxsize=1)
 def contract_digest() -> str:
-    return digest(DATA.read_bytes() + Path(__file__).read_bytes())
+    return digest(DATA.read_bytes() + b"".join((Path(__file__).parent / name).read_bytes() for name in ("store.py", "vocab.py")))
 
 
 def esc(name: str) -> str:
@@ -174,8 +190,8 @@ def fact_key(fact: Mapping[str, Any]) -> str:
     return str(fact.get("a")) + "|" + (",".join(sorted(configs)) if configs else "*")
 
 
-def finding_key(rule: str, config: str, image: str | None, field: str | None, subject: Iterable[str], setting: str | None = None) -> str:
-    return f"{rule}|{config}|{image or '*'}|{field or '*'}|{','.join(sorted(set(subject)))}" + (f"|{setting}" if setting else "")
+def finding_key(rule: str, config: str, subject: Iterable[str]) -> str:
+    return f"{rule}|{config}|{','.join(sorted(set(subject)))}"
 
 
 def kind_of(address: str) -> str:
@@ -336,8 +352,7 @@ def write(root: Path | str, manifest: Mapping[str, Any], sources: Iterable[Mappi
 
 
 def _type_errors(name: str, spec: str, value: Any, store: Store) -> list[str]:
-    m = FIELD_TYPE.match(spec)
-    base, kinds, is_list, nullable = m.groups()
+    base, kinds, _, _, is_list, nullable = field_type(spec)
     if value is None:
         return [] if nullable else [f"{name} is null"]
     values = value if is_list else [value]
@@ -354,14 +369,15 @@ def _type_errors(name: str, spec: str, value: Any, store: Store) -> list[str]:
         elif base == "q" and not is_quantity(v):
             out.append(f"{name} is not a canonical quantity")
         elif base == "a":
-            if not isinstance(v, str) or (kinds and kind_of(v) not in kinds.split("|")):
-                out.append(f"{name} {v!r} is not an address of {kinds or 'any kind'}")
+            if not isinstance(v, str) or ("*" not in kinds and kind_of(v) not in kinds):
+                out.append(f"{name} {v!r} is not an address of {'|'.join(kinds)}")
             elif v not in store.by_address:
                 out.append(f"{name} names {v}, which the store does not hold")
     return out
 
 
 def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> list[str]:
+    from . import vocab
     c = contract()
     kind = c["kinds"].get(fact.get("kind"))
     if kind is None:
@@ -450,6 +466,8 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
         out += _use_errors(fact, store, premises)
     if fact.get("kind") == "bridge" and status == "held":
         out += _bridge_errors(v, fact.get("prov"))
+    if fact.get("kind") == "rel" and status == "held":
+        out += vocab.rel_errors(v)
     if status == "held":
         out += _shape_errors(fact)
     return out
@@ -840,9 +858,8 @@ def _finding_errors(store: Store) -> list[str]:
     for f in store.findings:
         if f.get("state") not in FINDING_STATES:
             out.append(f"{f.get('key')}: state {f.get('state')!r} is not in the contract")
-        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("image"), f.get("field"), f.get("subject") or [],
-                                        f.get("setting")):
-            out.append(f"{f.get('key')}: the key is not rule|configuration|image|field|sorted subject, and |setting where it has one")
+        if f.get("key") != finding_key(f.get("rule", ""), f.get("config", ""), f.get("subject") or []):
+            out.append(f"{f.get('key')}: the key is not rule|configuration|sorted subject")
         if store.config(f.get("config", "")) is None:
             out.append(f"{f.get('key')}: configuration {f.get('config')} is not in the store")
         facts = [s.get("fact") for s in f.get("sides") or [] if s.get("fact")] + list(f.get("premises") or [])
@@ -884,14 +901,30 @@ def _file_errors(store: Store) -> list[str]:
     return out
 
 
-def _dropped_errors(store: Store) -> list[str]:
-    listed = {r.get("field"): r for r in read_json(store.root / IMPORT).get("unhomed") or []}
-    out = []
+def comes_from(store: Store, fact: Mapping[str, Any], of: str) -> bool:
+    """Whether a fact is of what a `read` row counts: an image, a board or a chip by its address, a source by its cites."""
+    if of == "*":
+        return True
+    if of.startswith("src:"):
+        return of in store.fact_direct(fact) or any(c.get("src") == of for c in fact.get("cites") or [])
+    return fact["a"].split(":")[1] == of.partition(":")[2]
+
+
+def _read_errors(store: Store) -> list[str]:
+    """A covered plane holds its facts: a source that held records of a kind left one, and what claims cover says how many it held."""
+    out, counted = [], {}
+    for row in store.manifest.get("read") or []:
+        kind, of, records = row.get("kind"), str(row.get("of")), row.get("records")
+        if kind not in contract()["kinds"] or not (COVER_OF.match(of) or of in store.sources) or type(records) is not int or records < 0:
+            out.append(f"read {kind} of {of}: a kind, what was read and how many records it held")
+            continue
+        counted[(kind, of)] = records
+        if records and not any(comes_from(store, f, of) for f in store.by_kind.get(kind, [])):
+            out.append(f"read {kind} of {of}: the source held {records} and the store holds none")
     for row in store.manifest.get("coverage") or []:
-        lost = listed.get(DROPPED.get(row["kind"]))
-        subject = f"{row['kind']}:" + ("" if row["of"] == "*" else f"{row['of'].partition(':')[2]}:")
-        if lost and not any(f["a"].startswith(subject) for f in store.by_kind.get(row["kind"], [])):
-            out.append(f"coverage {row['kind']} of {row['of']}: the store holds none and the import dropped {lost['count']}")
+        if (row["kind"], row["of"]) not in counted:
+            out.append(f"coverage {row['kind']} of {row['of']}: nothing says how many records its sources held")
+    out += _repeats((f"{r.get('kind')} of {r.get('of')}" for r in store.manifest.get("read") or []), "read")
     return out
 
 
@@ -907,6 +940,7 @@ def fact_errors(fact: Mapping[str, Any], store: Store) -> list[str]:
 
 
 def _checked(store: Store) -> list[str]:
+    from . import vocab
     out = _manifest_errors(store) + _source_errors(store)
     paired = paired_documents(store)
     keys: dict[str, int] = {}
@@ -918,7 +952,7 @@ def _checked(store: Store) -> list[str]:
         scopes = [set((f.get("scope") or {}).get("configs") or ["*"]) for f in facts]
         if len(facts) > 1 and (any("*" in s for s in scopes) or sum(len(s) for s in scopes) != len(set().union(*scopes))):
             out.append(f"{address}: its facts overlap in hardware configuration")
-    out += _frame_errors(store) + _order_errors(store)
+    out += _frame_errors(store) + _order_errors(store) + _read_errors(store) + vocab.writer_errors(store)
     built = {i["id"] for i in store.manifest.get("images") or [] if i.get("built")}
     for f in store.select(plane="binding", held=True) + store.select(plane="code", held=True):
         if f["scope"].get("image") not in built:
@@ -926,7 +960,7 @@ def _checked(store: Store) -> list[str]:
     if not out:
         out = _finding_errors(store)
     if store.root is not None:
-        out += _file_errors(store) + _dropped_errors(store)
+        out += _file_errors(store)
     return out
 
 
