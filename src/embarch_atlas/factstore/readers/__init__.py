@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 from .. import rules
 from .. import store as st
-from ..hwimport import Hardware, import_hardware
+from ..hwimport import Hardware, hardware_configs, import_hardware
 from ..ledger import Ledger, code_hash, file_hash
 from ..reader import Versions
 
@@ -25,7 +25,6 @@ MODULE_API = ("NAME", "VERSION", "PLANES", "read", "source_version")
 REQUEST = "request.json"
 IMPORT = st.IMPORT
 EXCLUDE = ("embarch/",)
-DEFAULT_VARIANT = "default"
 UNBUILT = "no build output was given for this image"
 UNSAID = "the binding reader wrote no line for this slot of the frame"
 PAIRING_TEXT = "the boards the target names in atlas.toml and every translated document of the project, today's editions"
@@ -83,15 +82,6 @@ def state_root(name: str, path: Path, role: str, exclude: tuple[str, ...] = EXCL
         version = file_hash(path / rel) or st.digest(f"{code} {rel}")
         (untracked if code == "??" else dirty).append({"path": rel, "version": version})
     return {"name": name, "role": role, "commit": commit, "dirty": dirty, "untracked": untracked}
-
-
-def hardware_configs(request: Mapping[str, Any], hw: Hardware | None) -> list[dict]:
-    if hw is None:
-        return []
-    target = str((request.get("hardware") or {}).get("target") or request.get("target") or DEFAULT_VARIANT)
-    boards = [{"board": b, "revision": row["revision"], "reworks": []} for b, row in sorted(hw.boards.items())]
-    return [{"id": f"hwc:{st.esc(target.lower())}", "boards": boards, "variant": DEFAULT_VARIANT,
-             "key": st.hardware_key(boards, DEFAULT_VARIANT)}]
 
 
 def identity_of(image: Mapping[str, Any], binding: str) -> dict:

@@ -59,7 +59,8 @@ def test_a_hardware_only_store_meets_the_contract_and_its_schemas(made):
 def test_every_imported_fact_carries_its_document_its_translation_file_and_the_import_mark(made):
     _, store, _ = made
     imported = [f for f in store.facts if f.get("imported")]
-    assert len(imported) == len(store.facts)
+    # the engineer's own statements cite the file they are in; a circuit claim rests on the facts it is read from
+    assert {f["a"] for f in store.facts if not f.get("imported")} == {"note:top:feed.VCC.Base", "rel:top:drives.U2.1"}
     for f in imported:
         kinds = {store.sources[s]["kind"] for s in f["deps"]}
         assert {"translation"} <= kinds and f["imported"]["src"] in f["deps"]
@@ -122,7 +123,7 @@ def test_a_field_the_contract_has_no_home_for_is_listed_not_dropped(made):
     assert unhomed(imported, "bus (no kind of the contract holds it)")[0]["count"] == 1
     assert unhomed(imported, "figure (no text: the figure was not read)")[0]["count"] == 1
     assert unhomed(imported, "description")[0]["where"] == "boards/*/bom.json"
-    assert unhomed(imported, "power_feeds")[0]["count"] == 1
+    assert unhomed(imported, "power_feeds (a net the import does not hold, or no source)") == []
     assert unhomed(imported, "components.*.pins.*.crosscheck=disagree")[0]["example"] == "U2-3"
 
 
