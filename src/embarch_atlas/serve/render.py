@@ -143,16 +143,18 @@ def cite_rank(c: Mapping[str, Any]) -> int:
     return CITE_PREFERENCE.get(parts[1] if len(parts) > 1 else "", 6)
 
 
+def cites_shown(f: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The cites a row prints: the best few, a build slice only when there is nothing better."""
+    rows = sorted(f.get("cites") or [], key=cite_rank)
+    return ([c for c in rows if cite_rank(c) < SLICE_RANK] or rows)[:CITES_SHOWN]
+
+
 def cites(f: Mapping[str, Any]) -> str:
-    rows = list(f.get("cites") or [])
-    if not rows:
+    if not f.get("cites"):
         detail = f.get(f.get("status")) if f.get("status") in ("gap", "absent") else None
         searched = (detail or {}).get("searched") or []
         return ("searched " + ", ".join(src_short(s) for s in searched[:CITES_SHOWN])) if searched else "-"
-    rows = sorted(rows, key=cite_rank)
-    best = [c for c in rows if cite_rank(c) < SLICE_RANK]
-    rows = best or rows
-    return "; ".join(cite_text(c) for c in rows[:CITES_SHOWN])
+    return "; ".join(cite_text(c) for c in cites_shown(f))
 
 
 def prov(f: Mapping[str, Any]) -> str:

@@ -1,0 +1,19 @@
+[
+  {"expect": "block", "command": "west flash"},
+  {"expect": "block", "command": "west flash -d build-lumen"},
+  {"expect": "block", "command": "cd app && west flash"},
+  {"expect": "block", "command": "PATH=/ws/.venv/bin:$PATH west flash"},
+  {"expect": "block", "command": "west -v flash"},
+  {"expect": "block", "command": "timeout 60 west flash --runner jlink"},
+  {"expect": "block", "command": "nrfjprog --program app.hex --sectorerase"},
+  {"expect": "block", "command": "openocd -f board.cfg -c 'program app.elf verify reset exit'"},
+  {"expect": "block", "command": "probe-rs download app.elf"},
+  {"expect": "block", "command": "pyocd flash app.hex"},
+  {"expect": "block", "command": "STM32_Programmer_CLI -c port=SWD -w app.hex"},
+  {"expect": "allow", "command": "west build -b lumen app"},
+  {"expect": "allow", "command": "grep -n 'west flash' README.md"},
+  {"expect": "allow", "command": "EMBARCH_HAND_BUILD=1 west flash"},
+  {"expect": "allow", "command": "nrfjprog --version"},
+  {"expect": "allow", "command": "west twister -p native_sim -T tests"},
+  {"expect": "allow", "command": "git log --oneline -3"}
+]

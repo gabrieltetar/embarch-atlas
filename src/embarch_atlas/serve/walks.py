@@ -1,32 +1,43 @@
+"""The walks: paths over the contract's predicates that answer one question each. `data/walks.toml` names the steps each may take."""
 from __future__ import annotations
 
+import functools
 import re
+import tomllib
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping
 
-from . import crossing
+from ..factstore import store as st
+from . import crossing, render
+from .pins import record_of, records, type_claim
 from .view import Index, tail
 
+TABLE = Path(__file__).resolve().parent / "data" / "walks.toml"
 WALK_NAMES = ("signal", "power", "clock", "irq", "bus")
 PATH_HOPS = 10
-SUPPLY_PIN = re.compile(r"(?i)^(v[a-z0-9_]*|.*vin.*|.*vcc.*|.*vdd.*|in[0-9]*|vbus|bat.*|sys|pvcc|avdd)$")
-ENABLE_PIN = re.compile(r"(?i)(^|_|n)(en|enable|shdn|on|ce)(_|$|b$|n$)")
-OUTPUT_TEXT = re.compile(r"(?i)\b(output|regulated|switch node|drives)\b")
-INPUT_TEXT = re.compile(r"(?i)\b(input|supply|power)\b")
+RELATIONS = "relations"
+RELATED_SHOWN = 3
+SPELLED = ("on-chip", "in-periph", "in-register", "pin-of")       # the address already says it
+SOURCES = ("regulated-by", "switched-by")                         # what makes a rail
+
+
+@functools.lru_cache(maxsize=1)
+def table() -> dict[str, dict]:
+    return tomllib.loads(TABLE.read_text(encoding="utf-8"))
 
 
 @dataclass
 class Walk:
+    ix: Index
     name: str
     rows: list[dict] = field(default_factory=list)
     path: list[str] = field(default_factory=list)
+    past: set[str] = field(default_factory=set)         # hops past the ones the line prints
+    steps: list[str] = field(default_factory=list)
     fail: str | None = None
-    start: str | None = None
-    nets: list[str] = field(default_factory=list)
-    pins: list[str] = field(default_factory=list)
     crossed: list[crossing.Crossing] = field(default_factory=list)
     stops: list[crossing.Stop] = field(default_factory=list)
-    far: dict[str, crossing.Crossing] = field(default_factory=dict)     # a net reached only across a part, and the first part crossed
 
     def add(self, *facts: dict | None) -> None:
         seen = {id(x) for x in self.rows}
@@ -36,12 +47,43 @@ class Walk:
                 self.rows.append(f)
 
     def hop(self, address: str | None) -> None:
-        if address and address not in self.path and len(self.path) < PATH_HOPS:
-            self.path.append(address)
+        if address and address not in self.path:
+            if len(self.path) < PATH_HOPS:
+                self.path.append(address)
+            else:
+                self.past.add(address)
 
-    def line(self) -> str:
+    def linked(self, address: str, step: str, kind: str | None = None) -> list[tuple[dict, str]]:
+        """One step from an address: each claim's fact and the address it leads to. A step that led somewhere is named under the answer."""
+        got = self.ix.linked(address, step, kind)
+        if got:
+            self.took(step)
+        return got
+
+    def pad(self, pad: dict) -> None:
+        """A pad with the datasheet's record of its pin."""
+        tpin = tpin_for(self.ix, pad)
+        self.add(pad, tpin)
+        if tpin:
+            self.took("is-a", "documented-by")
+
+    def took(self, *steps: str) -> None:
+        for step in steps:
+            if step not in table()[self.name]["steps" if "steps" in table()[self.name] else "path"]:
+                raise ValueError(f"the {self.name} walk has no step {step}")
+            if step not in self.steps:
+                self.steps.append(step)
+
+    def line(self, said: str = "") -> str | None:
+        """The walk as one line. A walk whose answer does not end `in part` for it says here where it stops. None when it went nowhere and
+        the answer has its reason."""
+        if (not self.path or len(self.path) == 1 and not self.steps) and (not self.fail or self.fail in said):
+            return None
         when = "; ".join(dict.fromkeys(c.when for c in self.crossed if c.when))
-        return f"walk {self.name}: " + (" > ".join(self.path) or "none") + (f" | when {when}" if when else "")
+        out = f"walk {self.name}: " + (" > ".join(self.path) or "none") + (f" (+{len(self.past)})" if self.past else "")
+        out += f" | when {when}" if when else ""
+        out += f" | by {', '.join(self.steps)}" if self.steps else ""
+        return out + (f" | stops: {self.fail}" if self.fail and self.fail not in said else "")
 
 
 def visible(f: Mapping[str, Any], image: str | None) -> bool:
@@ -51,12 +93,23 @@ def visible(f: Mapping[str, Any], image: str | None) -> bool:
     return scope.get("image") in (None, image)
 
 
-def pads_on_net(ix: Index, net: str) -> list[dict]:
-    return sorted(ix.referrers(net, "net", "pad"), key=lambda f: f["a"])
+Links = Index | Walk        # both answer `linked`; a walk also notes the step
 
 
-def pads_of_part(ix: Index, part: str) -> list[dict]:
-    return sorted(ix.referrers(part, "part", "pad"), key=lambda f: natural(f["a"]))
+def facts(pairs: Iterable[tuple[dict, str]]) -> list[dict]:
+    return list({id(f): f for f, _ in pairs}.values())
+
+
+def first(pairs: list[tuple[dict, str]]) -> str | None:
+    return pairs[0][1] if pairs else None
+
+
+def pads_on_net(g: Links, net: str) -> list[dict]:
+    return sorted(facts(g.linked(net, "net-of", "pad")), key=lambda f: f["a"])
+
+
+def pads_of_part(g: Links, part: str) -> list[dict]:
+    return sorted(facts(g.linked(part, "has-pin", "pad")), key=lambda f: natural(f["a"]))
 
 
 def natural(text: str) -> list:
@@ -67,47 +120,35 @@ def marked_no_connect(pad: Mapping[str, Any]) -> bool:
     return (pad.get("v") or {}).get("no_connect") is True
 
 
-def mated(ix: Index, pad: str) -> list[str]:
-    out = []
-    for m in ix.by_kind("mate"):
-        v = m.get("v") or {}
-        if v.get("pad") == pad and v.get("to"):
-            out.append(v["to"])
-        elif v.get("to") == pad and v.get("pad"):
-            out.append(v["pad"])
-    return out
-
-
-def mates_of(ix: Index, pad: str) -> list[dict]:
-    return [m for m in ix.by_kind("mate") if pad in ((m.get("v") or {}).get("pad"), (m.get("v") or {}).get("to"))]
-
-
-def chip_pin_of(ix: Index, pad: Mapping[str, Any]) -> str | None:
+def chip_pin_of(w: Walk, pad: Mapping[str, Any]) -> str | None:
+    pin = first(w.linked(pad["a"], "is-chip-pin"))
     v = pad.get("v") or {}
-    if v.get("chip_pin"):
-        return v["chip_pin"]
-    if v.get("part") in ix.mcu_parts() and v.get("name"):
-        for chip in ix.chips():
-            cand = f"pin:{chip.split(':', 1)[1]}:{v['name']}"
-            if ix.state.get(cand):
-                return cand
-    return None
+    chip = w.ix.chip_of(str(v.get("part")))
+    if pin is None and chip and v.get("name"):          # an import that names the pad and not its pin
+        named = f"pin:{tail(chip)}:{v['name']}"
+        pin = named if w.ix.state.get(named) else None
+    return pin
 
 
-def pads_of_pin(ix: Index, pin: str) -> list[dict]:
-    pads = ix.referrers(pin, "chip_pin", "pad")
-    if pads:
-        return sorted(pads, key=lambda f: f["a"])
-    name = tail(pin).split(":")[-1]
-    out = []
-    for part in ix.mcu_parts():
-        out += [p for p in pads_of_part(ix, part) if (p.get("v") or {}).get("name") == name]
-    return out
+def pads_of_pin(w: Walk, pin: str) -> list[dict]:
+    pads = facts(w.linked(pin, "chip-pad", "pad"))
+    if not pads:
+        chip, name = tail(pin).split(":", 1)
+        pads = [p for part in w.ix.mcu_parts() if w.ix.chip_of(part) == f"chip:{chip}" for p in pads_of_part(w.ix, part)
+                if (p.get("v") or {}).get("name") == name]
+    return sorted(pads, key=lambda f: f["a"])
 
 
-def uses_of(ix: Index, subject: str, image: str | None) -> list[dict]:
-    rows = [u for u in ix.referrers(subject, "subject", "use") if visible(u, image)]
+def uses_of(g: Links, subject: str, image: str | None) -> list[dict]:
+    rows = [u for u in facts(g.linked(subject, "configured-by", "use")) if visible(u, image)]
     return sorted(rows, key=lambda u: (str((u.get("scope") or {}).get("image")), str((u.get("v") or {}).get("setting"))))
+
+
+def signal_uses(ix: Index, periph: str, image: str | None) -> list[dict]:
+    """The pins the image gives a peripheral's signals: a use's value names the signal, and no predicate states that."""
+    chip, name = tail(periph).upper().split(":", 1)
+    return [u for u in ix.by_kind("use") if u["v"].get("setting") == "signal" and visible(u, image)
+            and str(u["v"].get("value", "")).upper().startswith(name + "_") and tail(str(u["v"].get("subject"))).upper().startswith(chip + ":")]
 
 
 def premises(ix: Index, f: Mapping[str, Any]) -> list[dict]:
@@ -120,88 +161,89 @@ def premises(ix: Index, f: Mapping[str, Any]) -> list[dict]:
 
 
 def type_of_part(ix: Index, part: Mapping[str, Any] | None) -> str | None:
-    if part is None:
-        return None
-    return (part.get("v") or {}).get("type")
+    claim = type_claim(ix, part["a"]) if part is not None else None
+    return claim[1] if claim else None
 
 
 def tpin_for(ix: Index, pad: Mapping[str, Any]) -> dict | None:
-    v = pad.get("v") or {}
-    t = type_of_part(ix, ix.state.get(str(v.get("part"))))
-    if not t:
-        return None
-    number = str(v.get("number"))
-    for tp in ix.referrers(t, "of", "tpin"):
-        if number in [str(n) for n in (tp.get("v") or {}).get("numbers") or []]:
-            return tp
-    return None
+    """The datasheet's record of a pad's pin."""
+    part = str((pad.get("v") or {}).get("part"))
+    t = type_of_part(ix, ix.state.get(part))
+    return record_of(pad, pads_of_part(ix, part), records(ix, t)) if t else None
+
+
+def pins_named(g: Links, f: Mapping[str, Any]) -> list[tuple[dict, str]]:
+    """The MCU pins a fact names, each with the fact that says so: what a property or symbol refers to, a device or a use is on."""
+    out = [x for step in ("refers-to", "uses-pin", "configures", "function-of") for x in g.linked(f["a"], step, "pin")]
+    if f["kind"] == "node":
+        out += [x for p in facts(g.linked(f["a"], "configured-by", "prop")) for x in g.linked(p["a"], "refers-to", "pin")]
+    return out
 
 
 def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk("signal", start=start.get("kind"))
-    pads, nets, pins = [], [], w.pins
+    w = Walk(ix, "signal")
+    pads, nets, pins = [], [], []
     k = start["kind"]
     if k == "pin":
         pins.append(start["a"])
-        pads = pads_of_pin(ix, start["a"])
+        pads = pads_of_pin(w, start["a"])
         if not pads:
             w.fail = f"no pad on the schematic is wired to {start['a']}"
     elif k == "pad":
         pads = [start]
     elif k == "net":
         nets = [start["a"]]
-    elif k == "use":
-        subject = str((start.get("v") or {}).get("subject") or "")
-        if subject.startswith("pin:"):
-            return signal(ix, ix.state.get(subject) or {"a": subject, "kind": "pin"}, image)
     elif k == "part":
-        pads = pads_of_part(ix, start["a"])
+        pads = pads_of_part(w, start["a"])
+    else:
+        w.hop(start["a"])
+        for by, pin in pins_named(w, start):
+            w.add(by)
+            if pin in pins:
+                continue
+            pins.append(pin)
+            w.hop(pin)
+            pads += pads_of_pin(w, pin)
+        if not pins:
+            w.fail = f"{start['a']} names no MCU pin"
     for p in pads:
         w.add(p)
         w.hop(p["a"])
-        net = (p.get("v") or {}).get("net")
+        net = first(w.linked(p["a"], "on-net"))
         if net:
             nets.append(net)
         elif w.fail is None and not marked_no_connect(p):
             w.fail = f"{p['a']} is on no net"
-        cp = chip_pin_of(ix, p)
+        cp = chip_pin_of(w, p)
         if cp and cp not in pins:
             pins.append(cp)
     seen_nets, seen_pairs = set(), set()
-    across: list[tuple[str, crossing.Crossing]] = []
-    first = None
+    across: list[str] = []
     while nets or across:
         if nets:
             net = nets.pop(0)
         else:       # every net of the near side is walked first: a net it reaches is not a far one
-            net, first = across.pop(0)
+            net = across.pop(0)
         if net in seen_nets:
             continue
         seen_nets.add(net)
-        if first is not None:
-            w.far[net] = first
-        w.nets.append(net)
         nf = ix.state.get(net)
         w.add(nf)
         w.hop(net)
-        for p in pads_on_net(ix, net):
+        for p in pads_on_net(w, net):
             w.add(p)
-            part = ix.state.get(str((p.get("v") or {}).get("part")))
-            if part is not None and part["a"] not in ix.mcu_parts():
-                w.hop(part["a"])
-            cp = chip_pin_of(ix, p)
+            part = first(w.linked(p["a"], "pin-of"))
+            if ix.state.get(str(part)) and part not in ix.mcu_parts():
+                w.hop(part)
+            cp = chip_pin_of(w, p)
             if cp and cp not in pins:
                 pins.append(cp)
-            for m in mates_of(ix, p["a"]):
-                w.add(m)
-                for other in mated(ix, p["a"]):
-                    op = ix.state.get(other)
-                    w.add(op)
-                    w.hop(other)
-                    onet = (op or {}).get("v", {}).get("net") if op else None
-                    if onet:
-                        nets.append(onet)
-            crossed, stops = crossing.at(ix, p, bool(mates_of(ix, p["a"])))
+            mates = w.linked(p["a"], "mates")
+            for m, other in mates:
+                w.add(m, ix.state.get(other))
+                w.hop(other)
+                nets += [x for _, x in w.linked(other, "on-net")]
+            crossed, stops = crossing.at(ix, p, bool(mates))
             w.stops += stops
             for c in crossed:
                 if c.key in seen_pairs:
@@ -210,7 +252,8 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
                 w.crossed.append(c)
                 w.add(*c.facts())
                 w.hop(c.far["a"])
-                across.append((c.far["v"]["net"], first or c))
+                across.append(c.far["v"]["net"])
+                w.took("is-a", "documented-by")
     gap = next((s for s in w.stops if s.gap), None)
     if gap is not None and w.fail is None:
         w.fail = f"stops at {gap.text()}"
@@ -218,7 +261,7 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         pf = ix.state.get(pin)
         w.add(pf)
         w.hop(pin)
-        uses = uses_of(ix, pin, image)
+        uses = uses_of(w, pin, image)
         if not uses and ix.state.matched and w.fail is None:
             w.fail = f"the image says nothing about {pin}"
         for u in uses:
@@ -233,112 +276,115 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
     return w
 
 
+def supplies(w: Walk, part: str) -> list[str]:
+    """The nets a claim says power a part. With no such claim, the nets its pads are on that the board states a supply role or voltage for,
+    and the walk says so: a pin's name is never read for its role."""
+    ix = w.ix
+    pads = pads_of_part(w, part)
+    claims = [c for a in (part, *(p["a"] for p in pads)) for c in w.linked(a, "powered-by")]
+    w.add(*facts(claims))
+    if claims:
+        w.add(*(ix.state.get(x) for _, x in claims))
+        for _, x in claims:
+            if st.kind_of(x) != "net":
+                w.hop(x)
+        return [x for _, x in claims if st.kind_of(x) == "net"]
+    w.fail = w.fail or f"no claim says what powers {part}"
+    out = []
+    for p in pads:
+        net = first(w.linked(p["a"], "on-net"))
+        v = (ix.state.get(str(net)) or {}).get("v") or {}
+        if v.get("role") in crossing.SUPPLY_ROLES and v["role"] != "ground" or v.get("voltage"):
+            w.pad(p)
+            out.append(net)
+    return out
+
+
 def power(ix: Index, start: Mapping[str, Any], image: str | None, depth: int = 3) -> Walk:
-    w = Walk("power")
-    nets: list[str] = []
-    if start["kind"] == "net":
-        nets = [start["a"]]
-    elif start["kind"] == "pad":
-        net = (start.get("v") or {}).get("net")
-        nets = [net] if net else []
+    w = Walk(ix, "power")
+    nets: list[str] = [start["a"]] if start["kind"] == "net" else []
+    if start["kind"] == "pad":
+        nets = [x for _, x in w.linked(start["a"], "powered-by", "net") or w.linked(start["a"], "on-net")]
     elif start["kind"] == "part":
         w.add(start)
         w.hop(start["a"])
-        for p in pads_of_part(ix, start["a"]):
-            tp = tpin_for(ix, p)
-            name = str(((tp or {}).get("v") or {}).get("name") or (p.get("v") or {}).get("name") or "")
-            direction = str(((tp or {}).get("v") or {}).get("direction") or "")
-            if (direction == "power" or SUPPLY_PIN.match(name)) and (p.get("v") or {}).get("net"):
-                w.add(p, tp)
-                nets.append(p["v"]["net"])
-        if not type_of_part(ix, start) and not (start.get("v") or {}).get("chip") and start["a"] not in ix.mcu_parts():
-            w.fail = f"{start['a']} has no datasheet type, so its supply pins are read from pad names only"
-    seen = set()
+        nets = supplies(w, start["a"])
+    elif not nets:
+        w.fail = f"a power walk starts at a part, a pad or a net, not a {start['kind']}"
+    seen: set[str] = set()
     for _ in range(depth):
-        nxt = []
-        for net in nets:
+        feeds = []
+        for net in dict.fromkeys(nets):
             if net in seen:
                 continue
             seen.add(net)
             w.add(ix.state.get(net))
             w.hop(net)
-            for p in pads_on_net(ix, net):
-                tp = tpin_for(ix, p)
-                w.add(p)
-                if tp is None:
-                    continue
-                w.add(tp)
-                tv = tp.get("v") or {}
-                text = f"{tv.get('name')} {tv.get('function')}"
-                if OUTPUT_TEXT.search(text) or tv.get("direction") in ("out", "output"):
-                    part = ix.state.get(str(p["v"].get("part")))
-                    w.add(part)
-                    w.hop(part["a"] if part else None)
-                    for q in pads_of_part(ix, str(p["v"].get("part"))):
-                        qp = tpin_for(ix, q)
-                        qv = (qp or {}).get("v") or {}
-                        qname = str(qv.get("name") or "")
-                        if ENABLE_PIN.search(qname) and q["v"].get("net"):
-                            w.add(q, qp, ix.state.get(q["v"]["net"]))
-                            w.hop(q["v"]["net"])
-                            for r in pads_on_net(ix, q["v"]["net"]):
-                                cp = chip_pin_of(ix, r)
-                                if cp:
-                                    w.add(r, ix.state.get(cp), *uses_of(ix, cp, image))
-                                    w.hop(cp)
-                        elif qv.get("direction") == "power" and INPUT_TEXT.search(str(qv.get("function"))) and q["v"].get("net"):
-                            w.add(q, qp)
-                            nxt.append(q["v"]["net"])
-        nets = nxt
-        if not nets:
+            for p in pads_on_net(w, net):
+                w.pad(p)
+            made = [c for step in SOURCES for c in w.linked(net, step, "part")]
+            if not made and ix.linked(net, "powers"):           # an output on a net that powers a part is what feeds it
+                made = w.linked(net, "driven-by", "part")
+            if not made:
+                w.fail = w.fail or f"no claim says what regulates or switches {net}"
+            for claim, part in made:
+                w.add(claim, ix.state.get(part))
+                w.hop(part)
+                enabled(w, part, image)
+                feeds.append(part)
+        if not feeds:
             break
-    if not any(f["kind"] == "tpin" for f in w.rows) and w.fail is None:
-        w.fail = "no part on these nets has its pin functions in a held datasheet"
+        nets = [n for part in dict.fromkeys(feeds) for n in supplies(w, part)]
     return w
 
 
-def periph_of(ix: Index, start: Mapping[str, Any]) -> str | None:
-    k = start["kind"]
-    if k == "periph":
+def enabled(w: Walk, part: str, image: str | None) -> None:
+    """What enables a part, down to the MCU pin that drives it and what the image makes of that pin."""
+    ix = w.ix
+    for claim, by in w.linked(part, "enabled-by"):
+        w.add(claim, ix.state.get(by))
+        w.hop(by)
+        pins = [(None, by)] if st.kind_of(by) == "pin" else [(p, chip_pin_of(w, p)) for p in pads_on_net(w, by)]
+        for pad, pin in pins:
+            if pin:
+                w.add(pad, ix.state.get(pin), *uses_of(w, pin, image))
+                w.hop(pin)
+
+
+def periph_of(g: Links, ix: Index, start: Mapping[str, Any]) -> str | None:
+    if start["kind"] == "periph":
         return start["a"]
-    if k == "use":
-        subj = str((start.get("v") or {}).get("subject") or "")
-        return subj if subj.startswith("periph:") else None
-    if k == "dev":
-        return (start.get("v") or {}).get("bus")
-    if k in ("gate", "irq"):
-        v = start.get("v") or {}
-        return v.get("periph") or (v.get("periphs") or [None])[0]
-    if k == "node":
-        for d in ix.referrers(start["a"], "premises", "dev"):
-            if (d.get("v") or {}).get("bus"):
-                return d["v"]["bus"]
-    return None
+    if start["kind"] == "node":
+        devs = [d["a"] for d in ix.referrers(start["a"], "premises", "dev")]
+        return next((x for d in devs for _, x in g.linked(d, "on-bus")), None)
+    return next((x for step in ("configures", "on-bus", "gates", "raised-by") for _, x in g.linked(start["a"], step, "periph")), None)
 
 
 def clock(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk("clock")
+    w = Walk(ix, "clock")
     clks: list[str] = []
-    periph = periph_of(ix, start)
+    periph = periph_of(w, ix, start)
     if start["kind"] == "clk":
         clks.append(start["a"])
+    elif start["kind"] == "use":
+        clks += [x for _, x in w.linked(start["a"], "configures", "clk")]
     if periph:
         w.add(ix.state.get(periph))
         w.hop(periph)
-        for u in uses_of(ix, periph, image):
+        for u in uses_of(w, periph, image):
             w.add(u)
-            val = (u.get("v") or {}).get("value")
-            if (u.get("v") or {}).get("setting") == "clock" and isinstance(val, str) and val.startswith("clk:"):
-                clks.append(val)
+        for u, clk in w.linked(periph, "clocked-by"):
+            if visible(u, image):
+                clks.append(clk)
                 w.hop(u["a"])
-        for g in ix.referrers(periph, "periph", "gate"):
+        for g in facts(w.linked(periph, "gated-by", "gate")):
             w.add(g)
-            fld = (g.get("v") or {}).get("field")
-            if fld:
+            for _, fld in w.linked(g["a"], "enable-bit"):
                 w.add(ix.state.get(fld))
                 w.hop(fld)
-                for op in ix.referrers(fld, "field", "regop"):
+                for op in facts(ix.linked(fld, "accessed-by")):
                     if visible(op, image):
+                        w.took("accessed-by")
                         w.add(op)
                         w.hop(op["a"])
         if not clks and w.fail is None:
@@ -352,28 +398,29 @@ def clock(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         cf = ix.state.get(c)
         w.add(cf)
         w.hop(c)
-        for u in uses_of(ix, c, image):
+        for u in uses_of(w, c, image):
             w.add(u)
-        for s in ((cf or {}).get("v") or {}).get("sources") or []:
-            clks.append(s)
+        clks += [s for _, s in w.linked(c, "fed-by")]
     if start["kind"] not in ("clk", "periph", "use", "dev", "gate", "irq", "node") and w.fail is None:
         w.fail = f"a clock walk starts at a peripheral or a clock, not a {start['kind']}"
     return w
 
 
 def irq(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk("irq")
+    w = Walk(ix, "irq")
     irqs = []
     if start["kind"] == "irq":
         irqs = [start]
+    elif start["kind"] == "use" and w.linked(start["a"], "configures", "irq"):
+        irqs = [ix.state.get(x) for _, x in w.linked(start["a"], "configures", "irq") if ix.state.get(x)]
     else:
-        periph = periph_of(ix, start)
+        periph = periph_of(w, ix, start)
         if periph:
             w.add(ix.state.get(periph))
             w.hop(periph)
-            irqs = ix.referrers(periph, "periphs", "irq")
+            irqs = facts(w.linked(periph, "raises", "irq"))
         if start["kind"] == "pin":
-            for u in uses_of(ix, start["a"], image):
+            for u in uses_of(w, start["a"], image):
                 if (u.get("v") or {}).get("setting") == "interrupt-edge":
                     w.add(u)
                     w.hop(u["a"])
@@ -382,7 +429,7 @@ def irq(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
     for q in irqs:
         w.add(q)
         w.hop(q["a"])
-        uses = uses_of(ix, q["a"], image)
+        uses = uses_of(w, q["a"], image)
         for u in uses:
             w.add(u)
             v = u.get("v") or {}
@@ -397,55 +444,93 @@ def irq(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
 
 
 def bus(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
-    w = Walk("bus")
-    periph = periph_of(ix, start)
+    w = Walk(ix, "bus")
+    periph = periph_of(w, ix, start)
     if periph is None:
         w.fail = f"{start['a']} names no bus peripheral"
         return w
     w.add(ix.state.get(periph))
     w.hop(periph)
-    devs = [d for d in ix.referrers(periph, "bus", "dev") if visible(d, image)]
+    devs = [d for d in facts(w.linked(periph, "bus-of", "dev")) if visible(d, image)]
     for d in devs:
         w.add(d)
         w.hop(d["a"])
         for n in d.get("premises") or []:
             w.add(ix.state.get(n))
-        part = (d.get("v") or {}).get("represents")
-        if part:
+        for _, part in w.linked(d["a"], "represents"):
             w.add(ix.state.get(part))
             w.hop(part)
-    name = tail(periph).split(":")[-1]
-    for u in ix.by_kind("use"):
-        v = u.get("v") or {}
-        if v.get("setting") == "signal" and str(v.get("value", "")).upper().startswith(name.upper() + "_") and visible(u, image):
-            w.add(u)
-            pin = str(v.get("subject"))
+    for u in signal_uses(ix, periph, image):
+        w.add(u)
+        for _, pin in w.linked(u["a"], "configures", "pin"):
             w.hop(pin)
-            for p in pads_of_pin(ix, pin):
-                w.add(p, ix.state.get(str((p.get("v") or {}).get("net"))))
+            for p in pads_of_pin(w, pin):
+                w.add(p, *(ix.state.get(n) for _, n in w.linked(p["a"], "on-net")))
     if not devs and w.fail is None:
         w.fail = f"no device of the image sits on {periph}" if ix.state.matched else "no store at HEAD"
     return w
 
 
+def along(name: str) -> Callable[[Index, Mapping[str, Any], str | None], Walk]:
+    """A walk that is its path: each step in order, from every address the walk has reached."""
+    def run(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
+        w = Walk(ix, name)
+        w.add(start)
+        w.hop(start["a"])
+        reached = [start["a"]]
+        for step in table()[name]["path"]:
+            for a in list(reached):
+                for f, other in w.linked(a, step):
+                    if other not in reached and visible(f, image) and st.kind_of(other) != "bom":
+                        reached.append(other)
+                        w.add(ix.state.get(other))
+                        w.hop(other)
+        if len(reached) == 1:
+            w.fail = f"no claim leads on from {start['a']}"
+        elif not any(st.kind_of(a) == "part" for a in reached):
+            w.fail = "no part on the boards is of this type"
+        return w
+    return run
+
+
 WALKS: dict[str, Callable[[Index, Mapping[str, Any], str | None], Walk]] = {
-    "signal": signal, "power": power, "clock": clock, "irq": irq, "bus": bus}
+    "signal": signal, "power": power, "clock": clock, "irq": irq, "bus": bus,
+    **{name: along(name) for name, row in table().items() if "path" in row}}
 VIA_ALIASES = {"interrupt": "irq", "interrupts": "irq", "clocks": "clock", "supply": "power", "net": "signal", "i2c": "bus", "spi": "bus"}
 
 
 def default_walk(ix: Index, f: Mapping[str, Any]) -> str | None:
+    """The walk a thing's kind starts, or the one its own claims give it."""
     k = f["kind"]
-    if k in ("pin", "pad", "net"):
-        return "signal"
+    named = next((name for name, row in table().items() if k in row["kinds"]), None)
+    if named:
+        return named
     if k in ("periph", "dev", "node"):
-        p = periph_of(ix, f)
-        if p and ix.referrers(p, "bus", "dev"):
+        p = periph_of(ix, ix, f)
+        if p and ix.linked(p, "bus-of", "dev"):
             return "bus"
-        return "clock" if k == "periph" else None
-    if k == "clk":
-        return "clock"
-    if k == "irq":
-        return "irq"
-    if k == "part" and type_of_part(ix, f):
-        return "power"
-    return None
+        if k == "periph":
+            return "clock"
+    if k == "part":
+        return "power" if type_of_part(ix, f) else None
+    if k == "use":
+        return {"clock": "clock", "periph": "clock", "irq": "irq"}.get(str(f["v"].get("aspect")), "signal")
+    return "signal" if pins_named(ix, f) else None
+
+
+def relations(ix: Index, f: Mapping[str, Any], shown: set[str], image: str | None, alone: bool) -> tuple[str, str | None] | None:
+    """What the claims say of a thing in one step and the answer has not printed, as one line, with the weakest provenance of the facts
+    that state it. `alone`: no other walk is printed, so the line is there even when it has nothing to add."""
+    groups: dict[str, dict[str, dict]] = {}
+    for step, by, other in ix.claims_at(f["a"]):
+        if step not in SPELLED and visible(by, image):
+            groups.setdefault(step, {}).setdefault(other, by)
+    out, stated = [], []
+    for step, others in groups.items():
+        new = sorted((x for x in others if x not in shown and not any(y.startswith(f"{st.kind_of(y)}:{tail(x)}:") for y in others)), key=natural)
+        if new:
+            stated += [others[x] for x in new[:RELATED_SHOWN]]
+            out.append(f"{step} " + ", ".join(new[:RELATED_SHOWN]) + (f" (+{len(new) - RELATED_SHOWN})" if len(new) > RELATED_SHOWN else ""))
+    if not out and alone:
+        out = [f"{step} ×{len(others)}" for step, others in groups.items()]
+    return (" | ".join([f"walk {RELATIONS}: {f['a']}", *out]), render.weakest(stated)) if out else None
