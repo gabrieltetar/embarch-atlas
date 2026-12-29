@@ -58,6 +58,10 @@ def natural(text: str) -> list:
     return [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", text)]
 
 
+def marked_no_connect(pad: Mapping[str, Any]) -> bool:
+    return (pad.get("v") or {}).get("no_connect") is True
+
+
 def mated(ix: Index, pad: str) -> list[str]:
     out = []
     for m in ix.by_kind("mate"):
@@ -153,7 +157,7 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         net = (p.get("v") or {}).get("net")
         if net:
             nets.append(net)
-        elif w.fail is None:
+        elif w.fail is None and not marked_no_connect(p):
             w.fail = f"{p['a']} is on no net"
         cp = chip_pin_of(ix, p)
         if cp and cp not in pins:

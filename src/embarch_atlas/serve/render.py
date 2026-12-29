@@ -64,6 +64,8 @@ def value(f: Mapping[str, Any]) -> str:
         out = f"pad {v.get('number')}" + (f" ({v['name']})" if v.get("name") else "") + f" net={v.get('net') or 'none'}"
         if v.get("chip_pin"):
             out += f" pin={v['chip_pin']}"
+        if v.get("no_connect") is True:
+            out += " no-connect marked on the sheet"
     elif k == "net":
         out = str(v.get("name")) + ("" if v.get("named", True) else " (unnamed)") + (f" role={v['role']}" if v.get("role") else "") + \
             (f" voltage={qty(v['voltage'])}" if v.get("voltage") else "")

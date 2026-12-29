@@ -245,7 +245,8 @@ def net(ix: Index, net: str = "", board: str | None = None, image: str | None = 
             nets = [ix.state.get(p["v"]["net"]) for p in pads if (p.get("v") or {}).get("net")]
             nets = [x for x in nets if x]
             if not nets:
-                return a.part(f"{pads[0]['a']} is on no net")
+                unmarked = [p for p in pads if not walks.marked_no_connect(p)]
+                return a.part(f"{unmarked[0]['a']} is on no net") if unmarked else a
             net_rows(ix, nets, image, a)
             a.next = f'about("{nets[0]["a"]}", via="power")'
             return a
@@ -841,11 +842,15 @@ def ambiguous(ix: Index, thing: str = "", board: str | None = None, image: str |
 def no_connect(ix: Index, w: walks.Walk) -> list[str]:
     out = []
     pads = [f for f in w.rows if f["kind"] == "pad"]
+    marked = {p["a"] for p in pads if walks.marked_no_connect(p)}
     for p in pads:
         name = str((p.get("v") or {}).get("name") or "")
-        if NO_CONNECT_PIN.match(name):
+        if p["a"] in marked:
+            out.append(f"no-connect: {p['a']} (marked on the sheet, {render.cites(p)}, {render.prov(p)})")
+        elif NO_CONNECT_PIN.match(name):
             out.append(f"no-connect: {p['a']} (pin named {name})")
-    for target in w.nets + [p["a"] for p in pads]:
+    settled = marked | {n for n in w.nets if marked and {p["a"] for p in walks.pads_on_net(ix, n)} <= marked}
+    for target in [x for x in w.nets + [p["a"] for p in pads] if x not in settled]:
         for n in ix.referrers(target, "about", "note"):
             text = str((n.get("v") or {}).get("text") or "")
             line = f"no-connect: {n['a']} {render.short(text, 120)}"
