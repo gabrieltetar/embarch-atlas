@@ -102,6 +102,7 @@ class Hardware:
     configs: list[dict] = field(default_factory=list)       # the manifest's hardware rows, the target's own first
     account: list[dict] = field(default_factory=list)       # a row a record of the atlas: held where, or left why
     settled: list[settled.Settled] = field(default_factory=list)   # what an engineer said of the firmware's devices, and his bridges
+    confirms: list[settled.Settled] = field(default_factory=list)  # his answers that confirm facts: a reader's own are not there yet
 
 
 def board_id(label: str) -> str:
@@ -343,6 +344,8 @@ class Importer:
         self.board_labels: dict[str, str] = {}
         self.schematic_of: dict[str, str] = {}
         self.applied: set[str] = set()
+        self.confirmed: set[tuple[str, str]] = set()            # (an answer's id, a fact it confirmed)
+        self.name_prov: dict[str, str] = {}                     # a pad whose net is disputed -> how its name is known
         self.declaration_source: str | None = None
         self.declarations = self.load_declarations()
         self.part_rows: dict[tuple[str, str], list[dict]] = {}
@@ -480,15 +483,17 @@ class Importer:
         self.import_feeds()
         self.product.answers(rows)
         base = manifest[0].get("base") or manifest[0]["id"]
-        self.apply_declarations(rows[base])
         self.settle(rows[base], base)
+        self.apply_declarations(rows[base])
         hwaccount.leave_listed(self)
         readers = self.register_readers()
         return Hardware(self.chip, self.mcu_part, {board_id(b): {"label": b, "revision": revs[-1], "schematic": schematics[(b, revs[-1])]}
                                                   for b, revs in self.revs.items()},
                         sorted(s["id"] for s in self.L.sources.values() if s["kind"] == "document"), readers, config_tr,
                         list(self.L.hashes), manifest, hwaccount.account(self),
-                        [s for s in self.settled if "bridge" in s.draft or s.draft["claim"]["predicate"] == settled.REPRESENTS])
+                        [s for s in self.settled if "bridge" in s.draft or s.draft["claim"]["predicate"] == settled.REPRESENTS],
+                        [settled.Settled(r, True, b, [{"src": b["src"], "key": r["id"]}]) for r in self.declarations if r["kind"] == "confirm"
+                         for b in [self.declaration_basis([r])]])
 
     def find_revisions(self) -> None:
         for label in self.target_boards():
@@ -644,22 +649,13 @@ class Importer:
 
     def apply_declarations(self, base: Mapping[str, dict]) -> None:
         """Confirmations and notes. A confirmation is of the board as drawn: a rework's own version of the fact keeps its strength."""
+        self.confirm(base)
         name = Path(str(self.req.get("declarations") or "")).name
         for row in self.declarations:
             kind = row["kind"]
             if kind == "part":
                 if row["id"] not in self.applied:
                     self.L.unhome("declarations", name, "declaration (names a part the import does not hold)", row["id"])
-                continue
-            if kind == "confirm":
-                fact = base.get(str(row["fact"])) or self.L.get(str(row["fact"]))
-                if fact is None or fact.get("status") != "held":
-                    self.L.unhome("declarations", name, "declaration (confirms a fact the import does not hold)", row["id"])
-                    continue
-                fact["prov"] = "engineer-confirmed"
-                fact["basis"] = self.declaration_basis([row])
-                fact["cites"] = fact["cites"] + [c for c in self.declaration_cites(row, str(fact["a"]).split(":")[1]) if c not in fact["cites"]]
-                fact["deps"] = sorted(set(fact.get("deps") or []) | {self.declaration_source})
                 continue
             if kind != "note":
                 continue
@@ -674,6 +670,19 @@ class Importer:
             self.L.fact(f"note:{b}:{st.esc(row['id'])}", {"text": row["text"], "about": about}, cites, "engineer-declared",
                         deps=[self.declaration_source], basis=self.declaration_basis([row]))
 
+    def confirm(self, base: Mapping[str, dict], last: bool = True) -> None:
+        """The facts an engineer confirmed. A reader's are for `settled.confirm_image`."""
+        for row in [r for r in self.declarations if r["kind"] == "confirm"]:
+            for a in formats.listed(row["fact"]):
+                fact = base.get(a) or (self.L.get(a) if last else None)
+                if (row["id"], a) in self.confirmed or settled.of_firmware(a) or (fact is None and not last):
+                    continue
+                why = settled.confirm(fact, settled.Settled(row, True, self.declaration_basis([row]), self.declaration_cites(row, a.split(":")[1])))
+                if why is None:
+                    self.confirmed.add((row["id"], a))
+                elif last:
+                    self.L.unhome("declarations", Path(str(self.req.get("declarations"))).name, f"declaration ({why})", row["id"])
+
     def settle_fields(self, base: dict[str, dict], config: str) -> None:
         """The confirmed claims a board fact's own field states, before anything is worked out from the drawing."""
         self.settled = self.settled_drafts()
@@ -682,6 +691,7 @@ class Importer:
             if c and s.confirmed and c["subject"] in base and settled.field_of(c) and settled.refusal(self, s, base, config) is None:
                 settled.fill(self, s, base)
                 self.applied.add(s.draft["id"])
+        self.confirm(base, last=False)
 
     def settle(self, base: Mapping[str, dict], config: str) -> None:
         """The other settled claims of the boards and the documents; each that has no place in them is listed with why."""
@@ -700,10 +710,10 @@ class Importer:
         out, name = [], Path(str(self.req.get("declarations") or "")).name
         answered = [r for r in self.declarations if r["kind"] == "draft"]
         drafts = {d["id"]: d for d in formats.rows(self.atlas, "worklist")} if answered else {}
-        for row in answered:
-            d = drafts.get(row["draft"])
-            if d is None:
-                self.L.unhome("declarations", name, "draft (not on the worklist)", row["id"])
+        for row, ident in [(r, i) for r in answered for i in formats.listed(r["draft"])]:
+            d = drafts.get(ident)
+            if d is None or formats.draft_id(d) != ident:
+                self.L.unhome("declarations", name, "draft (not on the worklist)" if d is None else "draft (changed since it was answered)", row["id"])
                 continue
             basis = self.declaration_basis([row])
             known = [c for c in d["cites"] if c["src"] in self.L.sources]
@@ -1053,6 +1063,7 @@ class Importer:
                 v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
             pad_cites = cites
             if padlook.is_disputed(pin, bare):        # the netlist and the drawing disagree on the pad's net
+                self.name_prov.setdefault(address, prov)
                 prov, pad_cites = self.second_look(label, rev, ref, str(number), bare, prov, cites, deps, schematic)
             basis = basis_of(overlay[1] if overlay else {}, prov)
             if basis and overlay and overlay[0] not in deps:

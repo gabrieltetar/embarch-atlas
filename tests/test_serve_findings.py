@@ -64,3 +64,14 @@ def test_rules_with_nothing_to_judge_are_one_line_and_never_a_pass(hull):
     assert "not run, nothing to judge: active-level-vs-datasheet, " in out
     [r] = rows(hull, "clock-vs-limit")
     assert r[1].startswith("not-run=clock-vs-limit why=nothing to judge: it needs ") and r[3] == "not-run"
+
+
+def test_the_next_call_of_a_reply_is_one_that_answers(hull):
+    ident = rows(hull, "bom-vs-schematic:value")[0][0]
+    for scope in (ident, "bom-vs-schematic:value", "R7"):
+        out, _ = sc.t6(*hull).call("findings", {"scope": scope})
+        then = out.rpartition("next: about(\"")[2].partition("\")")[0]
+        reply, _ = sc.t6(*hull).call("about", {"thing": then})
+        assert then == ("R7" if scope == "R7" else "part:hull:R7") and "end: answered" in reply
+    reply, _ = sc.t6(*hull).call("about", {"thing": ident})
+    assert "end: answered" in reply and any(x.startswith(f"{ident} | ") for x in reply.splitlines())

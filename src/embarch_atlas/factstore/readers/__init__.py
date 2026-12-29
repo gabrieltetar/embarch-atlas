@@ -124,6 +124,7 @@ def make_image(L: Ledger, roots: Mapping[str, Path], request: Mapping[str, Any],
             got = mod.read(ctx, image)
         entry.update(got)
         entry.setdefault("identity", identity_of(image, binding))
+        settled.confirm_image(L, entry, hw.confirms if hw else ())
         L.reader(f"binding.{binding}", mod.VERSION, code_hash(Path(mod.__file__), *devparts.CODE), mod.PLANES)
         if entry.get("built") and entry["pairing"].get("default"):
             read = st.Store({"images": [entry], "hardware": configs}, list(L.sources.values()), L.fact_rows())

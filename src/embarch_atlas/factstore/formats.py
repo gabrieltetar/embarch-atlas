@@ -67,6 +67,16 @@ def _validator(name: str) -> Any:
     return jsonschema.Draft202012Validator(schema, registry=Registry().with_resource("printed.schema.json", Resource.from_contents(printed)))
 
 
+def listed(ids: Any) -> list:
+    """An answer names one fact or draft, or several that share its reason."""
+    return ids if isinstance(ids, list) else [ids]
+
+
+def draft_id(row: Mapping[str, Any]) -> str:
+    """A draft's id is of what it claims, so an answer never speaks for a claim changed under it."""
+    return "dr-" + st.digest(st.canon({k: row.get(k) for k in ("claim", "bridge", "config", "image", "state")}))[:12]
+
+
 def answer_error(row: Mapping[str, Any]) -> str | None:
     """Why an engineer's answer cannot be used, in the words the import report prints."""
     if not all(isinstance(row.get(k), str) and row[k] for k in ("by", "on", "text")):
@@ -74,6 +84,11 @@ def answer_error(row: Mapping[str, Any]) -> str | None:
     missing = [k for k in ANSWER_NEEDS[row["kind"]] if k not in row]
     if missing:
         return f"a {row['kind']} row needs {', '.join(missing)}"
+    for k in [k for k in ("fact", "draft") if k in ANSWER_NEEDS[row["kind"]]]:
+        if not listed(row[k]) or not all(isinstance(x, str) and x for x in listed(row[k])):
+            return f"{k} is one id or a list of them"
+    if not isinstance(row.get("values", {}), dict):
+        return "values holds what each confirmed fact said"
     if row["kind"] == "part" and (row["field"] not in PART_FIELDS or (row["field"] == "fitted") != isinstance(row["value"], bool)
                                  or (row["field"] != "fitted" and not isinstance(row["value"], str))):
         return f"field is one of {', '.join(PART_FIELDS)}, with a boolean for fitted and a string otherwise"

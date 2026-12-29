@@ -61,8 +61,22 @@
       ]
     },
     "fact": {
-      "type": "string",
-      "pattern": "^[a-z]+:\\S+$"
+      "description": "The fact confirmed, or all that share its reason.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+:\\S+$"
+          }
+        }
+      ]
     },
     "board": {
       "type": "string",
@@ -88,14 +102,35 @@
       "type": "boolean"
     },
     "draft": {
-      "type": "string",
-      "pattern": "^dr-[0-9a-f]{12}$"
+      "description": "The draft settled, or all that share the verdict and its reason.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^dr-[0-9a-f]{12}$"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^dr-[0-9a-f]{12}$"
+          }
+        }
+      ]
     },
     "verdict": {
       "enum": [
         "confirmed",
         "refused"
       ]
+    },
+    "values": {
+      "type": "object",
+      "description": "What each confirmed fact said when it was confirmed, written by `relay answer`. A later value is not the engineer's.",
+      "additionalProperties": {
+        "type": "object"
+      }
     }
   },
   "allOf": [

@@ -167,3 +167,54 @@ def test_the_verb(atlas, capsys):
     assert code == 0 and out.out == "no correction\n"
     code, out = run("draft", "{not json")
     assert code == 1 and out.err.startswith("relay: ")
+
+
+# ---------------------------------------------------------------- the ids a reply prints
+
+def test_a_waiver_takes_the_id_a_reply_prints(atlas):
+    ident = waivers.identity({"key": R7})
+    assert relay.waive(atlas, {"finding": ident, **SAID}).startswith("w-")
+    assert formats.rows(atlas, "waivers")[0]["finding"] == R7 and standing(atlas).lapsed is None
+    with pytest.raises(formats.Refused, match="no finding raised now"):
+        relay.waive(atlas, {"finding": "finding:00000000", **SAID})
+
+
+def test_an_answer_is_bound_to_what_the_store_said_and_only_the_verb_writes_that(atlas):
+    pads = ["pad:hull:R7:1", "pad:hull:R7:2"]
+    relay.answer(atlas, {"id": "a-1", "kind": "confirm", "fact": pads, **SAID})
+    store = relay.newest(atlas)
+    assert formats.rows(atlas, "answers")[0]["values"] == {a: store.get(a)["v"] for a in pads}
+    for row, why in (({"fact": pads, "values": {}}, "never given"), ({"fact": [*pads, "pad:hull:R7:9"]}, "pad:hull:R7:9: confirms a fact"),
+                     ({"fact": []}, "fact"), ({"fact": "use:loader:pin:PB8#function"}, "it follows from idiom:loader:PIN_ALT: confirm that"),
+                     ({"fact": "sym:app:CONFIG_BEACON_PERIOD_MS"}, "the firmware's build states it")):
+        with pytest.raises(formats.Refused, match=why):
+            relay.answer(atlas, {"kind": "confirm", **row, **SAID})
+    assert len(formats.rows(atlas, "answers")) == 1
+
+
+def test_who_drafted_a_claim_does_not_settle_it(atlas):
+    ident = relay.draft(atlas, DRAFT)
+    with pytest.raises(formats.Refused, match="another settles it"):
+        relay.answer(atlas, {"kind": "draft", "draft": ident, "verdict": "confirmed", **SAID, "by": "A model"})
+
+
+def test_the_list_holds_the_drafts_the_inferred_values_and_the_lapsed_waivers(atlas, capsys):
+    ident = relay.draft(atlas, DRAFT)
+    waive(atlas)
+    assert relay.waiting(atlas)["waivers"] == []
+    change(atlas, "bom:hull:R7", value=st.quantity("560 Ohm"))
+    found = relay.waiting(atlas)
+    assert [d["id"] for d in found["drafts"]] == [ident] and found["pads"] == found["answers"] == []
+    [w] = found["waivers"]
+    assert (w["finding"], w["since"], w["waiver"]["by"]) == (waivers.identity({"key": R7}), "bom:hull:R7 changed", "Ada")
+    alt = next(v for v in found["values"] if v["facts"] == ["idiom:loader:PIN_ALT"])
+    assert alt["why"] == "1 values follow from this idiom" and alt["answer"] == {"kind": "confirm", "fact": ["idiom:loader:PIN_ALT"]}
+    assert not any("use:loader:pin:PB8#function" in v["facts"] for v in found["values"])
+    assert cli.main(["--atlas-dir", str(atlas), "relay", "open", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == json.loads(json.dumps(found))
+    text = relay.waiting_text(found)
+    assert ident in text and w["finding"] in text and "Never answer for the engineer" in text
+    relay.waive(atlas, {**w["answer"], **SAID})
+    relay.answer(atlas, {**found["drafts"][0]["answer"], "verdict": "refused", **SAID})
+    after = relay.waiting(atlas)
+    assert after["waivers"] == after["drafts"] == [] and [(a["left"], a["state"]) for a in after["answers"]] == [([ident], relay.WAITS)]

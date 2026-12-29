@@ -1,20 +1,24 @@
-"""The drafts an engineer settled, read back into the next store: a claim he confirmed is a fact with his name, day and words, and one he
+"""What an engineer settled, read back into the next store: a fact or a claim he confirmed has his name, day and words, and a claim he
 refused is no longer proposed.
+
+A confirmed fact keeps the value he was shown: `relay answer` stores it, and a later value is not his. Of the firmware, only an inferred
+value can be confirmed, by itself or with the idiom it follows from.
 
 A claim a field states goes into that field. One no field states, and a member of a list, is a `rel` fact of its own: a list has one
 strength for all in it. What a device represents is for devparts, and a bridge waits for the whole store. What the firmware does is
-measured in its build, never declared.
+measured in its build, never declared by a draft.
 """
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple
 
 from . import formats, vocab
 from . import store as st
 
 if TYPE_CHECKING:
     from .hwimport import Importer
+    from .ledger import Ledger
 
 CODE = Path(__file__).resolve()
 SAID = "engineer-confirmed"
@@ -51,12 +55,63 @@ def refusal(imp: "Importer", said: Settled, base: Mapping[str, dict], config: st
 
 
 def fill(imp: "Importer", said: Settled, base: Mapping[str, dict]) -> None:
-    """A confirmed claim a field states, before anything is worked out from it. A pad is proposed for the name printed at it, which its
-    net and its chip pin say nothing about, so it stays proposed."""
+    """A confirmed claim a field states, before anything is worked out from it. The fact is the engineer's only where nothing else in it
+    is a model's reading: a pad whose name is proposed stays proposed, whatever net he gave it."""
     claim = said.draft["claim"]
     fact = base.get(claim["subject"]) or imp.L.get(claim["subject"])
+    rest = fact["prov"]
+    if claim["predicate"] == "on-net":
+        rest = imp.name_prov.get(fact["a"], rest)
+    elif claim["predicate"] == "is-a" and fact["v"].get("type_by") == "prefix":      # proposed for that link alone
+        rest = "deterministic"
     fact["v"][field_of(claim)] = claim["object"]
-    sign(fact, said, fact["kind"] != "pad" or fact["prov"] != "proposed")
+    sign(fact, said, st.rank(rest) >= st.rank("deterministic"))
+
+
+def of_firmware(address: str) -> bool:
+    return (st.contract()["kinds"].get(st.kind_of(address)) or {}).get("plane") in ("binding", "code")
+
+
+def unconfirmable(fact: Mapping[str, Any] | None) -> str | None:
+    """Why no engineer can confirm a fact as it stands."""
+    if fact is None or fact["status"] != "held":
+        return "confirms a fact the import does not hold"
+    if not of_firmware(fact["a"]) or fact["kind"] == "idiom":
+        return None
+    if fact["kind"] == "rep":
+        return "which part a device is takes a draft of `represents`"
+    if fact["kind"] != "use" or fact["v"].get("basis") != "inferred":
+        return "the firmware's build states it"
+    if fact["v"].get("how") == "idiom":
+        return f"it follows from {next((a for a in fact.get('premises') or [] if a.startswith('idiom:')), 'an idiom')}: confirm that"
+    return None
+
+
+def confirm(fact: dict | None, said: Settled) -> str | None:
+    """Sign a fact an engineer confirmed, or say why not. A declarations file written by hand may leave out the value it speaks of."""
+    why = unconfirmable(fact)
+    if why:
+        return why
+    shown = said.draft.get("values")
+    if shown is None and of_firmware(fact["a"]):
+        return "names no value: `relay answer` keeps the one the engineer was shown"
+    if shown is not None and st.canon(shown.get(fact["a"])) != st.canon(fact["v"]):
+        return "what it confirmed has changed since"
+    sign(fact, said)
+    return None
+
+
+def confirm_image(L: "Ledger", image: Mapping[str, Any], rows: Iterable[Settled]) -> None:
+    """The values of one image an engineer confirmed, once its reader has inferred them and before anything rests on them."""
+    for said in rows:
+        for a in [a for a in formats.listed(said.draft["fact"]) if of_firmware(a) and a.split(":")[1] == image["name"]]:
+            why = confirm(L.get(a), said)
+            if why:
+                L.unhome("declarations", L.sources[said.basis["src"]]["path"], f"declaration ({why})", said.draft["id"])
+            elif st.kind_of(a) == "idiom":
+                for f in [f for f in L.facts.values() if f["kind"] == "use" and f["status"] == "held" and f["v"].get("how") == "idiom"
+                          and a in (f.get("premises") or [])]:
+                    sign(f, said)
 
 
 def link(imp: "Importer", said: Settled, base: Mapping[str, dict]) -> None:
@@ -109,4 +164,5 @@ def sign(fact: dict, said: Settled, raised: bool = True) -> None:
     if raised:
         fact.update(prov=SAID, basis=said.basis)
     fact["cites"] = fact["cites"] + [c for c in said.cites if c not in fact["cites"]]
-    fact["deps"] = sorted({*(fact.get("deps") or []), *said.deps})
+    if fact.get("deps"):        # a fact with none depends on what it cites
+        fact["deps"] = sorted({*fact["deps"], *said.deps})
