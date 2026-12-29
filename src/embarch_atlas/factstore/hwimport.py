@@ -241,6 +241,10 @@ def statements(text: str) -> list[tuple[str, list[tuple[int, str | None]]]]:
     return out
 
 
+def pin_text(pin: Any) -> str:
+    return "" if pin is None or isinstance(pin, bool) else str(pin).strip()
+
+
 def basis_of(rec: Mapping[str, Any], prov: str) -> dict | None:
     if not prov.startswith("engineer-"):
         return None
@@ -942,6 +946,13 @@ class Importer:
         elif kind == "strap" and of and d.about != "chip":
             put(f"strap:{base}:{sub}", {"of": of, "pin": rec.get("pin") or "", "condition": rec.get("condition") or "",
                                         "selects": {"value": rec.get("value")}}, keys=("pin", "condition", "value"))
+        elif kind == "passthrough" and of and d.about != "chip":
+            ends = [pin_text(rec.get(k)) for k in ("from_pin", "to_pin")]
+            if not all(ends):
+                self.L.unhome(reader, where, "passthrough (an end that names no pin)", rid)
+                return
+            put(f"tpass:{base}:{sub}", {"of": of, "from": ends[0], "to": ends[1], "when": str(rec.get("when") or "").strip() or None},
+                keys=("from_pin", "to_pin", "when"))
         elif kind == "quirk" and of:
             put(f"quirk:{base}:{sub}", {"of": of, "text": rec.get("text")}, keys=("text",))
         elif kind == "conflict" and of:

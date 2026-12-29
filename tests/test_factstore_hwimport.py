@@ -836,3 +836,23 @@ def test_a_no_connect_marker_is_the_pads_own_field_and_is_never_false(tmp_path):
     assert [f["a"] for f in store.facts if "no_connect" in f["v"]] == ["pad:top:R1:2"]
     wrong = {**pad, "v": {**pad["v"], "no_connect": False}}
     assert any("no_connect" in e for e in st.fact_errors(wrong, store))
+
+
+def test_a_passthrough_record_is_a_tpass_fact_with_the_records_provenance(tmp_path):
+    t = tl.make(tmp_path)
+    doc = "qx7781@B"
+    tl.lines(t["atlas"] / "docs" / doc / "records" / "passthrough.jsonl", [
+        tl.record(doc, "passthrough", "qx7781.passthrough.A1.B1", from_pin="A1", to_pin="B1"),
+        tl.record(doc, "passthrough", "qx7781.passthrough.A2.B2", "llm-unverified", from_pin=3, to_pin=" B2 ", when="OE is high", note="from the drawing"),
+        tl.record(doc, "passthrough", "qx7781.passthrough.A3.none", from_pin="A3", to_pin=" ")])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    plain, proposed = (fact(store, f"tpass:qx7781:qx7781.passthrough.{x}") for x in ("A1.B1", "A2.B2"))
+    assert plain["v"] == {"of": "type:qx7781", "from": "A1", "to": "B1"} and plain["prov"] == "llm-verified"
+    assert plain["cites"] == [{"src": "src:doc:qx7781@B", "page": 4}] and plain["plane"] == "knowledge"
+    assert proposed["v"] == {"of": "type:qx7781", "from": "3", "to": "B2", "when": "OE is high"} and proposed["prov"] == "proposed"
+    assert not list(validator("fact").iter_errors(plain))
+    imported = json.loads((tmp_path / "store" / readers.IMPORT).read_text())
+    assert unhomed(imported, "passthrough (no kind of the contract holds it)") == []
+    assert unhomed(imported, "passthrough (an end that names no pin)")[0]["count"] == 1
+    assert unhomed(imported, "passthrough.note")[0]["example"] == "from the drawing"

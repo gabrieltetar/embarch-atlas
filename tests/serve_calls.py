@@ -24,6 +24,7 @@ GIT_ENV = {"GIT_AUTHOR_DATE": WHEN, "GIT_COMMITTER_DATE": WHEN, "GIT_AUTHOR_NAME
 T6_ENV = {"ATLAS_ROWS": "12", "ATLAS_FOOTER": "full", "ATLAS_OFFERED": "about,net,fw,code,search,findings"}
 SWITCH_ENV = ("ATLAS_CLAIM", "ATLAS_AMBIG", "ATLAS_ABSENT", "ATLAS_BYHAND", "ATLAS_STAMP", "ATLAS_CODE_LAST")
 G0 = fx.G0
+AFTER_GOLDEN = ("tpass",)       # a kind the contract took on after the golden replies were stored
 CALLS: list[tuple[str, dict]] = [
     ("about", {"thing": "R7"}),
     ("about", {"thing": "U1"}),
@@ -124,6 +125,7 @@ def make(root: Path, more: list[dict] | None = None) -> tuple[Path, Path]:
     git(repo, "commit", "-qm", "fixture")
     head = git(repo, "rev-parse", "HEAD")
     m, s, facts = fx.parts(label=head[:12])
+    facts = [f for f in facts if f["kind"] not in AFTER_GOLDEN]
     for src in s:
         if src["kind"] == "file" and src.get("root") == "fw" and src["path"] in FILES:
             src["version"] = file_hash(repo / src["path"])

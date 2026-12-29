@@ -469,6 +469,7 @@ def knowledge() -> list[dict]:
                                        "fields": {"ID": {"lsb": 0, "width": 8, "access": "r", "text": "device identity"}}}, [page(ds, 33)], prov="llm-verified"),
         fact("strap:lps22hb:sa0-low", {"of": t, "pin": "SDO/SA0", "condition": "tied to GND", "selects": {"i2c-address": "0x5c"}},
              [page(ds, 27)], prov="llm-verified"),
+        fact("tpass:lps22hb:test-path", {"of": t, "from": "SCL", "to": "SDO/SA0", "when": "factory test mode"}, [page(ds, 27)], prov="proposed"),
         fact("quirk:lps22hb:one-shot-idle", {"of": t, "text": "ONE_SHOT reads 1 until the conversion ends"}, [page(ds, 36)], prov="proposed"),
         fact(f"formula:{G0}:timer-update-rate", {"of": f"chip:{G0}", "expr": "f = f_clk / ((PSC + 1) * (ARR + 1))",
                                                  "result": {"name": "f", "unit": "Hz"}, "vars": {"f_clk": "Hz", "PSC": "1", "ARR": "1"}},

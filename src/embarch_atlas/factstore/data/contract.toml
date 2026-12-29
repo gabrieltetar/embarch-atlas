@@ -1,4 +1,4 @@
-version = "2.6.0"
+version = "2.7.0"
 
 planes = ["silicon", "board", "binding", "code", "product", "knowledge"]
 provenance = ["proposed", "llm-verified", "deterministic", "engineer-confirmed", "engineer-declared"]
@@ -35,6 +35,8 @@ source = "the source text of a const, an assign or a regop is expr where the rea
 seq = "the position of the statement in its function, in source order, counted over the function's assign, regop, call and guard facts together; a probe compares two of them and names neither"
 "remark.on" = "what the text describes when it is not a comment in a function: a devicetree binding's property (the unit is the binding file) or a declaration"
 "pad.no_connect" = "true for a pad the sheet draws a no-connect marker on; no field means no marker was read, so it is never false"
+"tpass.from" = "one end of a path through the part, as the datasheet names the pin: its printed name, or its number; to is the other end. The order is the record's and says nothing of direction"
+"tpass.when" = "the condition the datasheet puts on the path; no field means it states none"
 "symb.linked" = "false for a symbol a linked unit defines and the linker dropped: no addr, section is its input section"
 
 [address]
@@ -412,6 +414,14 @@ minted = true
 step3 = false
 fields = { of = "a:type", pin = "s", condition = "s", selects = "x" }
 required = ["of", "pin", "condition", "selects"]
+
+[kinds.tpass]
+plane = "knowledge"
+address = "tpass:{n}:{n}"
+minted = true
+step3 = false
+fields = { of = "a:type", from = "s", to = "s", when = "s?" }
+required = ["of", "from", "to"]
 
 [kinds.quirk]
 plane = "knowledge"
