@@ -43,6 +43,7 @@ problem into a parse.
 """
 from __future__ import annotations
 
+import functools
 import math
 import re
 import sys
@@ -71,8 +72,19 @@ TEXT_LAYER = "text-layer"  # name_source of a pad name paired from rotated or of
 PAD_NUMBER_REACH = 20.0  # pt (|dx|+|dy|) from a pad's anchor where its printed number is looked for
 MIN_NAMED_PINS = 3       # parts with fewer pins get no pin names (their text is values, not names)
 DESIGNATOR_REACH = 40.0
+TRANSLATOR_CODE = ("bomvals.py", "geom.py", "pinnames.py", "smartpdf.py")  # with PyMuPDF, what decides a netlist
+NO_GEOMETRY = "without-geometry"      # the translator of a netlist nothing checked against the drawing
 PRINTED_DNI_WORDS = {"dnf", "dnp", "dni"}
 BIG_NET = 40             # nets.md lists only 3+-pin parts' pins for nets at least this big
+
+
+@functools.cache
+def translator() -> str:
+    """The code that decides what a netlist says, as a digest: a netlist that names another one is translated again."""
+    import pymupdf
+    here = Path(__file__).parent
+    rows = [f"{name} {common.sha256_file(here / name)}" for name in TRANSLATOR_CODE]
+    return common.sha256_text("\n".join([*rows, f"pymupdf {pymupdf.__version__}"]))[:16]
 
 
 class NoNetInfo(RuntimeError):
@@ -1236,6 +1248,7 @@ def parse_all(pdf: Path, board: str, source_file: str | None = None, geometry: b
         "board": board,
         "source": {"file": source_file or pdf.name, "sha256": common.sha256_file(pdf)},
         "method": METHOD,
+        "translator": translator() if geometry else NO_GEOMETRY,
         "sheets": {s: sheet_entry(sheets[s], channels.get(s)) for s in sorted(sheets, key=natural_key)},
         "components": components,
         "nets": net_out,
@@ -1394,7 +1407,8 @@ def render_issues_md(nl: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- CLI
 
-def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str | None = None) -> dict[str, Any]:
+def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str | None = None, name: str | None = None) -> dict[str, Any]:
+    """Translate one board. `name`: what the netlist calls its source, when `pdf` is a kept copy of it."""
     atlas_dir = Path(atlas_dir)
     cfg = project.load_config(atlas_dir) if (atlas_dir / project.CONFIG_NAME).is_file() else {}
     src = project.sources_dir(atlas_dir, cfg) if cfg else None
@@ -1402,7 +1416,7 @@ def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str 
         rel = Path(pdf).resolve().relative_to(src.resolve()).as_posix() if src else None
     except ValueError:
         rel = None
-    nl, bom, geo = parse_all(pdf, board, rel or str(Path(pdf).resolve()), geometry)
+    nl, bom, geo = parse_all(pdf, board, name or rel or str(Path(pdf).resolve()), geometry)
     from . import library
     library.keep_copy(atlas_dir, pdf)       # the file this netlist was read from, kept under its sha256
     out = revision_folder(atlas_dir, board, rev, pdf, nl)

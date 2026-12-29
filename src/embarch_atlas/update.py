@@ -1,4 +1,4 @@
-"""`update <target> [commit]`: bump an atlas to another commit, doing only what the diff needs.
+"""`update <target> [commit]`, the 0.x path (without a target `update` is `renew.py`): bump an atlas to another commit, doing only what the diff needs.
 
 The deterministic half of the atlas-update skill as one command. Against the target's previous
 atlas it:
@@ -327,18 +327,24 @@ def _join_and_queue(ad: Path, atlas: Path, prev: Path | None, target: str, log) 
 
 
 def cmd_update(args) -> int:
+    if args.target is None:
+        from . import renew
+        return renew.main(args)
     from .build import resolve_atlas_dir
     return run(resolve_atlas_dir(args), args.target, args.commit, fetch=True if args.fetch else None)
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("update", help="bump a target's atlas to a commit: build, join, RM worklist, a "
-                                      "second look of the diff only, and the diff; one bump at a time "
-                                      "(exit 3 while another holds the bump lock)")
-    p.add_argument("target")
+    p = sub.add_parser("update", help="make the atlas, or bring it up to date: what changed is translated and loaded again, and the pages "
+                                      "an LLM has to read are listed with their cost. With a target, the 0.x bump to a commit "
+                                      "(exit 3 while another update runs)")
+    p.add_argument("target", nargs="?")
     p.add_argument("commit", nargs="?", default="HEAD")
     p.add_argument("--fetch", action="store_true", help="fetch a pinned revision no local clone has into the atlas's own "
                    "cache (default: atlas.toml [platform] fetch; the hook never fetches)")
+    p.add_argument("--fw", help="the firmware repository (default: the one this folder is in)")
+    p.add_argument("--sources", help="the folder of documents (default: [project] sources in atlas.toml)")
+    p.add_argument("--json", action="store_true", help="print the report as JSON; it is also in <atlas dir>/update.json")
     p.set_defaults(func=cmd_update)
 
 

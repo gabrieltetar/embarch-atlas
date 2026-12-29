@@ -334,7 +334,8 @@ def cmd_load(args) -> int:
         print(f"load: failed: {type(e).__name__}: {e}")
         states.not_loaded(ad, fw, f"{type(e).__name__}: {e}")
         return 1
-    print(json.dumps({**r, "store": store.name, "check": states.after_load(ad, store, fw)}, indent=1))
+    print(json.dumps({**r, "store": store.name, "check": states.after_load(ad, store, fw),
+                      "old_boards": states.st.read_json(store / states.LOADED).get("old_boards") or []}, indent=1))
     return 0
 
 
