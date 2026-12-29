@@ -233,7 +233,9 @@ def merged(evaluations: Iterable[dict]) -> list[dict]:
     evaluations = list(evaluations)
     bridged = [{s["fact"] for s in e["sides"]} for e in evaluations if e["raised"] and family(e["rule"]) == BRIDGE]
     out: dict[tuple, dict] = {}
-    for e in sorted(evaluations, key=lambda e: (not e["raised"], st.canon(e["sides"]))) if len({identity(e) for e in evaluations}) < len(evaluations) else evaluations:
+    if len({identity(e) for e in evaluations}) < len(evaluations):
+        evaluations.sort(key=lambda e: (not e["raised"], st.canon(e["sides"])))
+    for e in evaluations:
         read = {f["a"] for f in e["read"]} if bridged and e["raised"] and family(e["rule"]) != BRIDGE else None
         if read is not None and any(facts <= read for facts in bridged):
             continue
@@ -260,6 +262,13 @@ def resolved(store: st.Store, e: Mapping[str, Any], config: str) -> dict:
 
 
 def run(store: st.Store, rules: Iterable[Callable] = RULES) -> list[dict]:
+    try:
+        return ledger(store, rules)
+    finally:
+        store.__dict__.pop("_circuits", None)       # a store is pickled for the next server, and its circuits are not part of it
+
+
+def ledger(store: st.Store, rules: Iterable[Callable]) -> list[dict]:
     judged: dict[str, tuple[list[dict], list[dict]]] = {}
     for config in store.manifest["hardware"]:
         evaluations, skipped = [], []

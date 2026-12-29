@@ -3,16 +3,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from embarch_atlas import cli
+from embarch_atlas.unbuilt import verb
 
 HOOKS = json.loads((Path(__file__).resolve().parents[1] / "plugin" / "hooks" / "hooks.json").read_text())["hooks"]
 
 
-@pytest.mark.parametrize("argv", [["relay", "draft"], ["relay", "answer"], ["relay", "rates"]])
-def test_a_stub_says_it_is_not_built_and_fails_without_blocking(argv, capsys):
-    assert cli.main(argv) == 1      # 2 would block the call or the end of the turn
+def test_a_stub_says_it_is_not_built_and_fails_without_blocking(capsys, monkeypatch):
+    monkeypatch.setattr("embarch_atlas.relay.cmd_relay", verb("relay", "P0"))
+    assert cli.main(["relay", "open"]) == 1      # 2 would block the call or the end of the turn
     out = capsys.readouterr()
     assert "not built yet" in out.err and out.out == ""
 

@@ -184,7 +184,7 @@ class View:
 
 
 def view(store: st.Store, config: str) -> View:
-    """The circuit of a configuration, made once a store: every rule reads the same one."""
+    """The circuit of a configuration, made once: every rule of a run reads the same one, and `rules.run` drops them when it is done."""
     held = store.__dict__.setdefault("_circuits", {})
     if config not in held:
         shared = held.setdefault("", None) or Shared(store)

@@ -123,13 +123,16 @@ def test_every_fact_the_state_holds_is_printed_by_about_its_address(hull):
 
 def test_every_finding_is_printed_by_findings_page_by_page(hull):
     s = sc.t6(*hull)
-    held = s.view()[1].state.findings
-    seen = []
-    while len(seen) < len(held):
-        page = [x for x in s.call("findings", {"offset": len(seen)})[0].splitlines() if x.split(" | ")[0] in {g["rule"] for g in held}]
+    held = {(g["rule"], g["state"], bool(g["subject"])) for g in s.view()[1].state.findings}
+    seen, out = [], "more: "
+    while "more: " in out:
+        out = s.call("findings", {"offset": len(seen)})[0]
+        page = [x for x in out.splitlines() if x.startswith("finding:")]
         assert page
         seen += page
-    assert len(seen) == len(held)
+    assert {tuple(x.split(" | ")[1].split(" ")[0].split("=")[::-1]) for x in seen} == {(rule, state) for rule, state, about in held if about}
+    assert {x for x in out.splitlines() if x.startswith("not run")} == {
+        "not run, nothing to judge: " + ", ".join(sorted(rule for rule, _, about in held if not about))}
 
 
 def test_a_call_the_build_never_makes_is_absent_with_its_search(hull):

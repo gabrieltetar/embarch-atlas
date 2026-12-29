@@ -47,8 +47,8 @@ def test_every_address_of_every_reply_is_in_its_record_and_no_other_is(tmp_path,
         body = "\n".join(out.splitlines()[:-1])
         assert {a for a in addresses(body) if ix.state.get(a)} <= set(held(row)), (tool, args)
         assert all(a in body for a in held(row)), (tool, args)
-        if tool == "findings":      # a finding is no fact, though its rule has an address: what its line names are hops
-            assert all(x["how"] == "hop" for x in held(row).values())
+        if tool == "findings":      # a finding is a row beside the facts, and what its line names are hops
+            assert {a for a, x in held(row).items() if x["how"] == "row"} == {x.split(" | ")[0] for x in body.splitlines() if x.startswith("finding:")}
             continue
         assert {x.split(" | ")[0] for x in body.splitlines() if " | " in x and ix.state.get(x.split(" | ")[0])} == {
             a for a, x in held(row).items() if x["how"] == "row"}, (tool, args)
@@ -77,9 +77,12 @@ def test_an_address_in_a_rows_value_is_as_weak_as_the_row(hull):
 
 
 def test_a_finding_records_both_sides_and_the_pages_it_printed(hull):
-    _, row = ask(*hull, "findings", {"scope": "R7"})
-    part, bom = held(row)["part:hull:R7"], held(row)["bom:hull:R7"]
-    assert part["cites"][0]["page"] == 3 and bom["cites"][0]["line"] == 14
+    out, row = ask(*hull, "findings", {"scope": "R7"})
+    finding = held(row)[out.split(" | ")[0]]
+    assert [c.get("page") or c.get("line") for c in finding["cites"]] == [3, 14] and (finding["prov"], finding["mark"]) == ("deterministic", "fresh")
+    assert {held(row)[a]["how"] for a in ("part:hull:R7", "bom:hull:R7")} == {"hop"}
+    cited = lb.label(["bom:hull:R7", "hull-schematic-a p3"], [row])
+    assert (cited.label, cited.stale, cited.unprinted) == ("deterministic", (), ())
 
 
 def test_a_gap_has_no_provenance_in_the_record(hull):
