@@ -436,8 +436,23 @@ def keys_for(values: list[str], expected: list[str]) -> tuple[set[str], set[str]
     return {label_key(v, keep) for v in values}, {label_key(x, keep) for x in expected}
 
 
+TWO_NAMES = re.compile(r"^(.+?)\s*\(([^()]+)\)$")
+
+
+def one_name(item: str, wanted: list[str]) -> str:
+    """`LM1117 (U4)` names one thing twice: the name the key uses, else the item as written."""
+    m = TWO_NAMES.match(item.strip())
+    if m:
+        for name in m.groups():
+            got, want = keys_for([name], wanted)
+            if got <= want:
+                return name
+    return item
+
+
 def grade_set(e: dict, block: dict) -> Grade:
-    items = set_items(block)
+    wanted = [*e.get("exact", []), *e.get("forbid", []), *e.get("require", [])]
+    items = [one_name(x, wanted) for x in set_items(block)]
     if "exact" in e:
         got, want = keys_for(items, e["exact"])
         return Grade(CORRECT, "set matches") if got == want else Grade(WRONG, f"set {sorted(got)} != {sorted(want)}")

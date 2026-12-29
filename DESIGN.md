@@ -4170,6 +4170,8 @@ roots could not be compared and the two that most of the printed facts rest on; 
 the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names
 is a `hop`, with the weaker of its own provenance and the line's. When the record cannot be written, the footer says `no record` and the
 reply still comes. Nothing removes old records.
+`uncrossed` lists each part the reply stopped at because no record pairs the pad, with the net it stopped on, the nets one two-pad part
+away, and the pads on them.
 
 ### Firmware states (`states.py`)
 
@@ -4288,6 +4290,8 @@ engineer sees it, the agent does not, and it starts no turn.
 
 - **The label** is the weakest provenance among the cited rows when every cite was printed, else `llm-unverified`. It is also
   `llm-unverified`, with the reason, when nothing is cited, a row has no provenance, or a record or a ledger line is missing or damaged.
+- **A step of the answer's own.** An answer that cites two sides of a part the replies stopped at (`not crossed, no pairing record: U7`)
+  paired the pads itself: its label is at most `proposed`, and the line names the part.
 - **A cite** is an address, a finding's printed id (`finding:0a1b2c3d`), a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
   line is only mentioned. In an answer that is a JSON object, every entry of `cites` counts, also one that reads as nothing, and so do the
   addresses in its other strings. Each member of a list or a range (`R11..R14`, `p8-9,16`, `lamp.c:14-20`) must have been printed.

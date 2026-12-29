@@ -56,10 +56,11 @@ def entries(lines: list[Line], get: Callable[[str], Mapping[str, Any] | None], m
     return list(out.values())
 
 
-def write(root: Path, tool: str, state: str | None, image: str | None, config: str | None, printed: list[dict]) -> str:
+def write(root: Path, tool: str, state: str | None, image: str | None, config: str | None, printed: list[dict],
+          uncrossed: list[dict] | None = None) -> str:
     """Store the record and return its id. A reply is never lost for its record: with none, the footer says so and no label rests on it."""
     row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": tool, "state": state, "image": image, "config": config,
-           "printed": printed}
+           "printed": printed, **({"uncrossed": uncrossed} if uncrossed else {})}
     rid = "pr-" + st.digest(st.canon(row))[:12]
     try:
         formats.write(root, "printed", {"id": rid, **row}, id=rid)

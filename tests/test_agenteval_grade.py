@@ -334,3 +334,10 @@ PULL_WORD = q("map", {"pin": 3, "pull": "up", "aliases": {"pull": ["pull-up"]}})
 ])
 def test_an_answer_is_graded_on_what_it_says_not_how_it_is_written(question, block, verdict):
     assert G.grade(question, block).verdict == verdict
+
+
+@pytest.mark.parametrize("items, verdict", [
+    (["LM1117DT-5.0 (RT1)", "R4 (10 kOhm)"], "correct"), (["LM1117DT-5.0 (RT1)", "R5 (10 kOhm)"], "wrong"),
+    (["RT1", "R4", "REF5040 (U6)"], "wrong"), (["RT1 or R4 (not sure)"], "wrong")])
+def test_an_item_that_gives_a_part_number_and_its_designator_counts_as_the_designator(items, verdict):
+    assert G.grade(SET_RF, a("see items", items)).verdict == verdict

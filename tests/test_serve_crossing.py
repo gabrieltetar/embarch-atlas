@@ -267,3 +267,29 @@ def test_the_record_holds_the_addresses_and_the_page_a_crossing_prints(tmp_path)
 def test_a_types_documents_list_its_pairs(tmp_path):
     out, _ = sc.t6(*sc.make(tmp_path, shifter([pair("A1", "B1", when="OE is high")]))).call("about", {"thing": RUNG})
     assert "1 tpass" in out and "tpass:rungshift:A1.B1 | pin A1 through to pin B1 when OE is high | " in out
+
+
+def test_the_record_says_where_a_reply_stopped_for_want_of_a_pair_and_the_label_reads_it(tmp_path):
+    from embarch_atlas import label as lb
+    s = sc.t6(*sc.make(tmp_path, shifter([])))
+    replies = [s.call("net", {"net": n})[0] for n in ("REED_LV", "REED_HV")]
+    records = [lb.read_record(s.stores_dir.parent, lb.record_id(r)) for r in replies]
+    assert [(u["part"], u["side"][0]) for r in records for u in r["uncrossed"]] == [
+        ("part:hull:U7", "net:hull:REED_LV"), ("part:hull:U7", "net:hull:REED_HV")]
+    got = lb.label(lb.cites("net:hull:REED_LV goes on as net:hull:REED_HV"), records)
+    assert got.label == "proposed" and "no path through part:hull:U7" in got.notes[0]
+    crossed = sc.t6(*sc.make(tmp_path / "paired", shifter(PAIRS)))
+    reply = crossed.call("net", {"net": "REED_LV"})[0]
+    assert "uncrossed" not in lb.read_record(crossed.stores_dir.parent, lb.record_id(reply))
+
+
+def test_a_side_reaches_through_one_series_part_and_never_onto_a_supply(tmp_path):
+    from embarch_atlas import label as lb
+    series = [net("REED_IN"), net("BILGE", "supply"), part("R3"), part("R4"), *pads("R3", {"1": "REED_IN", "2": "REED_LV"}, {}),
+              *pads("R4", {"1": "BILGE", "2": "REED_LV"}, {})]
+    s = sc.t6(*sc.make(tmp_path, shifter([]) + series))
+    records = [lb.read_record(s.stores_dir.parent, lb.record_id(s.call("net", {"net": n})[0])) for n in ("REED_LV", "REED_HV", "REED_IN")]
+    side = records[0]["uncrossed"][0]["side"]
+    assert side == ["net:hull:REED_LV", "net:hull:REED_IN", "pad:hull:R3:1", "pad:hull:R3:2", "pad:hull:R4:2", "pad:hull:U7:1"]
+    assert lb.label(["pad:hull:R3:1", "net:hull:REED_HV"], records).label == "proposed"
+    assert lb.label(["net:hull:REED_IN", "net:hull:REED_LV"], records).label == "deterministic"

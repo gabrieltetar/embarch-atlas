@@ -1052,7 +1052,7 @@ class Importer:
             if is_mcu and name:
                 v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
             pad_cites = cites
-            if padlook.is_disputed(pin):        # the netlist and the drawing disagree on the pad's net
+            if padlook.is_disputed(pin, bare):        # the netlist and the drawing disagree on the pad's net
                 prov, pad_cites = self.second_look(label, rev, ref, str(number), bare, prov, cites, deps, schematic)
             basis = basis_of(overlay[1] if overlay else {}, prov)
             if basis and overlay and overlay[0] not in deps:

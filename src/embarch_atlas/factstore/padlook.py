@@ -17,8 +17,15 @@ READER = "second-look"
 KIND = "pad"
 
 
-def is_disputed(pin: Mapping[str, Any]) -> bool:
-    return bool(pin.get("disputed") or pin.get("outline_net"))
+def is_disputed(pin: Mapping[str, Any], netlist: Mapping[str, Any]) -> bool:
+    """A netlist from a translator that did not yet single out the disputed pads says only `disagree`: each such pad may be one."""
+    if pin.get("disputed") or pin.get("outline_net"):
+        return True
+    return pin.get("crosscheck") == "disagree" and not singles_out(netlist)
+
+
+def singles_out(netlist: Mapping[str, Any]) -> bool:
+    return "pins_disputed" in ((netlist.get("counts") or {}).get("geometry") or {})
 
 
 def pad_id(label: str, rev: str, ref: str, number: str) -> str:
@@ -66,7 +73,7 @@ def disputed_pads(atlas: Path) -> list[dict]:
             netlist, _ = hw.base_board(atlas, label, rev)
             for ref, comp in sorted(netlist["components"].items()):
                 for number, pin in sorted((comp.get("pins") or {}).items()):
-                    if not is_disputed(pin) or verdict(atlas, netlist, label, rev, ref, number)[0]:
+                    if not is_disputed(pin, netlist) or verdict(atlas, netlist, label, rev, ref, number)[0]:
                         continue
                     named = f" ({pin['name']})" if pin.get("name") else ""
                     out.append({"id": pad_id(label, rev, ref, number), "doc": f"sch:{label}", "kind": KIND, "p": list(comp.get("pages") or []),

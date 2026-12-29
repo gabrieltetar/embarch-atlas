@@ -67,6 +67,12 @@ def crossings(a: Answer) -> tuple[list[crossing.Crossing], list[crossing.Stop]]:
     return list(crossed.values()), list(stops.values())
 
 
+def uncrossed(a: Answer) -> list[dict]:
+    """Each side of a part this answer stopped at for want of a pairing record: the label takes no path across it for the atlas's."""
+    out = {(s.part["a"], s.side[0]): {"part": s.part["a"], "side": s.side} for s in crossings(a)[1] if s.side}
+    return [out[k] for k in sorted(out)]
+
+
 def row(f: Mapping[str, Any], ctx: Context, show_image: bool, note: str = "", noted: str | None = None) -> Line:
     """A fact's line. Text another fact adds to it takes the line's provenance down to its own."""
     shown = render.value(f) + (f" [{note}]" if note else "")

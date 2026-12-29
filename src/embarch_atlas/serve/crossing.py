@@ -59,6 +59,7 @@ class Stop:
     why: str
     rec: dict | None = None
     gap: bool = False       # the store holds a pair here and the walk could not follow it
+    side: list[str] = field(default_factory=list)       # the net it stopped on and what lies on it (`side_of`), where no record pairs the pad
 
     def text(self) -> str:
         return f"{self.part['a']} pad {self.pad['v'].get('number')}{named(self.pad)}: {self.why}"
@@ -142,6 +143,16 @@ def not_followed(ix: Index, net: str) -> str | None:
     return f"{net} has {pads} pads, over the {NET_PADS} a crossing follows" if pads > NET_PADS else None
 
 
+def side_of(ix: Index, net: str, part: str) -> list[str]:
+    """What an answer may name for this side of the part: the net, the nets one series part away, and the pads on them."""
+    nets, on = [net], lambda n: held(ix.referrers(n, "net", "pad"))
+    for p in on(net):
+        pads = held(ix.referrers(p["v"]["part"], "part", "pad")) if p["v"].get("part") != part else []
+        far = {x["v"].get("net") for x in pads} - {None, *nets} if len(pads) == TWO_PINS else set()
+        nets += sorted(n for n in far if not not_followed(ix, n))
+    return [*nets, *sorted({p["a"] for n in nets for p in on(n)})]
+
+
 def goes_one_way(mine: End, other: End, pairs: list[list[End]]) -> bool:
     """Whether a condition on this pair says only if the signal passes, not where: over all the part's records each end has one partner."""
     def one_partner(end: End) -> bool:
@@ -204,7 +215,8 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
         elif net != pad["v"]["net"]:
             out.append(c)
     if not (pairs or stops or mated or near_why or ENDPOINT.match(str(part["v"].get("ref")))):
-        stops.append(Stop(part, pad, "no pairing record"))
+        net = pad["v"]["net"]
+        stops.append(Stop(part, pad, "no pairing record", side=[] if not_followed(ix, net) else side_of(ix, net, part["a"])))
     return out, stops
 
 

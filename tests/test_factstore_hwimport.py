@@ -11,7 +11,7 @@ import pytest
 
 import factstore_fixture
 import factstore_translation as tl
-from embarch_atlas.factstore import hwimport, readers
+from embarch_atlas.factstore import hwimport, padlook, readers
 from embarch_atlas.factstore import store as st
 from embarch_atlas.factstore.ledger import Ledger, file_hash
 
@@ -797,6 +797,18 @@ def test_a_pad_name_the_engineer_confirmed_in_the_pin_name_overlay_is_engineer_c
     assert named["prov"] == filled["prov"] == "engineer-confirmed"
     assert named["basis"]["text"] == "confirmed on the board by the engineer" and filled["v"]["name"] == "VSS"
     assert "src:tr:atlas:boards/Top/pin_names.json" in named["deps"]
+
+
+def test_an_older_netlist_that_singles_out_no_disputed_pad_has_every_disagreeing_pad_proposed(tmp_path):
+    t = tl.make(tmp_path)
+    path = t["atlas"] / "boards" / "Top" / "netlist.json"
+    held = json.loads(path.read_text())
+    for counts in ({"nets": 1}, {"nets": 1, "geometry": {"nets_disagree": 1}}):
+        held["counts"] = counts
+        tl.put(path, held)
+        store = readers.build(t["roots"], t["request"], tmp_path / f"store{len(counts)}")
+        assert {n: fact(store, f"pad:top:U2:{n}")["prov"] for n in "123"} == {"1": "deterministic", "2": "deterministic", "3": "proposed"}
+        assert [r["id"] for r in padlook.disputed_pads(t["atlas"])] == ["sch:Top@A:pad:U2-3"]
 
 
 def test_a_pad_whose_net_two_sources_dispute_is_proposed_and_its_name_is_not(tmp_path):

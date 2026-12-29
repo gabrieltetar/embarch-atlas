@@ -9,6 +9,7 @@ import json
 import re
 from collections import defaultdict
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from typing import Any, Callable, Container, Iterable, Iterator, Mapping, NamedTuple
 
@@ -286,9 +287,20 @@ def _members(address: str, known: Container[str]) -> list[str]:
 
 # ---- the label
 
+def _guessed(asked: Iterable[str], records: Iterable[Any]) -> list[str]:
+    """The parts the answer crosses by itself: it cites two sides of one that a reply stopped at because the store pairs no pads there."""
+    sides: dict[str, dict[str, set[str]]] = defaultdict(dict)
+    for r in records:
+        for u in (r.get("uncrossed") or []) if isinstance(r, Mapping) else []:
+            sides[u["part"]][u["side"][0]] = set(u["side"])
+    cited = set(asked)
+    return sorted(part for part, of in sides.items() if any((a - b) & cited and (b - a) & cited for a, b in combinations(of.values(), 2)))
+
+
 def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
     """The label of an answer: `records` are the `printed` records of its session's ledger, None for one that is lost."""
     from .factstore import store as st
+    records = list(records)
     rows, hops, last = defaultdict(list), defaultdict(list), {}
     held, lost = 0, 0
     for n, record in enumerate(records):
@@ -334,13 +346,15 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
     marks = [e for a in dict.fromkeys(e["a"] for e in backing) for e in last[a][1]]
     stale = {f for e in marks if e.get("mark") == "stale" for f in e.get("files") or [e["a"]]}
     unknown = len({e["a"] for e in marks if e.get("mark") not in ("fresh", "stale")})
+    guessed = _guessed([x for c in asked for x in (_members(c, of) if _addresses().fullmatch(c) else ())], records)
     notes = [text for text, holds in (
         ("the answer cites nothing", not asked),
         ("no reply is on record for this session", not held and not lost),
         (f"{lost} of the session's records {'is' if lost == 1 else 'are'} missing or damaged", lost),
         ("a cited row has no provenance", bool(backing) and not provs <= set(st.contract()["provenance"])),
+        (f"the atlas holds no path through {_some(tuple(guessed))}: the answer's own step", guessed),
         (f"freshness not known for {unknown} cited", unknown)) if holds]
-    return Label(st.weakest(provs) if sure else UNVERIFIED, tuple(sorted(stale)), tuple(unprinted), tuple(notes))
+    return Label(st.weakest([*provs, *(["proposed"] if guessed else [])]) if sure else UNVERIFIED, tuple(sorted(stale)), tuple(unprinted), tuple(notes))
 
 
 def _some(items: tuple[str, ...]) -> str:

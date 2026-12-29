@@ -153,7 +153,7 @@ class Server:
             lines = ans.lines(a, ctx, args.get("offset", 0))
             entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
             image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
-            record = self.record(name, state, image, state.config(image), entries)
+            record = self.record(name, state, image, state.config(image), entries, ans.uncrossed(a))
             stale = {p for e in entries for p in e["files"]}
             text = "\n".join([*(x.text for x in lines), ans.footer(a, ctx, lines, stale, self.unchecked(state, entries), record)])
             ans.log_miss(self.miss_path, a, {"head": state.head, "matched": state.matched, "label": state.label})
@@ -173,11 +173,12 @@ class Server:
             under.update({root_of(s.sources.get(x) or {}) for x in s.fact_sources(f)} & roots)
         return f"{len(roots)} roots, here " + ", ".join(sorted(under, key=lambda r: (-under[r], r))[:ROOTS_SHOWN]) if under else ""
 
-    def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict]) -> str:
+    def record(self, tool: str, state: stores_mod.State | None, image: str | None, config: str | None, entries: list[dict],
+               uncrossed: list[dict] | None = None) -> str:
         """Write what this reply printed into the atlas folder the stores lie in, and return the id its footer carries."""
         store = next((s for s in state.stores if image in stores_mod.built_images(s)), state.primary) if state is not None else None
         held = store.manifest["state"]["id"] if store is not None else None
-        return printed.write(self.stores_dir.parent, tool, held, image, config, entries)
+        return printed.write(self.stores_dir.parent, tool, held, image, config, entries, uncrossed)
 
 
 def handle(server: Server, msg: Mapping[str, Any]) -> dict | None:

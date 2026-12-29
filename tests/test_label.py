@@ -170,6 +170,22 @@ def test_an_answer_in_json_is_read_as_json():
     assert lb.cites('{"pad":"14)","mcu_pin":"PE13","at":"p7"}') == ["p7"]      # no answer, but still never across a quote
 
 
+def test_an_answer_that_pairs_the_pads_of_an_uncrossed_part_itself_is_not_trusted():
+    far = "pad:hull:U1:7"
+    def stopped(net, *pads):
+        r = record(entry(PAD), entry(NET), entry(far), entry("net:hull:LAMP_HV"), entry(PART), n=len(net))
+        r["uncrossed"] = [{"part": PART, "side": [net, *pads]}]
+        assert formats.errors("printed", r) == []
+        return r
+    both = [stopped(NET, PAD, "pad:hull:R3:1"), stopped("net:hull:LAMP_HV", far)]
+    for message in (f"{NET} leaves on net:hull:LAMP_HV", f"{PAD} pairs with {far}", f"{NET}, then {far}"):
+        got = of(message, *both)
+        assert got.label == "proposed" and got.notes == (f"the atlas holds no path through {PART}: the answer's own step",)
+    for message in (NET, f"{PAD} on {NET} of {PART}"):
+        assert of(message, *both).label == "deterministic"          # one side, and the part it stops at
+    assert of(f"{NET} and {far}", both[0]).label == "deterministic"  # nothing says the far net ends at the part
+
+
 def test_a_page_behind_several_rows_takes_the_weakest():
     assert of("kelp-gauge p7", record(entry(PAD)), record(entry(NET, "proposed"), n=2)).label == "proposed"
     assert of(PAD, record(entry(PAD)), record(entry(NET, "proposed"), n=2)).label == "deterministic"

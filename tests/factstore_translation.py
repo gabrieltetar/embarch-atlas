@@ -43,7 +43,7 @@ def pin(name, net, source=None, crosscheck="agree"):
 
 
 def netlist(board: str, file: str, digest: str, components: dict, nets: dict) -> dict:
-    return {"board": board, "components": components, "counts": {"nets": len(nets)}, "issues": [f"{board}: one invented issue"],
+    return {"board": board, "components": components, "counts": {"nets": len(nets), "geometry": {"pins_disputed": 0}}, "issues": [f"{board}: one invented issue"],
             "method": "smartpdf-outline", "nets": nets, "sheets": {"Main": {"page": 2, "parent": None}, "Power": {"page": 3, "parent": "Main"}},
             "source": {"file": file, "sha256": digest}}
 
