@@ -950,6 +950,10 @@ def power_port_moves(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> 
             continue
         g_of = {p: gi for gi, n in enumerate(T["nets"]) for p in n["pins"]}
         t_of = {p: net for s in by_page[pg] for net, N in outline[s]["nets"].items() for p in N["pins"]}
+        # a pin read at the same point as another pin of its part, or with low confidence, has no position
+        # of its own: no evidence against the outline
+        spots = Counter((P["part"], *P["at"]) for P in T["pins"].values())
+        placed = {p for p, P in T["pins"].items() if P["conf"] != "low" and spots[(P["part"], *P["at"])] == 1}
         for s in sorted(by_page[pg], key=sp.natural_key):
             for net in sorted(outline[s]["nets"], key=sp.natural_key):
                 groups: dict[int, list[str]] = defaultdict(list)
@@ -965,8 +969,9 @@ def power_port_moves(outline: dict[str, dict[str, Any]], tr: dict[str, Any]) -> 
                     drawn = G["power"][0]
                     if {t_of[q] for q in G["pins"] if q in t_of} - {net, drawn}:
                         continue
-                    moves.append({"sheet": s, "page": pg, "outline_net": net, "net": drawn,
-                                  "pins": sorted(groups[g], key=sp.natural_key)})
+                    ps = sorted((p for p in groups[g] if p in placed), key=sp.natural_key)
+                    if ps:
+                        moves.append({"sheet": s, "page": pg, "outline_net": net, "net": drawn, "pins": ps})
     return moves
 
 

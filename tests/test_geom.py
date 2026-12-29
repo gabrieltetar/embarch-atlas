@@ -474,7 +474,8 @@ def test_the_outline_stays_without_geometry_or_without_a_plain_power_port_confli
 def build_abutting(path: Path, *, vertical: bool = True, swapped: bool = False, bare: bool = False) -> Path:
     """C31: two collinear pins whose anchor boxes overlap at the body, so each grown box also takes in the end of the
     other pin's line. One pin is wired to supply VAUX; the other ends right on a ground symbol's stem, with no wire.
-    C32 is wired to its own ground. `swapped` exchanges C31's pin numbers; `bare` leaves its grounded pin's line out."""
+    C32 is wired to its own ground. `swapped` exchanges C31's pin numbers; `bare` leaves out its grounded pin's line and
+    ground symbol."""
     railed, grounded = ("2", "1") if swapped else ("1", "2")
     doc = pymupdf.open()
     S = Sheet(doc.new_page(width=600, height=400), ALT, set(), set())
@@ -490,9 +491,9 @@ def build_abutting(path: Path, *, vertical: bool = True, swapped: bool = False, 
         S.page.draw_line(at(t, -5), at(t, 5), color=(0, 0, 0), width=0.72)
     if not bare:
         S.page.draw_line(at(18.5), at(34.5), color=(0, 0, 0), width=0.72)
+        S.ground(at(34.5))
     S.anchor(sp.pin_token("C31", railed), at(-6), at(17.6))
     S.anchor(sp.pin_token("C31", grounded), at(17), at(40.5))
-    S.ground(at(34.5))
     S.resistor("C32", (400, 100), vertical=True)
     S.wire((400, 140), (400, 160))
     S.ground((400, 160))
@@ -522,6 +523,29 @@ def test_a_neighbours_wired_line_does_not_win_over_the_pins_own_line(tmp_path, v
     assert geom.power_port_moves(o, tr) == []
     nl, _ = sp.parse(p, "T")
     assert nl["nets"]["GND"]["pins"] == sorted([grounded, "C32-2"]) and nl["nets"]["GND"]["crosscheck"] == "agree"
+
+
+def test_a_pin_with_no_position_of_its_own_is_never_moved(tmp_path):
+    # nothing is drawn at C31-2, so it takes C31-1's: both read at one point, on VAUX's wire
+    p = build_abutting(tmp_path / "bare.pdf", bare=True)
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    P = tr["pages"][1]["pins"]
+    assert P["C31-1"]["at"] == P["C31-2"]["at"] and net_of(tr["pages"][1], "C31-2")["power"] == ["VAUX"]
+    assert geom.power_port_moves(o, tr) == []
+    nl, _ = sp.parse(p, "T")
+    assert nl["nets"]["GND"]["pins"] == ["C31-2", "C32-2"] and nl["nets"]["GND"]["crosscheck"] == "disagree"
+
+
+def test_a_low_confidence_pin_is_never_moved(tmp_path):
+    p = build_rails(tmp_path / "rails.pdf")
+    o = outline_of(p)
+    tr = geom.trace(p, o)
+    assert [m["pins"] for m in geom.power_port_moves(o, tr)] == [["R12-1", "R13-1"]]
+    tr["pages"][1]["pins"]["R12-1"]["conf"] = "low"
+    assert [m["pins"] for m in geom.power_port_moves(o, tr)] == [["R13-1"]]
+    tr["pages"][1]["pins"]["R13-1"]["conf"] = "low"
+    assert geom.power_port_moves(o, tr) == []
 
 
 def test_cli_writes_geometry_json_deterministically(pdf, tmp_path):

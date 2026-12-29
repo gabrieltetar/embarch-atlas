@@ -1082,6 +1082,7 @@ First match wins; each rung cross-checks the one above.
    other than the net's (no net label or port, no pin of a third net) and another group
    carries the net's own name as a power port. That group's pins move to the drawn name,
    each keeps the outline's net as `outline_net`, and a `geometry power port` issue says so.
+   A pin traced to the same point as another pin of its part, or with `low` confidence, never moves.
    It is not yet a fallback for a PDF without an embedded netlist: pin identity still comes
    from the anchor words.
 4. Vision on crops (Claude Code `Read` of a rendered crop), facts `llm-unverified`
