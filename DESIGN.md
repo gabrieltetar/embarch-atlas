@@ -4039,6 +4039,44 @@ count: today the statements (`assign`, `regop`, `call`, `guard`) of all four rea
 coverage of them, derived kinds (`clk`, `type`), and `use`, whose slots the frame check holds. `idiom` counts the macros its reader
 recognised, not those it missed.
 
+### The hardware import
+
+`hwimport.py` reads a project's atlas files into facts. `Hardware.configs` is the manifest's `hardware` list and `Hardware.account` the
+census; what no fact holds is in `import.json`.
+
+**Configurations** (`hwconfigs.py`). `hwc:<target>` is every board at its latest revision with no rework. Beside it: one for each
+earlier revision, each confirmed rework on its base revision with what it requires, each variant that is not the default, each named
+configuration and unit, and the bare one under each of those. The target's `hardware` is the default when `atlas.toml` names one.
+Each revision is drawn from its own files and cites its own schematic. An overlay is applied by `overlay.apply`, as the 0.x rule check
+does, and only what comes out different is a second fact, scoped to its configurations, with the `rw` fact as its premise: that is what
+lets a finding read `fixed`. A proposed rework, or one whose base changed since it was confirmed, is an `rw` fact with
+`confirmed: false` and no configuration. An operation whose `expect` fails is not applied, and is listed.
+
+**The engineer's files** (`hwproduct.py`). `groups.json` gives `grp`, `features.json` `feat`, `story.json` `ifc`, `mode` and its answers,
+`hw_issues.json`, `power_feeds` and `answers.toml` notes. A proposed item is `proposed`, a confirmed one keeps the engineer's provenance
+and basis. These files name no person, so the signer reads "engineer". A link weaker than its item is listed, not held.
+
+**Circuit claims**, never from a net's, a pin's or a part's name:
+
+| Predicate | Stated by |
+|---|---|
+| `powers` | a datasheet pin record of type `supply` with `flow: sink`; a standard-function answer's supply pin |
+| `drives` | a pin record with `dir: out` or `flow: source`; an answer's output pin |
+| `enables` | an answer's enable pin only: a datasheet pin record does not mark one |
+| `pulls`, `decouples` | the role of a member of a confirmed group, when an engineer confirmed the role |
+| `regulates`, `switches`, `level-shifts`, `interrupts` | nothing: no record says it (a `source` pin may be a regulator's or a switch's) |
+
+A pin record is matched by number, for the declared package, and gives no claim when the schematic names the pad otherwise.
+`roles.json` holds a rule's roles, some read off names, so it gives none.
+
+**The account** (`hwaccount.py`) lists every record of the atlas's files again and sets each against the fact that holds it or the reason
+none does. One with neither reads "nothing reads this record". Files derived from others (geometry, graph, per-commit atlases) hold none.
+
+**A disputed pad** (`padlook.py`): the PDF's netlist and its drawing name different nets. It is `proposed` until a second look read the
+net off the sheet: a frozen `cache/llm/sl-<key>.json` with `kind: "pad"`, `verdict: "confirmed"`, `value` the pad's net and `p` a page of
+the part makes it `llm-verified`. The key covers the schematic's bytes, the pad, and the members of its nets, so a change of any lapses the
+verdict. `disputed_pads(atlas)` gives the queue rows; `second-look queue` does not ask for them yet.
+
 ### Files beside the stores
 
 Under `<fw>/embarch/atlas/`, one JSON row a line, except `printed`, one file a reply. `formats.write(root, name, row)` checks a row and
@@ -4062,7 +4100,7 @@ P1 file is a contract change and goes in alone.
 | Package | Files |
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
-| P2 hardware import | `factstore/{hwimport,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
 | P3 readers | `factstore/readers/`, `factstore/{reader,ledger}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
