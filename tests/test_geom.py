@@ -326,6 +326,61 @@ def test_without_an_outline_pins_are_named_from_the_tokens(pdf):
     assert T["pins"]["U1-3"]["basis"][0] == "anchor-decoded"
 
 
+def squashed(page, tok: str, at, height: float, width: float) -> None:
+    """An anchor on a vertical pin as the EDA tool writes it: upright text, `height` tall and squashed to `width`."""
+    x, bottom = at
+    fs = height / (COUR.ascender - COUR.descender)
+    m = pymupdf.Matrix(width / pymupdf.get_text_length(tok, fontname="cour", fontsize=fs), 1)
+    p = pymupdf.Point(x - width / 2, bottom + COUR.descender * fs)
+    page.insert_text(p, tok, fontname="cour", fontsize=fs, render_mode=3, morph=(p, m))
+
+
+@pytest.mark.parametrize("tok", ["PIX110A3", "PIX1110A3", "PIX20011", "PIX10A3", "PIX2202200"])
+def test_a_squashed_anchor_keeps_its_repeated_characters(tmp_path, tok):
+    doc = pymupdf.open()
+    squashed(doc.new_page(width=600, height=400), tok, (100, 200), 24, 1.2)
+    doc.save(tmp_path / "a.pdf")
+    doc.close()
+    with pymupdf.open(tmp_path / "a.pdf") as doc:
+        anchors, words = sp.page_text_layer(doc[0])
+    assert set(anchors) == {tok} and words == []
+    x0, _, x1, _ = anchors[tok][0]
+    assert abs(x0 - 99.4) < 0.1 and abs(x1 - 100.6) < 0.1       # a restored last glyph is in the box too
+
+
+def test_a_glyph_printed_twice_in_one_place_is_one_character():
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=400)
+    squashed(page, "PIX110A3", (100, 200), 24, 1.2)
+    xref = page.get_contents()[0]
+    text = doc.xref_stream(xref)
+    assert text.count(b"3131") == 1                 # the second 1 goes back over the first: fake bold
+    doc.update_stream(xref, text.replace(b"3131", b"31>590<31"))
+    assert set(sp.page_text_layer(doc[0])[0]) == {"PIX10A3"}
+
+
+def test_a_squashed_pin_of_x11_is_not_read_as_the_same_pin_of_x1(tmp_path):
+    doc = pymupdf.open()
+    S = Sheet(doc.new_page(width=600, height=400), ALT, set(), set())
+    for ref, x in (("X11", 100), ("X1", 300)):      # X11 first: its shortened word would be the first X1-A3 box
+        S.page.draw_rect((x - 10, 124, x + 40, 160), color=(0, 0, 0), width=0.72)
+        for pin, px in (("A3", x), ("A4", x + 30)):
+            S.page.draw_line((px, 100), (px, 124), color=(0, 0, 0), width=0.72)
+            squashed(S.page, sp.pin_token(ref, pin), (px, 124), 24, 1.2)
+        S.wire((x, 100), (x, 80), (x + 30, 80), (x + 30, 100))
+    parts = {r: [f"{r}-A3", f"{r}-A4"] for r in ("X11", "X1")}
+    p = tmp_path / "x.pdf"
+    doc.set_toc(toc({"Conn": {"page": 1, "components": parts, "nets": {f"LOOP{r[1:]}": {"pins": ps} for r, ps in parts.items()}}}))
+    doc.save(p)
+    doc.close()
+    T = geom.trace(p, outline_of(p))["pages"][1]
+    assert T["unanchored"] == []
+    assert {k: v["at"] for k, v in T["pins"].items()} == {
+        "X11-A3": [100.0, 100.0], "X11-A4": [130.0, 100.0], "X1-A3": [300.0, 100.0], "X1-A4": [330.0, 100.0]}
+    nl, _ = sp.parse(p, "T")
+    assert {n["crosscheck"] for n in nl["nets"].values()} == {"agree"}
+
+
 # ---------------------------------------------------------------- the house style
 
 def test_detection_on_the_default_style(pdf):

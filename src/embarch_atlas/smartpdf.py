@@ -399,45 +399,86 @@ def join_board_nets(sheets: dict[str, dict[str, Any]], issues: list[str], links:
 
 # ---------------------------------------------------------------- page layer
 
+def _glyph(c: str, at: tuple[float, float]) -> tuple[str, float, float]:
+    return c, round(at[0], 2), round(at[1], 2)
+
+
+def _restored(chars: list[dict], where: dict[tuple, tuple[int, int]], drawn: list[list[tuple]], read: set[tuple]) -> list[tuple]:
+    """The (char, box) of each glyph `rawdict` dropped from an anchor word, with the word's own glyphs, in drawing order.
+
+    MuPDF takes a glyph drawn closer to an equal one before it than about a tenth of the font size for fake bold, and
+    drops it. In an anchor squashed to a few hundredths of its height every glyph is that close, so `11` reads `1`.
+    `texttrace` keeps each glyph drawn (`drawn`, one list a span), so the word is its run there, and any dropped glyph
+    right after it. Every glyph of the run must move on by at least half its width: a second print of a glyph, real fake
+    bold, lies almost on the first. If the run is not that plain, the word stays as it was read.
+    """
+    plain = [(ch["c"], tuple(ch["bbox"])) for ch in chars]
+    spots = [where.get(_glyph(ch["c"], ch["origin"])) for ch in chars]
+    if None in spots or len({si for si, _ in spots}) != 1:
+        return plain
+    span, idx = drawn[spots[0][0]], [i for _, i in spots]
+
+    def moves_on(i: int) -> bool:
+        (_, was, _, _), (_, at, box, d) = span[i - 1], span[i]
+        width = abs(d[0]) * (box[2] - box[0]) + abs(d[1]) * (box[3] - box[1])
+        return (at[0] - was[0]) * d[0] + (at[1] - was[1]) * d[1] >= width / 2 > 0
+
+    end = idx[-1]
+    while end + 1 < len(span) and span[end + 1][0] == span[end][0] and moves_on(end + 1) \
+            and _glyph(*span[end + 1][:2]) not in read:
+        end += 1
+    run = list(range(idx[0], end + 1))
+    if len(run) <= len(idx) or [i for i in run if i in idx] != idx or not all(moves_on(i) for i in run[1:]):
+        return plain
+    own = dict(zip(idx, plain))
+    return [own.get(i) or (span[i][0], tuple(span[i][2])) for i in run]
+
+
 def page_text_layer(page) -> tuple[dict[str, list[tuple]], list[tuple]]:
     """(invisible anchor words -> boxes, visible words as (x0, y0, x1, y1, text, rgb, dir)).
 
     Boxes come from `rawdict`, whose character boxes follow the full glyph
     matrix: a squashed anchor on a vertical pin gets a tall thin box that spans
     the pin line (`texttrace` boxes do not). Invisibility (render mode 3) comes
-    from `texttrace`, matched to `rawdict` characters by glyph origin. `dir` is
+    from `texttrace`, matched to `rawdict` characters by glyph origin, and so do
+    the glyphs `rawdict` drops from a squashed anchor (`_restored`). `dir` is
     the line's writing direction, (1, 0) for normal text, (0, -1) rotated 90° CCW.
     """
     hidden = set()
+    drawn: list[list[tuple]] = []                 # an invisible span's glyphs: (char, origin, box, direction)
+    where: dict[tuple, tuple[int, int]] = {}      # glyph -> its span and place there
     for sp in page.get_texttrace():
         if sp.get("type") == 3:
-            for ch in sp["chars"]:
-                hidden.add((ch[0], round(ch[2][0], 1), round(ch[2][1], 1)))
+            drawn.append([(chr(ch[0]), ch[2], ch[3], sp["dir"]) for ch in sp["chars"]])
+            for i, (c, at, _, _) in enumerate(drawn[-1]):
+                hidden.add((c, round(at[0], 1), round(at[1], 1)))
+                where.setdefault(_glyph(c, at), (len(drawn) - 1, i))
     anchors: dict[str, list[tuple]] = defaultdict(list)
     words = []
-    for blk in page.get_text("rawdict")["blocks"]:
-        for line in blk.get("lines", []):
-            wdir = (round(line["dir"][0], 2) + 0.0, round(line["dir"][1], 2) + 0.0)
-            for sp in line["spans"]:
-                col = sp.get("color", 0)
-                rgb = (round(((col >> 16) & 255) / 255, 3), round(((col >> 8) & 255) / 255, 3), round((col & 255) / 255, 3))
-                cur, box, inv = "", None, 0
-                for ch in list(sp["chars"]) + [{"c": " ", "bbox": (0, 0, 0, 0), "origin": (0, 0)}]:
-                    c = ch["c"]
-                    if c.isspace():
-                        if cur:
-                            b = tuple(round(v, 2) for v in box)
-                            if inv * 2 > len(cur):
-                                if b not in anchors[cur]:
-                                    anchors[cur].append(b)
-                            else:
-                                words.append((*b, cur, rgb, wdir))
-                        cur, box, inv = "", None, 0
-                        continue
-                    r = ch["bbox"]
-                    cur += c
-                    inv += (ord(c), round(ch["origin"][0], 1), round(ch["origin"][1], 1)) in hidden
-                    box = tuple(r) if box is None else (min(box[0], r[0]), min(box[1], r[1]), max(box[2], r[2]), max(box[3], r[3]))
+    lines = [line for blk in page.get_text("rawdict")["blocks"] for line in blk.get("lines", [])]
+    read = {_glyph(ch["c"], ch["origin"]) for line in lines for sp in line["spans"] for ch in sp["chars"]}
+    for line in lines:
+        wdir = (round(line["dir"][0], 2) + 0.0, round(line["dir"][1], 2) + 0.0)
+        for sp in line["spans"]:
+            col = sp.get("color", 0)
+            rgb = (round(((col >> 16) & 255) / 255, 3), round(((col >> 8) & 255) / 255, 3), round((col & 255) / 255, 3))
+            word: list[dict] = []
+            for ch in list(sp["chars"]) + [{"c": " "}]:
+                if not ch["c"].isspace():
+                    word.append(ch)
+                    continue
+                if not word:
+                    continue
+                inv = sum((c["c"], round(c["origin"][0], 1), round(c["origin"][1], 1)) in hidden for c in word)
+                invisible = inv * 2 > len(word)
+                got = _restored(word, where, drawn, read) if invisible else [(c["c"], c["bbox"]) for c in word]
+                text = "".join(c for c, _ in got)
+                b = tuple(round(f(r[k] for _, r in got), 2) for k, f in enumerate((min, min, max, max)))
+                if not invisible:
+                    words.append((*b, text, rgb, wdir))
+                elif b not in anchors[text]:
+                    anchors[text].append(b)
+                word = []
     return anchors, words
 
 
