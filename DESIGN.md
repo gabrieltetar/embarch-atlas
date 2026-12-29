@@ -4038,6 +4038,27 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### The surface (`serve/`)
+
+The server lists six lookups: `about`, `net`, `fw`, `code`, `search`, `findings`. `about` takes any address, so every fact the state holds
+can be reached. `tools.py` holds what the agent reads on every turn, and `tests/test_serve_budget.py` holds its size: it may only shrink.
+`tests/test_serve_golden.py` compares the replies on synthetic stores with those of the variant that won the design search, and gives a
+reason for each line that differs.
+
+**A reply** is its rows, twelve a page; `absent:` lines; its walks and signal crossings; one end (`answered`, `in part: <the hop that
+failed>`, `not covered`); and one footer line. An end that is not `answered` goes in the miss log.
+
+**A walk** is a row of `serve/data/walks.toml`: a question, and the steps its answer may take, each a predicate or the inverse of one.
+`walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A
+hardware fact that starts no walk gets one line of its relations. The power walk takes roles from the claims `powers`, `regulates`,
+`switches` and `enables`, never from a pin's name. With no such claim it says so, and goes no further than the nets the board states a
+supply role or voltage for. To add a walk that is a plain path, add a row with `path`.
+
+**The printed record.** Nobody asks the agent for a label. The server writes what each reply printed to `session/printed/<id>.json` beside
+the stores folder, and the id ends the footer, which is the reply's last line. A fact's own line is a `row`. An address a line only names
+is a `hop`, with the weaker of its own provenance and the line's. When the record cannot be written, the footer says `no record` and the
+reply still comes. Nothing removes old records.
+
 ### Who owns which file
 
 Paths are under `src/embarch_atlas/`, unless they start with a top folder. A package edits its own files and their tests. A change to a
