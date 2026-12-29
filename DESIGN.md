@@ -1069,8 +1069,24 @@ First match wins; each rung cross-checks the one above.
    state and does not feed `schematic` or `join`; it is not yet an ingest source.
 2. **Embedded PDF netlist**: Altium Smart PDF bookmarks (`Sheet > Nets > NET >
    Pins > REF-PIN`) and component-parameter JavaScript popups (MPN, value, DNI).
+   A bus entry's member nets (`Nets > D[0..7] > D0 > Pins > U3-12`) are nets of
+   the sheet like any other; the bus entry itself is no net. A net
+   whose children are pin bookmarks with no `Pins` group (`Nets > 3V3 > R5-2`, a
+   PCB assembly page: the layout's view of the net) is not read into the netlist,
+   and `issues` says so per sheet (kind `net-pins-unread`).
    Invisible anchor words (`PI<ref>0<pin>`, `CO<ref>`, `NL<net>`, `PO<net>`, `_`
-   written as `0`) give positions. A PDF without net bookmarks makes `schematic`
+   written as `0`) give positions. A popup goes to the part whose pin anchors
+   its rectangle (the part's body) holds, else whose designator anchor it holds.
+   A part with no anchor word of its own takes a popup by its printed
+   designator: designators and free popups are paired one to one so that the
+   summed distance from each designator's centre to its rectangle is least,
+   within `DESIGNATOR_REACH` (40 pt), because the nearest-first pick swaps
+   neighbours whose designator sits closer to the next part's body. A pair whose
+   designator sits as near another popup's rectangle is an `issues` line (kind
+   `popup-ambiguous`), and a page with popups left over names them and the parts
+   left with no popup (kind `popup-unmatched`). A not-fitted mark printed as a
+   word (`DNF`, `DNP`, `DNI`) inside the smallest popup rectangle holding it is
+   DNI evidence (`printed DNF`). A PDF without net bookmarks makes `schematic`
    exit with a request to re-export with "net information" and "component
    parameters" on.
 3. **Geometric tracing on the vector PDF** (`geom.py`: union-find over wires, T-junctions
@@ -4023,6 +4039,44 @@ count: today the statements (`assign`, `regop`, `call`, `guard`) of all four rea
 coverage of them, derived kinds (`clk`, `type`), and `use`, whose slots the frame check holds. `idiom` counts the macros its reader
 recognised, not those it missed.
 
+### The hardware import
+
+`hwimport.py` reads a project's atlas files into facts. `Hardware.configs` is the manifest's `hardware` list and `Hardware.account` the
+census; what no fact holds is in `import.json`.
+
+**Configurations** (`hwconfigs.py`). `hwc:<target>` is every board at its latest revision with no rework. Beside it: one for each
+earlier revision, each confirmed rework on its base revision with what it requires, each variant that is not the default, each named
+configuration and unit, and the bare one under each of those. The target's `hardware` is the default when `atlas.toml` names one.
+Each revision is drawn from its own files and cites its own schematic. An overlay is applied by `overlay.apply`, as the 0.x rule check
+does, and only what comes out different is a second fact, scoped to its configurations, with the `rw` fact as its premise: that is what
+lets a finding read `fixed`. A proposed rework, or one whose base changed since it was confirmed, is an `rw` fact with
+`confirmed: false` and no configuration. An operation whose `expect` fails is not applied, and is listed.
+
+**The engineer's files** (`hwproduct.py`). `groups.json` gives `grp`, `features.json` `feat`, `story.json` `ifc`, `mode` and its answers,
+`hw_issues.json`, `power_feeds` and `answers.toml` notes. A proposed item is `proposed`, a confirmed one keeps the engineer's provenance
+and basis. These files name no person, so the signer reads "engineer". A link weaker than its item is listed, not held.
+
+**Circuit claims**, never from a net's, a pin's or a part's name:
+
+| Predicate | Stated by |
+|---|---|
+| `powers` | a datasheet pin record of type `supply` with `flow: sink`; a standard-function answer's supply pin |
+| `drives` | a pin record with `dir: out` or `flow: source`; an answer's output pin |
+| `enables` | an answer's enable pin only: a datasheet pin record does not mark one |
+| `pulls`, `decouples` | the role of a member of a confirmed group, when an engineer confirmed the role |
+| `regulates`, `switches`, `level-shifts`, `interrupts` | nothing: no record says it (a `source` pin may be a regulator's or a switch's) |
+
+A pin record is matched by number, for the declared package, and gives no claim when the schematic names the pad otherwise.
+`roles.json` holds a rule's roles, some read off names, so it gives none.
+
+**The account** (`hwaccount.py`) lists every record of the atlas's files again and sets each against the fact that holds it or the reason
+none does. One with neither reads "nothing reads this record". Files derived from others (geometry, graph, per-commit atlases) hold none.
+
+**A disputed pad** (`padlook.py`): the PDF's netlist and its drawing name different nets. It is `proposed` until a second look read the
+net off the sheet: a frozen `cache/llm/sl-<key>.json` with `kind: "pad"`, `verdict: "confirmed"`, `value` the pad's net and `p` a page of
+the part makes it `llm-verified`. The key covers the schematic's bytes, the pad, and the members of its nets, so a change of any lapses the
+verdict. `disputed_pads(atlas)` gives the queue rows; `second-look queue` does not ask for them yet.
+
 ### Files beside the stores
 
 Under `<fw>/embarch/atlas/`, one JSON row a line, except `printed`, one file a reply. `formats.write(root, name, row)` checks a row and
@@ -4038,6 +4092,48 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 | `waivers` | `engineer/waivers.jsonl` | `{"id":"w-1","finding":"<key>","by":"Ada","on":"2031-05-06","text":"…","covers":{"part:top:R1\|*":"<sha256 of its value>"}}` |
 | `refused` | `refused.jsonl`, and one in a store | `{"writer":"board","claim":{…},"reasons":["'admires' is not a predicate of the contract"]}` |
 
+### Firmware states (`states.py`)
+
+`<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or
+`<commit12>+<8 hex>` for a tree with edits: a digest of every file that differs from the commit. The atlas's folder and build folders
+are no part of a tree. `<target>@hardware` holds the boards and documents of a target nobody has built; its image says it is not built.
+
+**Two ways, one result.** `load --build-dir` makes the store of a finished build of the EmbArch build tool. `states build <commit>`
+builds a commit in a worktree of its own, then loads that folder the same way. Both write the same `store.json` and hashed files: the
+identity leaves out the build folder, the flags the tool adds and the order of the rest. Addresses in the image are the same only where
+the build is reproducible across folders. A dirty tree is loaded, never built. A load is refused when a file the build read, or an
+edited one, changed after `started_at` (`finished_at` without it), or when the build is of no target in `atlas.toml`.
+
+**What a build hands over.** `embarch-build.json` in its folder: `success`, `finished_at`, better also `started_at` and `target`. A
+Zephyr folder says the rest itself. For the others the `[[targets]]` row of `atlas.toml` says it, or the record, which wins:
+`binding` (they must agree); `toolchain`, the folder of the compiler (nrf5); `platform` with `name`, `version` and, for an SDK or HAL
+outside the repository, `path`; and per binding
+
+| `binding` | Fields | The build folder |
+|---|---|---|
+| `nrf5` | `dir` (of the Makefile), `make` (variables given on its command line), `target_name` | the `OUTPUT_DIRECTORY` |
+| `stm32cube` | `configuration`, `ioc`, `project_paths`, `drives` | the configuration's, with its makefiles, ELF and map |
+| `cmsis` | `configuration` | the same |
+
+`states build` runs, for these three, the row's `build` command from the top of the commit's worktree and loads `outputs`; without both it
+is refused. It is also refused for an STM32Cube target whose HAL lies outside the repository: that reader names files by where the two
+folders lie, so the bytes would differ.
+
+**The pick** (`serve/stores.py`), one store, never a mix: the working tree's by content, so an edit committed after its build stays
+covered; else the commit's; else the last of another edit at that commit; else not covered, naming the build that would load it, or why
+the last load failed, and the last store loaded serves its hardware. Of two targets at one state, the last loaded. Freshness is per
+fact. A store its check refuses ends not covered with its first error; the pick does not go on to another state.
+
+**Beside a store**: `loaded.json` (the build it came from), and for Zephyr and nRF5 `build/`, the files of the build the freshness check
+reads, since the next build writes over the folder. Neither is in the content hash.
+
+**Beside the stores**: `.cache/` holds the index and freshness entries the next server starts from, and the verdict of the check under
+the hash of the store's files and of the code that judges them, so a start hashes and does not check. An index built twice has the same bytes.
+`failed.json` holds why the last load failed.
+
+**Eviction**, after each load: the 8 stores loaded last stay, and any store a checkout of the repository answers from, and any with a
+`signed.json`, which whoever signs a report that cites the store puts there.
+
 ### Who owns which file
 
 Paths are under `src/embarch_atlas/`, unless they start with a top folder. A package edits its own files and their tests. A change to a
@@ -4046,7 +4142,7 @@ P1 file is a contract change and goes in alone.
 | Package | Files |
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
-| P2 hardware import | `factstore/{hwimport,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P2 hardware import | `factstore/{hwimport,hwconfigs,hwproduct,hwaccount,padlook,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
 | P3 readers | `factstore/readers/`, `factstore/{reader,ledger}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
@@ -4055,7 +4151,7 @@ P1 file is a contract change and goes in alone.
 | P8 mismatch | `factstore/{rules,probe}.py`, `serve/findings.py`, `waivers.py`, `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 
-`states.py` and `relay.py` are stubs today: signatures, and the verbs `states` and `relay`, which say "not built yet" and exit 1.
+`relay.py` is a stub today: signatures, and the verb `relay`, which says "not built yet" and exits 1.
 
 ### The label (`label.py`, `labelhook.py`)
 

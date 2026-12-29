@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import factstore_fixture as fx
+from states_fixture import rehash
 from embarch_atlas.factstore.ledger import file_hash
 from embarch_atlas.serve import frozen, maps, server, tools
 from embarch_atlas.serve import stores as stores_mod
@@ -42,7 +43,7 @@ def make(tmp_path: Path, at_head: bool = True) -> tuple[Path, Path, str]:
         if src["kind"] == "file" and src.get("root") == "fw" and src["path"] in FILES:
             src["version"] = file_hash(repo / src["path"])
     stores = tmp_path / "stores"
-    fx.written(stores / fx.STORE_NAME, m, s, facts)
+    fx.written(stores / fx.STORE_NAME, m, rehash(s), facts)
     return repo, stores, head
 
 

@@ -155,13 +155,24 @@ def test_a_changed_store_is_never_served_from_the_cache(lantern, capsys):
     assert "no view entry" in capsys.readouterr().err
 
 
-def test_a_store_file_changed_under_an_unchanged_manifest_is_never_served_from_the_cache(lantern, capsys):
+def test_a_store_file_changed_under_an_unchanged_manifest_is_refused_with_the_cache_on_and_off(lantern, capsys):
     repo, stores, folder = lantern
     board = stores / fx.STORE_NAME / "facts" / "board.jsonl"
     board.write_text(board.read_text().replace("330R 1%", "390R 2%"))
     on, off = text(held(repo, stores, folder), R7), text(sc.t6(repo, stores), R7)
-    assert "390R 2%" in on and on == off
-    assert "no view entry" in capsys.readouterr().err
+    assert on == off and "end: not covered" in on and "390R" not in on and "330R" not in on
+    assert "is not served: the manifest's file hashes do not match the files" in capsys.readouterr().err
+
+
+def test_a_view_built_twice_has_the_same_bytes(tmp_path):
+    repo, stores = sc.make(tmp_path / "quay", sc.kiln_facts())
+    entries = []
+    for seed in ("1", "2"):
+        out = tmp_path / f"held-{seed}"
+        subprocess.run([sys.executable, "-m", "embarch_atlas.serve.cache", "--stores", str(stores), "--repo", str(repo), "--out", str(out)],
+                       check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": seed})
+        entries.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
+    assert len(entries[0]) == 2 and entries[0] == entries[1]
 
 
 def test_a_moved_store_folder_is_served_from_the_cache(tmp_path, monkeypatch):
