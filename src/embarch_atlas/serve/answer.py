@@ -87,6 +87,9 @@ def lines(a: Answer, ctx: Context, offset: int = 0) -> list[Line]:
     left = len(a.rows) - offset - len(page)
     if left > 0:
         out.append(Line(f"more: {left} rows, call again with offset={offset + len(page)}"))
+        held = {render.image_of(r) for r in a.rows if isinstance(r, Mapping)} - {None, ""}
+        if len(held) > 1:
+            out.append(Line(f"images: {', '.join(sorted(held))}; name one with image="))
     if not a.rows and offset:
         out.append(Line(f"more: none past offset={offset}"))
     walked = render.weakest(f for w in a.ran for f in w.rows)

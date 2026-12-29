@@ -24,6 +24,7 @@ NEW = {
     r"pad:hull:U4:[67] \| [^\[]*$": "the pad says what the schematic says, and no more",
     r"tpin:lps22hb:INT_DRDY \| ": "the pin's record has its own row, with its page and provenance",
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
+    r"images: img:[^;]+; name one with image=$": "a page that stops short names the images it is about",
 }
 RESHAPED = "findings"         # its lines were text; each is a row now, with an id, both cites, a provenance and a freshness
 REFUSED = {("about", "board")}        # an argument the lookup does not take: the old reply left it out and answered for every board

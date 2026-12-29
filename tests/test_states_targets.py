@@ -145,3 +145,17 @@ def test_the_hook_judges_by_the_boundary_of_every_target(two):
         steer.write_boundary(store, two["fw"])
     assert steer.picks(folder(two), two["fw"]) == [(second, True), (first, True)]
     assert [b.store for b in steer.boundaries_of(folder(two), two["fw"])] == [second, first]
+
+
+def test_a_long_reply_over_several_images_names_them_so_that_one_can_be_asked_for(two):
+    both(two)
+    s = server.Server(folder(two), two["fw"], rows=1)
+    assert "images: img:probe, img:sonde; name one with image=" in s.call("fw", SAMPLE)[0].splitlines()
+    assert "images:" not in s.call("fw", {**SAMPLE, "image": "probe"})[0] and "images:" not in ask(two)
+
+
+def test_a_footer_counts_the_configurations_when_there_are_more_than_two():
+    class Held:
+        def configs(self, image):
+            return ["hwc:a", "hwc:b", "hwc:c"][:1 if image else 3]
+    assert server.Server.configs_text(Held(), None) == "all 3" and server.Server.configs_text(Held(), "img:a") == "hwc:a"

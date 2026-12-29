@@ -24,6 +24,7 @@ DEFAULT_ROWS = 12
 MISS_LOG = "misses.jsonl"
 CHANGED_SHOWN = 3
 ROOTS_SHOWN = 2
+CONFIGS_SHOWN = 2
 
 
 def root_of(source: Mapping[str, Any]) -> str:
@@ -110,6 +111,11 @@ class Server:
             return f"{head}, clean{self.missing(state)}"
         return f"{head}, {len(changed)} changed: " + ", ".join(changed[:CHANGED_SHOWN]) + self.missing(state)
 
+    @staticmethod
+    def configs_text(state: stores_mod.State, image: str | None) -> str | None:
+        held = state.configs(image)
+        return f"all {len(held)}" if len(held) > CONFIGS_SHOWN else ", ".join(held) or None
+
     def missing(self, state: stores_mod.State) -> str:
         """The targets this state does not cover: without them named, a name only they hold reads as one that does not exist."""
         return f"; not covered: {', '.join(state.without)}" if state.without else ""
@@ -143,7 +149,7 @@ class Server:
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args
-            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), ", ".join(state.configs(image)) or None, state.image_ids(), self.state_text(state))
+            ctx = ans.Context(self.rows, lambda f: self.fresh.mark(state.store_of(f), f), self.configs_text(state, image), state.image_ids(), self.state_text(state))
             lines = ans.lines(a, ctx, args.get("offset", 0))
             entries = printed.entries(lines, ix.state.get, ctx.mark, state.store_of)
             image = a.image or (ctx.images[0] if len(ctx.images) == 1 else None)
