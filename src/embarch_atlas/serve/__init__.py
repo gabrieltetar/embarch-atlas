@@ -10,3 +10,7 @@ def register(sub, groups) -> None:
     c = sub.add_parser("serve-cache", help=f"build the folder {cache.ENV} names: the index and the freshness check, keyed on all they read")
     cache.add_arguments(c)
     c.set_defaults(func=cache.run)
+    from . import names
+    n = sub.add_parser("names", help="every name the `about` lookup answers, with the address and the cite of each: for a chat that links a text")
+    names.add_arguments(n)
+    n.set_defaults(func=names.run)

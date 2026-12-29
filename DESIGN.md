@@ -4186,6 +4186,11 @@ a predicate and the edge a claim of the store, but for two: `rests-on`, a fact a
 other's name (an interrupt's handler, a peripheral's signal, a pad an import names as the MCU's pin). A walk marked `under` was put under an
 answer that ran none: the text leaves its crossings and stops out, the object has them.
 
+**`names --json`** lists `[address, [names], cite]`, one row a fact, from the table `about` resolves names with. A name stands at a fact only
+where `about` finds that fact by it. It asks no lookup, so it logs no miss. It takes the working tree it is run in, or `--repo`.
+
+`scripts/serve_size.py --atlas-dir <fw>/embarch/atlas` measures a store: bytes a reply, time a call, the server's memory, the names list. It prints numbers only.
+
 ### Firmware states (`states.py`)
 
 `<fw>/embarch/atlas/states/<target>@<key>/` is the store of one target at one state. The key is `<commit12>`, or
