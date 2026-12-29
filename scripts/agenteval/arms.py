@@ -273,7 +273,7 @@ def load_surface(name: str, raw: dict) -> Candidate:
     return Candidate(
         name=name, label=str(raw.get("label") or f"the {SURFACE} surface"), env={"PYTHONPATH": "{code}/src"},
         command=[python, "-m", "embarch_atlas.serve", "--stores", f"{{store}}/{STATES}", "--repo", "{fw}", *map(_expand, args)],
-        preload=[python, "-m", "embarch_atlas.cli", "--atlas-dir", "{store}", "boundary"] if blocking else None,
+        preload=[python, "-m", "embarch_atlas.cli", "--atlas-dir", "{store}", "boundary", "--repo", "{fw}"] if blocking else None,
         store=Path(_expand(raw["store"])), tools=list(SIX), prompt=[Path(_expand(p)) for p in raw.get("prompt", [])],
         python=Path(python), miss_log=f"{STATES}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking)
 

@@ -345,6 +345,20 @@ def test_the_verbs_say_what_is_blocked_and_what_the_hook_did(site, capsys):
     assert "1 sessions" in out and "1, 1 followed by a lookup" in out
 
 
+def test_the_boundary_is_of_the_store_at_the_named_checkout(site, tmp_path, capsys):
+    from embarch_atlas.cli import main
+    later = site.store.with_name(f"{steer.target_of(site.store)}@{'0' * 12}")
+    shutil.copytree(site.store, later)
+    os.utime(later / "store.json")
+    try:
+        assert main(["--atlas-dir", str(site.atlas), "boundary", "--repo", str(site.fw)]) == 0
+        assert capsys.readouterr().out.startswith(f"{site.store.name}: ")
+        assert main(["--atlas-dir", str(site.atlas), "boundary", "--repo", str(tmp_path)]) == 0
+        assert capsys.readouterr().out.startswith(f"{later.name}: ")
+    finally:
+        shutil.rmtree(later)
+
+
 def test_the_harness_counts_a_denial():
     sys.path.insert(0, str(REPO / "scripts"))
     from agenteval import handreads

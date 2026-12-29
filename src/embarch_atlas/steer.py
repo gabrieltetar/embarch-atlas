@@ -1073,7 +1073,7 @@ def main(argv: list[str] | None = None) -> int:
 def cmd_boundary(args) -> int:
     from . import common, project as pj
     atlas = common.atlas_dir(args.atlas_dir)
-    repo = pj.fw_dir(atlas, pj.load_config(atlas))
+    repo = Path(args.repo) if args.repo else pj.fw_dir(atlas, pj.load_config(atlas))
     picked = pick(atlas / STORES, repo)
     if picked is None:
         print("boundary: no store")
@@ -1102,6 +1102,7 @@ def cmd_bypass(args) -> int:
 
 def register(sub, groups) -> None:
     p = sub.add_parser("boundary", help="make the hook's boundary of the store that answers now: what it may block, or why nothing is")
+    p.add_argument("--repo", help="the firmware checkout whose commit picks the store (default: the configured one)")
     p.set_defaults(func=cmd_boundary)
     h = sub.add_parser("hand-read-hook", help="the plugin's hook: reads one call on stdin and denies it once when a lookup answers it")
     h.set_defaults(func=lambda args: main([]))

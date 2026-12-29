@@ -45,7 +45,7 @@ for line in sys.stdin:
 '''
 CLI = '''import json, sys
 from pathlib import Path
-if sys.argv[-1] == "boundary" and MAKES:
+if "boundary" in sys.argv and MAKES:
     for p in (Path(sys.argv[2]) / "states").glob("*/store.json"):
         (p.parent / "boundary.json").write_text(json.dumps({"signature": [1], "refused": REFUSED}) + "\\n")
 '''
