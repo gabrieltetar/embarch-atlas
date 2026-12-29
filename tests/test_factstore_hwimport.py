@@ -794,3 +794,27 @@ def test_a_pad_name_the_engineer_confirmed_in_the_pin_name_overlay_is_engineer_c
     assert named["prov"] == filled["prov"] == "engineer-confirmed"
     assert named["basis"]["text"] == "confirmed on the board by the engineer" and filled["v"]["name"] == "VSS"
     assert "src:tr:atlas:boards/Top/pin_names.json" in named["deps"]
+
+
+def test_a_pad_whose_net_two_sources_dispute_is_proposed_and_its_name_is_not(tmp_path):
+    t = tl.make(tmp_path)
+    path = t["atlas"] / "boards" / "Top" / "netlist.json"
+    held = json.loads(path.read_text())
+    mcu = held["components"]["U1"]["pins"]
+    mcu["1"].update(crosscheck="disagree", disputed=True)
+    mcu["2"]["outline_net"] = "SENSE"
+    mcu["3"]["crosscheck"] = "geometry-missing"
+    mcu["5"].update(name_source="overlay:engineer-confirmed", disputed=True)
+    tl.put(path, held)
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    assert {n: fact(store, f"pad:top:U1:{n}")["prov"] for n in "1235"} == {
+        "1": "proposed", "2": "proposed", "3": "deterministic", "5": "proposed"}
+    assert "basis" not in fact(store, "pad:top:U1:5")
+    assert fact(store, "pad:top:U1:2")["v"]["net"] == "net:top:SWO"
+    assert fact(store, "pad:top:U2:3")["prov"] == "deterministic"       # `disagree` on its sheet net, not disputed
+    # what the pads' names say of the chip holds whatever net they are on
+    assert fact(store, "pin:stm32l432:PA0")["prov"] == fact(store, "pin:stm32l432:PB3")["prov"] == "deterministic"
+    assert fact(store, "pin:stm32l432:PC14")["prov"] == "deterministic"
+    imported = json.loads((tmp_path / "store" / readers.IMPORT).read_text())
+    assert unhomed(imported, "components.*.pins.*.outline_net (the drawing's net kept, as proposed)")[0]["example"] == "U1-2=SENSE"

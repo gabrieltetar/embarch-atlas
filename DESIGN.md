@@ -1077,12 +1077,17 @@ First match wins; each rung cross-checks the one above.
    house style is a detected parameter set). Today it runs as the cross-check of rung 2:
    each net and pin is marked `crosscheck: agree | disagree | geometry-missing`, `method`
    gains `+geometry` when nets agree and none disagree, and disagreements go to `issues`.
+   A pin's `crosscheck` covers its whole sheet net; `disputed: true` marks only the pins a disagreement is about: those
+   outside a split net's largest traced group (both halves on a tie, none when no group holds half of the net: the
+   trace fell apart), and those of the smaller of two nets the drawing joins (both on a tie). A pad with `disputed` or
+   `outline_net` enters the fact store as `proposed`.
    Geometry changes the outline's netlist in one case only, a power-port name conflict: a
    sheet net that geometry splits, where one wire group carries one drawn power-port name
    other than the net's (no net label or port, no pin of a third net) and another group
    carries the net's own name as a power port. That group's pins move to the drawn name,
    each keeps the outline's net as `outline_net`, and a `geometry power port` issue says so.
-   A pin traced to the same point as another pin of its part, or with `low` confidence, never moves.
+   A pin traced to the same point as another pin of its part, or with `low` confidence, never moves,
+   and is no evidence in the cross-check (`geometry-missing`).
    It is not yet a fallback for a PDF without an embedded netlist: pin identity still comes
    from the anchor words.
 4. Vision on crops (Claude Code `Read` of a rendered crop), facts `llm-unverified`

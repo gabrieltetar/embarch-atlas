@@ -717,10 +717,15 @@ class Importer:
             v = {"part": part, "number": str(number), "name": name, "net": net_address}
             if is_mcu and name:
                 v["chip_pin"] = self.chip_pin(name, schematic, cites, prov, tr, ref, number)
+            if pin.get("disputed") or pin.get("outline_net"):   # the netlist and the drawing disagree on the pad's net
+                prov = st.weakest([prov, "proposed"])
             basis = basis_of(overlay[1] if overlay else {}, prov)
             if basis and overlay and overlay[0] not in deps:
                 deps.append(overlay[0])
             self.L.fact(f"pad:{b}:{st.esc(ref)}:{st.esc(str(number))}", v, cites, prov, deps=deps, imported=mark, basis=basis)
+            if pin.get("outline_net"):
+                self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.pins.*.outline_net (the drawing's net kept, as proposed)",
+                              f"{ref}-{number}={pin['outline_net']}")
             if pin.get("crosscheck") not in (None, "agree"):
                 self.L.unhome("board", f"boards/*/{NETLIST}", f"components.*.pins.*.crosscheck={pin['crosscheck']}", f"{ref}-{number}")
 

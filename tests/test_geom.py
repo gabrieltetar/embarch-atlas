@@ -389,6 +389,69 @@ def test_disagreements_are_issues_and_never_change_the_netlist(tmp_path):
     assert any("NetU1_2" in i and "split into" in i and "R5-2(60.0, 190.0)" in i for i in nl["issues"])
 
 
+def disputed(nl: dict) -> list[str]:
+    assert all(P.get("disputed", True) is True for C in nl["components"].values() for P in C["pins"].values())
+    return [f"{ref}-{pin}" for ref, C in nl["components"].items() for pin, P in C["pins"].items() if "disputed" in P]
+
+
+def test_a_dispute_marks_the_pins_it_is_about_and_not_their_whole_net(tmp_path, pdf):
+    nl, _ = sp.parse(pdf, "T")
+    assert disputed(nl) == [] and nl["counts"]["geometry"]["pins_disputed"] == 0
+    # the netlist puts one pin on ground that the drawing wires to R4: every ground pin of the sheet reads
+    # `disagree`, one is disputed, and R4-1, alone on its own net, is not
+    sheets = copy.deepcopy(SHEETS)
+    N = sheets["Main"]["nets"]
+    N["GND"]["pins"].append("U1-2")
+    N["NetU1_2"]["pins"].remove("U1-2")
+    nl, _ = sp.parse(build(tmp_path / "ground.pdf", sheets=sheets), "T")
+    assert [nl["components"][r]["pins"][p]["crosscheck"] for r, p in (("U1", "2"), ("U1", "4"), ("R2", "2"))] == ["disagree"] * 3
+    assert disputed(nl) == ["U1-2"] and nl["counts"]["geometry"]["pins_disputed"] == 1
+    # a net split one to one: nothing says which half is wrong
+    sheets = copy.deepcopy(SHEETS)
+    sheets["Main"]["nets"]["NetR7_2"]["pins"].append("R1-1")
+    del sheets["Main"]["nets"]["NetR1_1"]
+    nl, _ = sp.parse(build(tmp_path / "halves.pdf", sheets=sheets), "T")
+    assert disputed(nl) == ["R1-1", "R7-2"]
+    # two nets the drawing joins: the pins of the smaller one
+    nl, _ = sp.parse(build(tmp_path / "bridge.pdf", bridge=True), "T")
+    assert disputed(nl) == ["R5-2"]
+
+
+def cross(nets: dict[str, list[str]], traced: list[list[str]], low: set[str] = frozenset()) -> dict:
+    """The cross-check of a one-page outline (net -> pins) and a trace given as groups of pins."""
+    pins = {p: {"at": [10.0 * i, 0.0], "conf": "low" if p in low else "high", "part": p.split("-")[0]}
+            for i, p in enumerate(p for g in traced for p in g)}
+    T = {"traced": True, "unanchored": [], "pins": pins,
+         "nets": [{"pins": g, "labels": [], "ports": [], "power": []} for g in traced]}
+    return geom.crosscheck({"S": {"nets": {n: {"pins": ps} for n, ps in nets.items()}}}, {"sheets": {"S": 1}, "pages": {1: T}})
+
+
+def test_the_disputed_pins_of_joined_nets_and_of_a_pin_with_no_position():
+    a, b = ["R1-1", "R2-1"], ["R3-1", "R4-1"]
+    assert cross({"A": a, "B": b}, [a + b])["disputed"] == a + b                    # a tie: both nets
+    assert cross({"A": a + ["R5-1"], "B": b}, [a + ["R5-1"] + b])["disputed"] == b
+    bad = cross({"A": a + ["R5-1"], "B": b}, [a, ["R5-1"] + b])
+    assert bad["disputed"] == ["R5-1"] and bad["pins"]["R1-1"] == bad["pins"]["R3-1"] == "disagree"
+    # the same wrong pin with low confidence is no evidence, against its own net or the one it was traced to
+    low = cross({"A": a + ["R5-1"], "B": b}, [a, ["R5-1"] + b], low={"R5-1"})
+    assert low["disputed"] == [] and low["issues"] == []
+    assert low["pins"] == {**{p: "agree" for p in a + b}, "R5-1": "geometry-missing"}
+    assert low["nets"] == {"A": "geometry-missing", "B": "agree"}
+
+
+def test_a_net_the_trace_broke_into_many_pieces_disputes_no_pin_by_the_split_alone():
+    pins = [f"C{i}-2" for i in range(1, 41)]
+    cuts = [0, 5, 9, 13, 16, 19, 22, 24, 26, 28, 30, *range(31, 41)]                # 40 pins in groups of 5 to 1
+    groups = [pins[i:j] for i, j in zip(cuts, cuts[1:])]
+    xc = cross({"GND": pins}, groups)
+    assert xc["disputed"] == [] and xc["nets"]["GND"] == "disagree"
+    # a piece that also holds another net's pins is still weighed against that net, by its size there
+    xc = cross({"GND": pins, "S1": ["R1-1", "R2-1"], "S2": ["R3-1"]}, [groups[0] + ["R3-1"], *groups[1:-1], groups[-1] + ["R1-1", "R2-1"]])
+    assert xc["disputed"] == ["C40-2", "R3-1"]
+    # once one group holds half of the net, the pins outside it are the odd ones
+    assert cross({"GND": pins}, [pins[:20], *([p] for p in pins[20:])])["disputed"] == pins[20:]
+
+
 def test_geometry_missing_is_not_a_disagreement(tmp_path):
     nl, _ = sp.parse(build(tmp_path / "noanchor.pdf", drop={"PIR301"}), "T")
     assert nl["nets"]["NetU1_3"]["crosscheck"] == "geometry-missing"
@@ -448,6 +511,7 @@ def test_a_wire_group_drawn_on_another_power_port_takes_that_net(tmp_path):
     for ref in ("R12", "R13"):
         P = nl["components"][ref]["pins"]["1"]
         assert (P["net"], P["outline_net"], P["crosscheck"]) == ("+VREG", "VRAW", "agree")
+    assert disputed(nl) == []                        # `outline_net` says it
     assert nl["components"]["R11"]["pins"]["1"]["net"] == "VRAW"
     assert "outline_net" not in nl["components"]["R11"]["pins"]["1"]
     assert nl["nets"]["+VREG"]["pins"] == ["C21-1", "R12-1", "R13-1"]
@@ -534,7 +598,8 @@ def test_a_pin_with_no_position_of_its_own_is_never_moved(tmp_path):
     assert P["C31-1"]["at"] == P["C31-2"]["at"] and net_of(tr["pages"][1], "C31-2")["power"] == ["VAUX"]
     assert geom.power_port_moves(o, tr) == []
     nl, _ = sp.parse(p, "T")
-    assert nl["nets"]["GND"]["pins"] == ["C31-2", "C32-2"] and nl["nets"]["GND"]["crosscheck"] == "disagree"
+    assert nl["nets"]["GND"]["pins"] == ["C31-2", "C32-2"] and nl["nets"]["GND"]["crosscheck"] == "geometry-missing"
+    assert nl["components"]["C31"]["pins"]["2"]["crosscheck"] == "geometry-missing" and disputed(nl) == []
 
 
 def test_a_low_confidence_pin_is_never_moved(tmp_path):
