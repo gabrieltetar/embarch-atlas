@@ -392,19 +392,25 @@ def temperatures(req: Mapping[str, Any]) -> tuple[Any, Any] | None:
 @rule("feature-vs-fitted", "design-schematic", "a confirmed feature with its circuits")
 def feature_vs_fitted(name: str, c: View) -> Iterator[dict]:
     """A feature none of whose circuits' parts is fitted. A variant that leaves them out is a design of its own."""
-    for feat, groups, parts in features(c):
-        gone = not any(fitted(p) or left_out(c, p) for p in parts)
+    for feat, groups, parts, weak in features(c):
+        gone = not any(fitted(p) or left_out(c, p) for p in [*parts, *weak])
         shown = next((p for p in parts if fitted(p)), parts[0])
         yield evaluation(name, "fitted", [feat["a"]], [side(feat, feat["v"]["name"]), side(shown, "not fitted" if gone else "fitted")], gone, None,
                          [feat, *groups, *(parts if gone else [shown])])
 
 
-def features(c: View) -> Iterator[tuple[dict, list[dict], list[dict]]]:
+def features(c: View) -> Iterator[tuple[dict, list[dict], list[dict], list[dict]]]:
+    """Each feature with its circuits, their parts, and the parts a link weaker than the circuit gives it: they only speak against a finding."""
+    links: dict[str, list[str]] = {}
+    for f in [*c.claims.get("contains", []), *c.claims.get("implemented-by", [])]:
+        links.setdefault(f["v"]["subject"], []).append(f["v"]["object"])
     for feat in c.store.select(kind="feat", held=True):
         groups = [g for a in feat["v"].get("groups") or [] if held(g := c.store.get(a, c.config))]
         parts = [c.facts[a] for g in groups for a in g["v"]["members"] if a in c.facts]
+        more = [g for a in links.get(feat["a"], []) if held(g := c.store.get(a, c.config))]
+        weak = [a for g in more for a in g["v"]["members"]] + [a for g in [*groups, *more] for a in links.get(g["a"], [])]
         if parts:
-            yield feat, groups, parts
+            yield feat, groups, parts, [c.facts[a] for a in weak if a in c.facts]
 
 
 # ---------------------------------------------------------------- design, firmware
@@ -416,8 +422,8 @@ def feature_no_code(name: str, c: View) -> Iterator[dict]:
     set up, so its absence says nothing."""
     built = [(i, uses) for i, uses in images(c) if i["role"] == "application"]
     chips = {i["part"] for i, _ in built}
-    for feat, groups, parts in [x for x in features(c) if x[0]["v"].get("requirements")] if built else []:
-        nets = {p["v"]["net"] for part in parts if fitted(part) and part["a"] not in chips for p in c.pads_of.get(part["a"], [])
+    for feat, groups, parts, weak in [x for x in features(c) if x[0]["v"].get("requirements")] if built else []:
+        nets = {p["v"]["net"] for part in [*parts, *weak] if fitted(part) and part["a"] not in chips for p in c.pads_of.get(part["a"], [])
                 if p["v"].get("net") and not c.is_rail(p["v"]["net"])}
         pads = {p["a"]: p for n in sorted(nets) for p in c.reach(n).pads if p["v"].get("chip_pin") and p["v"]["part"] in chips
                 and not any(SUPPLY_PIN.match(n) for n in c.names(p))}

@@ -36,6 +36,8 @@ DOC_ROLES = {"datasheet": "datasheet", "reference-manual": "reference-manual", "
 NOTE_DOCS = ("notes", "spreadsheet", "schematic")
 NOTE_KEYS = ("text", "board", "line", "topic", "sheet", "cells", "row", "section")
 CHIP_DOCS = ("svd", "reference-manual")
+RAIL_VOLTS = re.compile(r"(?<![0-9A-Za-z.])(?:VDD|VCC|[VP+])?(?:(\d{1,2})V(\d{0,2})|(\d{1,2})\.(\d{1,2})V)(?![0-9A-Za-z])", re.I)
+QUANTITIES = re.compile(r"(?<![\w.\-])(-?\d+(?:\.\d+)?)\s?((?:[mµuk]?A|[mµuk]?V|[kMG]?Hz|[mµun]?s|[mµu]?W|mAh|°C|k?Ω|k?Ohm))(?![\w/])")
 GPIO = re.compile(r"^(P[A-Z][0-9]{1,2}|P[0-9]\.[0-9]{2})(?![0-9A-Za-z])")
 DESIGNATOR = re.compile(r"^[A-Za-z]+")
 VALUE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([pnuµμmkKMG]?)\s*(Ω|Ohm|ohm|OHM|R|F|H|Hz)?\s*$")
@@ -190,6 +192,35 @@ def component_value(ref: str, text: Any) -> dict | None:
         return st.quantity(f"{number} {prefix}{unit}")
     except ValueError:
         return None
+
+
+def described_value(ref: str, text: Any) -> dict | None:
+    """The one quantity of a part's own unit in a purchase description, `CAP CER 0.1UF 16V X7R 0402`. A capital M is mega or milli."""
+    unit = UNIT_BY_CLASS.get((DESIGNATOR.match(ref) or [""])[0].upper())
+    sign = {"Ohm": "(?:OHMS?|Ω|Ω)", "F": "F", "H": "H"}.get(unit)
+    found = re.findall(rf"(?<![\w./])(\d+(?:\.\d+)?)\s?([pnuµmkM]?)\s?{sign}(?![\w/])", str(text or ""), re.I) if sign else []
+    if len(found) != 1 or found[0][1] in ("M", "m") and unit != "Ohm" or found[0][1] == "M" and "MOHM" in str(text):
+        return None
+    number, prefix = found[0]
+    return st.quantity(f"{number} {prefix if prefix == 'M' else prefix.lower()}{unit}")
+
+
+def printed_voltage(name: str) -> dict | None:
+    """The one voltage a rail's name prints: `3V3_SNS`, `VDD_1V8`, `+3.3V`."""
+    found = {(a or c, b or d or "0") for a, b, c, d in RAIL_VOLTS.findall(name)}
+    return st.quantity("{}.{} V".format(*found.pop())) if len(found) == 1 else None
+
+
+def role_of_record(rec: Mapping[str, Any]) -> str | None:
+    if rec.get("type") == "ground":
+        return "ground"
+    return "rail" if rec.get("type") == "supply" and rec.get("flow") in ("sink", "source") else None
+
+
+def stated_quantity(text: Any) -> dict | None:
+    """The quantity of a requirement whose words give just one. Whether it is a floor or a ceiling is for a reader of the words."""
+    found = QUANTITIES.findall(str(text or ""))
+    return quantity_of(*found[0]) if len(found) == 1 else None
 
 
 def int_of(text: Any) -> int | None:
@@ -839,11 +870,43 @@ class Importer:
         for (ref, number), (source, _) in names.items():
             if number not in ((components.get(ref) or {}).get("pins") or {}):
                 self.leave("board", source, f"pins.{ref}.{number}", "pins (a pin the netlist does not draw)")
+        self.net_roles(b)
         self.import_board_notes(b, label, rev, schematic)
         self.product.groups(self.L, b, label, rev)
         for kind, records in (("part", len(components)), ("pad", sum(len(c.get("pins") or {}) for c in components.values())),
                               ("net", len(netlist.get("nets") or {}))):
             self.L.cover(kind, f"board:{b}", deps, records)
+
+    def net_roles(self, b: str) -> None:
+        """What a net is by the datasheets of the parts on it: a rail where a supply pin takes from it or feeds it, the ground where the
+        ground pins of two parts are. A rail's voltage is the one its printed name gives. A net two records disagree on has no role, and
+        neither has one only proposed records speak of."""
+        said: dict[str, dict[str, list[tuple[dict, dict]]]] = {}
+        parts = [f for f in self.L.rows().values() if f["kind"] == "part" and f["v"]["fitted"] and f["prov"] != "proposed"]
+        pads: dict[str, list[dict]] = {}
+        for f in self.L.rows().values():
+            if f["kind"] == "pad" and f["v"].get("net") and f["prov"] != "proposed":
+                pads.setdefault(f["v"]["part"], []).append(f)
+        for part in parts:
+            for pad, records in self.product.pin_records(part, pads.get(part["a"], [])):
+                roles = {role_of_record(s["rec"]) for s in records if s["prov"] != "proposed"}
+                if len(roles) == 1 and None not in roles:
+                    said.setdefault(pad["v"]["net"], {}).setdefault(roles.pop(), []).append((pad, records[0]))
+        for address, roles in sorted(said.items()):
+            [role, *more] = roles
+            grounded = {pad["v"]["part"] for pad, _ in roles.get("ground", [])}
+            if more or role == "ground" and len(grounded) < 2:
+                continue
+            net = self.L.get(address)
+            by = roles[role][:1] if role == "rail" else [next(x for x in roles[role] if x[0]["v"]["part"] == p) for p in sorted(grounded)[:2]]
+            net["v"]["role"] = role
+            if role == "rail" and (q := printed_voltage(net["v"]["name"])):
+                net["v"]["voltage"] = q
+            net["cites"] += [c for _, s in by for c in s["cites"] if c not in net["cites"]]
+            net["deps"] = sorted({*net["deps"], *(d for _, s in by for d in s["deps"])})
+            net["prov"] = st.weakest([net["prov"], *(x for pad, s in by for x in (pad["prov"], s["prov"]))])
+            if net["prov"].startswith("engineer-"):
+                net["prov"] = "deterministic"
 
     def import_board_notes(self, b: str, label: str, rev: str, schematic: str) -> None:
         path = self.board_file(label, NOTES, rev)
@@ -905,6 +968,8 @@ class Importer:
             self.L.unhome("board", f"boards/*/{NETLIST}", "components.*.value (not a plain quantity, kept as text)", text)
         if len(types) > 1:
             self.L.unhome("board", MATCHES, "matches (one MPN covered by several documents)", mpn)
+        if line:
+            self.bom_line(b, ref, line[1], schematic, line[0])
         prov = "proposed" if v["type_by"] == LINK_PREFIX else "engineer-declared" if rows else "deterministic"
         self.L.fact(part, v, cites, prov, deps=deps, imported={"src": tr, "key": f"components.{ref}"},
                     basis=self.declaration_basis(rows) if prov == "engineer-declared" else None)
@@ -950,6 +1015,14 @@ class Importer:
                               f"{ref}-{number}={pin['outline_net']}")
             if pin.get("crosscheck") not in (None, "agree"):
                 self.L.unhome("board", f"boards/*/{NETLIST}", f"components.*.pins.*.crosscheck={pin['crosscheck']}", f"{ref}-{number}")
+
+    def bom_line(self, b: str, ref: str, row: Mapping[str, Any], schematic: str, tr: str) -> None:
+        """What is ordered for a designator: its number, and the value its description states, which the sheet's printed value may not be."""
+        said = str(row.get("description") or row.get("comment") or "") or None
+        self.L.read("bom", tr)
+        self.L.fact(f"bom:{b}:{st.esc(ref)}", {"ref": ref, "value": described_value(ref, row.get("description")), "text": said, "mpn": row.get("mpn"),
+                                              "fitted": not row.get("dni") and row.get("in_bom") is not False},
+                    [{"src": schematic, "key": f"BOM {ref}"}], "deterministic", deps=[schematic, tr], imported={"src": tr, "key": f"rows.{ref}"})
 
     def applies(self, row: Mapping[str, Any], label: str, rev: str) -> bool:
         """A declared field names no revision: it is said of the latest. One a rework sets is the rework's in its configurations."""
@@ -1010,7 +1083,7 @@ class Importer:
         for row in drawn:
             rows[str(row.get("ref"))] = (tr, row)
             for k, x in row.items():
-                if k not in ("ref", "mpn", "value", "dni", "pins", "comment") and x not in (None, "", False, True):
+                if k not in ("ref", "mpn", "value", "dni", "pins", "comment", "description", "in_bom") and x not in (None, "", False, True):
                     self.L.unhome("board", f"boards/*/{BOM}", k, x)
         return rows
 
@@ -1268,7 +1341,7 @@ class Importer:
             put(f"note:{b}:{sub}" if b in self.board_labels else f"says:{base}:{sub}", {"text": rec.get("text"), "about": about},
                 keys=NOTE_KEYS)
         elif kind == "requirement" and d.about == "product":
-            put(f"req:{st.esc(str(rec.get('rid') or rid))}", {"text": rec.get("text")}, keys=("text", "rid"))
+            put(f"req:{st.esc(str(rec.get('rid') or rid))}", {"text": rec.get("text"), "quantity": stated_quantity(rec.get("text"))}, keys=("text", "rid"))
         elif kind == "requirement":
             put(f"std:{base}:{sub}", {"standard": d.meta.get("title") or d.meta.get("part") or d.doc_id, "text": rec.get("text")},
                 keys=("text",))

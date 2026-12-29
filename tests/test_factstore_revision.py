@@ -524,8 +524,8 @@ def test_critic_2_a_designator_on_one_side_only_is_a_finding_with_an_absence_and
     assert list(jsonschema.Draft202012Validator(schema).iter_errors(rows["bom:hull:U9"])) == []
     def uncovered(m, s, f):
         m["coverage"] = [c for c in m["coverage"] if c["kind"] != "part"]
-    after = [x for x in findings_after(uncovered) if x["subject"] == ["bom:hull:U9"] and x["config"] == fx.BASE]
-    assert [(x["state"], x["reason"]) for x in after] == [("not-run", "nothing says every part of the board was read")]
+    after = [x for x in findings_after(uncovered) if x.get("field") == "present" and x["state"] == "not-run" and x["config"] == fx.BASE]
+    assert [(x["subject"], x["reason"]) for x in after] == [(["board:hull"], "nothing says every part of the board was read")]
     assert not any(a.startswith("part:mast:") for x in store.findings for a in x["subject"])
 
 

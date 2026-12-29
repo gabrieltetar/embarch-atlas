@@ -164,11 +164,11 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
         part, bom = parts[ref], boms[ref]
         for field in ("value", "mpn"):
             a, b = part["v"].get(field), bom["v"].get(field)
-            if a is None or b is None or not (fitted(part) and fitted(bom)):
-                continue
+            if a is None or b is None or not (fitted(part) and fitted(bom)) or field in (part["v"].get("replaced") or {}):
+                continue        # a field the engineer declared is not the sheet's
             differs = plain(a) != plain(b) if field == "mpn" else a != b
             evaluations.append(evaluation(f"{BOM}:{field}", field, [part["a"]], [side(part, a), side(bom, b)], differs, None, [part, bom]))
-    boards = {b["board"] for b in store.config(config)["boards"]}
+    boards, unread = {b["board"] for b in store.config(config)["boards"]}, set()
     for kind, have, lack in (("part", boms, parts), ("bom", parts, boms)):
         for ref in sorted(set(have) - set(lack)):
             fact = have[ref]
@@ -178,11 +178,12 @@ def bom_rule(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
             address = f"{kind}:{ref}"
             found = probe.absence(store, {"kind": kind, "a": address}, {}, None, config)
             if found["state"] != "absent":
-                skipped.append(not_run(f"{BOM}:present", [fact["a"]], f"nothing says every {kind} of the board was read", field="present"))
+                unread.add((kind, "board:" + ref.partition(":")[0]))
                 continue
             read = [fact] + ([found["fact"]] if found["fact"] else [])
             sides = [side(fact, fact["v"].get("mpn") or fact["v"].get("text") or ref), absent_side(kind, found)]
             evaluations.append(evaluation(f"{BOM}:present", "present", [fact["a"]], sides, True, None, read))
+    skipped += [not_run(f"{BOM}:present", [board], f"nothing says every {kind} of the board was read", field="present") for kind, board in sorted(unread)]
     return evaluations, skipped
 
 

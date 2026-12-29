@@ -17,6 +17,7 @@ root_roles = ["firmware", "platform", "module", "sdk"]
 writers = ["silicon", "board", "binding", "product", "knowledge", "bridges"]
 recipe_by = ["project", "atlas", "engineer"]
 guard_then = ["return", "break", "continue", "goto", "call"]
+links = ["contains", "implemented-by", "meets", "about"]
 ordered = ["assign", "regop", "call", "guard"]
 plain_values = ["sym", "prop", "const", "assign", "regop"]
 hex_fields = ["periph.base", "reg.offset", "reg.reset", "symb.addr", "link.addr", "treg.address", "treg.reset"]
@@ -130,7 +131,7 @@ priority = "i"
 
 # One row a relation. A claim is (subject, predicate, object): a field typed "p:<predicate>" states it, from the fact that holds
 # the field, or from the fact its kind's `subject` field names. "p:<predicate>:<kinds>" narrows the range for that field. A predicate
-# no field states is a claim of its own, a `rel` fact. `writer` is the readers that may state it; DESIGN.md says how to add one.
+# no field states is a claim of its own, a `rel` fact; so is a link of `links` that is weaker than the item whose field would state it. `writer` is the readers that may state it; DESIGN.md says how to add one.
 [predicates]
 on-chip = { domain = ["periph", "pin", "irq", "clk"], range = ["chip"], inverse = "chip-holds", writer = ["silicon"] }
 in-periph = { domain = ["reg"], range = ["periph"], inverse = "has-register", writer = ["silicon"] }
@@ -168,8 +169,8 @@ defined-in = { domain = ["symb"], range = ["unit"], inverse = "defines", writer 
 stated-in = { domain = ["assign", "regop", "call", "guard", "remark"], range = ["symb"], inverse = "states", writer = ["binding"] }
 calls = { domain = ["symb"], range = ["symb"], inverse = "called-by", writer = ["binding"] }
 accesses = { domain = ["symb"], range = ["periph", "reg", "field"], inverse = "accessed-by", writer = ["binding"] }
-meets = { domain = ["feat", "mode"], range = ["req"], inverse = "met-by", writer = ["product"] }
-implemented-by = { domain = ["feat"], range = ["grp", "unit", "symb"], inverse = "implements", writer = ["product"] }
+meets = { domain = ["feat", "mode"], range = ["req"], inverse = "met-by", writer = ["product", "board"] }
+implemented-by = { domain = ["feat"], range = ["grp", "unit", "symb"], inverse = "implements", writer = ["product", "board"] }
 documents = { domain = ["trait", "limit", "timing", "tpin", "treg", "strap", "tpass", "quirk", "formula"], range = ["type", "chip"], inverse = "documented-by", writer = ["silicon", "knowledge"] }
 limits = { domain = ["limit", "timing"], range = ["clk"], inverse = "limited-by", writer = ["knowledge"] }
 about = { domain = ["note", "remark", "req", "ifc", "says"], range = ["*"], inverse = "noted-by", writer = ["board", "binding", "product", "knowledge"] }
@@ -288,7 +289,7 @@ required = ["pad", "to"]
 plane = "board"
 address = "rel:{b}:{n}"
 subject = "subject"
-fields = { subject = "a:part|net|pin", predicate = "s", object = "a:part|net|pad|pin" }
+fields = { subject = "a:part|net|pin|grp|feat|ifc", predicate = "s", object = "a:part|net|pad|pin|grp|req|feat" }
 required = ["subject", "predicate", "object"]
 
 [kinds.grp]

@@ -26,7 +26,7 @@ def raised(store: st.Store, change=lambda by: None) -> dict[str, list[str]]:
 def test_the_board_raises_nothing_and_every_rule_that_judged_nothing_says_why(store):
     found = rules.run(store)
     assert {f["state"] for f in found} == {"not-run"} and all(f["reason"] for f in found)
-    assert {"signal-vs-pad", "device-pin-vs-net", "device-vs-fitted", "pin-not-connected", "pin-label-vs-net"} == {r.rule for r in rules.RULES} - {f["rule"] for f in found}
+    assert {"bom-vs-schematic", "signal-vs-pad", "device-pin-vs-net", "device-vs-fitted", "pin-not-connected", "pin-label-vs-net"} == {r.rule for r in rules.RULES} - {f["rule"] for f in found}
 
 
 def swapped(by):
@@ -34,10 +34,13 @@ def swapped(by):
 
 
 def unread(by):
-    """The import leaves out two links of this feature: its requirement and the group of its second amplifier."""
+    """Two links of this feature are only proposed, its requirement and the group of its second amplifier: here an engineer confirmed them."""
     amplifier = next(a for a, f in by.items() if f["kind"] == "grp" and "part:main:U8" in f["v"]["members"])
     by["feat:ph-measurement"]["v"].update(requirements=["req:PL-001"], groups=[amplifier])
     by[amplifier]["prov"] = "engineer-confirmed"
+    for f in by.values():
+        if f["kind"] == "rel" and f["v"]["predicate"] == "implemented-by":
+            f["v"]["object"] = amplifier
     by[USE.format("PA0", "function")].update(status="absent", absent={"searched": [pl1_store.DTS]})
 
 
@@ -50,3 +53,10 @@ def unread(by):
 ])
 def test_one_fault_is_raised_by_its_rule_alone(store, change, rule):
     assert list(raised(store, change)) == [rule]
+
+
+def test_a_link_that_is_only_proposed_speaks_against_a_finding_and_never_for_one(store):
+    def confirmed_but_for_a_link(by):
+        unread(by)
+        next(f for f in by.values() if f["kind"] == "rel" and f["v"]["predicate"] == "implemented-by")["v"]["object"] = "grp:main:swd"
+    assert raised(store, confirmed_but_for_a_link) == {}

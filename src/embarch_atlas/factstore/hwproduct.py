@@ -2,7 +2,8 @@
 that a datasheet's pin records, a confirmed group's roles and a standard-function answer state.
 
 An item keeps the strength its file gives it: a proposed one is `proposed`, a confirmed one keeps the engineer as its signer. A
-link weaker than its item is left out and listed, since a fact has one strength for all it says. No claim comes from a name.
+link weaker than its item is a `rel` fact of its own, `proposed`, since a fact has one strength for all it says. No claim comes from
+a name.
 """
 from __future__ import annotations
 
@@ -32,6 +33,11 @@ def strength(row: Mapping[str, Any]) -> str:
     return prov if prov in ENGINEER and row.get("status") != "proposed" else st.weakest(["proposed", PROV.get(prov, "proposed")])
 
 
+def changed(link: Mapping[str, Any]) -> bool:
+    """Whether the board changed under a link since the engineer confirmed it."""
+    return any(not c.get("by") for c in link.get("changed") or [])
+
+
 def basis_of(source: str, row: Mapping[str, Any], text: str) -> dict:
     said = row.get("basis")
     said = "; ".join(said) if isinstance(said, list) else said
@@ -57,18 +63,22 @@ class Product:
             if k not in used and x not in (None, "", [], {}):
                 self.imp.L.unhome(plane, file, f"{what}.{k}", x)
 
-    def link(self, plane: str, file: str, what: str, prov: str, link: Mapping[str, Any], target: str | None, name: str) -> bool:
-        """Whether a link goes with its item, at the item's strength; the ones that do not are listed, and so is one held weaker."""
+    def link(self, L: Ledger, plane: str, file: str, what: str, prov: str, link: Mapping[str, Any], target: str | None, name: str,
+             claim: Claim | None = None) -> bool:
+        """Whether a link goes with its item, at the item's strength. A weaker one is the claim of a fact of its own."""
         if link.get("missing") or link.get("unresolved") or target is None:
-            why = "names nothing the import holds"
-        elif st.rank(strength(link)) < st.rank(prov):
-            why = "weaker than its item, not held"
-        else:
-            if st.rank(strength(link)) > st.rank(prov):
-                self.imp.L.unhome(plane, file, f"{what} (the engineer's, held no stronger than its proposed item)", name)
-            return True
-        self.imp.L.unhome(plane, file, f"{what} ({why})", name)
-        return False
+            self.imp.L.unhome(plane, file, f"{what} (names nothing the import holds)", name)
+            return False
+        if claim and (st.rank(strength(link)) < st.rank(prov) or changed(link)):
+            subject, predicate, obj = claim
+            source = self.imp.declaration(file, "answer")
+            board = next((a.split(":")[1] for a in (subject, obj) if a.startswith("grp:")), "product")
+            L.fact(f"rel:{board}:{st.esc(f'{predicate}.{name}')}", {"subject": subject, "predicate": predicate, "object": obj},
+                   [{"src": source, "key": name}], "proposed", deps=[source])
+            return False
+        if st.rank(strength(link)) > st.rank(prov):
+            self.imp.L.unhome(plane, file, f"{what} (the engineer's, held no stronger than its proposed item)", name)
+        return True
 
     # ---------------------------------------------------------------- circuit groups, one file a board revision
 
@@ -84,9 +94,8 @@ class Product:
             prov, members = strength(g), []
             for m in g.get("members") or []:
                 part = f"part:{b}:{st.esc(m['ref'])}"
-                if any(not c.get("by") for c in m.get("changed") or []):
-                    imp.L.unhome("board", file, "groups.members (changed since the engineer confirmed it, not held)", f"{g['id']} {m['ref']}")
-                elif self.link("board", file, "groups.members", prov, m, part if L.get(part) else None, f"{g['id']} {m['ref']}"):
+                if self.link(L, "board", file, "groups.members", prov, m, part if L.get(part) else None, f"{g['id']} {m['ref']}",
+                             (address, "contains", part)):
                     members.append((part, m))
             fact = self.item(L, address, {"name": g["name"], "members": [p for p, _ in members], "purpose": g.get("purpose")}, source, g["id"], g)
             self.rest("board", file, "groups", g, ("id", "name", "purpose", "members", "status", "prov", "confirmed", "basis", "home", "serves",
@@ -110,10 +119,11 @@ class Product:
             for f in rows:
                 prov, address = strength(f), f"feat:{st.esc(f['id'].partition(':')[2])}"
                 reqs = [r["id"] for r in f.get("requirements") or []
-                        if self.link("product", FEATURES, "features.requirements", prov, r, r["id"] if L.get(r["id"]) else None,
-                                     f"{f['id']} {r['id']}")]
+                        if self.link(L, "product", FEATURES, "features.requirements", prov, r, r["id"] if L.get(r["id"]) else None,
+                                     f"{f['id']} {r['id']}", (address, "meets", r["id"]))]
                 grps = [g for g, (x, file) in sorted(self.of_feature.pop(f["id"], {}).items())
-                        if self.link("board", file, "groups.home", prov, x, g if g in imp.addresses else None, f"{g} {f['id']}")]
+                        if self.link(L, "board", file, "groups.home", prov, x, g if g in imp.addresses else None, f"{g} {f['id']}",
+                                     (address, "implemented-by", g))]
                 self.item(L, address, {"name": f["name"], "requirements": sorted(set(reqs)), "groups": grps}, source, f["id"], f)
                 for x in f.get("externals") or []:
                     externals.setdefault(x["id"], []).append((address, x))
@@ -134,17 +144,17 @@ class Product:
                 self.item(L, "says:story:purpose", {"text": doc["purpose"]["text"], "about": []}, source, "purpose", doc["purpose"])
             for side in ("inputs", "outputs"):
                 for x in doc.get(side) or []:
-                    prov, about = strength(x), []
+                    prov, about, name = strength(x), [], x["id"].partition(":")[2]
                     for feat, link in externals.get(x["id"], []):
-                        if self.link("product", FEATURES, "features.externals", prov, link, feat, f"{feat} {x['id']}"):
+                        if self.link(L, "product", FEATURES, "features.externals", prov, link, feat, f"{feat} {x['id']}",
+                                     (f"ifc:{st.esc(name)}", "about", feat)):
                             about.append(feat)
                     used.add(x["id"])
                     text = x["what"] + (f", to {x['to']}" if x.get("to") else "")
-                    name = x["id"].partition(":")[2]
                     self.item(L, f"ifc:{st.esc(name)}", {"name": name, "text": text, "about": about}, source, f"{side}.{x['id']}", x)
                     self.rest("product", STORY, side, x, ("id", "what", "to", "prov", "confirmed", "basis"))
             for m in doc.get("modes") or []:
-                reqs = [r for r in m.get("requirements") or [] if self.link("product", STORY, "modes.requirements", "proposed", {},
+                reqs = [r for r in m.get("requirements") or [] if self.link(L, "product", STORY, "modes.requirements", "proposed", {},
                                                                              r if L.get(r) else None, f"{m['id']} {r}")]
                 self.item(L, f"mode:{st.esc(m['id'].partition(':')[2])}", {"name": m["name"], "requirements": reqs}, source, m["id"], m)
                 self.rest("product", STORY, "modes", m, ("id", "name", "requirements", "prov", "status", "basis"))

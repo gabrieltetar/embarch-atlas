@@ -122,7 +122,7 @@ def test_a_field_the_contract_has_no_home_for_is_listed_not_dropped(made):
     assert unhomed(imported, "check (no kind of the contract holds it)")[0]["count"] == 1
     assert unhomed(imported, "bus (no kind of the contract holds it)")[0]["count"] == 1
     assert unhomed(imported, "figure (no text: the figure was not read)")[0]["count"] == 1
-    assert unhomed(imported, "description")[0]["where"] == "boards/*/bom.json"
+    assert unhomed(imported, "footprint")[0]["where"] == "boards/*/bom.json"
     assert unhomed(imported, "power_feeds (a net the import does not hold, or no source)") == []
     assert unhomed(imported, "components.*.pins.*.crosscheck=disagree")[0]["example"] == "U2-3"
 
@@ -865,3 +865,70 @@ def test_the_check_names_every_kind_a_translation_held_and_the_store_lost(made):
     _, store, _ = made
     assert factstore_fixture.watched(store) >= {"part", "pad", "net", "mate", "periph", "reg", "field", "irq", "limit", "timing", "tpin", "treg",
                                                 "strap", "quirk", "says", "trait", "req"}
+
+
+def rebuilt(t: dict, root: Path, change) -> st.Store:
+    path = t["atlas"] / "boards" / "Top" / "netlist.json"
+    drawn = json.loads(path.read_text())
+    change(drawn)
+    tl.put(path, drawn)
+    return readers.build(t["roots"], t["request"], root)
+
+
+def test_an_ordered_part_is_held_against_the_sheet_by_what_its_description_states(tmp_path):
+    t = tl.make(tmp_path)
+    path = t["atlas"] / "boards" / "Top" / "bom.json"
+    rows = json.loads(path.read_text())
+    tl.put(path, [{**rows[0], "description": "CAP CER 0.22UF 16V X7R"}, rows[1]])
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert fact(store, "bom:top:C1")["v"] == {"ref": "C1", "value": st.quantity("0.22 uF"), "text": "CAP CER 0.22UF 16V X7R", "mpn": "CAP-0402", "fitted": True}
+    raised = [f for f in store.findings if f["state"] == "raised" and f["rule"].startswith("bom")]
+    assert [(f["subject"], f["field"], [s["value"] for s in f["sides"]]) for f in raised] == [
+        (["part:top:C1"], "value", [st.quantity("100 nF"), st.quantity("0.22 uF")])]
+    # a list drawn from the sheet names its own parts only: a part it leaves out is no finding, and one line says so
+    assert [f["subject"] for f in store.findings if f["rule"].startswith("bom") and f["state"] == "not-run"] == [["board:top"]]
+
+
+@pytest.mark.parametrize("ref,text,want", [
+    ("C1", "CAP CER 0.1UF 16V X7R 0402", "0.1 uF"), ("C1", "CAP CER 10 uF 100NF", None), ("C1", "CAP 100N 16V", None), ("R1", "RES 10 kOhm 1% 1/16W", "10 kOhm"),
+    ("R1", "RES 4.7K OHM 1%", "4.7 kOhm"), ("R1", "RES 10 MOHM 1%", None), ("L1", "IND 2.2UH 1A 80 MOHM", "2.2 uH"), ("U1", "IC 10UF", None)])
+def test_a_described_value_is_the_one_quantity_of_the_parts_own_unit(ref, text, want):
+    assert hwimport.described_value(ref, text) == (st.quantity(want) if want else None)
+
+
+def test_a_net_gets_its_role_from_the_pin_records_and_its_voltage_from_its_printed_name(tmp_path):
+    t = tl.make(tmp_path)
+    pins = t["atlas"] / "docs" / "qx7781@B" / "records" / "pin.jsonl"
+    rows = [json.loads(x) for x in pins.read_text().splitlines()]
+    tl.lines(pins, rows + [tl.record("qx7781@B", "pin", "qx7781.pin.VDD", name="VDD", pin=2, desc="supply", type="supply", flow="sink"),
+                           tl.record("qx7781@B", "pin", "qx7781.pin.GND", name="GND", pin=3, desc="ground", type="ground")])
+
+    def named(n: dict) -> None:
+        n["nets"]["VDD_3V3"] = n["nets"].pop("VCC")
+        for c in n["components"].values():
+            for p in c["pins"].values():
+                p["net"] = "VDD_3V3" if p["net"] == "VCC" else p["net"]
+
+    def doubled(n: dict) -> None:
+        n["components"]["U3"] = tl.component({"1": tl.pin("OUT", "SENSE2"), "2": tl.pin("VDD", "VDD_3V3"), "3": tl.pin("GND", "GND")}, mpn=tl.SENSOR_MPN)
+        n["nets"]["SENSE2"] = tl.net(["U3-1"])
+    one = rebuilt(t, tmp_path / "one", named)
+    rail = fact(one, "net:top:VDD_3V3")
+    assert (rail["v"]["role"], rail["v"]["voltage"]) == ("rail", st.quantity("3.3 V"))
+    assert any("qx7781" in c["src"] for c in rail["cites"]) and rail["prov"] == "llm-verified"
+    # one ground pin may stand on a filtered or a switched net: it takes the pins of two parts
+    assert "role" not in fact(one, "net:top:GND")["v"] and "role" not in fact(one, "net:top:SENSE")["v"]
+    two = rebuilt(t, tmp_path / "two", doubled)
+    assert fact(two, "net:top:GND")["v"]["role"] == "ground" and "voltage" not in fact(two, "net:top:GND")["v"]
+
+
+@pytest.mark.parametrize("name,want", [("3V3_SNS", "3.3 V"), ("VDD_1V8", "1.8 V"), ("+3.3V", "3.3 V"), ("5V0", "5.0 V"), ("VCC5V", "5.0 V"),
+                                       ("3V3_TO_1V8_EN", None), ("VBAT", None), ("REV3V", None)])
+def test_a_rails_name_gives_a_voltage_only_when_it_prints_one(name, want):
+    assert hwimport.printed_voltage(name) == (st.quantity(want) if want else None)
+
+
+@pytest.mark.parametrize("text,want", [("The probe draws at most 20 µA in sleep", "20 uA"), ("The probe samples once a minute", None),
+                                       ("Between 2 V and 3.6 V", None), ("Meets IEC 61000-4-2", None), ("One sample every 60 s", "60 s")])
+def test_a_requirement_gives_its_quantity_only_when_its_words_hold_just_one(text, want):
+    assert hwimport.stated_quantity(text) == (st.quantity(want) if want else None)

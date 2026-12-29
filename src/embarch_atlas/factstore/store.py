@@ -468,6 +468,8 @@ def _fact_errors(fact: Mapping[str, Any], store: Store, paired: set[str]) -> lis
         out += _bridge_errors(v, fact.get("prov"))
     if fact.get("kind") == "rel" and status == "held":
         out += vocab.rel_errors(v)
+        if v.get("predicate") in c["links"] and fact.get("prov") in ("llm-verified", "deterministic"):
+            out.append("a link of its own is weaker than its item, or an engineer confirmed it: else the item's field states it")
     if status == "held":
         out += _shape_errors(fact)
     return out

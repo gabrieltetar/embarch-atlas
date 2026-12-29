@@ -112,7 +112,7 @@ def admit(address: str, v: Mapping[str, Any], writer: str) -> tuple[dict | None,
 
 def rel_errors(v: Mapping[str, Any]) -> list[str]:
     out = claim_errors(v.get("subject"), v.get("predicate"), v.get("object"))
-    if not out and v["predicate"] in field_domains():
+    if not out and v["predicate"] in field_domains() and v["predicate"] not in st.contract()["links"]:
         out.append(f"{v['predicate']} has a field of its own: a rel fact states only what no field does")
     return out
 

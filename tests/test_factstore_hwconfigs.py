@@ -17,6 +17,7 @@ from embarch_atlas.factstore import store as st
 from embarch_atlas.factstore.ledger import Ledger
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+LINKS = ("contains", "implemented-by", "meets", "about")
 BASE = "hwc:probe"
 PULL = {"op": "value", "ref": "R1", "value": "2K2", "mpn": "RES-2K2", "expect": {"value": "4K7"}}
 MOVE = [{"op": "cut", "net": "SENSE", "isolate": ["J1-2"], "expect": {"pins": ["J1-2"]}},
@@ -320,13 +321,15 @@ def test_features_interface_items_modes_and_groups_keep_their_files_strength_and
     assert sensor["prov"] == "engineer-confirmed" and sensor["v"]["members"] == ["part:top:U2", "part:top:R1", "part:top:C1"]
     assert sensor["basis"] == {"by": "engineer", "on": "2031-05-10", "text": "same sheet", "src": "src:decl:atlas:boards/Top/groups.json"}
     assert clock["prov"] == "proposed" and "basis" not in clock
-    assert listed(record, "groups.members (weaker than its item")[0]["example"] == "grp:Top:sensor F1"
-    assert listed(record, "groups.members (changed since")[0]["example"] == "grp:Top:sensor Y1"
+    links = {(f["v"]["subject"], f["v"]["predicate"], f["v"]["object"]) for f in store.select(kind="rel") if f["v"]["predicate"] in LINKS}
+    assert links == {("grp:top:sensor", "contains", "part:top:F1"), ("grp:top:sensor", "contains", "part:top:Y1"),
+                     ("feat:sampling", "implemented-by", "grp:top:clock")}
+    assert {f["prov"] for f in store.select(kind="rel") if f["v"]["predicate"] in LINKS} == {"proposed"}
     sampling = store.get("feat:sampling")
     assert sampling["v"] == {"name": "Sampling", "requirements": ["req:prd.sample-rate"], "groups": ["grp:top:sensor"]}
     assert sampling["prov"] == "engineer-confirmed" and store.get("feat:radio")["prov"] == "proposed"
     assert listed(record, "features.requirements (names nothing")[0]["example"] == "feat:sampling req:gone"
-    assert listed(record, "groups.home (weaker than its item")[0]["count"] == 1 and listed(record, "features.modules")[0]["count"] == 1
+    assert listed(record, "features.modules")[0]["count"] == 1
     sea = store.get("ifc:sea")
     assert sea["v"] == {"name": "sea", "text": "the water's light", "about": ["feat:sampling"]} and sea["prov"] == "engineer-declared"
     assert store.get("mode:sleep")["v"] == {"name": "Sleep", "requirements": ["req:prd.sample-rate"]} and store.get("mode:sleep")["prov"] == "proposed"
