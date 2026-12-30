@@ -831,7 +831,7 @@ class Runner:
         a = [*shlex.split(self.cfg.claude), "-p", "--model", self.cfg.model_id(model), "--output-format", "stream-json", "--verbose",
              "--setting-sources", "", "--strict-mcp-config",
              "--mcp-config", arms_mod.mcp_config(ctx.arm, ctx.source, atlas_path, ctx.project.atlas_rel),
-             "--tools", ",".join(arms_mod.BASE_TOOLS), "--allowedTools", ",".join(arms_mod.allowed_tools(ctx.arm)),
+             "--tools", ",".join(arms_mod.base_tools(ctx.arm)), "--allowedTools", ",".join(arms_mod.allowed_tools(ctx.arm)),
              "--permission-mode", "dontAsk", "--disable-slash-commands",
              "--system-prompt", ctx.system, "--max-budget-usd", f"{self.cfg.budget_usd:g}", "--no-session-persistence"]
         if self.cfg.answer_mode == "schema":

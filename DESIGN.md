@@ -4511,6 +4511,8 @@ The gates are the spec's §5, kept as data in `gates.py`: `SPREAD` holds what co
 of each model, `PAIRED_MIN` the 50 paired runs under which a gate only reports. How to run it is in `scripts/agenteval/README.md`.
 
 - **D6 and D7** read `label.transcript` on the run's own stream and records (`runlabel.py`), so they measure the label the engineer sees.
+  D7 leaves out a question whose key is of type `unknown`: the sources do not answer it, so there is nothing to cite. The key decides, never
+  the answer, so a wrong "unknown" still counts.
 - **The 1.0 arm** (`surface = "1.0"` in a config) runs one commit's server and plugin hooks as they are, from a checkout of its own. An arm of
   an older design runs its tagged commit the same way, so this tree keeps no switch for it.
 - **Before a paid run** each store served must pass its check, be at the sample's commit and answer one lookup. `guard.py` then asks before

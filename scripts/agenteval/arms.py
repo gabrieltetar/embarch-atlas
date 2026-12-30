@@ -20,6 +20,7 @@ from . import sandbox as sbx
 from . import toolproxy
 
 BASE_TOOLS = ("Read", "Grep", "Glob", "Bash")
+TOOL_SEARCH = "ToolSearch"
 SERVER = "embarch-atlas"
 ORGANIZER_TOOLS = ("near", "product", "chain")
 RULE_CONFIG_TOOLS = ("violations", "rule", "hardware", "connected")
@@ -158,16 +159,22 @@ def mcp_config(arm: Arm, src: Source | None, atlas_path: Path, atlas_rel: str = 
     return json.dumps({"mcpServers": {SERVER: server}})
 
 
+def base_tools(arm: Arm) -> list[str]:
+    """The built-in tools. The CLI defers a server's tools only in a session that has ToolSearch; without it they load whatever the entry says."""
+    deferred = arm.candidate is not None and not arm.candidate.always_load
+    return [*BASE_TOOLS, *([TOOL_SEARCH] if deferred else [])]
+
+
 def allowed_tools(arm: Arm) -> list[str]:
-    return [*BASE_TOOLS, *([f"mcp__{arm.server}"] if arm.has_server else [])]
+    return [*base_tools(arm), *([f"mcp__{arm.server}"] if arm.has_server else [])]
 
 
 CANDIDATE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CANDIDATE_KEYS = {"label", "command", "env", "store", "tools", "descriptions", "instructions", "prompt", "hook",
-                  "preload", "server", "python", "miss_log", "code"}
+                  "preload", "server", "python", "miss_log", "code", "always_load"}
 RETIRED_KEYS = {"labels_from"}      # stored configs hold it; D6 reads the computed label whatever it says
 SURFACE = "1.0"
-SURFACE_KEYS = {"surface", "label", "code", "python", "store", "args", "prompt", "blocking_hook"}
+SURFACE_KEYS = {"surface", "label", "code", "python", "store", "args", "prompt", "blocking_hook", "always_load"}
 SIX = ("about", "net", "fw", "code", "search", "findings")
 STATES = "states"
 PROXY = Path(toolproxy.__file__).resolve()
@@ -201,6 +208,7 @@ class Candidate:
     surface: bool = False               # the 1.0 surface, as it is
     blocking_hook: bool = True
     hooks: dict | None = None           # the plugin's hooks, from the checkout
+    always_load: bool = True            # false: the session finds the lookups through ToolSearch
 
     @property
     def profile(self) -> dict:
@@ -253,7 +261,15 @@ def load_candidate(name: str, raw: dict) -> Candidate:
         prompt=[Path(_expand(p)) for p in raw.get("prompt", [])], hook=raw.get("hook"),
         preload=[_expand(x) for x in preload] if preload else None, server=server,
         python=Path(_expand(raw["python"])) if raw.get("python") else Path(sys.executable),
-        miss_log=raw.get("miss_log"), code=code)
+        miss_log=raw.get("miss_log"), code=code,
+        always_load=load_flag(name, raw))
+
+
+def load_flag(name: str, raw: dict) -> bool:
+    v = raw.get("always_load", True)
+    if not isinstance(v, bool):
+        raise CandidateError(f"candidate {name}: always_load is true or false")
+    return v
 
 
 def load_surface(name: str, raw: dict) -> Candidate:
@@ -275,7 +291,8 @@ def load_surface(name: str, raw: dict) -> Candidate:
         command=[python, "-m", "embarch_atlas.serve", "--stores", f"{{store}}/{STATES}", "--repo", "{fw}", *map(_expand, args)],
         preload=[python, "-m", "embarch_atlas.cli", "--atlas-dir", "{store}", "boundary", "--repo", "{fw}"] if blocking else None,
         store=Path(_expand(raw["store"])), tools=list(SIX), prompt=[Path(_expand(p)) for p in raw.get("prompt", [])],
-        python=Path(python), miss_log=f"{STATES}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking)
+        python=Path(python), miss_log=f"{STATES}/misses.jsonl", code=str(raw["code"]), surface=True, blocking_hook=blocking,
+        always_load=load_flag(name, raw))
 
 
 # ---- the code a candidate runs: one commit of the atlas repository, from a checkout of its own
@@ -566,7 +583,7 @@ def candidate_readiness(c: Candidate, fw: Path) -> list[str]:
 def candidate_mcp_config(c: Candidate, store_in_view: Path | None, fw_in_view: Path) -> str:
     argv = candidate_argv(c, store_in_view, fw_in_view)
     server = {"type": "stdio", "command": argv[0], "args": argv[1:], "env": candidate_env(c, store_in_view, fw_in_view),
-              "alwaysLoad": True}
+              "alwaysLoad": c.always_load}
     return json.dumps({"mcpServers": {c.server: server}})
 
 

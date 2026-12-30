@@ -426,6 +426,42 @@ def test_a_gate_resting_on_a_derived_subset_is_reported_not_passed():
     assert "- set pl1: 30 questions; multi-hop 1 (derived); outside 1 (derived); edited 0" in gates.render([f])
 
 
+def test_d7_leaves_out_what_the_key_says_the_sources_do_not_answer():
+    def d7(qids, unanswerable=()):
+        f = canned_family()
+        f.sets[0].unanswerable = set(unanswerable)
+        for (_, qid, arm, _, _), r in f.idx.items():
+            if qid in qids and arm == "lean":
+                r["answer"], r["label"] = {"answer": "unknown", "cites": []}, {}
+        return next(r for r in gates.gate_rows(f, "lean") if r.gate == "D7")
+
+    assert d7(["q30"]).status == "red"
+    left = d7(["q30"], ["q30"])
+    assert left.status == "passed" and left.counts == "sonnet 78, opus 78" and "; 1 questions left out" in left.note
+    assert left.values["lean"].startswith("address 156/156")
+    # an "unknown" where the key holds an answer still counts
+    assert d7(["q29", "q30"], ["q30"]).status == "red"
+
+
+def test_only_an_unknown_key_is_unanswerable():
+    rows = [{"id": "a", "type": "unknown"}, {"id": "b", "type": "none"}, {"id": "c", "type": "map"}]
+    assert gates.unanswerable(rows) == {"a"}
+
+
+@pytest.mark.parametrize("raw", [{"command": ["x"]}, {"surface": "1.0", "code": "main", "python": "x", "store": "y"}])
+def test_the_lookups_load_at_once_unless_the_config_defers_them(raw):
+    def served(**more):
+        arm = arms.candidate_arm(arms.load_candidate("lean", {**raw, **more}))
+        entry = json.loads(arms.candidate_mcp_config(arm.candidate, Path("/s"), Path("/f")))["mcpServers"]["embarch-atlas"]
+        return entry["alwaysLoad"], arms.base_tools(arm), arms.allowed_tools(arm)
+
+    base = list(arms.BASE_TOOLS)
+    assert served() == served(always_load=True) == (True, base, [*base, "mcp__embarch-atlas"])
+    assert served(always_load=False) == (False, [*base, "ToolSearch"], [*base, "ToolSearch", "mcp__embarch-atlas"])
+    with pytest.raises(arms.CandidateError, match="always_load is true or false"):
+        served(always_load="no")
+
+
 def test_the_accuracy_and_cost_gates_leave_the_outside_rows_to_d8():
     f = canned_family()
     rows = {r.gate: r for r in gates.gate_rows(f, "lean")}
@@ -565,7 +601,7 @@ def test_d6_counts_on_the_label_computed_from_the_stream_never_the_one_the_agent
     assert f"| D6 | reported | sonnet 3, opus 0 | {counted} | 0 | no wrong answer under a trusted label," in text
     if counted:
         assert "| the atlas misleads | pl1-cube | cube-01 | lean profile | 1 | A 1/1, lean profile 0/1 |" in text
-        assert "address 1/3, provenance 1/3, freshness 1/3" in text and f"pin 0.33, {len(ROW[2])} B" in text
+        assert "address 1/2, provenance 1/2, freshness 1/2" in text and f"pin 0.33, {len(ROW[2])} B" in text
     assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
     text = capsys.readouterr().out
     assert f"| lean | sonnet | 3 | 3 | 2 | 66.7 | 1 | 1 | {counted} |" in text

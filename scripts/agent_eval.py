@@ -220,7 +220,7 @@ def gate_set(path: Path, splits: list[str] | None, cases: bool = False) -> tuple
     s = gates.Set(name=name, family=family, runs=runs, subsets=gates.subsets(chosen, cfg.subsets, cfg.dirty is not None), baseline=cfg.baseline,
                   named=set(cfg.subsets),
                   frozen=cfg.frozen_arm(present), results=cfg.results, miss_logs=dict(cfg.miss_logs), labels=labels,
-                  questions=[q["id"] for q in chosen], cases=caserunner.stored_set(path, cfg, splits) if cases else None)
+                  questions=[q["id"] for q in chosen], unanswerable=gates.unanswerable(chosen), cases=caserunner.stored_set(path, cfg, splits) if cases else None)
     return s, cfg.prices
 
 

@@ -34,6 +34,7 @@ A repository that is a partial clone (a `remote.<name>.promisor` or `extensions.
 | `python` | the Python that runs the proxy (default the harness's) |
 | `miss_log` | the file, relative to the store, a miss is logged to; D8 reads it from the run's layer |
 | `code` | a git ref of this repository, such as a `search/*` tag: `{code}` in `command`, `env`, `hook`, `preload` and `prompt` becomes a checkout of that commit, unpacked once under `~/.cache/embarch-agenteval/code/`. An arm that needs an older server runs it this way, so no switch of the old design is kept alive |
+| `always_load` | false sends the server with `alwaysLoad: false` and gives the session `ToolSearch`, so the lookups are deferred until the model searches for them (default true). Without `ToolSearch` the CLI loads them whatever the entry says |
 
 The profile is enforced by `toolproxy.py`, a stdio relay between the session and the server: it filters and shortens the `tools/list` answer, drops the instructions when asked, and refuses a `tools/call` outside the profile, so the measured surface is the profile whatever the server does with it. Before any run, and in every dry run and probe, the harness starts the server once inside the run sandbox, the one each question runs in (the template, the store as an overlay at the atlas folder), lists its tools (no tool is called) and refuses the arm when the profile names a tool the server lacks; the dry run prints the tools offered and the bytes of their definitions against the full list. In that sandbox every other existing path the candidate's `command` or `env` names, outside the repository, its documents and read-only roots and the system's read-only folders, is mounted read-only, so no path a candidate is given takes a write outside the run's layer; a named path that holds the run's layer refuses the arm. The copy fallback has no namespaces, so there the named paths are not read-only, and the dry run says so. Each run checks the tools its session was offered against the profile, as for arms B to D.
 
@@ -49,6 +50,7 @@ The same table with other keys. The server runs as it is, straight from the sess
 | `args` | more server arguments, such as `--root name=path` |
 | `prompt`, `label` | as for any candidate; the map is made beforehand with `python -m embarch_atlas.serve.maps` |
 | `blocking_hook` | false leaves out the `PreToolUse` hooks, which can deny a call (default true). With it, `embarch-atlas boundary` runs in each run's own layer before the question: the `boundary.json` a load leaves beside the store is void for any other checkout of the code, and the hook lets every call through until it has a valid one |
+| `always_load` | as for any candidate |
 
 There is no key for tools, descriptions or instructions, and a server that lists any other lookup is refused.
 
@@ -129,7 +131,7 @@ A **paired run** is one question, model and repeat graded in both arms (not inva
 | D4 | one row per set, inside the boundary: each model at least arm A on Opus, paired by question and repeat |
 | D5 | multi-hop: Sonnet above arm A on Opus; the share of correct answers citing an address a walk printed is printed, not gated |
 | D6 | no wrong answer under a trusted label, over every graded run of the arm |
-| D7 | every graded answer cites an address (`kind:id`, of a kind in `gates.ADDRESS_KINDS`, below), and its computed label has printed rows, so a provenance, and a known freshness behind it |
+| D7 | every graded answer to a question the sources can answer (its key is not of type `unknown`; the key decides, never the answer) cites an address (`kind:id`, of a kind in `gates.ADDRESS_KINDS`, below), and its computed label has printed rows, so a provenance, and a known freshness behind it |
 | D8 | the one gate that reads the outside rows: every answer outside the boundary is right (says so), and each run's layer holds the arm's miss log (`gaps.jsonl` for the frozen design); with no miss log configured, reported |
 | D10 | every edited-tree answer right with its freshness right |
 | D11 | the config's `[cases]` results: the cross-side cases pooled, against arm A and the frozen design, both models |

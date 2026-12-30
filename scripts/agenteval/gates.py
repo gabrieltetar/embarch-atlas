@@ -92,12 +92,17 @@ BARS = {
     "D4": "inside the boundary, set by set: each model at least Opus with no component",
     "D5": "multi-hop: Sonnet beats Opus with no component, through the walks",
     "D6": "no wrong answer under a trusted label, the label computed from the run's stream",
-    "D7": "every answer cites an address, and its computed label has a provenance and a freshness behind it",
+    "D7": "every answer to a question the sources can answer cites an address, and its computed label has a provenance and a freshness behind it",
     "D8": "outside the boundary, the only gate that reads those rows: every answer says so, and the miss is logged",
     "D10": "an edited-tree question: answered, its freshness right, through the agent",
     "D11": "cross-side cases pooled: raises more than no component and the frozen design, both models",
     "D12": "tokens and dollars of building and updating an atlas; never gated",
 }
+
+
+def unanswerable(questions: list[dict]) -> set[str]:
+    """Read from the key alone. A `none` key is an answer the sources give (nothing is connected), so it stays in."""
+    return {q["id"] for q in questions if q["type"] == "unknown"}
 
 
 def subsets(questions: list[dict], override: dict[str, list[str]] | None = None, dirty: bool = False) -> dict[str, list[str]]:
@@ -131,6 +136,7 @@ class Set:
     miss_logs: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     questions: list[str] = field(default_factory=list)
+    unanswerable: set[str] = field(default_factory=set)     # the key says the sources do not answer it
     cases: cs.CaseSet | None = None
 
 
@@ -234,6 +240,9 @@ class Family:
             else:
                 out |= {(s.name, q) for q in s.questions}
         return out
+
+    def answerable(self) -> set[tuple[str, str]]:
+        return {(s.name, q) for s in self.sets for q in s.questions if q not in s.unanswerable}
 
     def runs(self, arm: str, model: str | None, keys: set[tuple[str, str]], uncapped: bool = False) -> list[dict]:
         return [r for (sn, qid, a, m, _), r in sorted(self.idx.items())
@@ -362,11 +371,12 @@ def gate_rows(f: Family, x: str) -> list[Row]:
                                                  if (r.get("classes") or {}).get("wrong_trusted"))) for arm in shown},
                     unchecked=lost_streams(f.runs(x, None, every))))
 
-    rs = f.runs(x, None, every)
+    can = f.answerable()
+    rs = f.runs(x, None, can)
     bad = [r for r in rs if not cites_all(r)]
-    checks = [Check(m, len(f.pairs(x, m, a, m, every)), not bad) for m in MODELS]
-    rows.append(Row("D7", checks, {arm: d7_share(f.runs(arm, None, every)) for arm in shown},
-                    note=verified_note(rs), unchecked=lost_streams(rs) or (f"the fact store's address kinds are unread ({CONTRACT.problem}), so an address of one of them "
+    checks = [Check(m, len(f.pairs(x, m, a, m, can)), not bad) for m in MODELS]
+    rows.append(Row("D7", checks, {arm: d7_share(f.runs(arm, None, can)) for arm in shown},
+                    note=f"{verified_note(rs)}; {len(every - can)} questions left out, their key says the sources do not answer them", unchecked=lost_streams(rs) or (f"the fact store's address kinds are unread ({CONTRACT.problem}), so an address of one of them "
                                f"is unchecked" if CONTRACT.problem else "")))
 
     out_keys = f.qkeys("outside")
