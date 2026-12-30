@@ -27,6 +27,7 @@ NEW = {
     r"tpin:lps22hb:INT_DRDY \| ": "the pin's record has its own row, with its page and provenance",
     r"dev:app:\S+ \| (?!.* represents=)": "the part a device is has a fact of its own",
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
+    r"not in the atlas, read by hand: ": "a chip says that its datasheet or its sheet's notes are not held",
     r"images: img:[^;]+; name one with image=$": "a page that stops short names the images it is about",
 }
 ALIKE = "what several images or several settings have alike is one row, which says so"

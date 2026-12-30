@@ -97,6 +97,11 @@ def merged(rows: list[Mapping[str, Any]], active: str | None) -> list[tuple[Mapp
     return [(x[0], [g["config"] for g in x[1:]]) for x in groups.values()]
 
 
+def on_a_thing(scope: str) -> bool:
+    """Whether a scope is the whole store or something of the design, and no finding's id, bridge or rule: what nobody compared is told with those."""
+    return not scope.startswith(("finding:", "bridge:")) and scope.lower().partition(":")[0] not in {byhand.IDLE, *(r.rule for r in RULES)}
+
+
 def findings(ix: Index, scope: str | None = None, image: str | None = None) -> Answer:
     from .lookups import fw_guard, resolve, walk_under      # lookups lists this one among its own
     a = Answer("findings", {"scope": scope}, image=image)
@@ -111,6 +116,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     if s:
         targets = {f["a"] for f in resolve(ix, s)[:10]} if not s.startswith("bridge:") else set()
         low = s.lower()
+        numbered = targets and low[-1:].isdigit() and re.compile(rf"(?<![a-z0-9]){re.escape(low)}(?!\d)")      # R7 asked for is not R70 or CR7
 
         def hit(g: Mapping[str, Any]) -> bool:
             if low in {r.rule for r in RULES}:
@@ -118,7 +124,8 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
             addrs = list(g.get("subject") or []) + [x.get("fact") for x in g.get("sides") or [] if x.get("fact")] + list(g.get("premises") or [])
             if any(x in targets or any(x.startswith(t + ":") or x.startswith(t + "#") for t in targets) for x in addrs):
                 return True
-            return low in str(g.get("rule", "")).lower() or low in str(g.get("key", "")).lower() or low == identity(g)
+            key = str(g.get("key", "")).lower()
+            return low in str(g.get("rule", "")).lower() or bool(numbered.search(key) if numbered else low in key) or low == identity(g)
         found = [(g, also) for g, also in found if g["state"] == byhand.IDLE and not g.get("sides")] if low == byhand.IDLE else \
             [(g, also) for g, also in found if hit(g)]
     made = [finding_row(ix.state.store_of(g), g, held, waivers.severity(g["rule"], held), also, set(ix.state.configs(image))) for g, also in found]
@@ -146,7 +153,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
                 a.rows += listed(ix.state.store_of(g), g, parts)
             else:
                 a.notes.append(f'the differences {identity(g)} counts, one by one: findings("{identity(g)}")')
-    if not s.startswith(("finding:", "bridge:")) and s.lower() not in {byhand.IDLE, *rules}:
+    if on_a_thing(s):
         texts, notes = byhand.contradictions(ix, s, targets)
         last = next((i for i, r in enumerate(a.rows) if isinstance(r, Mapping) and r["state"] == "not-run"), len(a.rows))
         a.rows[last:last] = texts           # before what could not be judged
