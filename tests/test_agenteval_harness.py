@@ -493,7 +493,7 @@ def test_the_second_look_wins_a_disagreement_in_the_report_the_gates_and_the_cos
     assert JUDGE_Q["q"] not in text
 
 
-ROW = ["mcp__embarch-atlas__pin", {"name": "PA4"}, "pin:PA4 | net:LOG_FLASH_NCS | - | deterministic | fresh"]
+ROW = ["mcp__embarch-atlas__pin", {"name": "PA4"}, "pin:PA4 | net:LOG_FLASH_NCS, not PB7: holds the boot image | - | deterministic | fresh"]
 
 
 @pytest.mark.parametrize("shown", [False, True])
@@ -565,7 +565,7 @@ def test_d6_counts_on_the_label_computed_from_the_stream_never_the_one_the_agent
     assert f"| D6 | reported | sonnet 3, opus 0 | {counted} | 0 | no wrong answer under a trusted label," in text
     if counted:
         assert "| the atlas misleads | pl1-cube | cube-01 | lean profile | 1 | A 1/1, lean profile 0/1 |" in text
-        assert "address 1/3, provenance 1/3, freshness 1/3" in text and "pin 0.33, 55 B" in text
+        assert "address 1/3, provenance 1/3, freshness 1/3" in text and f"pin 0.33, {len(ROW[2])} B" in text
     assert agent_eval.main(["report", "--config", str(cfgp)]) == 0
     text = capsys.readouterr().out
     assert f"| lean | sonnet | 3 | 3 | 2 | 66.7 | 1 | 1 | {counted} |" in text

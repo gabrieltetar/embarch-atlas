@@ -58,7 +58,7 @@ def test_the_blocking_hook_can_be_left_out_and_the_label_hook_stays(t, monkeypat
 
 def test_a_run_of_the_surface_arm_is_stored_with_its_computed_label(t, monkeypatch, capsys):
     right = {"items": ["PA4"], "answer": "PA4", "cites": ["pin:PA4"], "confidence": "high", "label": "llm-unverified"}
-    row = ["mcp__embarch-atlas__about", {"thing": "PA4"}, "pin:PA4 | x | - | deterministic | fresh"]
+    row = ["mcp__embarch-atlas__about", {"thing": "PA4"}, "pin:PA4 | net:LOG_FLASH_NCS | - | deterministic | fresh"]
     plan = {"by_q": {answer.question_text(q): {"A": {"answer": right}, "one": {"answer": right, "tools": [row]}} for q in QUESTIONS},
             "count": str(t["base"] / "calls.txt"), "markers": {"one": "# Candidate map"}}
     (t["base"] / "plan.json").write_text(json.dumps(plan))

@@ -9,10 +9,10 @@ BOARD = {"type": "string", "description": "One board's id; left out, every board
 NAMES = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}
 
 INSTRUCTIONS = (
-    "This server holds this firmware project's fact store: schematic parts, pads and nets, the MCU's pins and registers, "
-    "document facts, and what the built image's devicetree, configuration and code set. Each row is "
-    "address | value | cite | prov | fresh: cite the address; prov is how it is known. "
-    "For a fact read with Bash, Grep or Read, cite the row that states it. `end: answered` means the rows answer the call, "
+    "Ask here before you grep or read, firmware source included: schematic parts, pads and nets, the MCU's pins and registers, "
+    "document facts, and what the built image's devicetree, configuration and C code set. Each row is "
+    "address | value | cite | prov | fresh: cite the address of each row that states your answer; prov is how it is known. "
+    "`end: answered` means the rows answer the call, "
     "`in part` names the hop that failed, `not covered` means the store does not hold it."
 )
 

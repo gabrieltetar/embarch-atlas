@@ -31,10 +31,10 @@ def atlas_of(run_dir: Path, atlas_rel: str = DEFAULT_ATLAS_REL) -> Path:
     return copied if copied.is_dir() else run_dir / "upper" / "atlas"
 
 
-def computed(lines: list[str], message: str, atlas_dir: Path, server: str = byhand.ATLAS_SERVER) -> dict:
+def computed(lines: list[str], message: str, atlas_dir: Path, server: str = byhand.ATLAS_SERVER, question: str | None = None) -> dict:
     if server != byhand.ATLAS_SERVER:
         lines = [x.replace(f'"mcp__{server}__', f'"{lb.PREFIX}') for x in lines]
-    got = lb.transcript(lines, atlas_dir, message or None)
+    got = lb.transcript(lines, atlas_dir, message or None, question)
     if got is None:
         return {"label": None, "why": NO_CALL}
     backed = any(c not in got.unprinted for c in lb.cites(message)) and not any(n in NO_ROW for n in got.notes)
@@ -66,4 +66,6 @@ def of_run(results: Path, rec: dict, server: str = byhand.ATLAS_SERVER, atlas_re
         return {"label": rec.get("label") or {"label": None, "why": NO_STREAM, "lost": True},
                 "lookup_bytes": (rec.get("metrics") or {}).get("lookup_bytes")}
     s = met.parse(lines)
-    return {"label": computed(lines, s.final_text(), atlas_of(run_dir, atlas_rel), server), "lookup_bytes": lookup_bytes(s, server)}
+    asked = run_dir / "question.txt"        # `claude -p` leaves the prompt out of its stream; a session's transcript holds it
+    question = asked.read_text(errors="replace") if asked.is_file() else None
+    return {"label": computed(lines, s.final_text(), atlas_of(run_dir, atlas_rel), server, question), "lookup_bytes": lookup_bytes(s, server)}

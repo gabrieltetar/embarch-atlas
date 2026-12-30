@@ -276,7 +276,7 @@ def test_the_record_says_where_a_reply_stopped_for_want_of_a_pair_and_the_label_
     records = [lb.read_record(s.stores_dir.parent, lb.record_id(r)) for r in replies]
     assert [(u["part"], u["side"][0]) for r in records for u in r["uncrossed"]] == [
         ("part:hull:U7", "net:hull:REED_LV"), ("part:hull:U7", "net:hull:REED_HV")]
-    got = lb.label(lb.cites("net:hull:REED_LV goes on as net:hull:REED_HV"), records)
+    got = lb.label("net:hull:REED_LV goes on as net:hull:REED_HV", records)
     assert got.label == "proposed" and "no path through part:hull:U7" in got.notes[0]
     crossed = sc.t6(*sc.make(tmp_path / "paired", shifter(PAIRS)))
     reply = crossed.call("net", {"net": "REED_LV"})[0]
@@ -291,5 +291,5 @@ def test_a_side_reaches_through_one_series_part_and_never_onto_a_supply(tmp_path
     records = [lb.read_record(s.stores_dir.parent, lb.record_id(s.call("net", {"net": n})[0])) for n in ("REED_LV", "REED_HV", "REED_IN")]
     side = records[0]["uncrossed"][0]["side"]
     assert side == ["net:hull:REED_LV", "net:hull:REED_IN", "pad:hull:R3:1", "pad:hull:R3:2", "pad:hull:R4:2", "pad:hull:U7:1"]
-    assert lb.label(["pad:hull:R3:1", "net:hull:REED_HV"], records).label == "proposed"
-    assert lb.label(["net:hull:REED_IN", "net:hull:REED_LV"], records).label == "deterministic"
+    assert lb.label("pad:hull:R3:1 net:hull:REED_HV", records).label == "proposed"
+    assert lb.label("net:hull:REED_IN net:hull:REED_LV", records).label == "deterministic"

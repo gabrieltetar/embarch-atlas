@@ -1,9 +1,10 @@
 """The hook that sends a call the atlas answers to the lookup that answers it. Package P7.
 
 `embarch-atlas hand-read-hook` runs before every read, search, shell command, web fetch, edit and lookup. It denies a call once, naming
-the lookup; the same call again passes and is logged. A firmware build by hand is denied every time (`plugin/rules/`), and `relay answer` or
-`relay waive` is asked of the engineer every time, with what it would store in his name. It never loads a store: `boundary.json` beside one, made once in the background, holds the verdict of its check and the names a call can be about. With
-no such file, or on any error, the call passes."""
+the lookup; the same call again passes and is logged. The first read of a C source the image is built from passes, with a line that names the
+lookup which holds it. A firmware build by hand is denied every time (`plugin/rules/`), and `relay answer` or `relay waive` is asked of the
+engineer every time, with what it would store in their name. It never loads a store: `boundary.json` beside one, made once in the background,
+holds the verdict of its check and the names a call can be about. With no such file, or on any error, the call passes."""
 from __future__ import annotations
 
 import hashlib
@@ -39,6 +40,7 @@ ASKED_S = 600           # how long a lookup lets the same agent read by hand
 SHOWN = 6               # names in one lookup
 INIT_DENSITY = 10       # C code is init code where at least one line in so many states what the binding plane holds
 SCANNED = 200           # files looked at to tell that a folder holds binding sources only
+FEW = 20                # sources of a folder read to tell which one a search is after
 TAIL = 1 << 16
 BIG = 8 << 20
 PREPARE_S = 600         # a background preparation older than this is taken for dead
@@ -175,7 +177,7 @@ def call_text(lookup: str, *names: str) -> str:
 
 
 def generate(store: Path, repo: Path) -> list[dict]:
-    """Three rows: what a decision needs of files, the names of the hardware and the binding, the names of the code."""
+    """Four rows: what a decision needs of files, the names of the hardware and the binding, the names of the code, the sources built."""
     from .factstore import readers
     from .factstore import store as st
     from .serve import fresh
@@ -192,6 +194,7 @@ def generate(store: Path, repo: Path) -> list[dict]:
     props: dict[str, set[int]] = {}
     files: dict[str, dict] = {}
     code: dict[str, str] = {}
+    units: set[str] = set()
 
     def last(address: str) -> str:
         return st.unesc(address.rsplit(":", 1)[-1])
@@ -244,6 +247,8 @@ def generate(store: Path, repo: Path) -> list[dict]:
                             row["lines"].add((c["line"], n))
         elif f["kind"] in ("symb", "const"):
             code.setdefault(f["v"]["name"].lower(), f["v"]["name"])
+        elif f["kind"] == "unit" and f["v"].get("linked") is not False:
+            units.add(f["v"]["path"])
         elif f["kind"] == "net" and f["v"]["named"]:
             known(f"net {f['v']['name']}", f["v"]["name"])
         elif f["kind"] == "part":
@@ -255,7 +260,7 @@ def generate(store: Path, repo: Path) -> list[dict]:
     return [{"signature": signature(store), "refused": None, "outputs": outputs, "documents": documents(held, roots),
              "files": {k: {**r, "args": sorted(r["args"]), "lines": sorted(r["lines"])} for k, r in sorted(files.items())}},
             {"args": list(args), "names": {k: sorted(v) for k, v in names.items()}, "props": {k: sorted(v) for k, v in props.items()}},
-            code]
+            code, sorted(units)]
 
 
 def seen(path: Path | None, version: str) -> dict:
@@ -343,11 +348,13 @@ class Boundary:
             self.rest = f.read()
 
     def __getattr__(self, name: str) -> Any:
-        if name not in ("args", "names", "props", "code"):
+        if name not in ("args", "names", "props", "code", "units"):
             raise AttributeError(name)
-        hardware, _, code = self.rest.partition(b"\n")
+        hardware, code, units, *_ = *self.rest.split(b"\n"), b"[]"       # a boundary of an older version names no sources
         if name == "code":
             self.code = json.loads(code)
+        elif name == "units":
+            self.units = json.loads(units or b"[]")
         else:
             self.__dict__.update(json.loads(hardware))
         return self.__dict__[name]
@@ -873,7 +880,7 @@ def denial(hit: Hit, tool: str) -> str:
     return f"{DENIED}; {hit.lookup} answers this{more}. A repeat passes{', to edit it' if hit.row == 'source' and tool == 'Read' else ''}."
 
 
-def boundaries_of(stores: Path, repo: Path) -> Iterator[Boundary]:
+def boundaries_of(stores: Path, repo: Path, make: bool = True) -> Iterator[Boundary]:
     """The boundaries to judge by, one a target: none without a store, for one its check refuses, or while it is being made."""
     for store, matched in picks(stores, repo):
         try:
@@ -884,7 +891,8 @@ def boundaries_of(stores: Path, repo: Path) -> Iterator[Boundary]:
                 continue
         except (OSError, ValueError, KeyError):
             pass
-        prepare(store, repo)
+        if make:
+            prepare(store, repo)
 
 
 def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
@@ -942,6 +950,35 @@ def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> s
     else:
         session.add("denied", **said)
         return denial(hit, tool)
+    return None
+
+
+def hint(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
+    """What to tell an agent that reads a source of the build before it asked the atlas anything: the lookup that holds it. Once a session."""
+    tool, cwd = str(event.get("tool_name") or ""), str(event.get("cwd") or repo)
+    if tool not in ("Read", "Grep", "Bash"):
+        return None
+    looks, session = looks_of(tool, event.get("tool_input") or {}, cwd)[0], Session(atlas, event)
+    rows = session.rows() if looks else []
+    if not looks or any(r["did"] in ("lookup", "denied", "hint") and r.get("agent") == session.agent for r in rows):
+        return None
+    edited = {f for r in rows if r["did"] == "edit" for f in r["files"]}
+    for b in boundaries_of(stores, repo, make=False):
+        built = {str(repo / u): u for u in b.units} if b.matched else {}
+        for look in looks:
+            for path in look.paths:
+                under = [path] if path in built else [p for p in built if look.terms and p.startswith(path.rstrip(os.sep) + os.sep)]
+                if not under or path in edited:
+                    continue
+                words = [w for t in look.terms for w in t]
+                named = [b.code[w.lower()] for w in words if w.lower() in b.code]
+                if not named and len(under) > 1:        # a folder: the source the words are in, if it is a folder of a few
+                    under = [p for p in sorted(under) if any(w in x for x in read_lines(p) for w in words)] if len(under) <= FEW else []
+                if not named and not under:
+                    continue
+                lookup = call_text("code", named[0] if named else built[under[0]])
+                session.add("hint", call=tool, target=path, lookup=lookup)
+                return f"embarch-atlas holds this source as the image was built from it: {lookup}. Its rows have the addresses to cite."
     return None
 
 
@@ -1028,10 +1065,15 @@ def reply(decision: str, reason: str) -> str:
                                               "permissionDecisionReason": reason}}, ensure_ascii=False)
 
 
+def beside(text: str) -> str:
+    """The call passes, and the agent reads a line beside its result."""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}, ensure_ascii=False)
+
+
 def hook(raw: str, atlas_dir: str | None = None, stores_dir: str | None = None) -> str:
     """The hook's reply to one event. Whatever goes wrong, the call passes and the error is in the session's file; an engineer's answer
     is asked for all the same."""
-    atlas, event, asked = None, {}, None
+    atlas, event, asked, told = None, {}, None, None
     try:
         event = json.loads(raw or "{}")
         given = Path(atlas_dir) if atlas_dir else Path(stores_dir).parent if stores_dir else None
@@ -1042,6 +1084,8 @@ def hook(raw: str, atlas_dir: str | None = None, stores_dir: str | None = None) 
         if atlas is None:
             return reply(*asked) if asked else ""
         reason = decide(unquoted(event) if asked else event, atlas, Path(repo), Path(stores_dir) if stores_dir else atlas / STORES)
+        if not asked and not reason:
+            told = hint(event, atlas, Path(repo), Path(stores_dir) if stores_dir else atlas / STORES)
         if asked and not reason:
             Session(atlas, event).add("asked" if asked[0] == "ask" else "hidden answer", tool=event.get("tool_name"))
     except Exception as e:
@@ -1052,7 +1096,7 @@ def hook(raw: str, atlas_dir: str | None = None, stores_dir: str | None = None) 
         if asked is None and isinstance(event, dict) and INVOKED.search(str((event.get("tool_input") or {}).get("command") or "")):
             asked = "ask", "This may store an answer in the engineer's name, and the hook could not read it."
         reason = None
-    return reply("deny", reason) if reason else reply(*asked) if asked else ""
+    return reply("deny", reason) if reason else reply(*asked) if asked else beside(told) if told else ""
 
 
 def main(argv: list[str] | None = None) -> int:

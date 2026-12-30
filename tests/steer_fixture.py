@@ -60,7 +60,7 @@ class Site(NamedTuple):
 
     def run(self, event: dict) -> str | None:
         out = steer.hook(json.dumps(event))
-        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+        return json.loads(out)["hookSpecificOutput"].get("permissionDecisionReason") if out else None
 
     def call(self, tool: str, session: str = "s1", **inp) -> str | None:
         return self.run(self.event(tool, session, **inp))

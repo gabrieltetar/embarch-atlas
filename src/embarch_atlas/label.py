@@ -1,8 +1,9 @@
 """The label of an answer, computed from what it cites and what the atlas printed in that session. Package P6.
 
-    label(cites(message), records)      the answer of a live session, `records` from its ledger (labelhook.py)
+    label(message, records, question)   the answer of a live session, `records` from its ledger (labelhook.py)
     transcript(lines, atlas_dir)        the answer of a stored run
-"""
+
+A trusted label is earned twice: the atlas printed every cite in the session, and the cited rows say what the answer says (support.py)."""
 from __future__ import annotations
 
 import json
@@ -13,8 +14,11 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any, Callable, Container, Iterable, Iterator, Mapping, NamedTuple
 
+from . import support
+
 UNVERIFIED = "llm-unverified"
 PREFIX = "mcp__embarch-atlas__"
+BOARD_KINDS = ("part", "pad", "net", "bom", "mate")
 SHOWN = 4                           # cites or files named on the line before "and n more"
 WIDEST = 30                         # pages a range may span; a wider one counts by its two ends
 NAME_WORDS = 6
@@ -67,6 +71,7 @@ class Label(NamedTuple):
     stale: tuple[str, ...]          # the files that moved under a cited row
     unprinted: tuple[str, ...]      # each cite no reply printed
     notes: tuple[str, ...] = ()     # what else the engineer should know of it
+    rows: str | None = None         # the weakest cited row's provenance, where the answer does not get it
 
 
 # ---- what a message cites
@@ -181,6 +186,21 @@ def _structured(text: str) -> list[str] | None:
     return [c for x in entries for c in _prose(x) or [" ".join(x.split())]] + [a for x in _strings(answer) for _, a in _find_addresses(x)]
 
 
+def claims(message: str) -> support.Claims:
+    """What a final message says of the hardware: the values of its JSON answers, or all its words but its cites."""
+    answers, prose, end = [], [], 0
+    for m in [None] if _structured(message) is not None else FENCE.finditer(message):
+        text = m.group(1) if m else message
+        if _structured(text) is not None:
+            answers.append(json.loads(text))
+            prose.append(message[end:m.start()] if m else "")
+            end = m.end() if m else len(message)
+    text = "\n".join([*prose, message[end:]])
+    for cite in (_addresses(), FILE, FILE_AFTER, PAGE):
+        text = cite.sub(" ", text)
+    return support.claims(answers, text)
+
+
 def cites(message: str) -> list[str]:
     """What a final message cites, in order: addresses (`pad:hull:U1:2`), document pages (`hull-schematic-a p6`), lines of a file
     (`src/lamp.c:12`), and whatever else an answer in JSON lists under `cites`."""
@@ -255,7 +275,8 @@ def _page_rows(doc: str, entries: list[tuple[Mapping, Mapping]]) -> list[Mapping
     for name in dict.fromkeys([doc, *named]):       # "LPS22 fast mode" is a document's name and a subject
         for whole in (True, False):
             hits = hits or which(lambda src, path: _fits(name, nouns, src, path, whole))
-    return hits or ([] if named or nouns else [e for e, _ in entries])      # words that name no document: whichever printed the page
+    one = len({c.get("src") for _, c in entries}) == 1
+    return hits or ([e for e, _ in entries] if one and not named and not nouns else [])     # words that name no document: the only one it can be
 
 
 def _line_rows(name: str, first: int, last: int, entries: list[tuple[Mapping, Mapping]]) -> list[Mapping]:
@@ -297,10 +318,11 @@ def _guessed(asked: Iterable[str], records: Iterable[Any]) -> list[str]:
     return sorted(part for part, of in sides.items() if any((a - b) & cited and (b - a) & cited for a, b in combinations(of.values(), 2)))
 
 
-def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
-    """The label of an answer: `records` are the `printed` records of its session's ledger, None for one that is lost."""
+def label(message: str, records: Iterable[Any], question: str | None = None) -> Label:
+    """The label of an answer: `records` are the `printed` records of its session's ledger, None for one that is lost. `question` is what
+    the engineer asked, None where it is not on record."""
     from .factstore import store as st
-    records = list(records)
+    cited, records = cites(message), list(records)
     rows, hops, last = defaultdict(list), defaultdict(list), {}
     held, lost = 0, 0
     for n, record in enumerate(records):
@@ -325,14 +347,17 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
 
     asked = list(dict.fromkeys(x for c in cited for x in ([c] if c in of else cites(c) or [c])))
     backing: list[Mapping] = []
+    stated: list[Mapping] = []              # the rows cited by their address: a page of a schematic is half the board
     unprinted = []
     for c in asked:
         if c in of:
             backing += of[c]
+            stated += of[c]
         elif _addresses().fullmatch(c):
             members = _members(c, of)
             missing = [x for x in members if x not in of]
             backing += [e for x in members for e in of.get(x, ())]
+            stated += [e for x in members for e in of.get(x, ())]
             unprinted += [c] if len(missing) == len(members) else missing
         else:
             page, lines = PAGE_CITE.fullmatch(c), FILE_CITE.fullmatch(c)
@@ -340,12 +365,22 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
                 _line_rows(lines.group(1), int(lines.group(2)), int(lines.group(3) or lines.group(2)), on_line) if lines else []
             backing += hits
             unprinted += [] if hits else [c]
+    stated += [e for e in backing if not stated or e["a"].split(":")[0] not in BOARD_KINDS]
+
+    parts = {"part:" + e["a"].partition(":")[2].rpartition(":")[0] for e in stated if e["a"].startswith("pad:")} - {e["a"] for e in stated}
+    of_pads = [e for a in sorted(parts) for e in rows.get(a, ()) if e.get("prov") not in (None, "proposed")]    # whose pad it is: 0R, 4K7
+    stated += of_pads
+    backing += of_pads
 
     provs = {e.get("prov") for e in backing}
     sure = backing and not unprinted and not lost and provs <= set(st.contract()["provenance"])
     marks = [e for a in dict.fromkeys(e["a"] for e in backing) for e in last[a][1]]
     stale = {f for e in marks if e.get("mark") == "stale" for f in e.get("files") or [e["a"]]}
     unknown = len({e["a"] for e in marks if e.get("mark") not in ("fresh", "stale")})
+    unearned = []
+    if sure:
+        unearned = ["a file changed under a cited row"] if stale else []
+        unearned += support.unearned(claims(message), question, stated, records)
     guessed = _guessed([x for c in asked for x in (_members(c, of) if _addresses().fullmatch(c) else ())], records)
     notes = [text for text, holds in (
         ("the answer cites nothing", not asked),
@@ -354,7 +389,12 @@ def label(cited: Iterable[str], records: Iterable[Any]) -> Label:
         ("a cited row has no provenance", bool(backing) and not provs <= set(st.contract()["provenance"])),
         (f"the atlas holds no path through {_some(tuple(guessed))}: the answer's own step", guessed),
         (f"freshness not known for {unknown} cited", unknown)) if holds]
-    return Label(st.weakest([*provs, *(["proposed"] if guessed else [])]) if sure else UNVERIFIED, tuple(sorted(stale)), tuple(unprinted), tuple(notes))
+    if not sure:
+        return Label(UNVERIFIED, tuple(sorted(stale)), tuple(unprinted), tuple(notes))
+    weakest = st.weakest([*provs, *(["proposed"] if guessed else [])])
+    held_back = unearned and weakest != "proposed"
+    return Label(UNVERIFIED if held_back else weakest, tuple(sorted(stale)), tuple(unprinted), (*notes, *(unearned if held_back else ())),
+                 weakest if held_back else None)
 
 
 def _some(items: tuple[str, ...]) -> str:
@@ -364,7 +404,7 @@ def _some(items: tuple[str, ...]) -> str:
 
 def line(result: Label) -> str:
     """The one line the engineer sees after the answer."""
-    out = [f"atlas label: {result.label}"]
+    out = [f"atlas label: {result.label}" + (f" (the rows it cites: {result.rows})" if result.rows else "")]
     if result.stale:
         out.append("stale: " + _some(result.stale))
     if result.unprinted:
@@ -394,11 +434,12 @@ class Turn(NamedTuple):
     called: bool                    # an atlas call since the last prompt
     message: str                    # the final message
     replies: list[str]              # every atlas reply of the session, a subagent's included
+    prompt: str | None = None       # what the engineer asked, where the transcript holds it
 
 
 def read_turn(lines: Iterable[str]) -> Turn:
     """The last turn of a transcript: `claude -p --output-format stream-json`, or the file Claude Code keeps of a session."""
-    called, message, message_id = False, "", None
+    called, message, message_id, prompt = False, "", None, None
     calls: set[str] = set()
     replies: list[str] = []
     for raw in lines:
@@ -418,7 +459,7 @@ def read_turn(lines: Iterable[str]) -> Turn:
         inner = bool(event.get("parent_tool_use_id") or event.get("isSidechain"))
         if event["type"] == "user" and not inner and not event.get("isMeta") and any(b.get("type") == "text" for b in blocks) \
                 and not any(b.get("type") == "tool_result" for b in blocks) and "<task-notification>" not in text_of(content):
-            called, message = False, ""     # a report from a background subagent goes on with the turn that asked for it
+            called, message, prompt = False, "", text_of(content)       # a report from a background subagent goes on with the turn that asked for it
         for b in blocks:
             if b.get("type") == "tool_use" and str(b.get("name")).startswith(PREFIX):
                 called = True
@@ -428,7 +469,7 @@ def read_turn(lines: Iterable[str]) -> Turn:
             elif b.get("type") == "text" and event["type"] == "assistant" and not inner:
                 same = said.get("id") is not None and said.get("id") == message_id
                 message, message_id = (message + "\n" if same else "") + str(b.get("text")), said.get("id")
-    return Turn(called, message, replies)
+    return Turn(called, message, replies, prompt)
 
 
 def read_record(atlas_dir: Path, rid: str) -> dict | None:
@@ -467,14 +508,15 @@ def record_from_text(reply: str) -> dict:
     return {"printed": printed}
 
 
-def transcript(lines: Iterable[str], atlas_dir: Path | None = None, message: str | None = None) -> Label | None:
+def transcript(lines: Iterable[str], atlas_dir: Path | None = None, message: str | None = None, question: str | None = None) -> Label | None:
     """The label of a stored run's answer, None when its last turn made no atlas call. `lines` are the transcript's; `atlas_dir` is where
-    its server wrote the records, and a reply whose record is not there is read from its text; `message` replaces the final message."""
+    its server wrote the records, and a reply whose record is not there is read from its text; `message` replaces the final message, and
+    `question` is what was asked, where the transcript does not hold it."""
     turn = read_turn(lines)
     if not turn.called:
         return None
     records = []
     for reply in turn.replies:
         rid = record_id(reply)
-        records.append((read_record(atlas_dir, rid) if atlas_dir and rid else None) or record_from_text(reply))
-    return label(cites(turn.message if message is None else message), records)
+        records.append(support.kept((read_record(atlas_dir, rid) if atlas_dir and rid else None) or record_from_text(reply), reply))
+    return label(turn.message if message is None else message, records, turn.prompt or question)
