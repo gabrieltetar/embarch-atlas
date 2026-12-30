@@ -363,9 +363,11 @@ def signal(ix: Index, start: Mapping[str, Any], image: str | None) -> Walk:
         uses = uses_of(w, pin, image)
         if not uses and ix.state.matched and w.fail is None:
             w.fail = f"the image says nothing about {pin}"
+        functions = [u for u in uses if (u.get("v") or {}).get("setting") == "function"]
+        goes_on = [u for u in functions if u.get("status") != "absent"] or functions[:1]      # one absence stands for every image's
         for u in uses:
             w.add(u)
-            if (u.get("v") or {}).get("setting") == "function":
+            if u in goes_on:
                 w.hop(u["a"])
             for p in premises(ix, u):
                 w.add(p)

@@ -4179,11 +4179,21 @@ writes it; `formats.errors(name, row)` only checks. The rows below are shortened
 
 The server lists six lookups: `about`, `net`, `fw`, `code`, `search`, `findings`. `about` takes any address, so every fact the state holds
 can be reached. `tools.py` holds what the agent reads on every turn, and `tests/test_serve_budget.py` holds its size: it may only shrink.
+It leaves out what a reply says itself (`offset`, `image`, the forms of an address). The instructions say that a document's limit is no
+answer to what one board does or measures: on every sample that was a wrong answer with a number, given where only a bench could tell.
 `tests/test_serve_golden.py` compares the replies on synthetic stores with those of the variant that won the design search, and gives a
 reason for each line that differs.
 
 **A reply** is its rows, twelve a page; `absent:` lines; its walks and signal crossings; one end (`answered`, `in part: <the hop that
 failed>`, `not covered`); and one footer line. An end that is not `answered` goes in the miss log.
+
+**What many images have alike is one row** (`fold.py`), from four images in the state on, told on the row: `[same in all 13 images]`, `[same in img:a, img:b]`, or a count
+whose images one line under the rows names. Alike means the same address but for the image, the same value, provenance and freshness. A pin or a peripheral whose
+settings are all absent, or unread for one reason, is one row: `[also direction, drive, pull]`. Only a search counts rows of one name that
+differ, from the third on: `[differs in 11 more]`. With up to three images each keeps its row, to be cited. `image` asks for one image's own rows. A row left out is not in the printed record.
+
+**A search puts first** the fact named by the text, then one whose address holds it as a whole part (`fADC` in `ec.fADC.range1`), then the
+rest. A pattern no net matches shows the pads whose names it matches, and ends `in part`.
 
 **A walk** is a row of `serve/data/walks.toml`: a question, and the steps its answer may take, each a predicate or the inverse of one.
 `walks.py` refuses a step the row does not name, and the line names the steps taken: `walk signal: a > b | by on-net, is-chip-pin`. A

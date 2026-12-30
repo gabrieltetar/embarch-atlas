@@ -12,7 +12,7 @@ from typing import Any, Mapping, TextIO
 
 from . import answer as ans
 from . import cache as cache_mod
-from . import data, lookups, printed, tools
+from . import data, fold, lookups, printed, tools
 from . import stores as stores_mod
 from .fresh import BUILD_KINDS, Freshness
 from .view import Index
@@ -139,7 +139,7 @@ class Server:
             if image:
                 args["image"] = image
             try:
-                a = self.run(name, args, ix)
+                a = fold.fold(self.run(name, args, ix), state.image_ids(), lambda f: self.fresh.mark(state.store_of(f), f), name == "search")
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
             a.tool, a.args = name, args

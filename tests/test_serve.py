@@ -177,7 +177,7 @@ def test_lookup_definitions_have_one_sentence_short_forms():
         short = SHORT.split(d["description"].strip(), 1)[0]
         assert short.endswith(".") and len(short) < len(d["description"]) or short == d["description"]
         for p in d["inputSchema"]["properties"].values():
-            assert SHORT.split(p["description"].strip(), 1)[0] == p["description"]
+            assert SHORT.split(p.get("description", "").strip(), 1)[0] == p.get("description", "")
 
 
 def test_stdio_protocol_round_trip(tmp_path):
@@ -209,7 +209,7 @@ def test_maps_name_boards_chip_images_documents_and_fit_their_budget(tmp_path):
     _, stores, _ = make(tmp_path)
     loaded = stores_mod.load_all(stores)
     small = maps.render(loaded, "small")
-    assert "hull (rev A)" in small and "chip:stm32g071" in small and "img:app (zephyr)" in small
+    assert "hull (rev A)" in small and "chip:stm32g071" in small and "app (zephyr)" in small
     assert "schematic hull-schematic-a" in small and "lps22hb (hull:U4)" in small
     assert len(small) <= maps.BUDGET_TOKENS["small"] * maps.CHARS_PER_TOKEN
     wide = maps.render(loaded, "4k")

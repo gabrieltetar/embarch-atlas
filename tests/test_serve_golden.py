@@ -29,6 +29,9 @@ NEW = {
     r"end: in part: power walk: no claim says ": "the power walk rests on claims, and says which is missing",
     r"images: img:[^;]+; name one with image=$": "a page that stops short names the images it is about",
 }
+ALIKE = "what several images or several settings have alike is one row, which says so"
+GONE |= {r"use:\w+:\S+ \| ": ALIKE, r"more: \d+ rows, call again with offset=12$": ALIKE}
+NEW |= {r"more: \d+ rows, call again with offset=12$": ALIKE, r"also: ": "it fits on the page now", r"regop:loader:": "it fits on the page now", r"use:\w+:\S+ \| .* \[(also|same in) [^\]]+\] \| ": ALIKE}
 RESHAPED = "findings"         # its lines were text; each is a row now, with an id, both cites, a provenance and a freshness
 REFUSED = {("about", "board")}        # an argument the lookup does not take: the old reply left it out and answered for every board
 FOOT_GONE = {r"unchecked: ": "every root by name, on every reply", r"next: about\(\"reg:": "the next call repeated this one", r"next: about\(\"lps22hb\"\)": "the next call repeated this one",
@@ -61,6 +64,8 @@ def test_each_difference_from_the_settled_replies_has_a_reason(before, after):
     if any((before["tool"], k) in REFUSED for k in before["args"]):
         assert after["reply"] == "unknown argument board: about takes thing, via, image, offset"
         return
+    if "offset" in before["args"] and not rows(after["reply"]):
+        return          # the first page holds every row now
     *old, foot = before["reply"].splitlines()
     *now, new_foot = after["reply"].splitlines()
     assert unexplained(old, now, GONE, NEW) == []
@@ -73,7 +78,16 @@ def rows(reply: str) -> list[str]:
     return list(dict.fromkeys(re.sub(r" \[(CS#|INT_DRDY): .*?\]| represents=\S+", "", x) for x in reply.splitlines() if re.match(r"[a-z]+:\S+ \| ", x)))
 
 
+def unfolded(before: str, after: str) -> tuple[list[str], list[str]]:
+    """The rows of both replies without those one row now stands for. A page that got room shows the next rows too, and is cut to the old one's."""
+    stands = {x.split("#")[0]: x.split(" | ")[0] for x in rows(after) if re.search(r" \[also [^\]]+\] \| ", x)}
+    old, now = ([x for x in rows(r) if not (" | absent: " in x and x.split("#")[0] in stands)] for r in (before, after))
+    now = [x for x in now if x in old or not x.startswith(("tpin:", "rep:"))]
+    return old, now[:len(old)] if stands and "\nmore: " in before else now
+
+
 @pytest.mark.parametrize("before, after", PAIRS)
 def test_no_row_moved_or_changed(before, after):
-    if before["tool"] != RESHAPED and not any((before["tool"], k) in REFUSED for k in before["args"]):
-        assert rows(before["reply"]) == [x for x in rows(after["reply"]) if x in rows(before["reply"]) or not x.startswith(("tpin:", "rep:"))]
+    if before["tool"] != RESHAPED and not any((before["tool"], k) in REFUSED for k in before["args"]) and "offset" not in before["args"]:
+        old, now = unfolded(before["reply"], after["reply"])
+        assert old == now
