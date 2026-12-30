@@ -4477,7 +4477,10 @@ same call again passes and is logged as an override. Same means the same command
   folder counts only when its filter, or the folder, holds binding sources alone.
 - **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
 - **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
-- **A source of the image** read before any lookup passes, with one line beside it, once a session and agent: the `code` lookup that holds it.
+- **Code of the image** read before any lookup passes, with one line beside it, once a session and agent: the lookup that holds it. It names the
+  symbol searched, else the function with most of what is searched, else the source; with several targets, the image whose sources are
+  nearest. A header beside the sources, a file of the build and a copy of a build output count too, for a name the store holds. Claude Code
+  puts the line (`additionalContext`) beside the result for the model; its stream does not show it.
 - **After any lookup**, the same agent's reads pass for ten minutes (`after a lookup`). In the first paid run all 11 denials came after a
   lookup on the subject, and most were repeated by hand: they cost a turn and changed nothing.
 - **After a miss** longer ago, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
@@ -4488,8 +4491,8 @@ same call again passes and is logged as an override. Same means the same command
   suite's own bench rule refuses it.
 
 **What it costs.** It loads no store; the card scans the newest ones by line. `boundary.json`, beside `store.json`, holds the verdict of the check, the files and documents with
-their versions, and the names a call can be about. It is made once a store, in the background on the first call or by `embarch-atlas
-boundary`; until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
+their versions, and the names a call can be about. It is made once a store, in the background on the first call; `embarch-atlas boundary`
+makes that of every target at once. Until then, and for a store the check refuses, calls pass. It is void when a file of the store or the check's code changes. On
 70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
 
 **The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a lookup`, `after a miss`, `not held`

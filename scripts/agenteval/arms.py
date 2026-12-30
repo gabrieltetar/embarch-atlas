@@ -482,14 +482,17 @@ CHECK_BOUNDARY = r"""
 import json, sys
 from pathlib import Path
 from embarch_atlas import steer
-picked = steer.pick(Path(sys.argv[1]), Path(sys.argv[2]))
-file = picked[0] / steer.BOUNDARY if picked else None
-if file is None or not file.is_file():
-    print("no boundary.json beside the store")
-else:
+picked = steer.picks(Path(sys.argv[1]), Path(sys.argv[2]))
+said = "" if picked else "no store"
+for store, _ in picked:             # one a target: the hook judges by each, and by none it still has to make
+    file = store / steer.BOUNDARY
+    if not file.is_file():
+        said = said or "no boundary.json beside the store"
+        continue
     with open(file, encoding="utf-8") as f:
         head = json.loads(f.readline())
-    print(head["refused"] or ("" if head["signature"] == steer.signature(picked[0]) else "boundary.json is of another store or other code"))
+    said = said or head["refused"] or ("" if head["signature"] == steer.signature(store) else "boundary.json is of another store or other code")
+print(said)
 """
 PATH_SPLIT = re.compile(r"[=" + re.escape(os.pathsep) + r"]")
 WRITABLE_SYSTEM_ROOTS = ("/tmp", "/var/tmp", "/run")

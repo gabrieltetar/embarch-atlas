@@ -50,8 +50,8 @@ if "boundary" in sys.argv and MAKES:
         (p.parent / "boundary.json").write_text(json.dumps({"signature": [1], "refused": REFUSED}) + "\\n")
 '''
 STEER = '''BOUNDARY = "boundary.json"
-def pick(stores, repo):
-    return next(((p.parent, True) for p in stores.glob("*/store.json")), None)
+def picks(stores, repo):
+    return [(p.parent, True) for p in sorted(stores.glob("*/store.json"))]
 def signature(store):
     return [1]
 '''

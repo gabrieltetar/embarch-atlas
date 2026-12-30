@@ -1,13 +1,14 @@
 """The hook that sends a call the atlas answers to the lookup that answers it. Package P7.
 
 `embarch-atlas hand-read-hook` runs before every read, search, shell command, web fetch, edit and lookup. It denies a call once, naming
-the lookup; the same call again passes and is logged. The first read of a C source the image is built from passes, with a line that names the
+the lookup; the same call again passes and is logged. The first read of code the image is built from passes, with a line that names the
 lookup which holds it. A firmware build by hand is denied every time (`plugin/rules/`), and `relay answer` or `relay waive` is asked of the
 engineer every time, with what it would store in their name. It never loads a store: `boundary.json` beside one, made once in the background,
 holds the verdict of its check and the names a call can be about. With no such file, or on any error, the call passes."""
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -35,6 +36,7 @@ WHOLE = {"devicetree": 'search("node:", plane="binding")', "config": 'search("CO
          "elf": 'search("symb:", plane="code")', "sections": 'search("link:", plane="code")'}
 LOCAL_DOCUMENTS = ("schematic", "datasheet")
 BINDING_FILES = (".dts", ".dtsi", ".overlay", ".conf", ".ioc", ".config", "_defconfig")
+UNITS = (".c", ".cc", ".cpp", ".cxx", ".s")
 SEARCH_KINDS = ("dts", "dtsi", "overlay", "conf", "ioc")
 ASKED_S = 600           # how long a lookup lets the same agent read by hand
 SHOWN = 6               # names in one lookup
@@ -318,6 +320,12 @@ def write_boundary(store: Path, repo: Path) -> dict:
     return rows[0]
 
 
+def preparing(store: Path, repo: Path) -> tuple[list[str], dict[str, str]]:
+    src = str(Path(__file__).resolve().parents[1])
+    return ([sys.executable, "-m", "embarch_atlas.steer", "--prepare", str(store), str(repo)],
+            {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH")) if p)})
+
+
 def prepare(store: Path, repo: Path) -> None:
     """Make the boundary in a process of its own; calls pass until it is there."""
     lock = store / f".{BOUNDARY}.lock"
@@ -332,10 +340,8 @@ def prepare(store: Path, repo: Path) -> None:
     except OSError:
         return
     import subprocess
-    src = str(Path(__file__).resolve().parents[1])
-    subprocess.Popen([sys.executable, "-m", "embarch_atlas.steer", "--prepare", str(store), str(repo)], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                     env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH")) if p)})
+    argv, env = preparing(store, repo)
+    subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 class Boundary:
@@ -395,7 +401,7 @@ def segments(command: str, cwd: str) -> Iterator[Segment]:
         if t and set(t) <= set("<>&") and set(t) & set("<>"):
             name = next(tokens, ";")
             if ">" in t:
-                written.append(name)
+                written += [] if name.startswith("/dev/") or (t.endswith("&") and name.isdigit()) else [name]
             elif t == "<":
                 words.append(name)
         elif t and set(t) <= set("();<>|&\n"):
@@ -603,10 +609,12 @@ def document_hit(b: Boundary, path: str, look: Look) -> Hit | None:
     return None
 
 
-def output_hit(b: Boundary, path: str, look: Look) -> Hit | None:
+def output_hit(b: Boundary, path: str, look: Look, copies: bool = False) -> Hit | None:
+    """The lookup for a build output. With `copies`, also for the same output in another folder: its name and its content are the build's."""
     kept = os.path.join(b.store, "build") + os.sep
     for o in b.head["outputs"]:
-        if path != o["path"] and path != kept + o["name"]:
+        copied = copies and path.endswith(os.sep + o["name"])
+        if path != o["path"] and path != kept + o["name"] and not (copied and digest(path) == o["version"]):
             continue
         if path == o["path"] and not (o["stamp"] and stamp(path) == o["stamp"]) and digest(path) != o["version"]:
             return None                     # another build wrote over it
@@ -953,8 +961,79 @@ def decide(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> s
     return None
 
 
+FUNCTION = re.compile(r"^[A-Za-z_][^;=]*?\b(\w+)\s*\([^;]*$")
+
+
+def function_of(b: Boundary, text: list[str], found: Mapping[int, set[int]]) -> str | None:
+    """The function of the image a read is about: of those its lines are in, the one with most of what is searched, then with most lines.
+    A definition begins at the margin, and its body ends at one."""
+    inside: dict[str, list[set[int]]] = {}
+    for n, which in found.items():
+        for k in range(min(n, len(text)) - 1, -1, -1):
+            x = text[k]
+            m = FUNCTION.match(x)
+            if m and m[1].lower() in b.code:
+                inside.setdefault(b.code[m[1].lower()], []).append(which)
+            if m or (x.startswith("}") and k < n - 1):
+                break
+    return max(inside, key=lambda f: weight(inside[f]), default=None)
+
+
+def weight(found: Iterable[set[int]]) -> tuple[int, int]:
+    found = list(found)
+    return len(set().union(*found)), len(found)
+
+
+def telling(word: str) -> bool:
+    """Whether a word is a name of code and not a word of a sentence: `ucHeap`, `HAL_InitTick`."""
+    return len(word) > 3 and ("_" in word.strip("_") or re.search(r"[a-z][A-Z]", word) is not None)
+
+
+def shared(path: str, folders: Iterable[str]) -> int:
+    """How deep the folder is that a path has in common with the nearest of these."""
+    parts = Path(path).parts
+    return max((sum(1 for _ in itertools.takewhile(lambda x: x[0] == x[1], zip(parts, Path(f).parts))) for f in folders), default=0)
+
+
+def beside_build(b: Boundary, built: Mapping[str, str], path: str) -> bool:
+    """Whether a file that is no source of the image belongs to it all the same: a header beside its sources, or a file of its build."""
+    if path.lower().endswith(UNITS):
+        return False            # a source the image was not built from
+    folder = os.path.dirname(path)
+    near = {folder + os.sep, os.path.dirname(folder) + os.sep}
+    return any(folder == os.path.dirname(o["path"]) for o in b.head["outputs"]) or \
+        any(os.path.dirname(u) + os.sep in near or os.path.dirname(os.path.dirname(u)) + os.sep in near for u in built)
+
+
+def held_by(b: Boundary, built: Mapping[str, str], path: str, look: Look) -> str | None:
+    """The name, or the source, by which `code` holds what a read is after."""
+    under = [path] if path in built else [p for p in built if look.terms and p.startswith(path.rstrip(os.sep) + os.sep)]
+    if not under and not (look.terms and os.path.isfile(path) and beside_build(b, built, path)):
+        return None
+    named = [b.code[w.lower()] for t in look.terms for w in t if w.lower() in b.code and (under or telling(w))]
+    if named and (len(look.terms) == 1 or not under):
+        return named[0]
+    if not under or len(under) > FEW:
+        return named[0] if named else None
+    found: dict[str, tuple[list[str], dict[int, set[int]]]] = {}       # by source: its text, and which patterns each line has
+    for p in sorted(under):
+        text, lines = read_lines(p), {}
+        if look.terms:
+            for n, x in enumerate(text, 1):
+                if which := {i for i, t in enumerate(look.terms) if all(w in x for w in t)}:
+                    lines[n] = which
+        elif look.lines:
+            lines = {n: set() for n in range(look.lines[0], min(look.lines[1], len(text)) + 1)}
+        if lines or len(under) == 1:
+            found[p] = text, lines
+    if not found:
+        return named[0] if named else None
+    source = max(found, key=lambda p: weight(found[p][1].values()))
+    return function_of(b, *found[source]) or (named[0] if named else built[source])
+
+
 def hint(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
-    """What to tell an agent that reads a source of the build before it asked the atlas anything: the lookup that holds it. Once a session."""
+    """What to tell an agent that reads code of the build before it asked the atlas anything: the lookup that holds it. Once a session."""
     tool, cwd = str(event.get("tool_name") or ""), str(event.get("cwd") or repo)
     if tool not in ("Read", "Grep", "Bash"):
         return None
@@ -963,22 +1042,23 @@ def hint(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str
     if not looks or any(r["did"] in ("lookup", "denied", "hint") and r.get("agent") == session.agent for r in rows):
         return None
     edited = {f for r in rows if r["did"] == "edit" for f in r["files"]}
-    for b in boundaries_of(stores, repo, make=False):
-        built = {str(repo / u): u for u in b.units} if b.matched else {}
-        for look in looks:
-            for path in look.paths:
-                under = [path] if path in built else [p for p in built if look.terms and p.startswith(path.rstrip(os.sep) + os.sep)]
-                if not under or path in edited:
+    judged = [(b, {str(repo / u): u for u in b.units}) for b in boundaries_of(stores, repo, make=False) if b.matched]
+    for look in looks:
+        for path in look.paths:
+            if path in edited or not f"{path}{os.sep}".startswith(f"{repo}{os.sep}") or not os.path.exists(path):
+                continue
+            # a store a target: a name many images have is asked of the image whose sources are nearest to what is read
+            near = sorted(judged, key=lambda x: -shared(path, x[1])) if len(judged) > 1 else judged
+            for b, built in near:
+                name = held_by(b, built, path, look)
+                lookup = call_text("code", name) if name else getattr(output_hit(b, path, look, copies=True), "lookup", None)
+                if lookup is None:
                     continue
-                words = [w for t in look.terms for w in t]
-                named = [b.code[w.lower()] for w in words if w.lower() in b.code]
-                if not named and len(under) > 1:        # a folder: the source the words are in, if it is a folder of a few
-                    under = [p for p in sorted(under) if any(w in x for x in read_lines(p) for w in words)] if len(under) <= FEW else []
-                if not named and not under:
-                    continue
-                lookup = call_text("code", named[0] if named else built[under[0]])
+                if len(judged) > 1:
+                    lookup = f"{lookup[:-1]}, image={json.dumps(target_of(b.store))})"
                 session.add("hint", call=tool, target=path, lookup=lookup)
-                return f"embarch-atlas holds this source as the image was built from it: {lookup}. Its rows have the addresses to cite."
+                return (f"Before you answer, ask embarch-atlas {lookup}: it holds this as the image was built from it. "
+                        "What you read by hand has no address to cite; its rows do.")
     return None
 
 
@@ -1115,15 +1195,25 @@ def main(argv: list[str] | None = None) -> int:
 # ---------------------------------------------------------------- the verbs
 
 def cmd_boundary(args) -> int:
+    """The boundary of every target's store at the commit checked out: the hook judges by all of them."""
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+
     from . import common, project as pj
     atlas = common.atlas_dir(args.atlas_dir)
     repo = Path(args.repo) if args.repo else pj.fw_dir(atlas, pj.load_config(atlas))
-    picked = pick(atlas / STORES, repo)
-    if picked is None:
+    picked = [store for store, _ in picks(atlas / STORES, repo)]
+    if not picked:
         print("boundary: no store")
         return 2
-    head = write_boundary(picked[0], repo)
-    print(f"{picked[0].name}: " + (f"refused, so nothing is blocked: {head['refused']}" if head["refused"] else
+    with ThreadPoolExecutor(max(1, min(len(picked) - 1, os.cpu_count() or 1))) as pool:     # a process each beside this one
+        others = [pool.submit(subprocess.run, preparing(store, repo)[0], env=preparing(store, repo)[1], check=True) for store in picked[1:]]
+        heads = [write_boundary(picked[0], repo)]
+        for store, other in zip(picked[1:], others):
+            other.result()
+            heads.append(Boundary(store, True).head)
+    for store, head in zip(picked, heads):
+        print(f"{store.name}: " + (f"refused, so nothing is blocked: {head['refused']}" if head["refused"] else
                                    f"{len(head['files'])} binding sources, {len(head['documents'])} documents, {len(head['outputs'])} build outputs"))
     return 0
 
@@ -1145,7 +1235,7 @@ def cmd_bypass(args) -> int:
 
 
 def register(sub, groups) -> None:
-    p = sub.add_parser("boundary", help="make the hook's boundary of the store that answers now: what it may block, or why nothing is")
+    p = sub.add_parser("boundary", help="make the hook's boundary of each target's store that answers now: what it may block, or why nothing is")
     p.add_argument("--repo", help="the firmware checkout whose commit picks the store (default: the configured one)")
     p.set_defaults(func=cmd_boundary)
     h = sub.add_parser("hand-read-hook", help="the plugin's hook: reads one call on stdin and denies it once when a lookup answers it")
