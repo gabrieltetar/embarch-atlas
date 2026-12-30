@@ -11,7 +11,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple
 
 from . import store as st
-from . import firmwarechecks, straps
+from . import chipchecks, firmwarechecks, ordercheck, straps
 from .circuit import View, as_int, fitted, ohms, plain, tokens, view
 from .evaluation import absent_side, evaluation, named, not_run, side
 
@@ -373,7 +373,47 @@ def device_vs_fitted(name: str, c: View) -> Iterator[dict]:
                              not fitted(part) and not left_out(c, part), image["id"], [dev, rep, part])
 
 
+@rule("firmware-vs-ordered", "schematic-firmware", "a part the sheet fits and the ordered list does not, on a pin the firmware sets up")
+def firmware_vs_ordered(name: str, c: View) -> Iterator[dict]:
+    yield from ordercheck.firmware_vs_ordered(name, c, images, devices)
+
+
+@rule("peripheral-clock-vs-limit", "firmware-reference", "a clock CubeMX gives a peripheral, and the chip's limit of that clock")
+def peripheral_clock(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.peripheral_clock(name, c, images)
+
+
+@rule("sampling-vs-source", "schematic-firmware", "an ADC channel's sampling time, resistors on its pin, and the datasheet's table of the two")
+def sampling_vs_source(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.sampling_vs_source(name, c, images)
+
+
+@rule("value-vs-step", "firmware-reference", "a devicetree value of a device, and the step its part's datasheet gives that setting")
+def value_vs_step(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.value_vs_step(name, c, images, devices)
+
+
+@rule("comment-vs-level", "firmware-firmware", "a comment that names a level, on a line that writes a pin")
+def comment_vs_level(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.comment_vs_level(name, c, images)
+
+
+@rule("placed-and-discarded", "firmware-firmware", "an object the source gives a section of its own")
+def placed_and_discarded(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.placed_and_discarded(name, c, images)
+
+
 # ---------------------------------------------------------------- schematic, schematic
+
+@rule("supply-unconnected", "schematic-schematic", "a chip's supply pin on a net with no part but test points")
+def supply_unconnected(name: str, c: View) -> Iterator[dict]:
+    yield from chipchecks.supply_unconnected(name, c)
+
+
+@rule("ordered-leaves-open", "schematic-schematic", "a part the ordered list does not fit, that alone ties a pad to a rail")
+def ordered_leaves_open(name: str, c: View) -> Iterator[dict]:
+    yield from ordercheck.ordered_leaves_open(name, c)
+
 
 @rule("mate-vs-rail", "schematic-schematic", "a mated contact with a rail on both sides")
 def mate_vs_rail(name: str, c: View) -> Iterator[dict]:
@@ -511,6 +551,27 @@ def bus_speed(name: str, c: View) -> Iterator[dict]:
                     elif part["v"].get("type"):
                         why = f"what {subject} runs at is not held" if not q else f"no limit or timing record of {part['v']['type']} gives its clock's highest rate"
                         yield not_run(name, [speed["a"], part["a"]], why, image["id"], "frequency")
+        yield from undocumented(name, c, image, [u for _, u in speeds if held(u) and u["v"].get("quantity")])
+
+
+def undocumented(name: str, c: View, image: Mapping[str, Any], speeds: list[dict]) -> Iterator[dict]:
+    """The parts on a serial bus of the chip that no datasheet of the atlas is of, in one row beside the rates the firmware sets: a limit
+    nobody could look up is not a limit that is kept."""
+    found = {}
+    for pad in [p for p in c.pads_of.get(image["part"], []) if p["v"].get("net") and not c.is_rail(p["v"]["net"])] if speeds else ():
+        for far in c.trace(pad["v"]["net"]).pads:
+            part = c.facts[far["v"]["part"]]
+            pads = c.pads_of[part["a"]]
+            if part["a"] != image["part"] and not part["v"].get("type") and not part["v"].get("chip") and len(pads) > 5 and part["v"].get("mpn") \
+                    and c.names(far) & (BUS["SCK"] | BUS["SCL"]) and any(c.names(p) & (BUS["MISO"] | BUS["MOSI"] | BUS["SDA"]) for p in pads):
+                found[part["a"]] = part
+    if found:
+        by: dict[str, list[str]] = {}
+        for a, p in sorted(found.items()):
+            by.setdefault(p["v"]["mpn"], []).append(a.rpartition(":")[2])
+        rates = ", ".join(f"{u['v']['subject'].rpartition(':')[2]} {u['v']['quantity']['n']} {u['v']['quantity']['u']}" for u in speeds)
+        yield not_run(name, [*found, *(u["a"] for u in speeds)], f"no datasheet in the atlas of {'; '.join(f'{m} ({chr(44).join(r)})' for m, r in by.items())}: read there the "
+                      f"highest bus clock and what it depends on. The firmware sets {rates}", image["id"], "frequency")
 
 
 def clock_limits(c: View, part: Mapping[str, Any], bus: str) -> list[dict]:
@@ -558,6 +619,15 @@ def rail_vs_limit(name: str, c: View) -> Iterator[dict]:
                 yield evaluation(name, "voltage", [pad["a"]], [side(net, q), side(r.row, r.stated)], r.broken, None, [net, pad, part, claim, *r.rows])
 
 
+def family(doc: Mapping[str, Any], part: Mapping[str, Any]) -> set[str]:
+    """The names a driver may give a part whose datasheet is titled after another of its family: the head of the ordered number, up to its
+    last run of digits."""
+    numbers = {plain(x) for x in doc["v"].get("mpn") or []}
+    own = plain(part["v"].get("mpn"))
+    m = re.match(r"[A-Z]+\d{3,}", own) if any(own.startswith(x) or x.startswith(own) for x in numbers if own) else None
+    return {m[0]} if m else set()
+
+
 @rule("register-vs-datasheet", "firmware-reference", "a constant that names a register of a documented part")
 def register_vs_datasheet(name: str, c: View) -> Iterator[dict]:
     """`<PART>_REG_<NAME>` or `<PART>_<NAME>_ADDR` against the register of exactly that name. A constant that only looks like one, such as
@@ -567,11 +637,12 @@ def register_vs_datasheet(name: str, c: View) -> Iterator[dict]:
         kind = part["v"]["type"]
         doc = c.store.get(kind, c.config)
         stem = plain(doc["v"]["name"]) if held(doc) else ""
-        if len(stem) >= 4 and stem not in known and ("treg", kind) in c.shared.of:
+        if len(stem) >= 4 and ("treg", kind) in c.shared.of:
             regs: dict[str, list[dict]] = {}
             for f in c.shared.of[("treg", kind)]:
                 regs.setdefault(plain(f["v"]["name"]), []).append(f)
-            known[stem] = (doc, part, regs)
+            for name_of in {stem, *family(doc, part)}:
+                known.setdefault(name_of, (doc, part, regs))
     if not known:
         return
     stems = re.compile("^(" + "|".join(sorted(map(re.escape, known), key=len, reverse=True)) + r")_(.+)$")

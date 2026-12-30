@@ -5,7 +5,7 @@ import pytest
 
 import factstore_fixture as fx
 import serve_calls as sc
-from embarch_atlas.factstore import vocab
+from embarch_atlas.factstore import rules, vocab
 from embarch_atlas.serve import walks
 from test_serve_crossing import NETS, PAIRS, shifter
 
@@ -144,8 +144,10 @@ def test_every_finding_is_printed_by_findings_page_by_page(hull):
         assert page
         seen += page
     assert {tuple(x.split(" | ")[1].split(" ")[0].split("=")[::-1]) for x in seen} == {(rule, state) for rule, state, about in held if about}
-    assert {x for x in out.splitlines() if x.startswith("not run")} == {
-        "not run, nothing to judge: " + ", ".join(sorted(rule for rule, _, about in held if not about))}
+    idle = sorted({rule for rule, _, about in held if not about} - {rule for rule, _, about in held if about})
+    assert f'{len(idle)} of {len(rules.RULES)} checks had nothing to compare and say nothing either way: findings("not-run") tells what each lacks' in out
+    lacks = "".join(s.call("findings", {"scope": "not-run", "offset": n})[0] for n in range(0, 2 * len(rules.RULES), 12))
+    assert all(f"not-run={rule} why=nothing to judge: it needs " in lacks for rule in idle)
 
 
 def test_a_call_the_build_never_makes_is_absent_with_its_search(hull):

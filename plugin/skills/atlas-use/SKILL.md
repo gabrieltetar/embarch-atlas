@@ -6,11 +6,12 @@ description: How to use this firmware project's hardware atlas (the `embarch-atl
 # Using the hardware atlas
 
 Ask a lookup before you open the schematic, a datasheet, the devicetree, a build output or C source. Never answer from memory.
+**To review or look for mistakes**, call `findings`, then read the documents too: no finding is no pass. The reply names what it left out.
 
 - **What you did not look up, say so.** So also for a row that is `proposed`: nobody has confirmed it.
 - **Write no trust label.** Code computes it: cite the address of every row that states a part of your answer, and no other.
-- **A stale row** names the file that changed. Say so; the answer is current again after a build with the EmbArch build tool.
-- **Not covered**: say the atlas does not hold it, then read by hand. Never fill the gap with a guess.
+- **A stale row** names the file that changed. Say so; a build with the EmbArch build tool makes it current.
+- **Not covered**: say so, then read by hand. Never fill the gap with a guess.
 - **A finding is a candidate.** Give both its sides. Never change one side to match the other unless the engineer decides which is right.
 - **No lookups, or no store**: `/atlas-build` when the project has no atlas, else `embarch-atlas update`, which says what is missing.
 

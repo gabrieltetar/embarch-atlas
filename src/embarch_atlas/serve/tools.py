@@ -11,7 +11,7 @@ NAMES = {"anyOf": [TEXT, {"type": "array", "items": TEXT}]}
 INSTRUCTIONS = (
     "Ask here before you grep or read, firmware source included: schematic, chip, documents, and what each image configures. "
     "A row is address | value | cite | prov | fresh: cite the address of each row that states your answer, also one read by hand; "
-    "prov is how it is known. `in part` names the hop that failed, `not covered`: the store does not hold it. "
+    "prov is how it is known. `in part` names the hop that failed, `not covered`: not in the store. "
     "What one board does or measures, no document's limit or typical value answers: say unknown unless measured, "
     "then the limit."
 )
@@ -41,6 +41,6 @@ DEFINITIONS: list[dict] = [
      "inputSchema": schema({"text": TEXT, "plane": {"type": "string", "enum": ["silicon", "board", "binding", "code", "product", "knowledge"]}},
                            "text")},
     {"name": "findings",
-     "description": "Where design, schematic and firmware disagree: each finding with its two cited sides. `scope` is a part, net, node or rule.",
+     "description": "Rule mismatches with both cited sides, and what was not compared: read that by hand. `scope` is a part, net, node or rule.",
      "inputSchema": schema({"scope": TEXT})},
 ]

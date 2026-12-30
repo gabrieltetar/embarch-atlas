@@ -7,6 +7,7 @@ What is compared is the sheet as drawn: a rework or a variant that changes a par
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -25,6 +26,7 @@ SUFFIX = 4                  # letters and digits an order suffix has at most: TR
 STEM = 6
 PASSIVE = re.compile(r"(?:R|RN|RV|C|L|FB)\d")     # listed after the chips, connectors and the rest, whose faults matter most
 SMALL = re.compile(r"(?:R|RN|RV|C)\d")            # folded into one finding where there are many
+NO_CHIP = re.compile(r"(?:R|RN|RV|C|L|FB|F|D|LED|J|JP|P|CN|CON|X|Y|Q|S|SW|K|BT|TP|FID|MH|H|M)\d")
 NAMED = 12
 KINDS = {"mpn": "part number", "value": "value", "fitted": "fitted or not", "not-ordered": "drawn and not ordered", "not-drawn": "ordered and not drawn",
          FORM: "part number, in punctuation or an order suffix only"}
@@ -134,6 +136,15 @@ class Board:
         return sorted(out.values(), key=lambda d: (bool(PASSIVE.match(d.refs[0])), list(KINDS).index(d.kind), natural(d.refs[0])))
 
 
+def swapped(b: Board, real: list[Difference]) -> tuple[list[Difference], list[Difference]]:
+    """Chips the sheet draws and the order lacks beside chips the order has and the sheet lacks: one fault, two designs, and it reads as an
+    ordering slip when its halves stand apart. What is no chip is told by its reference or its few pads."""
+    pads = Counter(f["v"]["part"] for f in b.store.select(kind="pad", config=b.config, held=True))
+    chips = [d for d in real if not NO_CHIP.match(d.refs[0]) and all(pads[p["a"]] > 4 for p in d.parts)]
+    a, c = ([d for d in chips if d.kind == kind] for kind in ("not-ordered", "not-drawn"))
+    return (a, c) if a and c else ([], [])
+
+
 def folded(real: list[Difference]) -> list[Difference]:
     """The differences one finding counts instead of standing alone."""
     small = [d for d in real if SMALL.match(d.refs[0])]
@@ -179,6 +190,15 @@ def compare(store: st.Store, config: str) -> tuple[list[dict], list[dict]]:
         if many:
             evaluations.append(told(RULE, "ordered", [subject], held, whole, *counted(b, many), many, cause(b, whole)))
             real = [d for d in real if d not in many]
+        gone, extra = swapped(b, real)
+        one, two = ([e for d in ds for e in judged(b, d, config)] for ds in (gone, extra))
+        if one and two:
+            says = lambda ds: "; ".join(f"{', '.join(d.refs)} {d.a or d.b}" for d in ds)
+            e = evaluation(f"{RULE}-other-chips", "present", [x for e in (*one, *two) for x in e["subject"]],
+                           [side(gone[0].drawn[0], f"not ordered: {says(gone)}"), side(extra[0].lines[0], f"not drawn: {says(extra)}")],
+                           True, None, [f for d in (*gone, *extra) for f in [*d.drawn, *d.lines]])
+            evaluations.append({**e, "reason": "each has chips the other lacks: two designs"})
+            real = [d for d in real if d not in gone + extra]
         for d in real:
             evaluations += judged(b, d, config)
     return evaluations, skipped
