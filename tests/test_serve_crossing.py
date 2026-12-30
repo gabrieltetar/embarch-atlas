@@ -293,3 +293,31 @@ def test_a_side_reaches_through_one_series_part_and_never_onto_a_supply(tmp_path
     assert side == ["net:hull:REED_LV", "net:hull:REED_IN", "pad:hull:R3:1", "pad:hull:R3:2", "pad:hull:R4:2", "pad:hull:U7:1"]
     assert lb.label("pad:hull:R3:1 net:hull:REED_HV", records).label == "proposed"
     assert lb.label("net:hull:REED_IN net:hull:REED_LV", records).label == "deterministic"
+
+
+def by_name(out: str) -> list[str]:
+    return [x for x in out.splitlines() if x.startswith("by pin names alone")]
+
+
+# The pads of one side alternate with the other's in name, so the pad beside A3 is B2 and the pad across is B3.
+WEAVE = {"1": "A1", "2": "B2", "3": "A3", "4": "OE", "5": "GND", "6": "B1", "7": "A2", "8": "B3"}
+WOVEN = {"1": "REED_LV", "2": "GONG_HV", "3": "BELL_LV", "4": "RUNG_OE", "5": "GND", "6": "REED_HV", "7": "GONG_LV", "8": "BELL_HV"}
+
+
+@pytest.mark.parametrize("start, said", [("BELL_LV", "U7 pad 3 (A3) is numbered as pad 8 (B3)"), ("GONG_HV", "U7 pad 2 (B2) is numbered as pad 7 (A2)")])
+def test_a_stop_names_the_pad_of_the_same_channel_number_and_crosses_nothing(ask, start, said):
+    out = ask(shifter([], names=WEAVE, nets=WOVEN), start)
+    assert by_name(out) == [f"by pin names alone, no record: {said}"] and bare(out) == ["not crossed, no pairing record: U7"]
+    assert marked(out, "cross") == []
+
+
+@pytest.mark.parametrize("names, start", [
+    ({"1": "1A", "2": "1B", "3": "1Y", "4": "2A", "5": "2B", "6": "2Y"}, "REED_LV"),        # a gate: three series
+    ({"1": "A1", "2": "A2", "3": "B1", "4": "B3", "5": "GND"}, "REED_LV"),        # other numbers on the other side
+    ({"1": "A1", "2": "B1", "3": "GND", "4": "OE"}, "REED_LV"),        # one number is no series
+    ({"1": "A1", "2": "A2", "3": "B1", "4": "B2", "5": "B2"}, "REED_LV"),        # two pads of one name
+    ({"1": "OE", "2": "A1", "3": "A2", "4": "B1", "5": "B2"}, "REED_LV"),        # the pad has no number
+    ({"1": None, "2": None, "3": None}, "REED_LV")])
+def test_names_that_leave_more_than_one_reading_pair_nothing(ask, names, start):
+    out = ask(shifter([], names=names, nets={n: "REED_LV" if n == "1" else f"NET_{n}" for n in names}), start)
+    assert by_name(out) == [] and bare(out) == ["not crossed, no pairing record: U7"]

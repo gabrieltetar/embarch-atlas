@@ -30,8 +30,8 @@ NEW = {
     r"images: img:[^;]+; name one with image=$": "a page that stops short names the images it is about",
 }
 ALIKE = "what several images or several settings have alike is one row, which says so"
-GONE |= {r"use:\w+:\S+ \| ": ALIKE, r"more: \d+ rows, call again with offset=12$": ALIKE}
-NEW |= {r"more: \d+ rows, call again with offset=12$": ALIKE, r"also: ": "it fits on the page now", r"regop:loader:": "it fits on the page now", r"use:\w+:\S+ \| .* \[(also|same in) [^\]]+\] \| ": ALIKE}
+GONE |= {r"also: ": "the line says which board it answers for", r"use:\w+:\S+ \| ": ALIKE, r"more: \d+ rows, call again with offset=12$": ALIKE}
+NEW |= {r"more: \d+ rows, call again with offset=12$": ALIKE, r"also: ": "it is on every page, and says which board it answers for", r"regop:loader:": "it fits on the page now", r"use:\w+:\S+ \| .* \[(also|same in) [^\]]+\] \| ": ALIKE}
 RESHAPED = "findings"         # its lines were text; each is a row now, with an id, both cites, a provenance and a freshness
 REFUSED = {("about", "board")}        # an argument the lookup does not take: the old reply left it out and answered for every board
 FOOT_GONE = {r"unchecked: ": "every root by name, on every reply", r"next: about\(\"reg:": "the next call repeated this one", r"next: about\(\"lps22hb\"\)": "the next call repeated this one",

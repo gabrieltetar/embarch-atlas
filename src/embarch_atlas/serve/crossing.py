@@ -16,6 +16,7 @@ UNRECORDED_SHOWN = 3
 ENDPOINT = re.compile(r"(J|P|CN|CON|X|TP)\d", re.I)      # connectors and test points: no signal goes through one
 STOPS_SHOWN = 6
 WHEN_CHARS = 60
+CHANNEL = re.compile(r"(\D*)(\d+)(\D*)")       # a pin's name with one number in it: A3, 2Y, VCC4
 
 
 @dataclass
@@ -59,10 +60,12 @@ class Stop:
     rec: dict | None = None
     gap: bool = False       # the store holds a pair here and the walk could not follow it
     side: list[str] = field(default_factory=list)       # the net it stopped on and what lies on it (`side_of`), where no record pairs the pad
+    twin: dict | None = None        # the pad whose name has the same channel number, where no record pairs the pad (`twin_of`)
 
     def data(self, cites: Callable[[dict], list[dict]]) -> dict:
         end = end_of(self.pad)
-        return {"part": self.part["a"], "pad": end["pad"], "number": end["number"], "name": end["name"], "why": self.why,
+        twin = {"twin": {k: v for k, v in end_of(self.twin).items() if k != "net"}} if self.twin else {}
+        return {"part": self.part["a"], "pad": end["pad"], "number": end["number"], "name": end["name"], "why": self.why, **twin,
                 "record": self.rec["a"] if self.rec else None, "cites": cites(self.rec) if self.rec else [],
                 "prov": render.prov(self.rec) if self.rec else None}
 
@@ -172,6 +175,21 @@ def side_of(ix: Index, net: str, part: str) -> list[str]:
     return [*nets, *sorted({p["a"] for n in nets for p in on(n)})]
 
 
+def twin_of(pad: dict, pads: list[dict]) -> dict | None:
+    """The pad on the other side of a channel by the pins' names alone, where they leave one reading: the part's numbered names are two
+    series over the same numbers, as A1..A8 and B1..B8. A quad gate's 1A, 1B, 1Y are three and say nothing."""
+    series: dict[tuple[str, str], dict[int, list[dict]]] = {}
+    for p in pads:
+        if m := CHANNEL.fullmatch(norm(name_of(p))):
+            series.setdefault((m[1], m[3]), {}).setdefault(int(m[2]), []).append(p)
+    if len(series) != 2:
+        return None
+    one, other = series.values()
+    if len(one) < 2 or one.keys() != other.keys() or any(len(x) > 1 for x in (*one.values(), *other.values())):
+        return None
+    return next((b[n][0] for a, b in ((one, other), (other, one)) for n, x in a.items() if x[0]["a"] == pad["a"]), None)
+
+
 def goes_one_way(mine: End, other: End, pairs: list[list[End]]) -> bool:
     """Whether a condition on this pair says only if the signal passes, not where: over all the part's records each end has one partner."""
     def one_partner(end: End) -> bool:
@@ -235,7 +253,7 @@ def at(ix: Index, pad: dict, mated: bool) -> tuple[list[Crossing], list[Stop]]:
             out.append(c)
     if not (pairs or stops or mated or near_why or ENDPOINT.match(str(part["v"].get("ref")))):
         net = pad["v"]["net"]
-        stops.append(Stop(part, pad, "no pairing record", side=[] if not_followed(ix, net) else side_of(ix, net, part["a"])))
+        stops.append(Stop(part, pad, "no pairing record", twin=twin_of(pad, pads), side=[] if not_followed(ix, net) else side_of(ix, net, part["a"])))
     return out, stops
 
 
@@ -254,4 +272,7 @@ def lines(walked: list[Mapping[str, Any]]) -> list[str]:
         refs = [unesc(a.split(":", 1 if len(boards) > 1 else 2)[-1]) for a in bare]
         more = f" (+{len(refs) - UNRECORDED_SHOWN})" if len(refs) > UNRECORDED_SHOWN else ""
         out.append("not crossed, no pairing record: " + ", ".join(refs[:UNRECORDED_SHOWN]) + more)
+    twins = [s for s in stops if s.get("twin")]
+    out += [f"by pin names alone, no record: {unesc(s['part'].split(':', 2)[-1])} pad {s['number']}{bracketed(s['name'])} is numbered as pad "
+            f"{s['twin']['number']}{bracketed(s['twin']['name'])}" for s in twins[:UNRECORDED_SHOWN]]
     return out

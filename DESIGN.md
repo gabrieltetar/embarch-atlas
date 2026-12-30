@@ -4437,6 +4437,11 @@ engineer sees it, the agent does not, and it starts no turn.
   the wrong name was taken from the right row.
 - **A step of the answer's own.** An answer that cites two sides of a part the replies stopped at (`not crossed, no pairing record: U7`)
   paired the pads itself: its label is at most `proposed`, and the line names the part.
+- **A hint at the pair.** Where the part's numbered pin names are two series over the same numbers (A1..A8 and B1..B8), the reply adds the pad
+  of the same number: `by pin names alone, no record: U7 pad 3 (A3) is numbered as pad 8 (B3)`. It is no claim and no crossing: it joins no net
+  and lifts no label.
+- **A name on two boards.** The reply answers for one and says so on every page: `also: this is part:a:U1 only; the same name on another
+  board: part:b:U1`.
 - **A cite** is an address, a finding's printed id (`finding:0a1b2c3d`), a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
   line is only mentioned. In an answer that is a JSON object, every entry of `cites` counts, also one that reads as nothing, and so do the
   addresses in its other strings. Each member of a list or a range (`R11..R14`, `p8-9,16`, `lamp.c:14-20`) must have been printed.

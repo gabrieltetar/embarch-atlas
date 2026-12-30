@@ -900,6 +900,17 @@
                 ],
                 "description": "The pairing record that was not followed. null: none names the pad."
               },
+              "twin": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["pad", "number", "name"],
+                "properties": {
+                  "pad": {"type": "string", "pattern": "^[a-z]+:\\S+$"},
+                  "number": {"type": ["string", "integer", "null"]},
+                  "name": {"type": ["string", "null"]}
+                },
+                "description": "The pad whose name has the same channel number, where no record pairs this one. A reading of the names, not a fact: draw no edge."
+              },
               "cites": {
                 "type": "array",
                 "items": {

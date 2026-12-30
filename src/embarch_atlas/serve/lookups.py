@@ -27,6 +27,8 @@ STATEMENT_KINDS = ("assign", "regop", "call", "guard", "remark")
 FIRMWARE_KINDS = ("node", "prop", "sym", "dev", "rep", "idiom", "use", "unit", "symb", "const", "assign", "regop", "call", "remark", "guard", "link")
 ALSO_KINDS = ("part", "net", "pin", "pad", "node", "sym", "symb", "const", "reg", "field", "periph", "type", "dev", "treg", "clk", "irq",
               "unit", "chip", "board")
+BOARD_KINDS = ("part", "pad", "net")       # their address is kind:board:name
+ALSO_SHOWN = 4
 PLANES = ("silicon", "board", "binding", "code", "product", "knowledge")
 RELATED_ROWS = 24
 SEARCH_HITS = 200
@@ -140,9 +142,19 @@ def fw_guard(ix: Index, a: Answer) -> bool:
 
 
 def also(rows: list[dict], first: Mapping[str, Any], shown: Iterable[Any] = ()) -> str | None:
+    """The other facts the asked words name. It is a note and not a row, so every page of the answer prints it."""
     printed = {r["a"] for r in shown if isinstance(r, Mapping)}
-    rest = [f["a"] for f in rows if f["a"] != first["a"] and f["kind"] in ALSO_KINDS and f["a"] not in printed][:4]
-    return "also: " + ", ".join(rest) if rest else None
+    others = [f for f in rows if f["a"] != first["a"] and f["kind"] in ALSO_KINDS]
+    twins = [f["a"] for f in others if on_another_board(f["a"], first["a"])]
+    rest = [f["a"] for f in others if f["a"] not in twins and f["a"] not in printed]
+    said = [f"this is {first['a']} only; the same name on another board: {', '.join(twins[:ALSO_SHOWN])}"] if twins else []
+    said += [", ".join(rest[:ALSO_SHOWN])] if rest else []
+    return "also: " + "; ".join(said) if said else None
+
+
+def on_another_board(a: str, b: str) -> bool:
+    x, y = a.split(":", 2), b.split(":", 2)
+    return x[0] in BOARD_KINDS and len(x) == len(y) == 3 and (x[0], x[2]) == (y[0], y[2]) and x[1] != y[1]
 
 
 def add_walk(ix: Index, a: Answer, w: walks.Walk) -> None:
@@ -312,9 +324,12 @@ def net(ix: Index, net: str = "", board: str | None = None, image: str | None = 
         if cands:
             f = cands[0]
             if f["kind"] == "part":
-                return part(ix, [tail(f["a"]).split(":", 1)[1]], f["a"].split(":")[1], image)
-            a.rows.append(f)
-            add_walk(ix, a, walks.signal(ix, f, image))
+                a = part(ix, [tail(f["a"]).split(":", 1)[1]], f["a"].split(":")[1], image)
+            else:
+                a.rows.append(f)
+                add_walk(ix, a, walks.signal(ix, f, image))
+            note = also(cands, f, a.rows)
+            a.notes += [note] if note else []
             return a
         hits = [f for f in ix.by_kind("net") if name.lower() in str(f["v"].get("name", "")).lower()]
         if hits:
@@ -789,7 +804,7 @@ def about(ix: Index, thing: str = "", via: str | None = None, image: str | None 
         add_relations(ix, a, f, image)
     note = also(cands, f, a.rows)
     if note:
-        a.rows.append(note)
+        a.notes.append(note)
     if a.next is None:
         dw = walks.default_walk(ix, f)
         a.next = f'about("{f["a"]}", via="{dw}")' if dw in walks.WALK_NAMES and not via else f'findings("{f["a"]}")'

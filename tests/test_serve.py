@@ -117,6 +117,23 @@ def test_rows_are_capped_and_paged_by_offset(tmp_path):
     assert rows_of(second)[0] not in rows_of(first)
 
 
+@pytest.mark.parametrize("tool, args", [("about", {"thing": "U1"}), ("net", {"net": "U1"}), ("about", {"thing": "U1", "via": "power"})])
+def test_a_reference_on_two_boards_says_so_on_every_page(tmp_path, tool, args):
+    repo, stores, _ = make(tmp_path)
+    s = srv(repo, stores, rows=2)
+    said = "also: this is part:hull:U1 only; the same name on another board: part:mast:U1"
+    first, _ = s.call(tool, args)
+    assert said in first and first.splitlines()[0].startswith("part:hull:U1 | ")
+    second, _ = s.call(tool, {**args, "offset": 2})
+    assert said in second
+
+
+@pytest.mark.parametrize("thing", ["part:hull:U1", "mast:U1", "R7"])
+def test_a_reference_that_names_one_part_has_no_such_line(tmp_path, thing):
+    repo, stores, _ = make(tmp_path)
+    assert "on another board" not in srv(repo, stores).call("about", {"thing": thing})[0]
+
+
 def test_freshness_marks_an_edited_file_stale(tmp_path):
     repo, stores, _ = make(tmp_path)
     s = srv(repo, stores)
