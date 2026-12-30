@@ -147,6 +147,16 @@ def test_the_hook_judges_by_the_boundary_of_every_target(two):
     assert [b.store for b in steer.boundaries_of(folder(two), two["fw"])] == [second, first]
 
 
+def test_the_boundary_verb_makes_the_one_of_every_target(two, capsys):
+    from embarch_atlas.cli import main
+    stores = both(two)
+    for store in stores:
+        (store / steer.BOUNDARY).unlink(missing_ok=True)
+    assert main(["--atlas-dir", str(two["atlas"]), "boundary", "--repo", str(two["fw"])]) == 0
+    assert all((s / steer.BOUNDARY).is_file() for s in stores) and all(s.name in capsys.readouterr().out for s in stores[:1])
+    assert len(list(steer.boundaries_of(folder(two), two["fw"], make=False))) == 2
+
+
 def test_a_long_reply_over_several_images_names_them_so_that_one_can_be_asked_for(two):
     both(two)
     s = server.Server(folder(two), two["fw"], rows=1)

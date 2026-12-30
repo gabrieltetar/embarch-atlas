@@ -173,6 +173,97 @@ def test_no_hint_where_it_would_not_help(site):
     assert steer.hook(json.dumps(site.event(READ, "s2", file_path=sf.BEACON))) == ""
 
 
+def boundary_of(code=(), units=("app/src/pump.c",), outputs=(), store="states/product@0"):
+    b = object.__new__(steer.Boundary)
+    b.__dict__.update(store=Path(store), matched=True, code={n.lower(): n for n in code}, units=list(units), args=[], names={}, props={},
+                      head={"outputs": list(outputs), "files": {}, "documents": [], "refused": None})
+    return b
+
+
+PUMP = """#include "pump.h"
+static int speed;
+void PUMP_Stop(void);
+
+void PUMP_Init(void)
+{
+  hpump.Init.Prescaler = 32;
+  hpump.Init.Reload = PUMP_RELOAD;
+  if (PUMP_Start(&hpump) != OK)
+  {
+    fail();
+  }
+}
+
+int main(void)
+{
+  PUMP_Init();
+  hpump.Init.Prescaler = 1;
+}
+"""
+
+
+@pytest.fixture()
+def pump(tmp_path):
+    for rel, text in {"app/src/pump.c": PUMP, "app/src/other.c": "int Prescaler;\n", "app/src/unbuilt.c": PUMP, "app/inc/pump.h": "#define PUMP_RELOAD 9\n",
+                      "app/out/app.map": " .bss.pumpHeap 0x1000\n", "app/readme.txt": "pumpHeap and main\n", "far/away/notes.h": "PUMP_RELOAD\n"}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    return tmp_path
+
+
+@pytest.mark.parametrize("command,name", [
+    ("grep -n 'Prescaler\\|Reload\\|TIMEOUT' app/src/pump.c", "PUMP_Init"),       # no name held: the function that has most of it
+    ("grep -rn 'Prescaler|Reload|PUMP_RELOAD' app/src", "PUMP_Init"),             # of a folder, the source that has most of it
+    ("sed -n 16,19p app/src/pump.c", "main"),
+    ("sed -n 1,3p app/src/pump.c", "app/src/pump.c"),                           # no function there: the source
+    ("cat app/src/pump.c", "app/src/pump.c"),
+    ("grep -n PUMP_RELOAD app/src/pump.c", "PUMP_RELOAD"),                       # one name asked for: that name
+    ("grep -n PUMP_RELOAD app/inc/pump.h", "PUMP_RELOAD"),                       # a header beside the sources
+    ("grep -n 'heap_\\|pumpHeap' app/out/app.map", "pumpHeap"),                   # a file of the build
+    ("grep -n main app/out/app.map", None),                                     # a word of any sentence is no name
+    ("grep -n PUMP_RELOAD app/src/unbuilt.c", None),                            # not in the image
+    ("grep -n PUMP_RELOAD far/away/notes.h", None),                             # of another project
+    ("cat app/inc/pump.h", None),
+])
+def test_the_hint_names_the_code_a_read_is_after(pump, command, name):
+    b = boundary_of(["PUMP_Init", "main", "PUMP_RELOAD", "pumpHeap"], outputs=[{"path": str(pump / "app/out/app.elf"), "name": "app.elf"}])
+    looks, _ = steer.looks_of("Bash", {"command": command}, str(pump))
+    built = {str(pump / "app/src/pump.c"): "app/src/pump.c", str(pump / "app/src/other.c"): "app/src/other.c"}
+    assert next((n for x in looks for p in x.paths if (n := steer.held_by(b, built, p, x))), None) == name
+
+
+def test_the_hint_of_several_images_names_the_nearest(pump, monkeypatch):
+    for rel in ("one/src/main.c", "two/src/main.c"):
+        (pump / rel).parent.mkdir(parents=True)
+        (pump / rel).write_text("int main(void)\n{\n  start(7);\n}\n")
+    (pump / "two/inc").mkdir()
+    (pump / "two/inc/main.h").write_text("#define START_RATE 7\n")
+    images = [boundary_of(["main", "START_RATE"], [f"{n}/src/main.c"], store=f"states/{n}@{'0' * 12}") for n in ("one", "two")]
+    monkeypatch.setattr(steer, "boundaries_of", lambda *a, **k: iter(images))
+
+    def ask(session, path, pattern):
+        event = {"tool_name": GREP, "session_id": session, "cwd": str(pump), "tool_input": {"pattern": pattern, "path": path}}
+        return steer.hint(event, pump / "atlas", pump, pump / "atlas/states")
+    assert 'code("main", image="two")' in ask("a", "two/src/main.c", "start|rate")
+    assert 'code("START_RATE", image="two")' in ask("b", "two/inc/main.h", "START_RATE")
+    assert ask("b", "one/src/main.c", "start|rate") is None                      # once a session
+
+
+def test_a_copy_of_the_build_is_hinted_and_never_denied(site):
+    copy = site.fw / "build-kept" / "zephyr" / ".config"
+    copy.parent.mkdir(parents=True)
+    shutil.copy(site.fw / sf.OUT_CONF, copy)
+    out = json.loads(steer.hook(json.dumps(site.event(SHELL, command="grep -n BEACON_PERIOD_MS build-kept/zephyr/.config"))))["hookSpecificOutput"]
+    assert "permissionDecision" not in out and "BEACON_PERIOD_MS" in out["additionalContext"] and site.did() == ["hint"]
+    copy.write_text("CONFIG_BEACON_PERIOD_MS=1\n")                              # another build's
+    assert steer.hook(json.dumps(site.event(SHELL, "s2", command="grep -n BEACON_PERIOD_MS build-kept/zephyr/.config"))) == ""
+
+
+def test_output_thrown_away_is_no_edit():
+    command = "grep -c x a.c 2>/dev/null; make 2>&1 | tail -3; echo y > b.txt"
+    assert steer.shell_looks(command, "/w")[1] == ["/w/b.txt"]
+
+
 @pytest.mark.parametrize("edit", [
     (("Edit", {"file_path": sf.CONF})),
     ((SHELL, {"command": f"sed -i s/500/250/ {sf.CONF}"})),
