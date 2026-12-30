@@ -17,8 +17,11 @@ TEXT_CHARS = 420
 NAMED = 8
 SHOWN = 8                      # of a document's contradictions, for a part that is of its type
 CHIP_PADS = 5
+NOTES_SHOWN = 10               # of a sheet's notes, those about the thing asked for first
+NOTES_BESIDE = 6               # with a chip's pads
 SHEETS = 4                     # pages named of one drawing
 DISAGREES = re.compile(r"\b(disagree|contradict|conflict|inconsisten)", re.I)
+FIGURE = re.compile(r"(?<![\w.])\d[\d.,]*\s?(?:[pnuµmkMG]?(?:V|A|W|F|H|Hz|Ω|s)\b|%|[Oo]hms?\b|°|C\b)")
 UNIT = re.compile(r"\.\d+$")               # one of the same circuits a sheet repeats
 NO_CHIP = re.compile(r"(?:J|JP|P|CN|CON|X|K|S|SW|TP|H|MH|R|C|L)\w*\d")
 WORDS = re.compile(r"[a-z]{3,}|\d+[a-z]+", re.I)
@@ -150,15 +153,46 @@ def represented(ix: Index, a: str) -> list[str]:
 
 
 def unread_sheets(ix: Index, targets: Iterable[str]) -> str:
-    """Those of the pages that no note of the atlas was read from, as file and page: a translation takes parts and nets off every sheet, and
-    the words written beside them off some."""
+    """Those of the pages whose notes nobody read, as file and page. A board translated with `sheetnotes` had every sheet read; of another
+    one, the pages some note is cited from."""
     read = {(c["src"], c.get("page")) for n in ix.by_kind("note") for c in n.get("cites") or []}
+    whole = {src for s in ix.state.stores for row in s.manifest.get("coverage") or [] if row["kind"] == "note" for src in row["sources"]}
     by: dict[str, list] = {}
     for c in sheets_of(ix, targets):
-        if (c["src"], c["page"]) not in read:
+        if c["src"] not in whole and (c["src"], c["page"]) not in read:
             by.setdefault(document(ix, c["src"]), []).append(c["page"])
     return ", ".join(f"{name} " + " ".join(f"p{n}" for n in got[:SHEETS]) + (f" (+{len(got) - SHEETS} pages)" if len(got) > SHEETS else "")
                      for name, got in by.items())
+
+
+def notes_about(ix: Index, targets: Iterable[str]) -> list[dict]:
+    """The notes printed beside the things asked for, or that name them, those that state a figure first: it can be checked."""
+    found = {n["a"]: n for t in sorted(targets) for n in ix.referrers(t, "about", "note") if n["status"] == "held"}
+    return sorted(found.values(), key=figures_first)
+
+
+def figures_first(n: Mapping[str, Any]) -> tuple:
+    return not FIGURE.search(n["v"]["text"]), n["cites"][0].get("page") or 0, n["a"]
+
+
+def sheet_notes(ix: Index, targets: set[str]) -> list[str | dict]:
+    """What the sheets a chip is drawn on say in words: its own notes first, then the others of the sheet, since a note's place is all that
+    ties it to a chip. No rule reads them, so the reader holds each against the datasheet and the parts drawn. A small part's are in its
+    relations."""
+    drawn = set(targets)
+    for t in targets:
+        drawn |= {p["a"] for p in ix.referrers(t, "type", "part")} | set(represented(ix, t) if st.kind_of(t) in ("node", "dev") else ())
+    chips = [t for t in sorted(x for x in drawn if x and st.kind_of(x) == "part") if (p := ix.state.get(t)) and is_chip(ix, p)]
+    own = notes_about(ix, chips)
+    pages_on = {(c["src"], c["page"]) for c in sheets_of(ix, chips)}
+    seen = {n["a"] for n in own}
+    rest = sorted((n for n in ix.by_kind("note") if n["a"] not in seen and render.SHEET_NOTE in n["a"] and any((c["src"], c.get("page")) in pages_on for c in n["cites"])),
+                  key=figures_first)
+    found = own + rest
+    if not found:
+        return []
+    more = f", {NOTES_SHOWN} of {len(found)}" if len(found) > NOTES_SHOWN else ""
+    return [f"written on its sheet, which no rule compared: hold each figure against the datasheet and the parts drawn{more}:", *found[:NOTES_SHOWN]]
 
 
 def document(ix: Index, src: str) -> str:
@@ -166,9 +200,13 @@ def document(ix: Index, src: str) -> str:
     return Path(str(path or src)).name
 
 
+def is_chip(ix: Index, part: Mapping[str, Any]) -> bool:
+    return not NO_CHIP.fullmatch(str(part["v"].get("ref"))) and len(ix.referrers(part["a"], "part", "pad")) >= CHIP_PADS
+
+
 def beside(ix: Index, part: Mapping[str, Any]) -> str | None:
     """What the atlas does not hold of a chip, said where the chip is looked up: a list of its pads reads as all there is."""
-    if NO_CHIP.fullmatch(str(part["v"].get("ref"))) or len(ix.referrers(part["a"], "part", "pad")) < CHIP_PADS:
+    if not is_chip(ix, part):
         return None
     v, sheet = part["v"], unread_sheets(ix, [part["a"]])
     lacks = [] if v.get("type") or v.get("chip") or v.get("fitted") is False else [f"the datasheet of {v.get('mpn') or v.get('text') or v['ref']}, with its limits, timing and modes"]

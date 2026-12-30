@@ -156,7 +156,7 @@ def findings(ix: Index, scope: str | None = None, image: str | None = None) -> A
     if on_a_thing(s):
         texts, notes = byhand.contradictions(ix, s, targets)
         last = next((i for i, r in enumerate(a.rows) if isinstance(r, Mapping) and r["state"] == "not-run"), len(a.rows))
-        a.rows[last:last] = texts           # before what could not be judged
+        a.rows[last:last] = texts + (byhand.sheet_notes(ix, targets) if s else [])          # before what could not be judged
         a.notes += notes + byhand.left_to_read(ix, s, targets, any(r["state"] == "raised" for r in made))
     if not s:
         a.notes += [f"an old translation, read before trusting its pads: {line}" for line in old_boards(ix.state.primary)]

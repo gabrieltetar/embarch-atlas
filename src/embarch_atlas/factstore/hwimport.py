@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from .. import answers, boardfiles, bomfile, hw, interfaces, overlay
+from .. import answers, boardfiles, bomfile, hw, interfaces, overlay, sheetnotes
 from . import formats, hwaccount, hwbom, hwconfigs, hwproduct, ordered, padlook, settled
 from . import store as st
 from .ledger import Ledger, code_hash, file_hash
@@ -931,6 +931,7 @@ class Importer:
                 self.leave("board", source, f"pins.{ref}.{number}", "pins (a pin the netlist does not draw)")
         self.net_roles(b)
         self.import_board_notes(b, label, rev, schematic)
+        self.import_sheet_notes(b, label, rev, schematic)
         self.product.groups(self.L, b, label, rev)
         hwbom.bring(self, b, label, rev, bare.get("components") or {})
         for kind, records in (("part", len(components)), ("pad", sum(len(c.get("pins") or {}) for c in components.values())),
@@ -984,6 +985,25 @@ class Importer:
             self.L.fact(f"note:{b}:{st.esc(str(rec.get('id')))}", {"text": rec["text"], "about": [a for a in about if self.L.get(a)]},
                         cites_of(schematic, rec), prov, deps=[schematic, tr], imported={"src": tr, "key": str(rec.get("id"))},
                         basis=basis_of(rec, prov))
+
+    def import_sheet_notes(self, b: str, label: str, rev: str, schematic: str) -> None:
+        """The notes a script read off every sheet, as printed. Coverage says that a sheet without one has none; a picture pasted on a
+        sheet is a note too, that its words were not read."""
+        path = self.board_file(label, sheetnotes.FILE, rev)
+        if not path.is_file():
+            return
+        doc, tr = self.json(path), self.translation("atlas", self.atlas, self.rel(path), "records", [schematic])
+        deps, held = [schematic, tr], 0
+        for page, sheet in sorted((doc.get("pages") or {}).items(), key=lambda x: int(x[0])):
+            for n in sheet["notes"]:
+                about = [f"part:{b}:{st.esc(r)}" for r in n["parts"]] + [f"net:{b}:{st.esc(x)}" for x in n["nets"]]
+                self.L.fact(f"note:{b}:sheet.{n['id']}", {"text": n["text"], "about": [a for a in about if self.L.get(a)]},
+                            [{"src": schematic, "page": int(page)}], "deterministic", deps=deps, imported={"src": tr, "key": n["id"]})
+                held += 1
+            if sheet["pictures"]:
+                self.L.fact(f"note:{b}:sheet.p{page}.pictures", {"text": f"{sheet['pictures']} picture(s) pasted on this sheet: the words in them were not read"},
+                            [{"src": schematic, "page": int(page)}], "deterministic", deps=deps, imported={"src": tr, "key": f"p{page}.pictures"})
+        self.L.cover("note", f"board:{b}", deps, held)
 
     def import_part(self, b: str, label: str, rev: str, ref: str, comp: Mapping[str, Any], schematic: str, tr: str, is_mcu: bool,
                     names: Mapping[tuple[str, str], tuple[str, dict]], bom: Mapping[str, tuple[str, dict]], bare: Mapping[str, Any]) -> None:

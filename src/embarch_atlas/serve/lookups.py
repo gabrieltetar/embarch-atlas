@@ -218,6 +218,8 @@ def part_rows(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
         a.rows.append(ix.state.get(t))
     if gaps := byhand.beside(ix, part):
         a.rows.append(gaps)
+    if byhand.is_chip(ix, part):        # a small part's notes are in its relations
+        a.rows += byhand.notes_about(ix, [part["a"]])[:byhand.NOTES_BESIDE]
     pads = walks.pads_of_part(ix, part["a"])
     a.rows += pads
     a.rows += list({tp["a"]: tp for p in pads if (tp := walks.tpin_for(ix, p))}.values())       # each with its own page and provenance

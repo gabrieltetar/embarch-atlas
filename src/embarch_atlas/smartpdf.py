@@ -52,7 +52,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import bomvals, common, pinnames, project
+from . import bomvals, common, pinnames, project, sheetnotes
 
 METHOD = "smartpdf-outline"
 SECTIONS = ("Components", "Nets", "Ports")
@@ -72,7 +72,7 @@ TEXT_LAYER = "text-layer"  # name_source of a pad name paired from rotated or of
 PAD_NUMBER_REACH = 20.0  # pt (|dx|+|dy|) from a pad's anchor where its printed number is looked for
 MIN_NAMED_PINS = 3       # parts with fewer pins get no pin names (their text is values, not names)
 DESIGNATOR_REACH = 40.0
-TRANSLATOR_CODE = ("bomvals.py", "geom.py", "pinnames.py", "smartpdf.py")  # with PyMuPDF, what decides a netlist
+TRANSLATOR_CODE = ("bomvals.py", "geom.py", "pinnames.py", "sheetnotes.py", "smartpdf.py")  # with PyMuPDF, what decides a netlist
 NO_GEOMETRY = "without-geometry"      # the translator of a netlist nothing checked against the drawing
 PRINTED_DNI_WORDS = {"dnf", "dnp", "dni"}
 BIG_NET = 40             # nets.md lists only 3+-pin parts' pins for nets at least this big
@@ -1419,6 +1419,7 @@ def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str 
     nl, bom, geo = parse_all(pdf, board, name or rel or str(Path(pdf).resolve()), geometry)
     from . import library
     library.keep_copy(atlas_dir, pdf)       # the file this netlist was read from, kept under its sha256
+    notes = sheetnotes.read(pdf, nl, bom, geo)
     out = revision_folder(atlas_dir, board, rev, pdf, nl)
     pinnames.apply(nl, pinnames.load(out / pinnames.OVERLAY))   # the engineer's names stay in effect across a re-run
     common.write_json(out / "netlist.json", nl)
@@ -1427,6 +1428,7 @@ def run(atlas_dir: Path, pdf: Path, board: str, geometry: bool = True, rev: str 
         common.write_json(out / "geometry.json", geo)
     else:
         (out / "geometry.json").unlink(missing_ok=True)  # never leave a trace of an older run beside this netlist
+    common.write_json(out / sheetnotes.FILE, notes)
     common.write_text(out / "nets.md", render_nets_md(nl))
     common.write_text(out / "parts.md", render_parts_md(nl, bom))
     common.write_text(out / "issues.md", render_issues_md(nl))

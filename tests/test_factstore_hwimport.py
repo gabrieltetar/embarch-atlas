@@ -755,6 +755,19 @@ def test_translated_notes_become_note_facts_on_their_board_or_statements_when_no
     assert fact(store, "says:qx7781:qx7781.note.loose")["v"]["text"] == "Bypass VDD close to the pin"
 
 
+def test_the_notes_a_script_read_off_the_sheets_are_facts_and_cover_the_board(tmp_path):
+    t = tl.make(tmp_path)
+    note = {"id": "p2.0badcafe", "text": "The pump is limited to about 3.1 A", "at": [1, 2, 3, 4], "parts": ["R1", "R404"], "nets": []}
+    tl.put(t["atlas"] / "boards" / "Top" / "sheet_notes.json", {"board": "Top", "pages": {"2": {"notes": [note], "pictures": 0}, "3": {"notes": [], "pictures": 2}}})
+    store = readers.build(t["roots"], t["request"], tmp_path / "store")
+    assert st.check(store) == []
+    held = fact(store, "note:top:sheet.p2.0badcafe")
+    assert held["v"] == {"text": "The pump is limited to about 3.1 A", "about": ["part:top:R1"]} and held["prov"] == "deterministic"
+    assert held["cites"] == [{"src": "src:doc:top.schematic", "page": 2}]
+    assert "2 picture(s)" in fact(store, "note:top:sheet.p3.pictures")["v"]["text"]
+    assert store.covered("note", "board:top")
+
+
 def test_notes_from_a_notes_file_a_spreadsheet_and_a_boards_own_schematic_take_their_location_and_make_no_type(tmp_path):
     t = tl.make(tmp_path)
     notes = t["atlas"] / "docs" / "kelp-notes@norev"

@@ -41,6 +41,9 @@ def kv(v: Mapping[str, Any], keys: list[str] | None = None, drop: set[str] = DRO
     return " ".join(f"{k}={short(v[k])}" for k in keys if k in v and v[k] not in (None, [], {}, ""))
 
 
+SHEET_NOTE = ":sheet.p"         # a note as printed on a sheet, not one a reader summed up
+
+
 def value(f: Mapping[str, Any]) -> str:
     v = f.get("v") or {}
     k = f["kind"]
@@ -113,6 +116,8 @@ def value(f: Mapping[str, Any]) -> str:
         out = f"{v.get('cmp')}: {short(v.get('why') or '', 200)}"
     elif k == "finding":
         return " ".join(f"{x}={short(v[x], WHY_CHARS if x == 'why' else SHORT_CHARS)}" for x in v if x not in DROP_KEYS and v[x] not in (None, [], {}, ""))
+    elif k == "note" and SHEET_NOTE in f["a"]:
+        out = v["text"]
     else:
         out = kv(v)
     out = " ".join(out.split())

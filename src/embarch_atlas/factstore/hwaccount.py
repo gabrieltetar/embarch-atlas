@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 
 from .. import answers as an
-from .. import boardfiles, hw, hwissues, measured, waivers
+from .. import boardfiles, hw, hwissues, measured, sheetnotes, waivers
 from . import hwproduct
 
 if TYPE_CHECKING:
@@ -72,6 +72,9 @@ def records(imp: "Importer") -> Iterator[tuple[str, str]]:
                     yield f"{at}/pin_names.json", f"pins.{ref}.{number}"
             for rec in read_records(folder / NOTES) if (folder / NOTES).is_file() else []:
                 yield f"{at}/{NOTES}", str(rec.get("id"))
+            for page, sheet in (_doc(imp, folder / sheetnotes.FILE).get("pages") or {}).items():
+                for key in [n["id"] for n in sheet["notes"]] + ([f"p{page}.pictures"] if sheet["pictures"] else []):
+                    yield f"{at}/{sheetnotes.FILE}", key
             for g in _doc(imp, folder / hwproduct.GROUPS).get("groups") or []:
                 yield f"{at}/{hwproduct.GROUPS}", g["id"]
             for ref in _doc(imp, folder / "roles.json").get("roles") or {}:

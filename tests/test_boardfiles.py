@@ -77,6 +77,7 @@ def test_the_schematic_verb_writes_a_new_revision_into_its_own_folder(tmp_path, 
     nl_b["source"] = {"file": "main-b.pdf", "sha256": "b" * 64}
     nl_b.setdefault("issues", [])
     monkeypatch.setattr(smartpdf, "parse_all", lambda pdf, board, rel, geometry: (json.loads(json.dumps(nl_b)), bom_b, None))
+    monkeypatch.setattr("embarch_atlas.sheetnotes.read", lambda *a: {"pages": {}})
     monkeypatch.setattr("embarch_atlas.library.keep_copy", lambda *a, **k: None)
     for name in ("render_nets_md", "render_parts_md", "render_issues_md"):
         monkeypatch.setattr(smartpdf, name, lambda *a: "rendered")

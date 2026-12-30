@@ -9,6 +9,7 @@ import factstore_fixture as fx
 import serve_calls as sc
 from embarch_atlas.factstore import formats, waivers
 from embarch_atlas.factstore import store as st
+from embarch_atlas.serve import byhand
 
 SAID = {"by": "Ada", "on": "2031-05-06", "text": "the sheet is right, order 330"}
 R7 = "bom-vs-schematic:value|{}|part:hull:R7"
@@ -153,6 +154,32 @@ def test_a_thing_with_no_finding_names_the_sheets_whose_notes_nobody_read(tmp_pa
     assert "(the atlas holds none of hull-schematic-A.pdf p6), " in said("U80") and "p6), " in said("pad:hull:U80:1")
     assert "(the atlas holds none of hull-schematic-A.pdf p6 p7 p8 p9 (+2 pages)), " in said("qx77")
     assert "the notes on the sheet, the ordered list" in said("U90")       # a note was read from page 3
+
+
+def printed(n: int, page: int, text: str, *about: str) -> dict:
+    return fx.fact(f"note:hull:sheet.p{page}.{n:08x}", {"text": text, "about": list(about)}, [{"src": "src:doc:hull-schematic-a", "page": page}])
+
+
+def test_the_notes_of_a_chips_sheet_are_printed_with_its_findings_its_own_first(tmp_path):
+    notes = [printed(1, 6, "Bus pull-ups are on the other board"), printed(9, 6, "The limit is about 3.1 A", "part:hull:U77"), printed(2, 7, "Nothing of this sheet")]
+    where = sc.make(tmp_path, [*chip("U77", 6), *chip("R77", 6, 2), *notes])
+    out = sc.t6(*where).call("findings", {"scope": "U77"})[0]
+    assert "written on its sheet, which no rule compared" in out
+    assert out.index("The limit is about 3.1 A") < out.index("Bus pull-ups are on") and "Nothing of this sheet" not in out
+    assert "written on its sheet" not in sc.t6(*where).call("findings", {"scope": "R77"})[0]
+    assert "The limit is about 3.1 A" in sc.t6(*where).call("about", {"thing": "U77"})[0]
+
+
+def test_only_so_many_notes_of_a_sheet_are_printed_and_the_rest_is_counted(tmp_path):
+    where = sc.make(tmp_path, [*chip("U77", 6), *(printed(n, 6, f"Note number {n} of the sheet") for n in range(20))])
+    server = sc.t6(*where)
+    assert ", 10 of 20:" in server.call("findings", {"scope": "U77"})[0]
+    assert len(byhand.sheet_notes(server.view()[1], {"part:hull:U77"})) == 11
+
+
+def test_a_note_that_states_a_figure_comes_before_one_that_does_not(tmp_path):
+    where = sc.make(tmp_path, [*chip("U77", 6), printed(1, 6, "Bidirectional switch 2", "part:hull:U77"), printed(2, 6, "The limit is about 3.1 A", "part:hull:U77")])
+    assert [n["v"]["text"][:3] for n in byhand.notes_about(sc.t6(*where).view()[1], {"part:hull:U77"})] == ["The", "Bid"]
 
 
 def test_a_reason_is_printed_whole(hull, monkeypatch):

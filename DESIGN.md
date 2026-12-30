@@ -126,6 +126,7 @@ boards/<label>/                 schematic analysis, one per board PDF
   nets.md, parts.md             compact line formats for the LLM
   issues.md                     the extractor's issues, one per line with its kind, net, sheet and page (`-` where a kind has none); MAP.md links it
   geometry.json                 the geometric cross-check of the netlist (rung 3), per sheet and pin
+  sheet_notes.json              the notes printed on every sheet, as printed, with the parts each names or stands beside ("The hardware import")
   roles.json                    part roles by rule, derived and regenerated ("The map contract")
   groups.json                   circuit groups: engineer-owned, merged on rebuild, never overwritten ("The map contract")
 boards/system.json              board instances + interfaces (engineer-declared, with machine scores);
@@ -1638,7 +1639,7 @@ An atlas id is `<target>@<commit12>`.
 | `inventory` | `inventory` | manifest + per-page hashes + diff vs last |
 | `cad <project dir \| .PrjPcb> [--rev <commit>] [--variant <name>] [--json]` | `cad` | reads an Altium project's `.SchDoc` sources (sheets from the `.PrjPcb`) and prints components (designator, part number, value, unique ID) and per-pin nets; with `--variant` the not-fitted parts, matched by unique ID; `--json` is `netlist.json`-shaped with `method: "altium-schdoc"`; read-only, writes no atlas state; needs the `cad` extra (`olefile`); refuses in one line (exit 2) a missing `olefile`, an unknown variant, a missing or ambiguous project |
 | `board-diff --cad <project dir \| .PrjPcb> --board <label> [--rev <commit>] [--variant <name>] [--json]` | `boarddiff` | diffs `cad`'s read of an Altium project against `boards/<label>/netlist.json`: parts on one side only, part number or value differing, pins on one side only, pins on another net, a renamed net as a name-only difference; a PDF-auto-named net the CAD names is not a difference; `--variant` lists the parts it does not fit, against the PDF's all-fitted view, uncounted; exit 0 clean, 1 differs, 2 refused; writes no atlas state |
-| `schematic [<pdf>] --board <label>` | `smartpdf` | netlist.json, bom.json, nets.md, parts.md, issues.md (path printed) |
+| `schematic [<pdf>] --board <label>` | `smartpdf` | netlist.json, bom.json, sheet_notes.json, nets.md, parts.md, issues.md (path printed) |
 | `interfaces` | `interfaces` | propose board-to-board mating rules with scores |
 | `declare-pin-name <board> <ref> <pin> <name> [--prov llm-unverified \| engineer-declared \| engineer-confirmed] [--note <text>]` | `pinnames` | records a name for a pin the schematic PDF left unnamed, or with `--prov engineer-declared` corrects one it named, in `boards/<board>/pin_names.json` and merges it into that board's `netlist.json`, `nets.md` and `parts.md` (default `--prov llm-unverified`); refuses a board with no netlist, a ref the netlist lacks, a pin number the part lacks, and any other provenance on a pin the PDF's text already named; the same board/ref/pin again replaces its entry |
 | `declare-interface <board>:<ref> <board>:<ref> (--rule <rule> \| --pin-map 1:6,..) [--prov engineer-declared \| engineer-confirmed] [--note <text>]` | `interfaces` | records the engineer's answer to which connectors mate as an `interfaces` entry in `boards/system.json`, other entries untouched (the same id is replaced); refuses a ref that is not a connector on that board's netlist, a rule outside identity / mirror / row-swap / column-reverse, a pin map naming a contact the connector lacks. It does not promote a proposal by id |
@@ -4114,6 +4115,14 @@ column, else the library reference. `note:<board>:bill` says which list was read
 quantity is not its number of references, that states two values, or that was not taken at its word. `bom` is covered for the board when every
 reference was read and the list has half of its bought parts.
 
+**The notes on the sheets** (`sheetnotes.py`). Translating a board reads every sheet's visible text, by script. A note is a text of three words or
+more that is not what the drawing prints of itself: a designator, value, part number, net, pin name or rating, or a place printed on most sheets of
+one size (the title block). It is kept as printed. `boards/<label>/sheet_notes.json` holds per page `notes` (`id`, `text`, `at`, `parts`, `nets`)
+and `pictures`, the count of pasted pictures, whose words nobody read. `parts` are those the note names, and the chip of five pins or more
+nearest its column of notes, inside 160 pt: a place on the page, no claim that the note is right or is of that chip. Each is a
+`note:<board>:sheet.p<page>.<hash>` fact, `deterministic`, with `about`; `note` is covered for the board, so a sheet without one has none. The module
+is part of the translator's digest, so an atlas translated before it is translated again.
+
 **What an engineer settled** (`settled.py`). The next store reads `engineer/answers.jsonl`, and for an answer to a draft the draft on
 `worklist.jsonl`, with the answer's name, day and words as `basis`. A confirmed claim goes into the field that states it, before
 anything is worked out from it; else it is a `rel` fact. A refused one is taken out of the facts that proposed it, and what rested on it goes too.
@@ -4322,7 +4331,7 @@ P1 file is a contract change and goes in alone.
 | Package | Files |
 |---|---|
 | P1 contract | `factstore/{store,vocab,formats}.py`, `factstore/data/contract.toml`, `schemas/factstore/`, `cli.py`, `unbuilt.py`, `plugin/hooks/hooks.json`, `tests/factstore_fixture.py` |
-| P2 hardware import | `bomfile.py`, `factstore/{hwimport,hwbom,hwconfigs,hwproduct,hwaccount,padlook,settled,bridges}.py`, `smartpdf.py`, `geom.py`, `pinnames.py` |
+| P2 hardware import | `bomfile.py`, `factstore/{hwimport,hwbom,hwconfigs,hwproduct,hwaccount,padlook,settled,bridges}.py`, `smartpdf.py`, `sheetnotes.py`, `geom.py`, `pinnames.py` |
 | P3 readers | `factstore/readers/`, `factstore/{reader,ledger,emulate,devparts,straps}.py` |
 | P4 firmware states | `states.py`, `load.py`, `build.py`, `serve/{stores,fresh,cache}.py` |
 | P5 surface | the rest of `serve/` |
@@ -4389,7 +4398,9 @@ accepted, against those judged wrong. From 0.9 `error`, from 0.5 `warning`, else
 compare (`findings("not-run")` lists what each lacks), names the fitted chips no datasheet is held of and the hardware documents in the repository the atlas was never given, and says of a
 thing with no finding that this is no pass, and what to read: the schematic pages it is drawn on that no note was read from, by file and page, and its
 datasheet. The documents never given are named for a thing asked for too, since a review asks part by part. A finding's reason is printed whole: what to look
-up and the values to hold it against stand at its end. `about` a chip says once, before its pads, that its datasheet or its sheet's notes are not held. It prints where a held document contradicts itself: a checked remark that says so or was read off two pages. The
+up and the values to hold it against stand at its end. `about` a chip says once, before its pads, that its datasheet or its sheet's notes are not held, and
+prints the notes beside it. For a chip the page prints the notes beside it and then the others of its sheets, 10 in all, those that state a figure first: no rule
+reads a note, so the reader holds its figures against the datasheet. It prints where a held document contradicts itself: a checked remark that says so or was read off two pages. The
 board's own manual is printed on every page; a datasheet's with its part, those about a property the firmware sets first, and counted elsewhere.
 
 **The lookup** prints a finding as a row: `finding:<8 hex>`, its two sides, a cite for each, the weakest provenance, the freshness of all
