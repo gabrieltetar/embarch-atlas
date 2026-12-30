@@ -92,7 +92,8 @@ def test_the_hook_denies_a_hand_read_once_the_lookup_answers_and_both_labels_agr
     assert rec["status"] == "valid" and rec["preload"]["exit"] == 0
     assert [handreads.DENIED_MARK in u.result for u in uses] == [True, False, False] and "KELP" in uses[2].result
     assert rec["metrics"]["lookups"] == 1
-    assert rec["label"]["label"] == "deterministic" and shown.startswith("atlas label: deterministic")
+    assert rec["label"]["label"] == "llm-unverified"            # it answers with a pin and cites a symbol
+    assert shown.startswith("atlas label: llm-unverified (the rows it cites: deterministic); not in the cited rows: PA4")
     assert {f: f.stat().st_mtime_ns for f in kelp["atlas"].rglob("*")} == before
 
 

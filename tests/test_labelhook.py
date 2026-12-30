@@ -39,7 +39,7 @@ def stop(ad, message=PAD, session="s-1", prompt="p-1", running=(), **more):
 def test_a_call_goes_in_the_ledger_and_the_turn_shows_its_label(ad):
     r = record(entry(PAD))
     after(ad, r)
-    assert formats.rows(ad, "ledger", session="s-1") == [{"session": "s-1", "agent": None, "record": r}]
+    assert formats.rows(ad, "ledger", session="s-1") == [{"session": "s-1", "agent": None, "record": {**r, "joins": [], "whole": False}}]
     assert formats.errors("ledger", formats.rows(ad, "ledger", session="s-1")[0]) == []
     assert stop(ad) == "atlas label: deterministic"
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from . import label as lb
+from . import support
 
 SESSION = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -48,12 +49,13 @@ def after_call(atlas_dir: Path, event: Mapping[str, Any]) -> None:
     ledger = _ledger(atlas_dir, event)
     if ledger is None:
         return
-    rid = lb.record_id(lb.text_of(event.get("tool_response")))
+    reply = lb.text_of(event.get("tool_response"))
+    rid = lb.record_id(reply)
     record = lb.read_record(atlas_dir, rid) if rid else None
     agent = event.get("agent_id")
     _add(ledger.with_suffix(".turns"), {"call": event.get("prompt_id"), "agent": agent, **({"lost": rid} if rid and not record else {})})
     if record:
-        _add(ledger, {"session": event["session_id"], "agent": agent, "record": record})
+        _add(ledger, {"session": event["session_id"], "agent": agent, "record": support.kept(record, reply)})
 
 
 def _called(turns: list[dict | None], event: Mapping[str, Any]) -> bool:
@@ -79,12 +81,17 @@ def _running(event: Mapping[str, Any]) -> set[str]:
     return {str(t.get("id")) for t in event.get("background_tasks") or [] if isinstance(t, Mapping)}
 
 
-def _called_by_transcript(event: Mapping[str, Any]) -> bool:
+def _turn(event: Mapping[str, Any]) -> lb.Turn | None:
     try:
         with open(event["transcript_path"], encoding="utf-8", errors="replace") as f:
-            return lb.read_turn(f).called
+            return lb.read_turn(f)
     except (OSError, KeyError, TypeError):
-        return False
+        return None
+
+
+def _called_by_transcript(event: Mapping[str, Any]) -> bool:
+    turn = _turn(event)
+    return turn is not None and turn.called
 
 
 def end_of_turn(atlas_dir: Path, event: Mapping[str, Any]) -> dict | None:
@@ -106,7 +113,8 @@ def end_of_turn(atlas_dir: Path, event: Mapping[str, Any]) -> dict | None:
         return None
     try:
         records = [row and row.get("record") for row in _rows(ledger)] + [None for t in turns if t is None or t.get("lost")]
-        result = lb.label(lb.cites(str(event.get("last_assistant_message") or "")), records)
+        turn = _turn(event)
+        result = lb.label(str(event.get("last_assistant_message") or ""), records, turn.prompt if turn else None)
     except Exception as e:
         result = lb.Label(lb.UNVERIFIED, (), (), (f"the label could not be computed ({type(e).__name__})",))
     return {"systemMessage": lb.line(result)}

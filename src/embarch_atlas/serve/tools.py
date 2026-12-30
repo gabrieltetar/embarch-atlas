@@ -9,10 +9,11 @@ OFFSET = {"type": "integer"}
 NAMES = {"anyOf": [TEXT, {"type": "array", "items": TEXT}]}
 
 INSTRUCTIONS = (
-    "This firmware project's fact store: schematic, chip, documents, and what each image configures. A row is address | value | cite | prov | fresh: cite the address, also for a fact read by hand "
-    "that a row states; prov is how it is known. `in part` names the hop that failed, `not covered` means the store does not hold it. "
-    "Asked what one board does or measures, a document's limit or typical value is no answer: say it is unknown without a measurement, "
-    "then give the limit."
+    "Ask here before you grep or read, firmware source included: schematic, chip, documents, and what each image configures. "
+    "A row is address | value | cite | prov | fresh: cite the address of each row that states your answer, also one read by hand; "
+    "prov is how it is known. `in part` names the hop that failed, `not covered`: the store does not hold it. "
+    "What one board does or measures, no document's limit or typical value answers: say unknown unless measured, "
+    "then the limit."
 )
 
 

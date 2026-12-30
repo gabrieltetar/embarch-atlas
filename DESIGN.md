@@ -4412,8 +4412,16 @@ The plugin runs `embarch-atlas label-hook` on two events. After an atlas call (`
 cites in the final message and shows one line, `atlas label: deterministic; stale: app/a.dts`. The line is the hook's `systemMessage`: the
 engineer sees it, the agent does not, and it starts no turn.
 
-- **The label** is the weakest provenance among the cited rows when every cite was printed, else `llm-unverified`. It is also
+- **The label** is the weakest provenance among the cited rows when every cite was printed and the rows say what the answer says, else
+  `llm-unverified`. It is also
   `llm-unverified`, with the reason, when nothing is cited, a row has no provenance, or a record or a ledger line is missing or damaged.
+- **The rows say it** (`support.py`). The hook keeps each printed row's value, the paths a reply joined and whether the reply was whole. Every
+  number, name and word of the answer that is not a linking one must stand in a cited row; a yes stands for the question it answers. An
+  absence needs a row that states it, or the whole list of a net with one part on it. A direction, a min, typ or max, a field named after a
+  part and the image must be the row's own. What the question names must be in the cited rows, and a net or pin the answer gives joined to
+  it. An answer of "unknown", one that calls a step inferred or unchecked, and one on a stale row are unverified. The line then reads
+  `llm-unverified (the rows it cites: deterministic)` with the reason. The check is lexical: it errs to unverified, and it cannot see that
+  the wrong name was taken from the right row.
 - **A step of the answer's own.** An answer that cites two sides of a part the replies stopped at (`not crossed, no pairing record: U7`)
   paired the pads itself: its label is at most `proposed`, and the line names the part.
 - **A cite** is an address, a finding's printed id (`finding:0a1b2c3d`), a document's page or a line of a file (`src/lamp.c:12`), and must have been printed. A file named without a
@@ -4456,6 +4464,7 @@ same call again passes and is logged as an override. Same means the same command
   folder counts only when its filter, or the folder, holds binding sources alone.
 - **`Kconfig` files pass**: they define options, and the store holds the values only. `west build -t` with a report, menu or clean target passes too.
 - **No lookup, no denial**: a source read that names nothing held passes. So does any file the session edited, and git history.
+- **A source of the image** read before any lookup passes, with one line beside it, once a session and agent: the `code` lookup that holds it.
 - **After any lookup**, the same agent's reads pass for ten minutes (`after a lookup`). In the first paid run all 11 denials came after a
   lookup on the subject, and most were repeated by hand: they cost a turn and changed nothing.
 - **After a miss** longer ago, the reads of its subject pass. A read that names no subject (a whole file) passes when the file or the document names
@@ -4471,7 +4480,7 @@ boundary`; until then, and for a store the check refuses, calls pass. It is void
 70,000 facts it is about 1 MB, takes 3 s to make, and a decision takes 25 to 40 ms with Python's start.
 
 **The session's file** `session/hook/<session>.jsonl` has a row an event: `lookup`, `edit`, `denied`, `override`, `after a lookup`, `after a miss`, `not held`
-(a PDF no fact cites), `denied build`, `hand build`, `asked`, `hidden answer`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
+(a PDF no fact cites), `hint`, `denied build`, `hand build`, `asked`, `hidden answer`, `error`. `embarch-atlas bypass` counts them. An error lets the call through.
 
 ### The harness (`scripts/agenteval/`)
 

@@ -33,7 +33,7 @@ def answer(name, args):
     d.mkdir(parents=True, exist_ok=True)
     state = json.loads(next(stores.glob("*/store.json")).read_text())["state"]["id"]
     (d / (rid + ".json")).write_text(json.dumps({"id": rid, "tool": name, "state": state, "printed": [row]}))
-    return {"content": [{"type": "text", "text": "pin:PA4 | x | - | deterministic | fresh\\nrecord " + rid}]}
+    return {"content": [{"type": "text", "text": "pin:PA4 | net:LOG_FLASH_NCS | - | deterministic | fresh\\nrecord " + rid}]}
 for line in sys.stdin:
     m = json.loads(line)
     if m.get("id") is None:

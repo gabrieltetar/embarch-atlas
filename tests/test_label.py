@@ -12,8 +12,9 @@ GAUGE = {"src": "src:doc:kelp-gauge", "path": "docs/kelp-gauge.pdf", "page": 7}
 PAD, NET, PART = "pad:hull:U1:2", "net:hull:LAMP_EN", "part:hull:U1"
 
 
-def entry(a, prov="deterministic", how="row", mark="fresh", files=(), cites=(GAUGE,)):
-    return {"a": a, "how": how, "prov": prov, "mark": mark, "files": list(files), "cites": list(cites)}
+def entry(a, prov="deterministic", how="row", mark="fresh", files=(), cites=(GAUGE,), says=""):
+    """`says` is the value of the row, which the label hook reads off the reply."""
+    return {"a": a, "how": how, "prov": prov, "mark": mark, "files": list(files), "cites": list(cites), "says": says}
 
 
 def record(*printed, n=1):
@@ -24,7 +25,12 @@ def record(*printed, n=1):
 
 
 def of(message, *records):
-    return lb.label(lb.cites(message), records)
+    return lb.label(message, records)
+
+
+def cited(cite, *records):
+    """The label of an answer that only cites: whether the cite is one of the printed rows."""
+    return lb.label(json.dumps({"cites": [cite]}), records)
 
 
 # ---- what a message cites
@@ -77,7 +83,7 @@ def test_every_cite_printed_gives_the_weakest_cited_row_and_not_the_weakest_prin
 
 def test_a_finding_is_cited_by_the_id_its_row_printed():
     r = record(entry("finding:0a1b2c3d", "llm-verified"))
-    assert of("Two sources disagree (finding:0a1b2c3d).", r).label == "llm-verified"
+    assert of("See finding:0a1b2c3d.", r).label == "llm-verified"
     assert of("Two sources disagree (finding:0a1b2c3e).", r).unprinted == ("finding:0a1b2c3e",)
 
 
@@ -92,36 +98,38 @@ def test_one_cite_not_printed_is_unverified_and_named():
                                   "kelp-gauge.pdf#page=7", f"{PAD} (p. 7)", "kelp p7", "the datasheet, p. 7", "p7", "fast mode p7",
                                   "PA13 additional function p7", "kelp-gauge fast mode p7"])
 def test_another_spelling_of_the_same_page_is_the_same_cite(cite):
-    assert of(cite, record(entry(PAD))).label == "deterministic", lb.cites(cite)
+    assert cited(cite, record(entry(PAD))).label == "deterministic", lb.cites(cite)
 
 
 @pytest.mark.parametrize("cite", ["kelp-gauge p8", "mast-gauge p7", "mast-kelp-gauge p7", "mast p8", "p8", "fast mode p8", "kelp-gauge-2 p7",
                                   "RM0394 p7", "schematic p7", "kelp-gauge errata p7", "mast datasheet p7", "kelp-gauge says so, but the note (p. 7) does not", "other/kelp-gauge.pdf p7", "kelp-gauge pp. 7-8"])
 def test_another_page_or_document_is_not_the_same_cite(cite):
-    got = of(cite, record(entry(PAD)))
+    got = cited(cite, record(entry(PAD)))
     assert got.label == lb.UNVERIFIED and got.unprinted
 
 
 def test_a_revision_mark_may_be_left_out_but_two_that_differ_are_two_documents():
     printed = record(entry(PAD, cites=[{"src": "src:doc:hull-schematic-a", "page": 6}]),
                      entry(NET, "proposed", cites=[{"src": "src:doc:hull-schematic-b", "page": 6}]))
-    assert of("hull-schematic-a p6", printed).label == "deterministic"
-    assert of("Hull Schematic A p6", printed).label == "deterministic"
-    assert of("hull-schematic p6", printed).label == "proposed"         # it may be either: the weakest
-    assert of("hull-schematic-c p6", printed).label == lb.UNVERIFIED
-    assert of("RM0394 p2", record(entry(PAD, cites=[{"src": "src:doc:rm0394@3", "page": 2}]))).label == "deterministic"
+    assert cited("hull-schematic-a p6", printed).label == "deterministic"
+    assert cited("Hull Schematic A p6", printed).label == "deterministic"
+    assert cited("hull-schematic p6", printed).label == "proposed"         # it may be either: the weakest
+    assert cited("hull-schematic-c p6", printed).label == lb.UNVERIFIED
+    assert cited("RM0394 p2", record(entry(PAD, cites=[{"src": "src:doc:rm0394@3", "page": 2}]))).label == "deterministic"
 
 
 def test_a_shortened_name_or_none_takes_the_weakest_document_it_fits():
     def sheet(doc, prov, page=7):
         return entry(f"part:hull:{doc}", prov, cites=[{"src": f"src:doc:{doc}", "page": page}])
     both = record(sheet("b.schematic", "llm-verified"), sheet("c.schematic", "deterministic"), sheet("x100@A", "proposed"))
-    assert of("B-side schematic p7", both).label == "llm-verified"
-    assert of("C schematic p7", both).label == "deterministic"
-    assert of("schematic p7", both).label == "llm-verified"
-    assert of("p7", both).label == of("fast mode p7", both).label == of("x100 datasheet p7", both).label == "proposed"
+    assert cited("B-side schematic p7", both).label == "llm-verified"
+    assert cited("C schematic p7", both).label == "deterministic"
+    assert cited("schematic p7", both).label == "llm-verified"
+    assert cited("x100 datasheet p7", both).label == "proposed"
+    for cite in ("p7", "fast mode p7"):             # three documents have a page 7: it names none
+        assert cited(cite, both).label == lb.UNVERIFIED and cited(cite, record(sheet("x100@A", "llm-verified"))).label == "llm-verified"
     for cite in ("D schematic p7", "D-side schematic p7", "schematic p8", "x200 p7"):
-        assert of(cite, both).label == lb.UNVERIFIED, cite
+        assert cited(cite, both).label == lb.UNVERIFIED, cite
 
 
 def at(line, end=None, path="app/src/lamp.c"):
@@ -131,12 +139,12 @@ def at(line, end=None, path="app/src/lamp.c"):
 def test_a_line_of_a_file_counts_as_the_row_that_cites_it():
     r = record(entry(PAD, "llm-verified", cites=[at(12)]), entry(NET, cites=[at(14, 20)]), entry(PART, "proposed", cites=[at(12, path="app/src/mast.c")]))
     for cite in ("app/src/lamp.c:12", "lamp.c:12", "./app/src/lamp.c:12", "/home/x/app/src/lamp.c:12", "lamp.c line 12"):
-        assert of(cite, r).label == "llm-verified", cite
-    assert of("lamp.c:15-18", r).label == "deterministic" and of("lamp.c:12,14", r).label == "llm-verified"
+        assert cited(cite, r).label == "llm-verified", cite
+    assert cited("lamp.c:15-18", r).label == "deterministic" and cited("lamp.c:12,14", r).label == "llm-verified"
     for cite in ("lamp.c:13", "lamp.c:12-14", "lamp.c:20-21", "other/lamp.c:12", "amp.c:12", "main.c:12", "lamp.c:12,99"):
-        got = of(f"{NET}, {cite}", r)
+        got = cited(f"{NET}, {cite}", r)
         assert got.label == lb.UNVERIFIED and cite.partition(":")[0] in lb.line(got), cite
-    assert of(f"{NET}; I would change main.c", r).label == "deterministic"
+    assert cited(f"{NET}; I would change main.c", r).label == "deterministic"
 
 
 def test_every_member_of_a_list_or_a_range_must_have_been_printed():
@@ -145,11 +153,11 @@ def test_every_member_of_a_list_or_a_range_must_have_been_printed():
     r = record(*rows, entry(NET, cites=[{"src": "src:doc:x100@A", "page": p} for p in (8, 9, 16)]))
     for cite in ("part:hull:R11..R14", "part:hull:R11-R14", "part:hull:R11…R14", "part:hull:R1/R2", "part:hull:R1,R2", "part:hull:R1/R11..R13", "node:app:/leds/lamp",
                  "use:app:pin:PB3#pull/drive", "pad:hull:U1:2/3", "x100@A p8-9,16"):
-        assert of(cite, r).label == "deterministic", (cite, of(cite, r))
-    assert of("pin:g0:PA0/PA1", r).label == of("pin:g0:PA0/1", r).label == "llm-verified"
+        assert cited(cite, r).label == "deterministic", (cite, cited(cite, r))
+    assert cited("pin:g0:PA0/PA1", r).label == cited("pin:g0:PA0/1", r).label == "llm-verified"
     for cite, missing in (("part:hull:R11..R15", "part:hull:R15"), ("part:hull:R1/R3", "part:hull:R3"), ("pin:g0:PA0/PA1/PA2", "pin:g0:PA2"),
                           ("part:hull:R20..R22", "part:hull:R20..R22"), ("node:app:/leds/other", "node:app:/leds/other"), ("x100@A p8-9,17", "x100@A p17")):
-        got = of(cite, r)
+        got = cited(cite, r)
         assert (got.label, got.unprinted) == (lb.UNVERIFIED, (missing,))
 
 
@@ -158,10 +166,10 @@ def answer(cites, text="", **more):
 
 
 def test_an_answer_in_json_is_read_as_json():
-    r = record(entry(PAD), entry(NET, "llm-verified"))
+    r = record(entry(PAD, says="pad 2 pin=pin:g0:PE13"), entry(NET, "llm-verified"))
     assert lb.cites(answer(["kelp-gauge p7", PAD], items=["14)", "p7"], mcu_pin="PE13", basis=f"read {NET}")) == ["kelp-gauge p7", PAD, NET]
     assert of(answer([PAD]), r).label == "deterministic" and of(answer([PAD], items=[NET]), r).label == "llm-verified"
-    assert of(json.dumps({"answer": "x", "cites": [PAD]}), r).label == "deterministic"
+    assert of(json.dumps({"answer": "PE13", "cites": [PAD]}), r).label == "deterministic"
     for entries in ([PAD, "read the init function"], [PAD, "main.c"], [PAD, "main.c:3"], [PAD, {"file": "main.c"}], [PAD, 3], [], None):
         got = of(answer(entries), r)
         assert got.label == lb.UNVERIFIED and (got.unprinted or got.notes), entries
@@ -178,7 +186,7 @@ def test_an_answer_that_pairs_the_pads_of_an_uncrossed_part_itself_is_not_truste
         assert formats.errors("printed", r) == []
         return r
     both = [stopped(NET, PAD, "pad:hull:R3:1"), stopped("net:hull:LAMP_HV", far)]
-    for message in (f"{NET} leaves on net:hull:LAMP_HV", f"{PAD} pairs with {far}", f"{NET}, then {far}"):
+    for message in (f"{NET} goes to net:hull:LAMP_HV", f"{PAD} pairs with {far}", f"{NET}, then {far}"):
         got = of(message, *both)
         assert got.label == "proposed" and got.notes == (f"the atlas holds no path through {PART}: the answer's own step",)
     for message in (NET, f"{PAD} on {NET} of {PART}"):
@@ -214,7 +222,8 @@ def test_a_row_without_a_provenance_or_with_an_unknown_one_is_unverified():
 def test_stale_files_are_those_of_the_cited_rows_as_last_printed():
     old = record(entry(PAD, mark="stale", files=["app/a.dts"]), entry(NET, mark="stale", files=["app/b.c"]))
     got = of(PAD, old)
-    assert got.stale == ("app/a.dts",) and lb.line(got) == "atlas label: deterministic; stale: app/a.dts"
+    assert got.stale == ("app/a.dts",)
+    assert lb.line(got) == "atlas label: llm-unverified (the rows it cites: deterministic); stale: app/a.dts; a file changed under a cited row"
     assert of(PAD, old, record(entry(PAD), n=2)).stale == ()           # built and asked again
     assert "freshness not known for 1" in lb.line(of(PAD, record(entry(PAD, mark="unknown"))))
 
@@ -228,6 +237,9 @@ def test_the_line_is_one_line_however_much_is_missing():
 
 ROW = f"{PAD} | pad 2 net={NET} | kelp-gauge p7; hull-schematic-a p6 | llm-verified | stale(app/a.dts)"
 REPLY = f"{ROW}\nwalk signal: {PAD} > {NET}\nend: answered\n-- weakest: llm-verified | stale: app/a.dts | config - | image app"
+
+
+FRESH = REPLY.replace("stale(app/a.dts)", "fresh")
 
 
 def ev(kind, *blocks, **more):
@@ -249,25 +261,25 @@ def test_a_stored_run_is_labelled_from_its_records_and_from_its_text_where_there
     stamped = call(f"{REPLY} | {r['id']}")
     assert lb.transcript(stamped + [said(PAD)], tmp_path).label == "proposed"
     for got in (lb.transcript(stamped + [said(PAD)]), lb.transcript(call(REPLY) + [said(PAD)], tmp_path)):
-        assert got == lb.Label("llm-verified", ("app/a.dts",), ())
-    assert lb.transcript(call(REPLY) + [said(f"hull-schematic-a p6 and {NET}")]).label == "llm-verified"
+        assert (got.label, got.stale, got.rows) == (lb.UNVERIFIED, ("app/a.dts",), "llm-verified")
+    assert lb.transcript(call(FRESH) + [said(f"hull-schematic-a p6 and {NET}")]).label == "llm-verified"
     code = "guard:app:lamp_on>return | #0 if (x) return | app/src/lamp.c:31; app/src/lamp.c:33-35 | deterministic | fresh\n-- weakest: deterministic"
     assert lb.transcript(call(code) + [said("lamp.c:31 and lamp.c:34")]).label == "deterministic"
     assert lb.transcript(call(code) + [said("lamp.c:32")]).label == lb.UNVERIFIED
-    assert lb.transcript(call(REPLY) + [said("nothing")], message=PAD).label == "llm-verified"
+    assert lb.transcript(call(FRESH) + [said("nothing")], message=PAD).label == "llm-verified"
 
 
 def test_only_the_last_turn_and_the_main_agents_message_count():
     prompt = ev("user", {"type": "text", "text": "and now?"})
     assert lb.transcript([said(PAD)]) is None
-    assert lb.transcript(call(REPLY) + [said(PAD), prompt, said("hello")]) is None
-    assert lb.transcript(call(REPLY) + [said(PAD), prompt, *call(REPLY, "t2"), said(PAD)]).label == "llm-verified"
-    inner = call(REPLY, parent_tool_use_id="task") + [said("net:hull:INNER", parent_tool_use_id="task")]
+    assert lb.transcript(call(FRESH) + [said(PAD), prompt, said("hello")]) is None
+    assert lb.transcript(call(FRESH) + [said(PAD), prompt, *call(FRESH, "t2"), said(PAD)]).label == "llm-verified"
+    inner = call(FRESH, parent_tool_use_id="task") + [said("net:hull:INNER", parent_tool_use_id="task")]
     assert lb.transcript([said(PAD)] + inner).label == "llm-verified"
     note = ev("user", {"type": "text", "text": "<task-notification>done</task-notification>"})
     assert lb.transcript(inner + [said("waiting"), note, said(PAD)]).label == "llm-verified"
     done = json.dumps({"type": "result", "result": NET})
-    assert lb.transcript(call(REPLY) + ["{broken", "3", said(PAD), done]).label == "llm-verified"
+    assert lb.transcript(call(FRESH) + ["{broken", "3", said(PAD), done]).label == "llm-verified"
 
 
 def test_the_text_of_a_real_reply_reads_back_as_the_rows_it_prints(tmp_path):

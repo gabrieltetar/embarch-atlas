@@ -142,6 +142,37 @@ def test_what_is_outside_the_boundary_passes(site, name):
     assert "denied" not in site.did() and "error" not in site.did()
 
 
+def told(site, tool, **inp) -> str | None:
+    """The line beside a call that passes."""
+    out = steer.hook(json.dumps(site.event(tool, **inp)))
+    said = json.loads(out)["hookSpecificOutput"] if out else {}
+    assert "permissionDecision" not in said
+    return said.get("additionalContext")
+
+
+@pytest.mark.parametrize("tool,inp,lookup", [
+    (READ, {"file_path": sf.BEACON}, f'code("{sf.BEACON}")'),
+    (GREP, {"pattern": "beacon_start", "path": "app/src"}, 'code("beacon_start")'),
+    (GREP, {"pattern": "line_7", "path": "app/src"}, f'code("{sf.BEACON}")'),         # no name the store holds: the source it is in
+    (SHELL, {"command": f"sed -n 1,20p {sf.BEACON}"}, f'code("{sf.BEACON}")'),
+])
+def test_the_first_read_of_a_built_source_passes_with_the_lookup_that_holds_it(site, tool, inp, lookup):
+    assert lookup in told(site, tool, **inp)
+    assert told(site, tool, **inp) is None and site.did() == ["hint"]
+    name, args = "code", {"symbol": ast.literal_eval(lookup[5:-1])}
+    text, error = server.Server(site.stores, site.fw).call(name, args)
+    assert not error and "end: not covered" not in text, text
+
+
+def test_no_hint_where_it_would_not_help(site):
+    assert told(site, READ, file_path="app/src/new.c") is None                      # not in the image
+    assert told(site, GREP, pattern="nothing_we_hold", path="app/src") is None
+    site.call("Edit", file_path=sf.BEACON)
+    assert told(site, READ, file_path=sf.BEACON) is None                            # it is being changed
+    site.call("mcp__embarch-atlas__about", session="s2", thing="R7")
+    assert steer.hook(json.dumps(site.event(READ, "s2", file_path=sf.BEACON))) == ""
+
+
 @pytest.mark.parametrize("edit", [
     (("Edit", {"file_path": sf.CONF})),
     ((SHELL, {"command": f"sed -i s/500/250/ {sf.CONF}"})),

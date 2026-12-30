@@ -152,9 +152,29 @@
               ]
             },
             "description": "The cites the reply printed for this row, no others."
+          },
+          "says": {
+            "type": "string",
+            "description": "The row's value as the reply printed it. The label hook adds it from the reply's text."
           }
         }
       }
+    },
+    "joins": {
+      "type": "array",
+      "description": "The addresses each walk or crossing of the reply leads through, in order. The label hook adds it.",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z]+:\\S+$"
+        }
+      }
+    },
+    "whole": {
+      "type": "boolean",
+      "description": "Whether the reply printed every row its lookup found and ended `answered`. The label hook adds it."
     },
     "uncrossed": {
       "type": "array",

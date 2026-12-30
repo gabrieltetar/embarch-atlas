@@ -81,7 +81,7 @@ def test_a_finding_records_both_sides_and_the_pages_it_printed(hull):
     finding = held(row)[out.split(" | ")[0]]
     assert [c.get("page") or c.get("line") for c in finding["cites"]] == [3, 14] and (finding["prov"], finding["mark"]) == ("deterministic", "fresh")
     assert {held(row)[a]["how"] for a in ("part:hull:R7", "bom:hull:R7")} == {"hop"}
-    cited = lb.label(["bom:hull:R7", "hull-schematic-a p3"], [row])
+    cited = lb.label('{"cites": ["bom:hull:R7", "hull-schematic-a p3"]}', [row])
     assert (cited.label, cited.stale, cited.unprinted) == ("deterministic", (), ())
 
 
