@@ -4387,7 +4387,9 @@ accepted, against those judged wrong. From 0.9 `error`, from 0.5 `warning`, else
 
 **What the page says beside its findings** (`serve/byhand.py`): a page with no finding is read as a review that found none. So it counts the rules that had nothing to
 compare (`findings("not-run")` lists what each lacks), names the fitted chips no datasheet is held of and the hardware documents in the repository the atlas was never given, and says of a
-thing with no finding that this is no pass, and what to read. It prints where a held document contradicts itself: a checked remark that says so or was read off two pages. The
+thing with no finding that this is no pass, and what to read: the schematic pages it is drawn on that no note was read from, by file and page, and its
+datasheet. The documents never given are named for a thing asked for too, since a review asks part by part. A finding's reason is printed whole: what to look
+up and the values to hold it against stand at its end. `about` a chip says once, before its pads, that its datasheet or its sheet's notes are not held. It prints where a held document contradicts itself: a checked remark that says so or was read off two pages. The
 board's own manual is printed on every page; a datasheet's with its part, those about a property the firmware sets first, and counted elsewhere.
 
 **The lookup** prints a finding as a row: `finding:<8 hex>`, its two sides, a cite for each, the weakest provenance, the freshness of all

@@ -120,7 +120,59 @@ def test_documents_of_the_repository_the_atlas_never_read_are_named(hull):
     sc.git(hull[0], "add", "-A")
     out, _ = sc.t6(*hull).call("findings", {})
     [line] = [x for x in out.splitlines() if x.startswith("in the repository and not in the atlas")]
-    assert line.endswith(": docs/power-spec.md")
+    assert line.endswith(": docs/power-spec.md. Read the ones that bear on what you review")
+    for scope in ("U4", "nothing-by-this-name"):       # a review asks part by part, and never for the whole list
+        assert line in sc.t6(*hull).call("findings", {"scope": scope})[0].splitlines()
+    for scope in ("bom-vs-schematic:value", "not-run", rows(hull, "bom-vs-schematic:value")[0][0]):
+        assert line not in sc.t6(*hull).call("findings", {"scope": scope})[0]
+
+
+def chip(ref: str, page: int, pads: int = 8, **v) -> list[dict]:
+    at = [{"src": "src:doc:hull-schematic-a", "page": page}]
+    return [fx.fact(f"part:hull:{ref}", {"ref": ref, "mpn": "QX77", "fitted": True, **v}, at),
+            *(fx.fact(f"pad:hull:{ref}:{n}", {"part": f"part:hull:{ref}", "number": str(n), "name": None, "net": None}, at) for n in range(1, pads + 1))]
+
+
+def test_a_chip_says_what_the_atlas_does_not_hold_of_it_and_a_small_part_does_not(tmp_path):
+    where = sc.make(tmp_path, [*chip("U77", 6), *chip("U78", 3), *chip("U79", 6, type="type:lps22hb"), *chip("R77", 6, 2), *chip("J77", 6)])
+    gaps = lambda thing: [x for x in sc.t6(*where).call("about", {"thing": thing})[0].splitlines() if x.startswith("not in the atlas, read by hand: ")]
+    assert gaps("U77") == ["not in the atlas, read by hand: the datasheet of QX77, with its limits, timing and modes; the notes written on its sheet, hull-schematic-A.pdf p6"]
+    assert gaps("U78") == ["not in the atlas, read by hand: the datasheet of QX77, with its limits, timing and modes"]       # a note was read from page 3
+    assert gaps("U79") == ["not in the atlas, read by hand: the notes written on its sheet, hull-schematic-A.pdf p6"]
+    assert not gaps("R77") and not gaps("J77") and not gaps("U4")
+
+
+def test_a_thing_with_no_finding_names_the_sheets_whose_notes_nobody_read(tmp_path):
+    more = [f for n in range(6) for f in chip(f"U8{n}", 6 + n, fitted=False)] + chip("U90", 3, fitted=False) + [fx.fact("type:qx77", {"name": "QX77", "mpn": ["QX77"]}, [{"src": "src:doc:lps22hb-datasheet", "page": 1}])]
+    for f in more:
+        if f["kind"] == "part" and f["v"]["ref"] != "U90":
+            f["v"]["type"] = "type:qx77"
+    where = sc.make(tmp_path, more)
+    said = lambda scope: sc.t6(*where).call("findings", {"scope": scope})[0]
+    assert "the notes on the sheet (the atlas holds none of hull-schematic-A.pdf p4), the ordered list" in said("J3")
+    assert "(the atlas holds none of hull-schematic-A.pdf p6), " in said("U80") and "p6), " in said("pad:hull:U80:1")
+    assert "(the atlas holds none of hull-schematic-A.pdf p6 p7 p8 p9 (+2 pages)), " in said("qx77")
+    assert "the notes on the sheet, the ordered list" in said("U90")       # a note was read from page 3
+
+
+def test_a_reason_is_printed_whole(hull, monkeypatch):
+    from embarch_atlas.serve import render
+    why = "no datasheet in the atlas of " + "; ".join(f"QX{n} (U{n})" for n in range(12)) + ": read there the highest clock. The firmware sets SPI9 8000000 Hz"
+    row = {"kind": "finding", "status": "not-run", "v": {"not-run": "bus-speed-vs-limit", "why": why, "of": None, "about": "x" * 200}}
+    assert len(why) > render.SHORT_CHARS and f"why={why} about=" in render.value(row) and render.value(row).endswith("...")
+
+
+def test_a_part_asked_for_is_not_one_whose_reference_begins_alike(tmp_path):
+    where = sc.make(tmp_path, [*chip("R70", 6, 2)])
+    assert any("part:hull:R7 " in r[1] for r in rows(where, "part:hull:R7"))
+    from embarch_atlas.serve import findings
+    server = sc.t6(*where)
+    state, ix = server.view()
+    [g] = [g for g in state.findings if g["rule"] == "bom-vs-schematic:value" and g["config"] == fx.BASE]
+    other = {**g, "key": g["key"].replace("R7", "R70"), "subject": ["part:hull:R70"], "sides": [], "premises": [], "state": "not-run", "reason": "x"}
+    state.findings.append(other)
+    assert not any(r["v"].get("about") == "part:hull:R70" for r in findings.findings(ix, "part:hull:R7").rows if isinstance(r, dict))
+    assert any(r["v"].get("about") == "part:hull:R70" for r in findings.findings(ix, "part:hull:R70").rows if isinstance(r, dict))
 
 
 def test_the_rules_with_nothing_to_compare_say_what_each_lacks(hull):

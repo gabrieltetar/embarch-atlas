@@ -6,6 +6,8 @@ from typing import Any, Mapping
 from ..factstore import store as st
 
 VALUE_CHARS = 260
+WHY_CHARS = 600         # a finding's reason: what to look up and the values to hold it against stand at its end
+SHORT_CHARS = 120
 CITES_SHOWN = 2
 CITE_PREFERENCE = {"doc": 0, "fw": 1, "out": 2, "decl": 3, "tr": 4, "slice": 5}
 SLICE_RANK = 5
@@ -18,7 +20,7 @@ def qty(q: Any) -> str:
     return short(q)
 
 
-def short(x: Any, limit: int = 120) -> str:
+def short(x: Any, limit: int = SHORT_CHARS) -> str:
     if isinstance(x, Mapping) and set(x) == {"n", "u"}:
         return qty(x)
     if isinstance(x, str):
@@ -109,6 +111,8 @@ def value(f: Mapping[str, Any]) -> str:
         out = f"{v.get('name')} lsb={v.get('lsb')} width={v.get('width')}" + (f" values={short(v.get('values'))}" if v.get("values") else "")
     elif k == "bridge":
         out = f"{v.get('cmp')}: {short(v.get('why') or '', 200)}"
+    elif k == "finding":
+        return " ".join(f"{x}={short(v[x], WHY_CHARS if x == 'why' else SHORT_CHARS)}" for x in v if x not in DROP_KEYS and v[x] not in (None, [], {}, ""))
     else:
         out = kv(v)
     out = " ".join(out.split())

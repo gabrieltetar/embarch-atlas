@@ -17,6 +17,7 @@ TEXT_CHARS = 420
 NAMED = 8
 SHOWN = 8                      # of a document's contradictions, for a part that is of its type
 CHIP_PADS = 5
+SHEETS = 4                     # pages named of one drawing
 DISAGREES = re.compile(r"\b(disagree|contradict|conflict|inconsisten)", re.I)
 UNIT = re.compile(r"\.\d+$")               # one of the same circuits a sheet repeats
 NO_CHIP = re.compile(r"(?:J|JP|P|CN|CON|X|K|S|SW|TP|H|MH|R|C|L)\w*\d")
@@ -125,6 +126,56 @@ def undocumented(ix: Index, only: set[str] | None = None) -> list[str]:
     return [f"{', '.join(sorted(refs))} {name}" for name, refs in sorted(by.items(), key=lambda x: sorted(x[1]))]
 
 
+def sheets_of(ix: Index, targets: Iterable[str]) -> list[dict]:
+    """The schematic pages the things asked for are drawn on: a part's, those of every part of a type, of a pad's, a circuit's or a device's parts."""
+    drawn: dict[str, dict] = {}
+
+    def add(a: str | None) -> None:
+        f = ix.state.get(a or "")
+        if f and f["kind"] in ("part", "net"):
+            drawn.setdefault(a, f)
+    for a in targets:
+        v = (ix.state.get(a) or {}).get("v") or {}
+        kind = st.kind_of(a)
+        for x in {"pad": [v.get("part")], "grp": v.get("members") or [], "type": [p["a"] for p in ix.referrers(a, "type", "part")],
+                  "node": represented(ix, a), "dev": represented(ix, a)}.get(kind, [a]):
+            add(x)
+    pages_seen = {(c["src"], c["page"]): c for f in drawn.values() for c in f.get("cites") or [] if c.get("page") and c["src"].startswith("src:doc:")}
+    return [pages_seen[k] for k in sorted(pages_seen)]
+
+
+def represented(ix: Index, a: str) -> list[str]:
+    dev = "dev:" + a.partition(":")[2]
+    return [r["v"].get("part") for r in ix.by_kind("rep") if r["v"].get("dev") == dev]
+
+
+def unread_sheets(ix: Index, targets: Iterable[str]) -> str:
+    """Those of the pages that no note of the atlas was read from, as file and page: a translation takes parts and nets off every sheet, and
+    the words written beside them off some."""
+    read = {(c["src"], c.get("page")) for n in ix.by_kind("note") for c in n.get("cites") or []}
+    by: dict[str, list] = {}
+    for c in sheets_of(ix, targets):
+        if (c["src"], c["page"]) not in read:
+            by.setdefault(document(ix, c["src"]), []).append(c["page"])
+    return ", ".join(f"{name} " + " ".join(f"p{n}" for n in got[:SHEETS]) + (f" (+{len(got) - SHEETS} pages)" if len(got) > SHEETS else "")
+                     for name, got in by.items())
+
+
+def document(ix: Index, src: str) -> str:
+    path = next((s.sources[src].get("path") for s in ix.state.stores if src in s.sources), None)
+    return Path(str(path or src)).name
+
+
+def beside(ix: Index, part: Mapping[str, Any]) -> str | None:
+    """What the atlas does not hold of a chip, said where the chip is looked up: a list of its pads reads as all there is."""
+    if NO_CHIP.fullmatch(str(part["v"].get("ref"))) or len(ix.referrers(part["a"], "part", "pad")) < CHIP_PADS:
+        return None
+    v, sheet = part["v"], unread_sheets(ix, [part["a"]])
+    lacks = [] if v.get("type") or v.get("chip") or v.get("fitted") is False else [f"the datasheet of {v.get('mpn') or v.get('text') or v['ref']}, with its limits, timing and modes"]
+    lacks += [f"the notes written on its sheet, {sheet}"] if sheet else []
+    return "not in the atlas, read by hand: " + "; ".join(lacks) if lacks else None
+
+
 def left_to_read(ix: Index, scope: str, targets: set[str], found: bool) -> list[str]:
     """What the reader has to open: the datasheets nobody gave the atlas, and for a thing with no finding the documents that are held."""
     out = []
@@ -138,8 +189,9 @@ def left_to_read(ix: Index, scope: str, targets: set[str], found: bool) -> list[
             f = ix.state.get(of)
             store = ix.state.store_of(f) if f else None
             docs += [str((store.sources.get(c["src"]) or {}).get("path") or c["src"]) for c in (f.get("cites") or [])[:1]] if f else []
-        out.append("no finding is not a pass: the rules compare only what both sides state as facts. Read by hand what they cannot, the notes on the sheet, the ordered "
-                   "list and the comments in the code" + (", and " + ", ".join(sorted(set(Path(d).name for d in docs))) if docs else ""))
+        sheet = unread_sheets(ix, targets)
+        out.append("no finding is not a pass: the rules compare only what both sides state as facts. Read by hand what they cannot, the notes on the sheet"
+                   + (f" (the atlas holds none of {sheet})" if sheet else "") + ", the ordered list and the comments in the code" + (", and " + ", ".join(sorted(set(Path(d).name for d in docs))) if docs else ""))
     return out
 
 
@@ -151,4 +203,5 @@ def unread(repo: Path, held: Iterable[Mapping[str, Any]]) -> list[str]:
     if not files:
         return []
     files.sort(key=lambda n: (n.count("/"), n))
-    return ["in the repository and not in the atlas, so compared with nothing: " + ", ".join(files[:NAMED]) + (f" (+{len(files) - NAMED})" if len(files) > NAMED else "")]
+    return ["in the repository and not in the atlas, so compared with nothing: " + ", ".join(files[:NAMED]) + (f" (+{len(files) - NAMED})" if len(files) > NAMED else "")
+            + ". Read the ones that bear on what you review"]

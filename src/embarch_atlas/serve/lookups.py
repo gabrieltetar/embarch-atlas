@@ -5,7 +5,7 @@ import re
 from typing import Any, Callable, Iterable, Mapping
 
 from ..factstore import ordered
-from . import render, walks
+from . import byhand, render, walks
 from .answer import Answer
 from .findings import findings
 from .view import Index, addresses, is_address, tail
@@ -216,6 +216,8 @@ def part_rows(ix: Index, part: Mapping[str, Any], a: Answer) -> None:
     t = walks.type_of_part(ix, part)
     if t and ix.state.get(t):
         a.rows.append(ix.state.get(t))
+    if gaps := byhand.beside(ix, part):
+        a.rows.append(gaps)
     pads = walks.pads_of_part(ix, part["a"])
     a.rows += pads
     a.rows += list({tp["a"]: tp for p in pads if (tp := walks.tpin_for(ix, p))}.values())       # each with its own page and provenance
