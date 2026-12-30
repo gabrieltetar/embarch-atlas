@@ -93,11 +93,77 @@ def test_the_ids_hold_when_the_sheet_is_read_again(sheets):
     assert a == b and len(set(ids)) == len(ids)
 
 
-@pytest.mark.parametrize("text", ["4.7UF 25V 10% 0603", "PA[0..15] PB[0..15] PC[0..15]", "1 of 2", "OUT A 1", "0.5pF 250V NP0"])
+@pytest.mark.parametrize("text", ["4.7UF 25V 10% 0603", "PA[0..15] PB[0..15] PC[0..15]", "1 of 2", "OUT A 1", "0.5pF 250V NP0", "100R R33 DNF"])
 def test_what_a_symbol_prints_is_no_note(text):
     assert not sheetnotes.says_something(text, set(), set())
 
 
-@pytest.mark.parametrize("text", ["Fc = 574 Hz", "7-bit I2C address: 0x46", "VREF is 0.5 V", "Always-On 3.3 V Rail", "Output current limit is 5 A."])
+@pytest.mark.parametrize("text", ["Fc = 574 Hz", "7-bit I2C address: 0x46", "VREF is 0.5 V", "Always-On 3.3 V Rail", "DO NOT FIT", "Do not use", "NOT FITTED", "I2C addr 0x46", "Addr: 0x46", "VOUT=3.3V",
+                                  "Vout=5V, Iout=2A", "Set to 5V", "Max 3A", "2. 3.1 A max", "最大电流不得超过三安培", "Output current limit is 5 A."])
 def test_a_short_note_with_a_figure_is_one(text):
     assert sheetnotes.says_something(text, set(), set())
+
+
+def drawn(tmp_path, pages: int, draw, nl=None) -> dict:
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page(width=600, height=400)
+    draw(doc)
+    doc.save(tmp_path / "x.pdf")
+    return sheetnotes.read(tmp_path / "x.pdf", nl or {"components": {}, "nets": {}}, [], None)
+
+
+def test_notes_at_one_place_of_every_sheet_are_not_the_title_block(tmp_path):
+    def draw(doc):
+        for i, last in enumerate(("0.8 A", "0.9 A", "1.2 A", "3.1 A")):
+            put(doc[i], 40, 40, "Never exceed the pump limit", f"of {last} on this sheet")
+            put(doc[i], 40, 200, "All resistors are 1% unless noted")
+    doc = drawn(tmp_path, 4, draw)
+    assert [len(p["notes"]) for p in doc["pages"].values()] == [2] * 4 and "Never exceed the pump limit of 3.1 A on this sheet" in texts(doc, 4)
+
+
+@pytest.mark.parametrize("rotate, turn", [(90, 0), (0, 90)])
+def test_a_note_set_on_its_side_is_read_whole(tmp_path, rotate, turn):
+    def draw(doc):
+        for i, t in enumerate(("Never run this pump above", "3.1 A")):
+            doc[0].insert_text((200 + i * 7.2 * (turn > 0), 200 + i * 7.2 * (turn == 0)), t, fontname="helv", fontsize=6.5, rotate=turn)
+        doc[0].set_rotation(rotate)
+    assert set(texts(drawn(tmp_path, 1, draw), 1)) == {"Never run this pump above 3.1 A"}
+
+
+def test_a_table_pasted_on_two_sheets_is_no_logo_and_a_sheet_without_text_says_so(tmp_path):
+    def draw(doc):
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 9, 9), False)
+        pix.clear_with(9)
+        for i in (0, 1):
+            doc[i].insert_image((100, 100, 400, 300), pixmap=pix)
+    pages = drawn(tmp_path, 2, draw)["pages"].values()
+    assert [(p["pictures"], p["text"]) for p in pages] == [(1, False)] * 2 and all(sheetnotes.unread(p) for p in pages)
+
+
+def test_hidden_text_beside_a_note_is_not_in_it(tmp_path):
+    def draw(doc):
+        put(doc[0], 100, 100, "Keep this trace short")
+        anchor(doc[0], 166, 100, "PIU109")
+    assert set(texts(drawn(tmp_path, 1, draw), 1)) == {"Keep this trace short"}
+
+
+def test_each_symbol_of_a_chip_is_a_place_of_it(tmp_path):
+    parts = {"U1": {**chip("U1", 1), "parts": ["U1A", "U1B"]}, "U2": chip("U2", 1)}
+    def draw(doc):
+        for x, name in ((60, "U1A"), (400, "U1B"), (290, "U2")):
+            put(doc[0], x, 100, name)
+        put(doc[0], 400, 115, "Leave this gate unused here")
+    assert texts(drawn(tmp_path, 1, draw, {"components": parts, "nets": {}}), 1)["Leave this gate unused here"]["parts"] == ["U1"]
+
+
+def test_parts_named_in_a_list_a_range_or_by_a_pin_are_named():
+    nl = {"components": dict.fromkeys(("R1", "R2", "R3", "R4", "R5", "U1", "U2")), "nets": {}}
+    assert sheetnotes.named("Place R1,R2 near U1-3 and U2; see R3-R5", nl)[0] == ["R1", "R2", "R3", "R4", "R5", "U1", "U2"]
+
+
+def test_a_hidden_line_over_visible_text_is_no_line(tmp_path):
+    def draw(doc):
+        put(doc[0], 100, 100, "Keep this trace short")
+        anchor(doc[0], 101, 100, "PIU1090PIU1091PIU1092", 6)
+    assert set(texts(drawn(tmp_path, 1, draw), 1)) == {"Keep this trace short"}

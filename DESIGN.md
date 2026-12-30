@@ -4115,12 +4115,13 @@ column, else the library reference. `note:<board>:bill` says which list was read
 quantity is not its number of references, that states two values, or that was not taken at its word. `bom` is covered for the board when every
 reference was read and the list has half of its bought parts.
 
-**The notes on the sheets** (`sheetnotes.py`). Translating a board reads every sheet's visible text, by script. A note is a text of three words or
-more that is not what the drawing prints of itself: a designator, value, part number, net, pin name or rating, or a place printed on most sheets of
-one size (the title block). It is kept as printed. `boards/<label>/sheet_notes.json` holds per page `notes` (`id`, `text`, `at`, `parts`, `nets`)
-and `pictures`, the count of pasted pictures, whose words nobody read. `parts` are those the note names, and the chip of five pins or more
+**The notes on the sheets** (`sheetnotes.py`). Translating a board reads every sheet's visible text, by script. A note is a text that is not what the drawing prints of itself (a designator, value, part number, net, pin name or rating) and
+has three words with six letters between them, or less where it gives a figure or an address or says what not to do. The title block is left out: a place along the edge or at the foot on the
+right that most sheets of one size print at. It is kept as printed. `boards/<label>/sheet_notes.json` holds per page `notes` (`id`, `text`, `at`, `parts`, `nets`),
+`pictures`, the count of pasted pictures, whose words nobody read, and `text`, whether the page has any. A picture on most sheets is a logo. `parts` are those the note names, and the chip of five pins or more
 nearest its column of notes, inside 160 pt: a place on the page, no claim that the note is right or is of that chip. Each is a
-`note:<board>:sheet.p<page>.<hash>` fact, `deterministic`, with `about`; `note` is covered for the board, so a sheet without one has none. The module
+`note:<board>:sheet.p<page>.<hash>` fact, `deterministic`, with `about`; `note` is covered for the board, so a sheet without one has none, unless a sheet has a picture or no
+text, or a revision has no such file: then coverage is withheld, and `note:<board>:sheet.p<page>.unread` names the sheet. The module
 is part of the translator's digest, so an atlas translated before it is translated again.
 
 **What an engineer settled** (`settled.py`). The next store reads `engineer/answers.jsonl`, and for an answer to a draft the draft on

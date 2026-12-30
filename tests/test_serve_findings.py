@@ -164,9 +164,9 @@ def test_the_notes_of_a_chips_sheet_are_printed_with_its_findings_its_own_first(
     notes = [printed(1, 6, "Bus pull-ups are on the other board"), printed(9, 6, "The limit is about 3.1 A", "part:hull:U77"), printed(2, 7, "Nothing of this sheet")]
     where = sc.make(tmp_path, [*chip("U77", 6), *chip("R77", 6, 2), *notes])
     out = sc.t6(*where).call("findings", {"scope": "U77"})[0]
-    assert "written on its sheet, which no rule compared" in out
+    assert "notes about it and on its sheet, which no rule compared" in out
     assert out.index("The limit is about 3.1 A") < out.index("Bus pull-ups are on") and "Nothing of this sheet" not in out
-    assert "written on its sheet" not in sc.t6(*where).call("findings", {"scope": "R77"})[0]
+    assert "on its sheet, which no rule" not in sc.t6(*where).call("findings", {"scope": "R77"})[0]
     assert "The limit is about 3.1 A" in sc.t6(*where).call("about", {"thing": "U77"})[0]
 
 
@@ -206,3 +206,18 @@ def test_the_rules_with_nothing_to_compare_say_what_each_lacks(hull):
     listed = [r[1] for r in rows(hull, "not-run")]
     assert listed and all(x.startswith("not-run=") and " a=" not in x for x in listed)
     assert any(x.startswith("not-run=pull-vs-pull why=nothing to judge: it needs ") for x in listed)
+
+
+def test_a_sheet_not_read_whole_is_said_beside_the_chip_and_outside_the_cap(tmp_path):
+    lost = printed(0, 6, "1 picture(s) pasted on this sheet: the words in them were not read")
+    lost["a"] = "note:hull:sheet.p6.unread"
+    where = sc.make(tmp_path, [*chip("U77", 6), lost, *(printed(n, 6, f"Rail {n} is 3.{n} V") for n in range(1, 13))])
+    server = sc.t6(*where)
+    assert "the notes written on its sheet, hull-schematic-A.pdf p6" in server.call("about", {"thing": "U77"})[0]
+    rows = byhand.sheet_notes(server.view()[1], {"part:hull:U77"})
+    assert len(rows) == 12 and rows[-1]["a"].endswith(".unread")
+
+
+def test_a_long_note_is_printed_to_its_end(tmp_path):
+    where = sc.make(tmp_path, [*chip("U77", 6), printed(1, 6, "word " * 80 + "up to 3.1 A", "part:hull:U77")])
+    assert "word up to 3.1 A | " in sc.t6(*where).call("about", {"thing": "U77"})[0]

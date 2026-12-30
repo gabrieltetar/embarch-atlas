@@ -987,23 +987,26 @@ class Importer:
                         basis=basis_of(rec, prov))
 
     def import_sheet_notes(self, b: str, label: str, rev: str, schematic: str) -> None:
-        """The notes a script read off every sheet, as printed. Coverage says that a sheet without one has none; a picture pasted on a
-        sheet is a note too, that its words were not read."""
+        """The notes a script read off every sheet, as printed. A sheet it could not read whole is a note that says so, and withholds that
+        the board's notes are all held, as does a revision whose sheets nobody read."""
         path = self.board_file(label, sheetnotes.FILE, rev)
         if not path.is_file():
             return
-        doc, tr = self.json(path), self.translation("atlas", self.atlas, self.rel(path), "records", [schematic])
-        deps, held = [schematic, tr], 0
-        for page, sheet in sorted((doc.get("pages") or {}).items(), key=lambda x: int(x[0])):
+        tr, held, left = self.translation("atlas", self.atlas, self.rel(path), "records", [schematic]), 0, 0
+        deps = [schematic, tr]
+        for page, sheet in sorted((self.json(path).get("pages") or {}).items(), key=lambda x: int(x[0])):
             for n in sheet["notes"]:
                 about = [f"part:{b}:{st.esc(r)}" for r in n["parts"]] + [f"net:{b}:{st.esc(x)}" for x in n["nets"]]
                 self.L.fact(f"note:{b}:sheet.{n['id']}", {"text": n["text"], "about": [a for a in about if self.L.get(a)]},
                             [{"src": schematic, "page": int(page)}], "deterministic", deps=deps, imported={"src": tr, "key": n["id"]})
                 held += 1
-            if sheet["pictures"]:
-                self.L.fact(f"note:{b}:sheet.p{page}.pictures", {"text": f"{sheet['pictures']} picture(s) pasted on this sheet: the words in them were not read"},
-                            [{"src": schematic, "page": int(page)}], "deterministic", deps=deps, imported={"src": tr, "key": f"p{page}.pictures"})
-        self.L.cover("note", f"board:{b}", deps, held)
+            if why := sheetnotes.unread(sheet):
+                self.L.fact(f"note:{b}:sheet.p{page}.unread", {"text": why}, [{"src": schematic, "page": int(page)}], "deterministic", deps=deps,
+                            imported={"src": tr, "key": f"p{page}.unread"})
+        for r in boardfiles.revisions(self.atlas, label) or [rev]:
+            mine = self.board_file(label, sheetnotes.FILE, r)
+            left += 1 if not mine.is_file() else sum(1 for x in (self.json(mine).get("pages") or {}).values() if sheetnotes.unread(x))
+        self.L.cover("note", f"board:{b}", deps, held, {"sheets, or a revision's, whose words were not all read": left})
 
     def import_part(self, b: str, label: str, rev: str, ref: str, comp: Mapping[str, Any], schematic: str, tr: str, is_mcu: bool,
                     names: Mapping[tuple[str, str], tuple[str, dict]], bom: Mapping[str, tuple[str, dict]], bare: Mapping[str, Any]) -> None:

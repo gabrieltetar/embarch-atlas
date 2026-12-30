@@ -153,16 +153,21 @@ def represented(ix: Index, a: str) -> list[str]:
 
 
 def unread_sheets(ix: Index, targets: Iterable[str]) -> str:
-    """Those of the pages whose notes nobody read, as file and page. A board translated with `sheetnotes` had every sheet read; of another
+    """Those of the pages whose notes nobody read, or not all of them, as file and page. A board translated with `sheetnotes` had every sheet read; of another
     one, the pages some note is cited from."""
     read = {(c["src"], c.get("page")) for n in ix.by_kind("note") for c in n.get("cites") or []}
-    whole = {src for s in ix.state.stores for row in s.manifest.get("coverage") or [] if row["kind"] == "note" for src in row["sources"]}
+    partly = {(c["src"], c["page"]) for n in ix.by_kind("note") if unread_note(n) for c in n["cites"]}
+    whole = {src for src, _ in partly} | {src for s in ix.state.stores for row in s.manifest.get("coverage") or [] if row["kind"] == "note" for src in row["sources"]}
     by: dict[str, list] = {}
     for c in sheets_of(ix, targets):
-        if c["src"] not in whole and (c["src"], c["page"]) not in read:
+        if (c["src"], c["page"]) in partly or c["src"] not in whole and (c["src"], c["page"]) not in read:
             by.setdefault(document(ix, c["src"]), []).append(c["page"])
     return ", ".join(f"{name} " + " ".join(f"p{n}" for n in got[:SHEETS]) + (f" (+{len(got) - SHEETS} pages)" if len(got) > SHEETS else "")
                      for name, got in by.items())
+
+
+def unread_note(n: Mapping[str, Any]) -> bool:
+    return render.SHEET_NOTE in n["a"] and n["a"].endswith(".unread")
 
 
 def notes_about(ix: Index, targets: Iterable[str]) -> list[dict]:
@@ -191,8 +196,10 @@ def sheet_notes(ix: Index, targets: set[str]) -> list[str | dict]:
     found = own + rest
     if not found:
         return []
+    lost = [n for n in rest if unread_note(n)]
+    found = [n for n in found if n not in lost]
     more = f", {NOTES_SHOWN} of {len(found)}" if len(found) > NOTES_SHOWN else ""
-    return [f"written on its sheet, which no rule compared: hold each figure against the datasheet and the parts drawn{more}:", *found[:NOTES_SHOWN]]
+    return [f"notes about it and on its sheet, which no rule compared: hold each figure against the datasheet and the parts drawn{more}:", *found[:NOTES_SHOWN], *lost]
 
 
 def document(ix: Index, src: str) -> str:

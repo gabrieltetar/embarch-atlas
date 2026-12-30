@@ -6,6 +6,7 @@ from typing import Any, Mapping
 from ..factstore import store as st
 
 VALUE_CHARS = 260
+NOTE_CHARS = 1200              # of a note as printed: its last figure is as good as its first
 WHY_CHARS = 600         # a finding's reason: what to look up and the values to hold it against stand at its end
 SHORT_CHARS = 120
 CITES_SHOWN = 2
@@ -120,8 +121,8 @@ def value(f: Mapping[str, Any]) -> str:
         out = v["text"]
     else:
         out = kv(v)
-    out = " ".join(out.split())
-    return out if len(out) <= VALUE_CHARS else out[:VALUE_CHARS - 3] + "..."
+    out, most = " ".join(out.split()), NOTE_CHARS if k == "note" and SHEET_NOTE in f["a"] else VALUE_CHARS
+    return out if len(out) <= most else out[:most - 3] + "..."
 
 
 def src_short(sid: str) -> str:

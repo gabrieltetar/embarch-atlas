@@ -73,7 +73,7 @@ def records(imp: "Importer") -> Iterator[tuple[str, str]]:
             for rec in read_records(folder / NOTES) if (folder / NOTES).is_file() else []:
                 yield f"{at}/{NOTES}", str(rec.get("id"))
             for page, sheet in (_doc(imp, folder / sheetnotes.FILE).get("pages") or {}).items():
-                for key in [n["id"] for n in sheet["notes"]] + ([f"p{page}.pictures"] if sheet["pictures"] else []):
+                for key in [n["id"] for n in sheet["notes"]] + ([f"p{page}.unread"] if sheetnotes.unread(sheet) else []):
                     yield f"{at}/{sheetnotes.FILE}", key
             for g in _doc(imp, folder / hwproduct.GROUPS).get("groups") or []:
                 yield f"{at}/{hwproduct.GROUPS}", g["id"]
