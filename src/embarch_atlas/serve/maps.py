@@ -14,13 +14,6 @@ CHARS_PER_TOKEN = 4
 BUDGET_TOKENS = {"small": 600, "4k": 4000}
 ROLE_ORDER = ["schematic", "bom", "datasheet", "reference-manual", "svd", "manual", "prd", "standard", "note", "family-table"]
 PART_FIRST = re.compile(r"^(U|J|P|Q|D|Y|X|K|F|L|SW|BT|IC|CN)\d", re.I)
-ADDRESS_FORMS = (
-    "part:<board>:<ref>", "pad:<board>:<ref>:<pad>", "net:<board>:<net>", "mate:<board>:<ref>:<pad>", "pin:<chip>:<pin>",
-    "periph:<chip>:<periph>", "reg:<chip>:<periph>:<reg>", "field:<chip>:<periph>:<reg>:<field>", "irq:<chip>:<name>",
-    "use:<image>:pin|periph|clock|irq:<name>#<setting>", "node:<image>:<path>", "prop:<image>:<path>#<property>",
-    "sym:<image>:CONFIG_<name>", "dev:<image>:<path>", "symb:<image>:<symbol>", "const:<image>:<name>",
-    "type:<part type>", "limit|timing|tpin|tpass|treg|quirk|strap:<type>:<id>", "req:<id>", "std:<standard>:<id>",
-)
 
 
 def natural(text: str) -> list:
@@ -44,13 +37,14 @@ def documents(s: st.Store) -> list[str]:
 
 
 def images(stores: Iterable[st.Store]) -> list[str]:
-    seen = {}
+    """The images by the platform they are built on, each platform named once. A lookup takes the bare name."""
+    on: dict[str, set[str]] = {}
     for s in stores:
         for i in s.manifest.get("images") or []:
             plat = (i.get("platform") or {}).get("name")
-            what = i.get("binding") if plat in (None, i.get("binding")) else f"{i.get('binding')} on {plat}"
-            seen[i["id"]] = f"{i['id']} ({what}{', not built' if not i.get('built') else ''})"
-    return [seen[k] for k in sorted(seen)]
+            what = str(i.get("binding") if plat in (None, i.get("binding")) else f"{i.get('binding')} on {plat}")
+            on.setdefault(what + ("" if i.get("built") else ", not built"), set()).add(tail(i["id"]))
+    return [f"{', '.join(sorted(on[what]))} ({what})" for what in sorted(on)]
 
 
 def part_types(s: st.Store) -> list[str]:
@@ -69,17 +63,15 @@ def small(stores: dict[str, st.Store]) -> list[str]:
     chips = [f"{(f.get('v') or {}).get('part')} ({f['a']})" for f in s.by_kind.get("chip", [])]
     mcu = sorted({i.get("part") for i in m.get("images") or [] if i.get("part")})
     configs = [c["id"] for c in m.get("hardware") or []]
+    types = part_types(s)
     lines = [
         f"# Hardware atlas map: {m.get('project')}",
         "",
-        "The `embarch-atlas` server answers from a fact store built for the commit at HEAD; this map names what it holds.",
-        "",
         f"- Boards: {', '.join(boards) or 'none'}; hardware configuration {', '.join(configs) or 'none'}.",
         f"- MCU: {', '.join(chips) or 'none'}" + (f", fitted as {', '.join(mcu)}." if mcu else "."),
-        f"- Images: {', '.join(images(stores.values()))}.",
-        f"- Part types with a datasheet: {'; '.join(part_types(s)) or 'none'}.",
+        f"- Images: {'; '.join(images(stores.values()))}.",
+        *([f"- Parts with a datasheet: {'; '.join(types)}."] if types else []),
         "- Documents: " + "; ".join(documents(s)) + ".",
-        "- Address forms: " + ", ".join(f"`{x}`" for x in ADDRESS_FORMS) + ".",
     ]
     return lines
 

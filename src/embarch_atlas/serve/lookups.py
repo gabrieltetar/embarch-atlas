@@ -13,8 +13,10 @@ from .view import Index, addresses, is_address, tail
 PAD_TEXT = re.compile(r"^(?:([A-Za-z0-9_]+):)?([A-Za-z]+[0-9]+[A-Za-z]?)[-.]([A-Za-z0-9_+#]+)$")
 REG_TEXT = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?$")
 RANGE_TEXT = re.compile(r"^([A-Za-z]+)([0-9]+)\s*(?:-|\.\.)\s*(?:[A-Za-z]+)?([0-9]+)$")
+CHIP_WITHIN = re.compile(r"^([a-z]+):chip:")
 GLOB_CHARS = re.compile(r"[*?\[]")
 WORD = re.compile(r"[A-Za-z0-9_]+")
+ADDRESS_PARTS = re.compile(r"[.:#/>]")
 PAGE_TEXT = re.compile(r"^(?:p|page\s*)(\d+)$", re.I)
 KIND_ORDER = ["part", "net", "pin", "pad", "node", "sym", "dev", "rep", "periph", "reg", "field", "symb", "const", "type", "treg", "clk", "irq",
               "prop", "use", "unit", "idiom", "req", "limit", "timing", "tpin", "tpass", "quirk", "strap", "std", "says", "note", "trait", "chip",
@@ -58,7 +60,7 @@ def visible(f: Mapping[str, Any], image: str | None) -> bool:
 
 
 def resolve(ix: Index, thing: str, image: str | None = None) -> list[dict]:
-    t = str(thing or "").strip().strip("`")
+    t = CHIP_WITHIN.sub(r"\1:", str(thing or "").strip().strip("`"))       # `pin:chip:<chip>:<pin>`, made from the chip's own address
     if not t:
         return []
     st = ix.state
@@ -289,6 +291,10 @@ def net(ix: Index, net: str = "", board: str | None = None, image: str | None = 
         pat = name.lower()
         hits = [f for f in ix.by_kind("net") if f["a"].split(":")[1] in bids and fnmatch.fnmatchcase(str(f["v"].get("name", "")).lower(), pat)]
         if not hits:
+            pads = [p for p in ix.by_kind("pad") if p["a"].split(":")[1] in bids and fnmatch.fnmatchcase(str(p["v"].get("name") or "").lower(), pat)]
+            if pads:        # a signal the sheet names at the pin and not on the net
+                a.rows += sorted(pads, key=lambda f: walks.natural(f["a"]))
+                return a.part(f"no net matches {name!r}; these pads' names do")
             return a.miss(f"no net on {', '.join(bids)} matches {name!r}")
         for f in sorted(hits, key=lambda f: f["a"]):
             a.rows.append(f)
@@ -665,7 +671,8 @@ def search(ix: Index, text: str = "", plane: str | None = None, image: str | Non
             continue
         if rx.search(hay):
             exact = low in {n.lower() for n in ix.names_for(f)}
-            hits.append((0 if exact else 1, kind_rank(f["kind"]), f["a"], f))
+            symbol = low in ADDRESS_PARTS.split(f["a"].lower())     # a datasheet's symbol stands inside its row's address: `ec.fADC.range1`
+            hits.append((0 if exact else 1 if symbol else 2, kind_rank(f["kind"]), f["a"], f))
             if len(hits) > SEARCH_HITS * 5:
                 break
     if not hits and len(words) > 1:

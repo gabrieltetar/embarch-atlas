@@ -1,60 +1,45 @@
-"""The six lookups as the agent sees them. Every byte here is paid on every turn: `tests/test_serve_budget.py` holds the size."""
+"""The six lookups as the agent sees them. Every byte here is paid on every turn: `tests/test_serve_budget.py` holds the size. What a reply
+says itself is not said here: its `more:` line names `offset`, its `images:` line names `image`."""
 from __future__ import annotations
 
 from typing import Any
 
-OFFSET = {"type": "integer", "description": "Rows to skip, from the last answer's `more:` line.", "default": 0}
-IMAGE = {"type": "string", "description": "One image's id (img:<name>) where the state holds several; left out, every image."}
-BOARD = {"type": "string", "description": "One board's id; left out, every board."}
-NAMES = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}
+TEXT = {"type": "string"}
+OFFSET = {"type": "integer"}
+NAMES = {"anyOf": [TEXT, {"type": "array", "items": TEXT}]}
 
 INSTRUCTIONS = (
-    "This server holds this firmware project's fact store: schematic parts, pads and nets, the MCU's pins and registers, "
-    "document facts, and what the built image's devicetree, configuration and code set. Each row is "
-    "address | value | cite | prov | fresh: cite the address; prov is how it is known. "
-    "For a fact read with Bash, Grep or Read, cite the row that states it. `end: answered` means the rows answer the call, "
-    "`in part` names the hop that failed, `not covered` means the store does not hold it."
+    "This firmware project's fact store: schematic, chip, documents, and what each image configures. A row is address | value | cite | prov | fresh: cite the address, also for a fact read by hand "
+    "that a row states; prov is how it is known. `in part` names the hop that failed, `not covered` means the store does not hold it. "
+    "Asked what one board does or measures, a document's limit or typical value is no answer: say it is unknown without a measurement, "
+    "then give the limit."
 )
 
 
-def schema(props: dict[str, Any], required: list[str]) -> dict:
-    return {"type": "object", "properties": props, "required": required}
+def schema(props: dict[str, Any], *required: str) -> dict:
+    return {"type": "object", "properties": {**props, "image": TEXT, "offset": OFFSET}, "required": list(required)}
 
 
 DEFINITIONS: list[dict] = [
     {"name": "about",
-     "description": "Anything by name: a part reference, a net, an MCU pin, a devicetree node or label, a config symbol, a C symbol, a register "
-                    "or a part number, with its facts, its relations and its default walk. `via` names another walk from it: `signal`, "
-                    "`power`, `clock`, `irq`, `bus`.",
-     "inputSchema": schema({"thing": {"type": "string", "description": "A name or an address (kind:id)."},
-                            "via": {"type": "string", "enum": ["signal", "power", "clock", "irq", "bus"],
-                                    "description": "The walk to run from the thing."},
-                            "image": IMAGE, "offset": OFFSET}, ["thing"])},
+     "description": "Anything by name or address: a part (U7), net, MCU pin, devicetree node, config or C symbol, register, part number. Its facts, "
+                    "relations and default walk; `via` picks another walk. `image` limits any lookup to one image.",
+     "inputSchema": schema({"thing": TEXT, "via": {"type": "string", "enum": ["signal", "power", "clock", "irq", "bus"]}}, "thing")},
     {"name": "net",
-     "description": "A net, a pattern of net names, or a part pin (`U7-3`): every pad on it, across board-to-board connectors, to the MCU "
-                    "pin and what the image makes of that pin.",
-     "inputSchema": schema({"net": {"type": "string", "description": "A net name, a glob such as *_EN, or a part pin such as U7-3."},
-                            "board": BOARD, "image": IMAGE, "offset": OFFSET}, ["net"])},
+     "description": "A net, a glob (*_EN) or a part pin (U7-3): every pad on it, across board connectors, to the MCU pin and the image's use of it.",
+     "inputSchema": schema({"net": TEXT, "board": TEXT}, "net")},
     {"name": "fw",
-     "description": "What the image's configuration says: a devicetree node or property, a config symbol, a device, a project's pin idiom, "
-                    "or a peripheral's chip use (clock, gate, interrupt, pins). `name` takes a list.",
-     "inputSchema": schema({"name": {**NAMES, "description": "A node path or label, a compatible, a config symbol, or a peripheral."},
-                            "image": IMAGE, "offset": OFFSET}, ["name"])},
+     "description": "What the image configures: a devicetree node, label or compatible, a config symbol, or a peripheral's clock, interrupt and pins.",
+     "inputSchema": schema({"name": NAMES}, "name")},
     {"name": "code",
-     "description": "A C symbol as the build compiled it: its unit and section, a constant's value, and inside a function its register "
-                    "writes, calls, assignments and guarded returns in order.",
-     "inputSchema": schema({"symbol": {"type": "string", "description": "A function, variable, macro constant or source path."},
-                            "image": IMAGE, "offset": OFFSET}, ["symbol"])},
+     "description": "A function, variable, constant or source path as compiled: a constant's value; a function's register writes, calls, "
+                    "assignments and guarded returns in order.",
+     "inputSchema": schema({"symbol": TEXT}, "symbol")},
     {"name": "search",
-     "description": "Words or a regex over every fact's names and text, in every plane: one line a hit with its address. The door when no "
-                    "name is known.",
-     "inputSchema": schema({"text": {"type": "string", "description": "Words or a regex, case-insensitive."},
-                            "plane": {"type": "string", "enum": ["silicon", "board", "binding", "code", "product", "knowledge"],
-                                      "description": "One plane."},
-                            "image": IMAGE, "offset": OFFSET}, ["text"])},
+     "description": "Words or a regex over every fact, datasheet limits included: one line a hit. For when no name is known.",
+     "inputSchema": schema({"text": TEXT, "plane": {"type": "string", "enum": ["silicon", "board", "binding", "code", "product", "knowledge"]}},
+                           "text")},
     {"name": "findings",
-     "description": "The mismatch ledger for the image and configuration: raised, fixed and not-run rules, each with its two sides and their "
-                    "cites. `scope` is a part, a net, a node or a rule.",
-     "inputSchema": schema({"scope": {"type": "string", "description": "A part, net, node, rule or word; left out, every finding."},
-                            "image": IMAGE, "offset": OFFSET}, [])},
+     "description": "Where design, schematic and firmware disagree: each finding with its two cited sides. `scope` is a part, net, node or rule.",
+     "inputSchema": schema({"scope": TEXT})},
 ]
