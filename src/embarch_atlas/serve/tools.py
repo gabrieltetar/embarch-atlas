@@ -53,8 +53,7 @@ DEFINITIONS: list[dict] = [
                                       "description": "One plane."},
                             "image": IMAGE, "offset": OFFSET}, ["text"])},
     {"name": "findings",
-     "description": "The mismatch ledger for the image and configuration: raised, fixed and not-run rules, each with its two sides and their "
-                    "cites. `scope` is a part, a net, a node or a rule.",
+     "description": "Mismatches the rules found, each with its two sides and cites, and what they did not compare: read that by hand.",
      "inputSchema": schema({"scope": {"type": "string", "description": "A part, net, node, rule or word; left out, every finding."},
                             "image": IMAGE, "offset": OFFSET}, [])},
 ]

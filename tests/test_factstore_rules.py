@@ -19,7 +19,8 @@ RATE = "bridge:lamp-rate-remark|{}|" + fx.REMARK + ",use:app:periph:TIM3#frequen
 R7 = "bom-vs-schematic:value|{}|part:hull:R7"
 
 NOTHING = ("clock-vs-crystal", "clock-vs-limit", "input-undriven", "mate-vs-rail", "pull-vs-pull", "rail-vs-limit", "register-vs-datasheet",
-           "supply-vs-inductor")
+           "supply-vs-inductor", "comment-vs-level", "firmware-vs-ordered", "ordered-leaves-open", "peripheral-clock-vs-limit", "sampling-vs-source",
+           "supply-unconnected", "value-vs-step")
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +52,7 @@ def test_each_pair_shape_is_raised_from_the_store(store):
         FLOOR.format(fx.BASE): "raised",
         LAMP.format(fx.BASE, "PB3"): "raised",
         f"use-vs-stated|{fx.BASE}|sym:probe:PA5.GPIO_PuPd,use:probe:pin:PA5#pull": "raised",
+        f"placed-and-discarded|{fx.BASE}|symb:app:spare_table": "raised",
         f"feature-no-code|{fx.BASE}|feat:beacon": "not-run",
         f"feature-vs-fitted|{fx.BASE}|feat:beacon": "not-run",
         **{f"{r}|{fx.BASE}|": "not-run" for r in NOTHING},

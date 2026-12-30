@@ -12,7 +12,7 @@ from typing import Any, Mapping, TextIO
 
 from . import answer as ans
 from . import cache as cache_mod
-from . import data, lookups, printed, tools
+from . import byhand, data, lookups, printed, tools
 from . import stores as stores_mod
 from .fresh import BUILD_KINDS, Freshness
 from .view import Index
@@ -142,6 +142,8 @@ class Server:
                 a = self.run(name, args, ix)
             except Exception as e:
                 a = ans.Answer(name, args).miss(f"the lookup failed: {type(e).__name__}: {e}")
+            if name == "findings" and not args.get("scope"):
+                a.notes += byhand.unread(self.repo, (x for s in state.stores for x in s.sources.values()))
             a.tool, a.args = name, args
             images = state.image_ids()
             one = a.image or (images[0] if len(images) == 1 else None)

@@ -1,6 +1,8 @@
 """The `findings` lookup: a finding is a row, with a waiver's standing, its severity and what went stale under it."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import factstore_fixture as fx
@@ -61,7 +63,7 @@ def test_a_waived_finding_names_who_said_so_in_its_configuration_only_and_a_laps
 
 def test_rules_with_nothing_to_judge_are_one_line_and_never_a_pass(hull):
     out, _ = sc.t6(*hull).call("findings", {})
-    assert "not run, nothing to judge: active-level-vs-datasheet, " in out
+    assert re.search(r'\d+ of \d+ checks had nothing to compare and say nothing either way: findings\("not-run"\)', out) and "clock-vs-limit" not in out
     [r] = rows(hull, "clock-vs-limit")
     assert r[1].startswith("not-run=clock-vs-limit why=nothing to judge: it needs ") and r[3] == "not-run"
 
@@ -82,3 +84,46 @@ def test_a_finding_that_could_not_be_judged_shows_both_values_and_says_it_is_no_
     assert r[1].startswith("not-run=feature-vs-fitted a=feat:beacon = Beacon lamp b=part:hull:R7 = fitted why=not judged, the two agree if it holds: rests on")
     assert (r[2], r[3]) == ("-", "not-run")
     assert "show two values the atlas could not judge" in sc.t6(*hull).call("findings", {"scope": "feature-vs-fitted"})[0]
+
+
+# ---------------------------------------------------------------- what no rule compared
+
+def remark_on(of: str, name: str, text: str, *pages: int, **kw) -> dict:
+    cites = [{"src": "src:doc:lps22hb-datasheet", "page": p} for p in pages]
+    return fx.fact(f"quirk:lps22hb:{name}", {"of": of, "text": text}, cites, **{"prov": "llm-verified", **kw})
+
+
+def test_where_a_datasheet_contradicts_itself_is_told_with_the_part_and_counted_without(tmp_path):
+    t = "type:lps22hb"
+    where = sc.make(tmp_path, [remark_on(t, "clock-twice", "Table 7 gives 400 kHz and the text 1 MHz", 14, 20), remark_on(t, "odd", "The two tables disagree", 14),
+                               remark_on(t, "plain", "ONE_SHOT clears itself", 36), remark_on(t, "guess", "The two figures disagree", 3, 4, prov="proposed")])
+    out, _ = sc.t6(*where).call("findings", {"scope": "U4"})
+    assert "where lps22hb's documents contradict or correct themselves" in out and "quirk:lps22hb:odd | The two tables disagree | " in out
+    assert "quirk:lps22hb:plain" not in out and "quirk:lps22hb:guess" not in out
+    out, _ = sc.t6(*where).call("findings", {"scope": "lps22hb"})
+    assert out.index("quirk:lps22hb:odd") < out.index("quirk:lps22hb:clock-twice")
+    out, _ = sc.t6(*where).call("findings", {})
+    assert 'listed by part: findings("lps22hb") 2' in out and "quirk:lps22hb:odd" not in out
+
+
+def test_a_thing_with_no_finding_is_told_as_unread_and_never_as_passed(hull):
+    out, _ = sc.t6(*hull).call("findings", {"scope": "J3"})
+    assert "no finding is not a pass: " in out and "Read by hand" in out
+    out, _ = sc.t6(*hull).call("findings", {"scope": "R7"})
+    assert "no finding is not a pass: " not in out
+
+
+def test_documents_of_the_repository_the_atlas_never_read_are_named(hull):
+    for name in ("docs/power-spec.md", "docs/README.md", "docs/meeting.md"):
+        (hull[0] / name).parent.mkdir(exist_ok=True)
+        (hull[0] / name).write_text("text\n")
+    sc.git(hull[0], "add", "-A")
+    out, _ = sc.t6(*hull).call("findings", {})
+    [line] = [x for x in out.splitlines() if x.startswith("in the repository and not in the atlas")]
+    assert line.endswith(": docs/power-spec.md")
+
+
+def test_the_rules_with_nothing_to_compare_say_what_each_lacks(hull):
+    listed = [r[1] for r in rows(hull, "not-run")]
+    assert listed and all(x.startswith("not-run=") and " a=" not in x for x in listed)
+    assert any(x.startswith("not-run=pull-vs-pull why=nothing to judge: it needs ") for x in listed)

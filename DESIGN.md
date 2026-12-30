@@ -4318,7 +4318,7 @@ P1 file is a contract change and goes in alone.
 | P5 surface | the rest of `serve/` |
 | P6 label | `label.py`, `labelhook.py` |
 | P7 blocking hook | `steer.py`, `plugin/rules/` |
-| P8 mismatch | `factstore/{rules,ordered,crosschecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/findings.py`, `waivers.py` (0.x), `relay.py` |
+| P8 mismatch | `factstore/{rules,ordered,ordercheck,crosschecks,firmwarechecks,chipchecks,circuit,evaluation,probe,waivers}.py`, `factstore/data/severity.toml`, `serve/{findings,byhand}.py`, `waivers.py` (0.x), `relay.py` |
 | P9 harness | `scripts/agenteval/`, `factstore/{score,routing}.py` |
 | P11 build and update | `renew.py`, `translate.py`, `plugin/skills/{atlas-build,atlas-update,atlas-translate-docs}/` |
 
@@ -4331,10 +4331,10 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
 | Pair | Rules |
 |---|---|
 | design, schematic | `requirement-vs-part` (operating temperature), `feature-vs-fitted` |
-| schematic, firmware | `pin-label-vs-net`, `pin-not-connected`, `signal-vs-pad`, `device-pin-vs-net`, `pull-vs-pull`, `bus-no-pull`, `address-vs-strap`, `active-level-vs-datasheet`, `output-vs-output`, `device-vs-fitted`, `clock-vs-crystal`, `supply-vs-inductor` |
+| schematic, firmware | `pin-label-vs-net`, `pin-not-connected`, `signal-vs-pad`, `device-pin-vs-net`, `pull-vs-pull`, `bus-no-pull`, `address-vs-strap`, `active-level-vs-datasheet`, `output-vs-output`, `device-vs-fitted`, `clock-vs-crystal`, `supply-vs-inductor`, `firmware-vs-ordered`, `sampling-vs-source` |
 | design, firmware | `feature-no-code`; a configured value against a standard is a bridge, since the store holds a standard as text |
-| a side, its reference | `bus-speed-vs-limit`, `clock-vs-limit`, `register-vs-datasheet`, `rail-vs-limit`, `input-undriven` |
-| two of one side | `bom-vs-schematic`, `mate-vs-rail`, `use-vs-stated` |
+| a side, its reference | `bus-speed-vs-limit`, `clock-vs-limit`, `register-vs-datasheet`, `rail-vs-limit`, `input-undriven`, `peripheral-clock-vs-limit`, `value-vs-step` |
+| two of one side | `bom-vs-schematic`, `mate-vs-rail`, `use-vs-stated`, `supply-unconnected`, `ordered-leaves-open`, `comment-vs-level`, `placed-and-discarded` |
 
 - **Silent when in doubt.** A value is outside a limit only when it is outside every row of it, since a row's mode or supply is not told
   apart. A variant that leaves a part out is a design, not a fault. A pin that reaches its part through something the store cannot cross
@@ -4358,6 +4358,14 @@ mated contacts, never through a rail; a pad's datasheet record; what is a supply
   files say of their revisions; asking for it lists them. A chip, a connector or an inductor stands alone, unless over 24 of those differ: then all are one. Part numbers that differ in punctuation, or in an ending of up to four letters and digits that does not carry a number
   on, are one finding a board (`-mpn-form`): not taken as the same part, nor listed one by one. The sheet as drawn is compared, so a rework or a variant raises
   nothing, and a rework can fix one. A part that is `proposed` for its datasheet is stated by the drawing's own part data.
+  Chips only the sheet has beside chips only the order has are one finding, `-other-chips`: two designs, not two slips of the order.
+- **Who relied on a part the order leaves out** (`ordercheck.py`): `firmware-vs-ordered`, a pin set up for that part alone, or a device that represents it; `ordered-leaves-open`,
+  a pad whose only tie to a rail it was. A pin with another use, a parked one, and a part a rework took off raise nothing.
+- **Two terms for one thing** (`chipchecks.py`): `peripheral-clock-vs-limit`, the clock CubeMX gives a peripheral in use, through its prescaler, over the widest limit of the
+  datasheet; `sampling-vs-source`, an ADC channel's sampling time against the resistors that feed the pin, by the datasheet's table (up to ten times over it is shown and not judged, since
+  the table is for the fastest ADC clock); `value-vs-step`, a devicetree value that is no whole number of the register's steps; `comment-vs-level`, a comment that ends in the
+  level the line does not write; `placed-and-discarded`, an object with a section of its own that the linker dropped; `supply-unconnected`, a supply pin that reaches only test points.
+- **A part on a serial bus with no datasheet** is one `not-run` row a bus rule, beside the rates the firmware sets.
 - **What could not be judged** keeps its two sides, and its reason ends with what they would give if the fact held.
 
 **Waivers** (`factstore/waivers.py`): `relay waive` takes the finding's printed id or its key with `by`, `on` and `text`, and is refused without them. It
@@ -4366,6 +4374,11 @@ engineer says the finding is false.
 
 **Severity** is the share of a rule's findings that were right: cases caught in the scored run (`data/severity.toml`) and findings
 accepted, against those judged wrong. From 0.9 `error`, from 0.5 `warning`, else `info`; under three judged, `unscored`. None is scored yet.
+
+**What the page says beside its findings** (`serve/byhand.py`): a page with no finding is read as a review that found none. So it counts the rules that had nothing to
+compare (`findings("not-run")` lists what each lacks), names the fitted chips no datasheet is held of and the hardware documents in the repository the atlas was never given, and says of a
+thing with no finding that this is no pass, and what to read. It prints where a held document contradicts itself: a checked remark that says so or was read off two pages. The
+board's own manual is printed on every page; a datasheet's with its part, those about a property the firmware sets first, and counted elsewhere.
 
 **The lookup** prints a finding as a row: `finding:<8 hex>`, its two sides, a cite for each, the weakest provenance, the freshness of all
 it rests on. Its row is in the printed record, and the addresses it names are hops. Configurations it stands alike in share a row.

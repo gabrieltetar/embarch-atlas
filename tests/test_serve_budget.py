@@ -10,7 +10,7 @@ from embarch_atlas.serve import maps, tools
 
 # Each size the surface has had, oldest first. A change that makes it smaller adds a number; no number is ever raised or removed.
 SIZES = {
-    "definitions": [7409, 4208],        # eleven lookups listed, then six
+    "definitions": [7409, 4208, 4150],  # eleven lookups listed, then six, then `findings` in fewer words
     "instructions": [617, 495],
     "map": [1362],                      # the small map of the synthetic store
 }

@@ -1,0 +1,154 @@
+"""What the `findings` lookup says beside its findings: where a held document contradicts itself, and what no rule compared, so that a page
+without a finding is not taken for a review that found none."""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+from ..factstore import store as st
+from . import render
+from .stores import ATLAS_FOLDER, git
+from .view import Index, tail
+
+IDLE = "not-run"                # the scope that lists the rules with nothing to compare
+TEXT_CHARS = 420
+NAMED = 8
+SHOWN = 8                      # of a document's contradictions, for a part that is of its type
+CHIP_PADS = 5
+DISAGREES = re.compile(r"\b(disagree|contradict|conflict|inconsisten)", re.I)
+UNIT = re.compile(r"\.\d+$")               # one of the same circuits a sheet repeats
+NO_CHIP = re.compile(r"(?:J|JP|P|CN|CON|X|K|S|SW|TP|H|MH|R|C|L)\w*\d")
+WORDS = re.compile(r"[a-z]{3,}|\d+[a-z]+", re.I)
+UNIT_WORDS = {"microvolt", "millivolt", "microamp", "milliamp", "millivolts", "status", "compatible", "reg", "the", "and", "for", "max", "min"}
+DOCUMENT = re.compile(r"\.(pdf|md|txt|docx?|xlsx?|csv|rst)$", re.I)
+ABOUT_HARDWARE = re.compile(r"spec|datasheet|require|\bprd|hardware|(^|/)hw|pinout|schematic|\bbom\b|board|power|battery|design", re.I)
+HOUSEKEEPING = re.compile(r"(^|/)(readme|license|licence|changelog|contributing|claude|agents|cmakelists|requirements)[^/]*$", re.I)
+
+
+def pages(f: Mapping[str, Any]) -> set:
+    return {c.get("page") for c in f.get("cites") or [] if c.get("page")}
+
+
+def is_contradiction(f: Mapping[str, Any]) -> bool:
+    """A checked remark on a document that says it disagrees with itself, or was read off two of its pages: two places held against each other."""
+    return f.get("status") == "held" and f.get("prov") not in (None, "proposed") and (len(pages(f)) > 1 or disagrees(f))
+
+
+def disagrees(f: Mapping[str, Any]) -> bool:
+    return f.get("prov") != "deterministic" and bool(DISAGREES.search(f["a"].rpartition(":")[2].replace("_", " ") + " " + f["v"]["text"]))
+
+
+def documents_of(ix: Index, targets: Iterable[str]) -> set[str]:
+    """The part types and chips whose documents bear on what was asked for: its own, that of the part a pad is of, of the device's part."""
+    out = set()
+    for a in targets:
+        f = ix.state.get(a)
+        v = (f or {}).get("v") or {}
+        kind = st.kind_of(a)
+        if kind in ("type", "chip"):
+            out.add(a)
+        elif kind in ("limit", "timing", "treg", "tpin", "strap", "quirk", "tpass"):
+            out.add(v.get("of"))
+        part = v if kind == "part" else ((ix.state.get(v.get("part") or "") or {}).get("v") or {}) if kind == "pad" else {}
+        out.add(part.get("type") or (part.get("chip") if kind == "part" else None))
+        if kind in ("node", "dev"):
+            dev = "dev:" + a.partition(":")[2]
+            for rep in ix.by_kind("rep"):
+                if rep["v"].get("dev") == dev:
+                    out.add(((ix.state.get(rep["v"].get("part") or "") or {}).get("v") or {}).get("type"))
+    return {x for x in out if x}
+
+
+def set_words(ix: Index, of: str) -> set[str]:
+    """The words of what the firmware sets of a part type: a contradiction about one of those comes first."""
+    parts = {p["a"] for p in ix.by_kind("part") if p["v"].get("type") == of}
+    nodes = {"node:" + r["v"]["dev"].partition(":")[2] for r in ix.by_kind("rep") if r["v"].get("part") in parts}
+    return {w.lower() for p in ix.by_kind("prop") if p["v"]["node"] in nodes and p["v"].get("quantity") for w in WORDS.findall(p["v"]["name"])} - UNIT_WORDS
+
+
+def board_own(ix: Index, of: str) -> bool:
+    """Whether a document is the board's own, as its user manual is, and no chip's, part's or standard's."""
+    f = ix.state.get(of)
+    roles = {(ix.state.store_of(f).sources.get(c["src"]) or {}).get("role") for c in f.get("cites") or []} if f and of.startswith("type:") else {None}
+    return not roles & {None, "datasheet", "reference-manual", "svd", "standard", "family-table"} and not any(p["v"].get("type") == of for p in ix.by_kind("part"))
+
+
+def text_row(f: Mapping[str, Any]) -> str:
+    text = " ".join(f["v"]["text"].split())
+    cites = "; ".join(render.cite_text(c) for c in f["cites"][:4])
+    return f"{f['a']} | {text[:TEXT_CHARS]}{'...' if len(text) > TEXT_CHARS else ''} | {cites} | {f['prov']}"
+
+
+def contradictions(ix: Index, scope: str, targets: set[str]) -> tuple[list[str], list[str]]:
+    """The rows for what was asked about, and a note that counts the rest. A board's own manual is about every part of the board, so its
+    rows need no scope."""
+    held: dict[str, list[dict]] = {}
+    for f in ix.by_kind("quirk"):
+        if is_contradiction(f):
+            held.setdefault(f["v"]["of"], []).append(f)
+    about = documents_of(ix, targets) if scope else set()
+    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(scope)}(?![A-Za-z0-9])", re.I) if len(scope) > 2 else None
+    rows, counted = [], {}
+    for of, facts in sorted(held.items()):
+        own, name = board_own(ix, of), tail(of)
+        mine = [f for f in facts if of in about or word and word.search(f["v"]["text"])] if scope else facts if own else []
+        wanted = set_words(ix, of) if mine else set()
+        weight = {f["a"]: 2 * disagrees(f) + len(wanted & {w.lower() for w in WORDS.findall(f["a"] + " " + f["v"]["text"])}) for f in mine}
+        mine.sort(key=lambda f: (-weight[f["a"]], f["a"]))
+        whole = own or scope.lower() in (of.lower(), name.lower()) or of not in about
+        shown = mine if whole else [f for f in mine if weight[f["a"]]][:SHOWN]
+        if mine:
+            rows += [f"where {name}'s documents contradict or correct themselves" + (":" if len(shown) == len(mine) else
+                     f', {len(shown)} of {len(mine)}, the rest with findings("{name}")' + (":" if shown else "")), *map(text_row, shown)]
+        if not scope and not own:
+            counted[of] = len(facts)
+    notes = []
+    if counted:
+        most = sorted(counted.items(), key=lambda x: (-x[1], x[0]))
+        notes.append("places where a held datasheet contradicts itself are listed by part: "
+                     + ", ".join(f'findings("{tail(of)}") {n}' for of, n in most[:NAMED]))
+    return rows, notes
+
+
+def undocumented(ix: Index, only: set[str] | None = None) -> list[str]:
+    """The fitted chips no datasheet of the atlas is of, one name a part number."""
+    pads = Counter(p["v"]["part"] for p in ix.by_kind("pad"))
+    by: dict[str, set[str]] = {}
+    for p in ix.by_kind("part"):
+        v = p["v"]
+        if v.get("fitted") is False or v.get("type") or v.get("chip") or pads[p["a"]] < CHIP_PADS or NO_CHIP.fullmatch(str(v.get("ref"))) \
+                or only is not None and p["a"] not in only:
+            continue
+        by.setdefault(str(v.get("mpn") or v.get("text") or "no part number"), set()).add(UNIT.sub("", str(v.get("ref"))))
+    return [f"{', '.join(sorted(refs))} {name}" for name, refs in sorted(by.items(), key=lambda x: sorted(x[1]))]
+
+
+def left_to_read(ix: Index, scope: str, targets: set[str], found: bool) -> list[str]:
+    """What the reader has to open: the datasheets nobody gave the atlas, and for a thing with no finding the documents that are held."""
+    out = []
+    lacking = undocumented(ix, {t for t in targets if t.startswith("part:")} if scope else None)
+    if lacking:
+        more = f" (+{len(lacking) - NAMED})" if len(lacking) > NAMED else ""
+        out.append("nothing was compared with the datasheet of: " + "; ".join(lacking[:NAMED]) + more + ". The atlas has none: look for it among the documents and read it")
+    if scope and not found:
+        docs = []
+        for of in sorted(documents_of(ix, targets)):
+            f = ix.state.get(of)
+            store = ix.state.store_of(f) if f else None
+            docs += [str((store.sources.get(c["src"]) or {}).get("path") or c["src"]) for c in (f.get("cites") or [])[:1]] if f else []
+        out.append("no finding is not a pass: the rules compare only what both sides state as facts. Read by hand what they cannot, the notes on the sheet, the ordered "
+                   "list and the comments in the code" + (", and " + ", ".join(sorted(set(Path(d).name for d in docs))) if docs else ""))
+    return out
+
+
+def unread(repo: Path, held: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Documents about the hardware that lie in the repository and that the atlas was never given."""
+    known = {Path(str(s.get("path") or "")).name.lower() for s in held if s.get("path")}
+    files = [n for n in (git(repo, "ls-files", "-z") or "").split("\0") if DOCUMENT.search(n) and ABOUT_HARDWARE.search(n) and not HOUSEKEEPING.search(n)
+             and not n.startswith(ATLAS_FOLDER) and Path(n).name.lower() not in known]
+    if not files:
+        return []
+    files.sort(key=lambda n: (n.count("/"), n))
+    return ["in the repository and not in the atlas, so compared with nothing: " + ", ".join(files[:NAMED]) + (f" (+{len(files) - NAMED})" if len(files) > NAMED else "")]
