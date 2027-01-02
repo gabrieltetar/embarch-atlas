@@ -223,10 +223,12 @@ def pump(tmp_path):
     ("grep -n main app/out/app.map", None),                                     # a word of any sentence is no name
     ("grep -n PUMP_RELOAD app/src/unbuilt.c", None),                            # not in the image
     ("grep -n PUMP_RELOAD far/away/notes.h", None),                             # of another project
+    ("grep -rn PUMP_RELOAD app/inc", "PUMP_RELOAD"),                            # a folder of headers beside the sources
+    ("grep -rn PUMP_RELOAD far/away", None),
     ("cat app/inc/pump.h", None),
 ])
 def test_the_hint_names_the_code_a_read_is_after(pump, command, name):
-    b = boundary_of(["PUMP_Init", "main", "PUMP_RELOAD", "pumpHeap"], outputs=[{"path": str(pump / "app/out/app.elf"), "name": "app.elf"}])
+    b = boundary_of(["PUMP_Init", "main", "PUMP_RELOAD", "pumpHeap"], outputs=[{"path": str(pump / "app/out/app.elf"), "name": "app.elf", "version": "0" * 64}])
     looks, _ = steer.looks_of("Bash", {"command": command}, str(pump))
     built = {str(pump / "app/src/pump.c"): "app/src/pump.c", str(pump / "app/src/other.c"): "app/src/other.c"}
     assert next((n for x in looks for p in x.paths if (n := steer.held_by(b, built, p, x))), None) == name
@@ -257,6 +259,31 @@ def test_a_copy_of_the_build_is_hinted_and_never_denied(site):
     assert "permissionDecision" not in out and "BEACON_PERIOD_MS" in out["additionalContext"] and site.did() == ["hint"]
     copy.write_text("CONFIG_BEACON_PERIOD_MS=1\n")                              # another build's
     assert steer.hook(json.dumps(site.event(SHELL, "s2", command="grep -n BEACON_PERIOD_MS build-kept/zephyr/.config"))) == ""
+
+
+@pytest.mark.parametrize("call,told_it", [
+    ((SHELL, {"command": "grep -rn BEACON_PERIOD_MS build-kept/ --include=.config --include=autoconf.h"}), True),
+    ((SHELL, {"command": "grep -rn 'NO_SUCH_NAME\\|BEACON_PERIOD_MS' build-kept/zephyr/.. --include=.config"}), True),      # one of its names is held
+    ((GREP, {"pattern": "BEACON_PERIOD_MS", "path": "."}), True),                                  # the checkout the build is in
+    ((GREP, {"pattern": "BEACON_PERIOD_MS", "path": "build-kept", "glob": "*.cmake"}), False),     # no output is that kind
+    ((GREP, {"pattern": "NO_SUCH_NAME", "path": "build-kept"}), False),
+    ((SHELL, {"command": "grep -rn period build-kept/ --include=.config"}), False),                # a word of a sentence
+])
+def test_a_search_of_a_folder_with_the_build_in_it_is_hinted(site, call, told_it):
+    copy = site.fw / "build-kept" / "zephyr" / ".config"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(site.fw / sf.OUT_CONF, copy)
+    said = told(site, call[0], **call[1])
+    assert bool(said) == told_it and (not said or 'fw("CONFIG_BEACON_PERIOD_MS")' in said), said
+
+
+def test_a_folder_left_out_of_the_search_is_left_out_of_the_hint(site):
+    b = next(iter(steer.boundaries_of(site.stores, site.fw)))
+    out = site.fw / sf.OUT_CONF
+    top = out.relative_to(site.fw).parts[0]
+    look = lambda *only: steer.Look([str(site.fw)], [["BEACON_PERIOD_MS"]], None, list(only))
+    assert steer.output_within(b, str(site.fw), look()) == 'fw("CONFIG_BEACON_PERIOD_MS")'
+    assert steer.output_within(b, str(site.fw), look(f"!{top}*/**")) is None
 
 
 def test_output_thrown_away_is_no_edit():

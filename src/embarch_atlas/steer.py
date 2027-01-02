@@ -7,6 +7,7 @@ engineer every time, with what it would store in their name. It never loads a st
 holds the verdict of its check and the names a call can be about. With no such file, or on any error, the call passes."""
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import itertools
 import json
@@ -996,19 +997,21 @@ def shared(path: str, folders: Iterable[str]) -> int:
 
 
 def beside_build(b: Boundary, built: Mapping[str, str], path: str) -> bool:
-    """Whether a file that is no source of the image belongs to it all the same: a header beside its sources, or a file of its build."""
+    """Whether what is no source of the image belongs to it all the same: a header or a folder of them beside its sources, or a file of its
+    build, a copy of the build included."""
     if path.lower().endswith(UNITS):
         return False            # a source the image was not built from
-    folder = os.path.dirname(path)
+    folder = path if os.path.isdir(path) else os.path.dirname(path)
     near = {folder + os.sep, os.path.dirname(folder) + os.sep}
     return any(folder == os.path.dirname(o["path"]) for o in b.head["outputs"]) or \
-        any(os.path.dirname(u) + os.sep in near or os.path.dirname(os.path.dirname(u)) + os.sep in near for u in built)
+        any(os.path.dirname(u) + os.sep in near or os.path.dirname(os.path.dirname(u)) + os.sep in near for u in built) or \
+        any(digest(os.path.join(folder, os.path.basename(o["name"]))) == o["version"] for o in b.head["outputs"])
 
 
 def held_by(b: Boundary, built: Mapping[str, str], path: str, look: Look) -> str | None:
     """The name, or the source, by which `code` holds what a read is after."""
     under = [path] if path in built else [p for p in built if look.terms and p.startswith(path.rstrip(os.sep) + os.sep)]
-    if not under and not (look.terms and os.path.isfile(path) and beside_build(b, built, path)):
+    if not under and not (look.terms and os.path.exists(path) and beside_build(b, built, path)):
         return None
     named = [b.code[w.lower()] for t in look.terms for w in t if w.lower() in b.code and (under or telling(w))]
     if named and (len(look.terms) == 1 or not under):
@@ -1032,6 +1035,33 @@ def held_by(b: Boundary, built: Mapping[str, str], path: str, look: Look) -> str
     return function_of(b, *found[source]) or (named[0] if named else built[source])
 
 
+def output_within(b: Boundary, folder: str, look: Look) -> str | None:
+    """The lookup for a search of a folder that takes in a text output of the build, when a whole name it looks for is held."""
+    if not look.terms or not os.path.isdir(folder):
+        return None
+    words = [w for t in look.terms for w in t if telling(w)]
+    wanted, left_out = [g for g in look.only if not g.startswith("!")], [g[1:] for g in look.only if g.startswith("!")]
+    for o in b.head["outputs"]:
+        name = os.path.basename(o["path"])
+        named = [n for n in held_names(b, words, None) if b.args[n].startswith("fw ")]
+        if o["kind"] == "elf" or not named or (wanted and not any(fnmatch.fnmatch(name, g.rsplit("/", 1)[-1]) for g in wanted)):
+            continue
+        own = [o["path"]] if o["path"].startswith(folder.rstrip(os.sep) + os.sep) else []
+        for path in [*own, os.path.join(folder, o["name"]), *(os.path.join(d, o["name"]) for d in subfolders(folder))]:
+            inside = os.path.relpath(path, folder)
+            if not any(fnmatch.fnmatch(inside, g) for g in left_out) and os.path.isfile(path) and digest(path) == o["version"]:
+                return listed(b, named)[0]
+    return None
+
+
+def subfolders(folder: str) -> list[str]:
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(e.path for e in itertools.islice(entries, SCANNED) if e.is_dir())
+    except OSError:
+        return []
+
+
 def hint(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str | None:
     """What to tell an agent that reads code of the build before it asked the atlas anything: the lookup that holds it. Once a session."""
     tool, cwd = str(event.get("tool_name") or ""), str(event.get("cwd") or repo)
@@ -1051,7 +1081,8 @@ def hint(event: Mapping[str, Any], atlas: Path, repo: Path, stores: Path) -> str
             near = sorted(judged, key=lambda x: -shared(path, x[1])) if len(judged) > 1 else judged
             for b, built in near:
                 name = held_by(b, built, path, look)
-                lookup = call_text("code", name) if name else getattr(output_hit(b, path, look, copies=True), "lookup", None)
+                lookup = call_text("code", name) if name else getattr(output_hit(b, path, look, copies=True), "lookup", None) or \
+                    output_within(b, path, look)
                 if lookup is None:
                     continue
                 if len(judged) > 1:

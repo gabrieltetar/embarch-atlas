@@ -1077,6 +1077,10 @@ class Runner:
         rec["classes"] = ans.classes(q, rec["verdict"] or ans.INVALID, extracted.block, rec["label"]["label"], stream.final_text())
         return rec
 
+    def rewritten(self, ctx: ArmContext) -> list[list[str]]:
+        """The hashes, before and after, of the outputs the template rewrote."""
+        return list((json.loads((self.template(ctx) / "template.json").read_text()).get("rewritten") or {}).values())
+
     def preload(self, ctx: ArmContext, plan: sbx.Plan, run_dir: Path) -> dict | None:
         c = ctx.arm.candidate
         if c is not None and c.preload:
@@ -1095,6 +1099,13 @@ class Runner:
         except subprocess.TimeoutExpired:
             return {"exit": None, "state": "timeout"}
         (run_dir / "preload.txt").write_text(r.stdout + r.stderr)
+        rewritten = self.rewritten(ctx) if c is not None and c.surface and c.blocking_hook and r.returncode == 0 else []
+        if rewritten:
+            try:
+                self.in_view(plan, [str(c.python), "-c", arms_mod.PLACED_BOUNDARY, arms_mod.served_folder(c, store, plan.cwd),
+                                    json.dumps(rewritten)], env)
+            except arms_mod.CandidateError as e:
+                return {"exit": None, "state": f"the boundary does not know the placed outputs: {e}"}
         try:
             state = json.loads(r.stdout).get("state")
         except ValueError:

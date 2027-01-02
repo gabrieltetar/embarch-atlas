@@ -27,7 +27,7 @@ OVERLAY, COPY = "overlay", "copy"
 UNSAFE_IN_OPTIONS = re.compile(r"[,:\\\s]")
 PATH_TOKEN = re.compile(r"^(?:/|~/|\.\.?/|[\w.@+-]+/)[^\s'\"`|;&<>(){}$^,]*$")
 GLOB_CHARS = re.compile(r"[*?\[]")
-PATH_REWRITE = 1
+PATH_REWRITE = 2
 NO_FETCH_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "agenteval-no-transport", "GIT_TERMINAL_PROMPT": "0"}
 NO_GC = ("-c", "gc.auto=0", "-c", "maintenance.auto=false")
 TREE_MODE, GITLINK_MODE = b"40000", b"160000"
@@ -346,9 +346,11 @@ def rewrite_rules(project: Project) -> list[tuple[bytes, re.Pattern, str]]:
     return rules
 
 
-def rewrite_placed(repo: Path, project: Project) -> int:
+def rewrite_placed(repo: Path, project: Project) -> dict[str, list[str]]:
+    """Each output whose paths were rewritten: its hash before and after, for `arms.PLACED_BOUNDARY`."""
+    import hashlib
     rules = rewrite_rules(project)
-    done = 0
+    done = {}
     for _, dest in project.outputs or []:
         for f in real_files(repo / dest):
             data = f.read_bytes()
@@ -363,10 +365,11 @@ def rewrite_placed(repo: Path, project: Project) -> int:
             st = f.stat()
             if not os.access(f, os.W_OK):
                 os.chmod(f, st.st_mode | 0o200)
-            f.write_bytes(new.encode("utf-8", "surrogateescape"))
+            changed = new.encode("utf-8", "surrogateescape")
+            f.write_bytes(changed)
             os.chmod(f, st.st_mode)
             os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
-            done += 1
+            done[f.relative_to(repo).as_posix()] = [hashlib.sha256(x).hexdigest() for x in (data, changed)]
     return done
 
 

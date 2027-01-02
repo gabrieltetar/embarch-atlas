@@ -97,6 +97,20 @@ def test_the_hook_denies_a_hand_read_once_the_lookup_answers_and_both_labels_agr
     assert {f: f.stat().st_mtime_ns for f in kelp["atlas"].rglob("*")} == before
 
 
+def test_a_build_output_whose_paths_the_template_rewrote_is_still_the_builds(kelp, monkeypatch):
+    """The hook knows a copy by its hash, and the template writes other paths into it."""
+    monkeypatch.setattr(runner.Runner, "rewritten", lambda self, ctx: [["a" * 64, "b" * 64], [was, "c" * 64]])
+    held = st.Store.load(kelp["store"])
+    was = next(held.build["outputs"][s["id"]]["raw"] for s in held.sources.values() if s["role"] == "resolved-config")
+    rec, _, _ = run(kelp, monkeypatch, "cfg:CONFIG_NOT_PRINTED")
+    assert rec["status"] == "valid" and rec["preload"]["exit"] == 0
+    file = next((kelp["base"] / "results" / "runs").rglob("boundary.json"))
+    with open(file) as f:
+        outputs = {o["kind"]: o["version"] for o in json.loads(f.readline())["outputs"]}
+        assert json.loads(f.readline())["args"]                 # the rest of the boundary is kept
+    assert outputs["config"] == "c" * 64 and "b" * 64 not in outputs.values()
+
+
 def test_without_the_blocking_hook_the_read_passes_and_an_unprinted_cite_is_unverified(kelp, monkeypatch):
     rec, uses, shown = run(kelp, monkeypatch, "cfg:CONFIG_NOT_PRINTED", blocking=False)
     assert not any(handreads.DENIED_MARK in u.result for u in uses) and rec["preload"] is None

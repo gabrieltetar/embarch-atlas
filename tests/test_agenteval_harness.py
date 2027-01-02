@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -732,7 +733,9 @@ def test_the_placed_build_files_name_the_views_repository_not_the_atlas_worktree
     assert (tpl / "repo" / "build-pinned" / "zephyr" / "zephyr.elf").read_bytes() == b"\x7fELF\0" + wt.encode()
     assert json.loads((build / "compile_commands.json").read_text()) == cc
     stamp = json.loads((tpl / "template.json").read_text())
-    assert stamp["rewrite"] == S.PATH_REWRITE and stamp["rewritten"] == 2
+    assert stamp["rewrite"] == S.PATH_REWRITE and set(stamp["rewritten"]) == {"build-pinned/compile_commands.json", "build-pinned/build_info.yml"}
+    assert stamp["rewritten"]["build-pinned/build_info.yml"] == [
+        hashlib.sha256(f.read_bytes()).hexdigest() for f in (build / "build_info.yml", tpl / "repo" / "build-pinned" / "build_info.yml")]
     (tpl / "template.json").write_text(json.dumps({k: v for k, v in stamp.items() if k not in ("rewrite", "rewritten")}))
     (tpl / "repo" / "marker").write_text("x")
     again = make_runner(runner.load_config(cfgp))

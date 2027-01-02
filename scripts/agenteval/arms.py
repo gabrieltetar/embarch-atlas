@@ -511,6 +511,22 @@ for store, _ in picked:             # one a target: the hook judges by each, and
     said = said or head["refused"] or ("" if head["signature"] == steer.signature(store) else "boundary.json is of another store or other code")
 print(said)
 """
+# Run in the view after `boundary`: an output whose paths the template rewrote is still the build's, so the boundary knows it by the hash it
+# has here. Without this the hook takes the copy for another build's and says nothing.
+PLACED_BOUNDARY = r"""
+import json, sys
+from pathlib import Path
+from embarch_atlas import steer
+now = dict(json.loads(sys.argv[2]))
+for file in Path(sys.argv[1]).glob("*/" + steer.BOUNDARY):
+    first, _, rest = file.read_text(encoding="utf-8").partition("\n")
+    head = json.loads(first)
+    hit = [o for o in head.get("outputs") or [] if o["version"] in now]
+    for o in hit:
+        o["version"] = now[o["version"]]
+    if hit:
+        file.write_text(json.dumps(head, separators=(",", ":"), ensure_ascii=False) + "\n" + rest, encoding="utf-8")
+"""
 PATH_SPLIT = re.compile(r"[=" + re.escape(os.pathsep) + r"]")
 WRITABLE_SYSTEM_ROOTS = ("/tmp", "/var/tmp", "/run")
 READ_ONLY_SYSTEM_ROOTS = tuple(r for r in sbx.SYSTEM_ROOTS if r not in WRITABLE_SYSTEM_ROOTS)
